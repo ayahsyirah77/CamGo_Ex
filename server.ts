@@ -1468,7 +1468,7 @@ Structure answers with clean bullet points and bold highlights. Never give gener
       }
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         contents,
         config: {
           systemInstruction: systemPrompt,
@@ -1507,7 +1507,7 @@ Structure answers with clean bullet points and bold highlights. Never give gener
 
       return res.json({
         reply,
-        source: 'gemini-2.5-flash',
+        source: 'gemini-3.8-flash',
         projectId: 'camgo-prod',
         webSearchUsed,
         webQueries,
@@ -1606,7 +1606,7 @@ Only return valid JSON without markdown wrapping.`;
       const prompt = `${systemInstruction}\n\nUser Input: "${userInput}"\n\nSchema:\n{ "category": string, "attributes": string[], "spatial_anchor": string, "relation": "near" | "between" | "inside" | "unknown" }`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: 'gemini-3.8-flash',
         contents: prompt,
         config: {
           responseMimeType: "application/json",

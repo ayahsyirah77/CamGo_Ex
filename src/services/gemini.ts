@@ -270,7 +270,7 @@ class GeminiHighlandService {
       if (res.ok && data?.reply) {
         return {
           text: data.reply,
-          source: data.source || 'gemini-2.5-flash',
+          source: data.source || 'gemini-3.8-flash',
           webSearchUsed: Boolean(data.webSearchUsed),
           webQueries: data.webQueries || [],
           groundingSources: data.groundingSources || [],
