@@ -4670,7 +4670,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         if (subCat === 'public_toilets_restrooms') return { pinColor: '#0d9488', iconEmoji: 'ğŸš»', label: 'Public Restroom' };
         if (subCat === 'clinic_hospital') return { pinColor: '#e11d48', iconEmoji: 'ğŸ¥', label: 'Clinic / Hospital' };
         if (subCat === 'health_wellness') return { pinColor: '#e11d48', iconEmoji: 'ğŸ¥', label: 'Clinic & Hospital' };
-        if (subCat === 'banking_financial') return { pinColor: '#0d9488', iconEmoji: 'í ¼í¿¦', label: 'ATM & Banking' };
+        if (subCat === 'banking_financial') return { pinColor: '#0d9488', iconEmoji: 'ğŸ¦', label: 'ATM & Banking' };
         return { pinColor: '#0f766e', iconEmoji: 'ğŸ¢', label: 'Local Services' };
 
       case 'shopping':
