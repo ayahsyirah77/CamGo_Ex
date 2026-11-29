@@ -12,6 +12,7 @@ import translateHandler from './api/translate';
 import chatHandler from './api/chat';
 import extractSpatialIntentHandler from './api/ai/extract-spatial-intent';
 import generateItineraryHandler from './api/ai/generate-itinerary';
+import prayerTimesHandler from './api/prayer-times';
 import { runCamGoAI, stripMarkdownCodeFences } from './api/aiRouter';
 
 
@@ -1544,133 +1545,8 @@ Use Google Search grounding to find accurate, up-to-date answers from the live w
     }
   });
 
-  // Live Cameron Highlands (Official JAKIM Zone PHG06: Cameron Highlands, Genting Highlands, Bukit Fraser) Prayer Times Endpoint
-  let prayerTimesCache: { dateKey: string; fetchedAt: number; data: any } | null = null;
-  app.get('/api/prayer-times', async (req, res) => {
-    const nowKl = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' }));
-    const dateKey = `${nowKl.getFullYear()}-${String(nowKl.getMonth() + 1).padStart(2, '0')}-${String(nowKl.getDate()).padStart(2, '0')}`;
-    const forceRefresh = req.query?.refresh === 'true' || req.query?.refresh === '1';
-
-    if (
-      !forceRefresh &&
-      prayerTimesCache &&
-      prayerTimesCache.dateKey === dateKey &&
-      Date.now() - prayerTimesCache.fetchedAt < 30 * 60 * 1000
-    ) {
-      return res.json(prayerTimesCache.data);
-    }
-
-    const formatHhMm = (raw: any, fallback: string) => {
-      if (!raw) return fallback;
-      if (typeof raw === 'number') {
-        const d = new Date(raw * 1000);
-        return d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hour12: false });
-      }
-      const m = String(raw).match(/(\d{1,2}):(\d{2})/);
-      return m ? `${m[1].padStart(2, '0')}:${m[2]}` : fallback;
-    };
-
-    try {
-      const controller = new AbortController();
-      const tId = setTimeout(() => controller.abort(), 5000);
-      const resp = await fetch('https://www.e-solat.gov.my/index.php?r=esolatApi/takwimsolat&period=today&zone=PHG06', {
-        signal: controller.signal,
-      });
-      clearTimeout(tId);
-      if (resp.ok) {
-        const json: any = await resp.json();
-        const item = Array.isArray(json?.prayerTime) ? json.prayerTime[0] : null;
-        if (item) {
-          const payload = {
-            zone: 'PHG06',
-            region: 'Cameron Highlands, Genting Highlands, Bukit Fraser (Pahang)',
-            date: dateKey,
-            hijri: item.hijri || null,
-            bearing: String(json?.bearing || '291° 55′ 59″')
-              .replace(/&#176;|&deg;/g, '°')
-              .replace(/&#8242;|&prime;/g, '′')
-              .replace(/&#8243;|&Prime;/g, '″'),
-            source: 'JAKIM e-Solat',
-            fetchedAt: new Date().toISOString(),
-            prayerTimes: {
-              imsak: formatHhMm(item.imsak, '05:40'),
-              subuh: formatHhMm(item.fajr, '05:50'),
-              syuruk: formatHhMm(item.syuruk, '06:56'),
-              dhuha: formatHhMm(item.dhuha, '07:21'),
-              zohor: formatHhMm(item.dhuhr, '13:02'),
-              asar: formatHhMm(item.asr, '16:23'),
-              maghrib: formatHhMm(item.maghrib, '19:03'),
-              isyak: formatHhMm(item.isha, '20:11'),
-            },
-          };
-          prayerTimesCache = { dateKey, fetchedAt: Date.now(), data: payload };
-          return res.json(payload);
-        }
-      }
-    } catch {
-      // Fall back to WaktuSolat API or baseline highland schedule
-    }
-
-    try {
-      const controller = new AbortController();
-      const tId = setTimeout(() => controller.abort(), 4500);
-      const resp2 = await fetch('https://api.waktusolat.app/v2/solat/PHG06', { signal: controller.signal });
-      clearTimeout(tId);
-      if (resp2.ok) {
-        const json2: any = await resp2.json();
-        const dayOfMonth = nowKl.getDate();
-        const todayEntry = Array.isArray(json2?.prayers)
-          ? json2.prayers.find((p: any) => Number(p.day) === dayOfMonth) || json2.prayers[0]
-          : null;
-        if (todayEntry) {
-          const subuhVal = formatHhMm(todayEntry.fajr, '05:50');
-          const payload = {
-            zone: 'PHG06',
-            region: 'Cameron Highlands, Genting Highlands, Bukit Fraser (Pahang)',
-            date: dateKey,
-            hijri: todayEntry.hijri || null,
-            bearing: '291° 55′ 59″',
-            source: 'WaktuSolat PHG06',
-            fetchedAt: new Date().toISOString(),
-            prayerTimes: {
-              imsak: subuhVal,
-              subuh: subuhVal,
-              syuruk: formatHhMm(todayEntry.syuruk, '06:56'),
-              zohor: formatHhMm(todayEntry.dhuhr, '13:02'),
-              asar: formatHhMm(todayEntry.asr, '16:23'),
-              maghrib: formatHhMm(todayEntry.maghrib, '19:03'),
-              isyak: formatHhMm(todayEntry.isha, '20:11'),
-            },
-          };
-          prayerTimesCache = { dateKey, fetchedAt: Date.now(), data: payload };
-          return res.json(payload);
-        }
-      }
-    } catch {
-      // Fallback below
-    }
-
-    const fallbackPayload = {
-      zone: 'PHG06',
-      region: 'Cameron Highlands, Genting Highlands, Bukit Fraser (Pahang)',
-      date: dateKey,
-      hijri: null,
-      bearing: '291° 55′ 59″',
-      source: 'Highland Baseline PHG06',
-      fetchedAt: new Date().toISOString(),
-      prayerTimes: {
-        imsak: '05:40',
-        subuh: '05:50',
-        syuruk: '06:56',
-        dhuha: '07:21',
-        zohor: '13:02',
-        asar: '16:23',
-        maghrib: '19:03',
-        isyak: '20:11',
-      },
-    };
-    return res.json(fallbackPayload);
-  });
+  // Live Cameron Highlands JAKIM e-Solat Prayer Times Endpoint (shared with Vercel /api/prayer-times)
+  app.all('/api/prayer-times', (req, res) => prayerTimesHandler(req as any, res as any));
 
   app.use(express.static(path.resolve(__dirname, 'public')));
 

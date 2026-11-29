@@ -23,6 +23,8 @@ export default defineConfig(() => {
           'manifest-vendor.json',
           'manifest-trails.json',
           'manifest-party.json',
+          'sw-custom.js',
+          'sw-sos-sync.js',
           'pwa-icon.svg',
           'assets/*',
         ],

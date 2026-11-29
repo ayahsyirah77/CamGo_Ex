@@ -23,6 +23,10 @@
       "source": "/sw.js",
       "headers": [
         {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
+        {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
         }
@@ -32,6 +36,10 @@
       "source": "/sw-custom.js",
       "headers": [
         {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
+        {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
         }
@@ -40,6 +48,10 @@
     {
       "source": "/sw-sos-sync.js",
       "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
@@ -85,7 +97,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|sw\\.js|sw-custom\\.js|sw-sos-sync\\.js|firebase-messaging-sw\\.js).*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]
