@@ -509,6 +509,28 @@ export interface JobClassified {
   authorName?: string;
 }
 
+export type TravelerMode =
+  | 'with_car'
+  | 'no_car_walkable'
+  | 'family_kids'
+  | 'hiker'
+  | 'halal_friendly';
+
+export type CorridorGateway =
+  | 'FT59_TAPAH'
+  | 'FT185_SIMPANG_PULAI'
+  | 'FT185_LOJING_GUA_MUSANG'
+  | 'FT102_SUNGAI_KOYAN';
+
+export interface RainyDayAlternative {
+  title: string;
+  township: Township;
+  coordinates: Coordinates;
+  estimatedCost?: number;
+  openingHours?: string;
+  reason: string;
+}
+
 export interface ItineraryActivity {
   id: string;
   placeId?: string;
@@ -523,12 +545,30 @@ export interface ItineraryActivity {
   travelTimeFromPrevMins?: number;
   distanceFromPrevKm?: number;
   estimatedCost?: number;
+  openingHours?: string;
+  isOutdoor?: boolean;
+  isHighElevationTrail?: boolean;
+  isHalalFriendly?: boolean;
+  kidFriendly?: boolean;
+  safetyAdvisory?: string;
+  rainyDayAlternative?: RainyDayAlternative;
+  originalBeforeRainSwap?: {
+    title: string;
+    township: Township;
+    coordinates: Coordinates;
+    estimatedCost?: number;
+    openingHours?: string;
+    notes?: string;
+  };
 }
 
 export interface DayItinerary {
   dayNumber: number;
   title: string;
   date?: string;
+  dayOfWeek?: string;
+  isPasarMalamDay?: boolean;
+  daySummaryNote?: string;
   activities: ItineraryActivity[];
 }
 
@@ -539,6 +579,14 @@ export interface ItineraryPlan {
   updatedAt: string;
   budget?: number;
   currency?: string;
+  startDate?: string;
+  numDays?: number;
+  travelerMode?: TravelerMode;
+  entryCorridor?: CorridorGateway;
+  exitCorridor?: CorridorGateway;
+  departureTime?: string;
+  safetyAdvisories?: string[];
+  offlineSavedAt?: string;
 }
 
 export interface EmergencyContact {

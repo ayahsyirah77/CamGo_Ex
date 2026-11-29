@@ -99,7 +99,7 @@ const CORRIDOR_LANDMARK_RULES: LandmarkGeoRule[] = [
     lng: 101.332,
   },
   {
-    keywords: ['sungai koyan', 'sg koyan', 'betau', 'pos betau', 'ft102', 'lembah bertam', 'bertam valley'],
+    keywords: ['sungai koyan', 'sg koyan', 'sg. koyan', 'betau', 'pos betau', 'ft102', 'lembah bertam', 'bertam valley'],
     corridor: 'FT102_SUNGAI_KOYAN',
     landmark: 'FT102 Sungai Koyan – Ringlet Corridor',
     lat: 4.289,
@@ -210,7 +210,13 @@ function normalizeCorridor(rawCorridor: unknown, combinedText: string): CamGoCor
   if (lower.includes('simpang pulai') || lower.includes('pos slim') || lower.includes('blue valley') || lower.includes('kampung raja')) {
     return 'FT185_SIMPANG_PULAI';
   }
-  if (lower.includes('sungai koyan') || lower.includes('sg koyan') || lower.includes('ft102') || lower.includes('betau')) {
+  if (
+    lower.includes('sungai koyan') ||
+    lower.includes('sg koyan') ||
+    lower.includes('sg. koyan') ||
+    lower.includes('ft102') ||
+    lower.includes('betau')
+  ) {
     return 'FT102_SUNGAI_KOYAN';
   }
   if (lower.includes('tapah') || lower.includes('ft59') || lower.includes('ft059') || lower.includes('ringlet')) {

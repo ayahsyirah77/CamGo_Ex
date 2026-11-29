@@ -140,7 +140,7 @@ function captureVideoJpegFrame(
 
   ctx.drawImage(video, 0, 0, targetW, targetH);
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
-  const base64 = dataUrl.split(',')[1] || '';
+  const base64 = dataUrl.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
   if (!base64) return null;
 
   const approxBytes = Math.round((base64.length * 3) / 4);
@@ -188,9 +188,9 @@ async function compressImageFile(file: File): Promise<CompressedImagePayload> {
       image.src = objectUrl;
     });
 
-    const maxDim = 1024;
-    let targetW = img.naturalWidth || img.width || 1024;
-    let targetH = img.naturalHeight || img.height || 1024;
+    const maxDim = 1280;
+    let targetW = img.naturalWidth || img.width || 1280;
+    let targetH = img.naturalHeight || img.height || 1280;
 
     if (targetW > maxDim || targetH > maxDim) {
       if (targetW >= targetH) {
@@ -215,8 +215,8 @@ async function compressImageFile(file: File): Promise<CompressedImagePayload> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
-    const base64 = dataUrl.split(',')[1] || '';
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    const base64 = dataUrl.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
     if (!base64) {
       throw new Error('Failed to encode compressed image.');
     }
@@ -262,6 +262,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     'starting'
   );
   const [cameraError, setCameraError] = useState<string>('');
+  const [cameraFallbackNotice, setCameraFallbackNotice] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [frozenFrameUrl, setFrozenFrameUrl] = useState<string | null>(null);
   const [motionState, setMotionState] = useState<'scanning' | 'moving' | 'translating' | 'paused'>(
@@ -277,6 +278,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraAttemptIdRef = useRef(0);
+  const isMountedRef = useRef(true);
   const viewportContainerRef = useRef<HTMLDivElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -292,9 +295,23 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   const targetLanguageRef = useRef(targetLanguage);
   targetLanguageRef.current = targetLanguage;
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const stopCameraStream = useCallback(() => {
+    cameraAttemptIdRef.current += 1;
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore track stop error
+        }
+      });
       streamRef.current = null;
     }
     if (videoRef.current) {
@@ -304,28 +321,73 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
   const startCameraStream = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      stopCameraStream();
+      const notice = isBm
+        ? 'Pratonton kamera langsung tidak disokong dalam persekitaran ini — muat naik atau ambil foto di bawah.'
+        : 'Live camera preview is unavailable in this browser environment — upload or snap a photo below.';
       setCameraStatus('unavailable');
-      setCameraError(
-        isBm
-          ? 'Pelayar ini tidak menyokong akses kamera langsung. Gunakan mod Muat Naik / Ambil Foto.'
-          : 'Live camera access is unavailable in this browser. Switch to Capture Photo / Upload.'
-      );
+      setCameraError(notice);
+      setCameraFallbackNotice(notice);
+      setMode('manual');
       return;
     }
 
     stopCameraStream();
+    const attemptId = ++cameraAttemptIdRef.current;
     setCameraStatus('starting');
     setCameraError('');
+    setCameraFallbackNotice(null);
+
+    const requestWithTimeout = async (constraints: MediaStreamConstraints): Promise<MediaStream> => {
+      let timeoutHandle: number | undefined;
+      try {
+        return await Promise.race([
+          navigator.mediaDevices.getUserMedia(constraints),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = window.setTimeout(() => {
+              const timeoutErr = new Error('Camera initialization timed out');
+              timeoutErr.name = 'TimeoutError';
+              reject(timeoutErr);
+            }, 8000);
+          }),
+        ]);
+      } finally {
+        if (timeoutHandle !== undefined) {
+          window.clearTimeout(timeoutHandle);
+        }
+      }
+    };
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await requestWithTimeout({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch (constraintErr: any) {
+        const constraintErrName = String(constraintErr?.name || '');
+        if (
+          constraintErrName === 'OverconstrainedError' ||
+          constraintErrName === 'ConstraintNotSatisfiedError'
+        ) {
+          stream = await requestWithTimeout({
+            video: true,
+            audio: false,
+          });
+        } else {
+          throw constraintErr;
+        }
+      }
+
+      if (!isMountedRef.current || attemptId !== cameraAttemptIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
 
       streamRef.current = stream;
       if (videoRef.current) {
@@ -340,18 +402,30 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       }
       setCameraStatus('ready');
     } catch (err: any) {
+      if (!isMountedRef.current || attemptId !== cameraAttemptIdRef.current) {
+        return;
+      }
+      stopCameraStream();
       const name = String(err?.name || '');
-      const denied = name === 'NotAllowedError' || name === 'PermissionDeniedError';
-      setCameraStatus(denied ? 'denied' : 'unavailable');
-      setCameraError(
-        denied
-          ? isBm
-            ? 'Kebenaran kamera ditolak. Sila benarkan akses kamera atau guna butang Ambil Foto / Muat Naik.'
-            : 'Camera permission was denied. Enable camera permission or switch to Capture Photo / Upload.'
-          : isBm
-            ? 'Kamera tidak ditemui pada peranti ini. Gunakan Ambil Foto / Muat Naik untuk mengimbas imej.'
-            : 'No live camera detected on this device. Use Capture Photo / Upload to translate an image.'
-      );
+      const message = String(err?.message || '');
+      const blockedByPolicyOrPermission =
+        name === 'NotAllowedError' ||
+        name === 'PermissionDeniedError' ||
+        name === 'SecurityError' ||
+        /permission|policy|denied|blocked|security/i.test(message);
+
+      const fallbackNotice = blockedByPolicyOrPermission
+        ? isBm
+          ? 'Pratonton kamera langsung disekat dalam bingkai terbenam ini — muat naik atau ambil foto di bawah.'
+          : 'Live camera preview is blocked in this embedded frame — upload or snap a photo below.'
+        : isBm
+          ? 'Kamera langsung tidak ditemui atau sibuk — muat naik atau ambil foto di bawah.'
+          : 'Live camera is unavailable on this device — upload or snap a photo below.';
+
+      setCameraStatus(blockedByPolicyOrPermission ? 'denied' : 'unavailable');
+      setCameraError(fallbackNotice);
+      setCameraFallbackNotice(fallbackNotice);
+      setMode('manual');
     }
   }, [isBm, stopCameraStream]);
 
@@ -433,11 +507,14 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       setErrorState(null);
 
       try {
+        const cleanBase64 = payload.base64
+          .replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '')
+          .trim();
         const response = await fetch('/api/translate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            imageBase64: payload.base64,
+            imageBase64: cleanBase64,
             mimeType: payload.mimeType,
             targetLanguage: lang,
             uiLanguage: language,
@@ -513,7 +590,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     [isBm, language]
   );
 
-  // Trigger a live capture immediately (used both by auto-scanner and manual "Scan Now")
+  // Trigger a live capture immediately (used both by auto-scanner and manual "Refresh Scan")
   const triggerLiveFrameScan = useCallback(
     async (force = false) => {
       const video = videoRef.current;
@@ -521,6 +598,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
       if (!captureCanvasRef.current) captureCanvasRef.current = document.createElement('canvas');
       if (!sampleCanvasRef.current) sampleCanvasRef.current = document.createElement('canvas');
+
+      if (force) {
+        rateLimitUntilRef.current = 0;
+        lastAttemptAtRef.current = 0;
+        prevPollSigRef.current = null;
+        lastScannedSigRef.current = null;
+        lastScannedLangRef.current = '';
+        steadyCountRef.current = 0;
+        setFrozenFrameUrl(null);
+        setIsPaused(false);
+        setSelectedRegion(null);
+      }
 
       const sig = sampleVideoLuma(video, sampleCanvasRef.current);
       const payload = captureVideoJpegFrame(
@@ -533,17 +622,13 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
       setVideoDims({ width: video.videoWidth || payload.width, height: video.videoHeight || payload.height });
 
-      if (force) {
-        setFrozenFrameUrl(null);
-      }
-
       if (sig) {
         lastScannedSigRef.current = sig;
       }
       lastScannedLangRef.current = targetLanguageRef.current;
 
       await sendTranslateRequest(payload, targetLanguageRef.current, 'live');
-      if (!isPaused) {
+      if (!isPaused || force) {
         setMotionState('scanning');
       }
     },
@@ -562,7 +647,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
     const timer = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2) return;
+      if (!video || !video.videoWidth || video.readyState < 2) return;
       if (inFlightRef.current) {
         setMotionState('translating');
         return;
@@ -574,11 +659,21 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       const currentSig = sampleVideoLuma(video, sampleCanvasRef.current!);
       if (!currentSig) return;
 
+      if (!prevPollSigRef.current) {
+        prevPollSigRef.current = currentSig;
+        steadyCountRef.current = 1;
+        setMotionState('scanning');
+        if (!lastScannedSigRef.current) {
+          triggerLiveFrameScan(false);
+        }
+        return;
+      }
+
       const motionDiff = computeLumaDiff(currentSig, prevPollSigRef.current);
       prevPollSigRef.current = currentSig;
 
-      // Require camera to be held reasonably steady
-      if (motionDiff > 0.085) {
+      // Require camera to be held reasonably steady (allow slight handheld tremor)
+      if (motionDiff > 0.14) {
         steadyCountRef.current = 0;
         setMotionState('moving');
         return;
@@ -883,7 +978,10 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           <div className="grid grid-cols-2 p-1 rounded-xl bg-stone-900 border border-white/10 shrink-0">
             <button
               type="button"
-              onClick={() => setMode('live')}
+              onClick={() => {
+                setCameraFallbackNotice(null);
+                setMode('live');
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'live'
                   ? 'bg-emerald-500 text-stone-950 shadow-sm'
@@ -946,6 +1044,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
                 }
               }}
+              onPlaying={(e) => {
+                const v = e.currentTarget;
+                if (v.videoWidth && v.videoHeight) {
+                  setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                }
+                if (viewportContainerRef.current) {
+                  const rect = viewportContainerRef.current.getBoundingClientRect();
+                  if (rect.width > 0 && rect.height > 0) {
+                    setViewportDims({ width: rect.width, height: rect.height });
+                  }
+                }
+              }}
               className={`w-full h-full object-cover ${frozenFrameUrl ? 'opacity-0' : 'opacity-100'}`}
             />
 
@@ -971,9 +1081,9 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               </div>
             )}
 
-            {/* Top Viewfinder HUD: Auto-Scanning Status Pill + Controls */}
+            {/* Top Viewfinder HUD: Auto-Scanning Status Pill + Manual Refresh Scan & Freeze Controls */}
             {cameraStatus === 'ready' && (
-              <div className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
                 <div
                   className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-bold shadow-lg ${
                     motionState === 'paused'
@@ -1017,37 +1127,40 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   </span>
                 </div>
 
-                <div className="pointer-events-auto flex items-center gap-1.5">
+                <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setShowArOverlay((v) => !v)}
-                    className={`px-2.5 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-lg ${
+                    className={`min-h-[36px] px-2.5 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-lg whitespace-nowrap shrink-0 ${
                       showArOverlay
                         ? 'bg-teal-600/85 border-teal-300 text-white'
                         : 'bg-stone-950/80 border-white/20 text-stone-300'
                     }`}
+                    aria-label={isBm ? 'Togol Lapisan AR' : 'Toggle AR Overlay'}
                   >
                     <Layers className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">AR</span>
                   </button>
 
-                  {!isPaused && (
-                    <button
-                      type="button"
-                      onClick={() => triggerLiveFrameScan(true)}
-                      disabled={isTranslating}
-                      className="px-2.5 py-1.5 rounded-full bg-stone-950/80 hover:bg-stone-900 border border-white/20 text-stone-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer backdrop-blur-md shadow-lg disabled:opacity-50"
-                      title={isBm ? 'Imbas Sekarang' : 'Scan Now'}
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isTranslating ? 'animate-spin' : ''}`} />
-                      <span>{isBm ? 'Imbas' : 'Scan'}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => triggerLiveFrameScan(true)}
+                    disabled={isTranslating}
+                    className="min-h-[36px] px-3 py-1.5 rounded-full bg-teal-600/90 hover:bg-teal-500 border border-teal-300/70 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
+                    title={
+                      isBm
+                        ? 'Tangkap bingkai baharu dan terjemah semula serta-merta'
+                        : 'Capture a fresh frame and run AI translation immediately'
+                    }
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isTranslating ? 'animate-spin' : ''}`} />
+                    <span>{isBm ? 'Imbas Semula' : 'Refresh Scan'}</span>
+                  </button>
 
                   <button
                     type="button"
                     onClick={handleToggleFreeze}
-                    className={`px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg transition-all ${
+                    className={`min-h-[36px] px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg transition-all whitespace-nowrap shrink-0 ${
                       isPaused
                         ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-stone-950'
                         : 'bg-amber-500/90 hover:bg-amber-400 border-amber-300 text-stone-950'
@@ -1056,12 +1169,12 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     {isPaused ? (
                       <>
                         <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>{isBm ? 'Sambung' : 'Resume Live'}</span>
+                        <span>{isBm ? 'Sambung' : 'Resume'}</span>
                       </>
                     ) : (
                       <>
                         <Pause className="w-3.5 h-3.5 fill-current" />
-                        <span>{isBm ? 'Bekukan' : 'Freeze Frame'}</span>
+                        <span>{isBm ? 'Bekukan' : 'Freeze'}</span>
                       </>
                     )}
                   </button>
@@ -1326,6 +1439,23 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           <div className="max-w-3xl mx-auto space-y-5">
+            {cameraFallbackNotice && (
+              <div className="rounded-2xl bg-teal-950/60 border border-teal-500/35 px-4 py-3 flex items-start justify-between gap-3 text-xs text-teal-100">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Info className="w-4 h-4 text-teal-300 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">{cameraFallbackNotice}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCameraFallbackNotice(null)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-teal-200 shrink-0 cursor-pointer"
+                  aria-label="Dismiss notice"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Dual Input Action Buttons (Scan vs Upload) */}
             <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button

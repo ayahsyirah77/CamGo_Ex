@@ -29,13 +29,39 @@ import {
   WeatherData,
   TrafficAlert,
   HazardAlert,
+  CamgoHazard,
+  CorridorGateway,
+  TravelerMode,
 } from '../types';
 import { firebaseService } from '../services/firebase';
 import { geminiService } from '../services/gemini';
+import { camgoHazardsService } from '../services/camgoHazardsService';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { calculateDistanceKm, calculateTravelTimeMins } from '../utils/highlandLogic';
 import { calculateTotalCost, getAttractionTicketPrice } from '../utils/itineraryUtils';
+import {
+  CAMERON_EMERGENCY_CONTACTS,
+  CORRIDOR_GATEWAY_OPTIONS,
+  TRAVELER_MODE_OPTIONS,
+  PINNED_ITINERARY_STORAGE_KEY,
+  CameronDayForecast,
+  OfflineTripPack,
+  addDaysToIsoDate,
+  enforceHighlandDomainRules,
+  fetchCameronOpenMeteoForecast,
+  findActiveCorridorHazards,
+  formatItineraryForWhatsApp,
+  getDefaultOpeningHours,
+  getKLWeekdayInfo,
+  getRainyDayBackupForStop,
+  getTodayDateInKL,
+  isHighElevationCloudWindowSpot,
+  isOutdoorSpot,
+  loadOfflineTripPacks,
+  parseTimeSlotToHour24,
+  saveOfflineTripPack,
+} from '../utils/highlandItineraryEngine';
 import {
   Calendar,
   Clock,
@@ -67,6 +93,13 @@ import {
   Columns,
   Mountain,
   Menu,
+  Sparkles,
+  Umbrella,
+  Share2,
+  HardDriveDownload,
+  FolderOpen,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { TrafficWidget } from './TrafficWidget';
 
@@ -135,6 +168,8 @@ interface EnrichedActivity extends ItineraryActivity {
   travelTimeFromPrevMins?: number;
   isPeakTraffic?: boolean;
   crowdLevel?: 'Low' | 'Medium' | 'High';
+  hourlyRainProb?: number;
+  isRainForecastAtSlot?: boolean;
 }
 
 interface SortableActivityItemProps {
@@ -147,6 +182,7 @@ interface SortableActivityItemProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onTimeChange: (newTime: string) => void;
+  onToggleRainSwap?: () => void;
   isPc?: boolean;
 }
 
@@ -160,6 +196,7 @@ const SortableActivityItem: React.FC<SortableActivityItemProps> = ({
   onMoveUp,
   onMoveDown,
   onTimeChange,
+  onToggleRainSwap,
   isPc = false,
 }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -184,7 +221,7 @@ const SortableActivityItem: React.FC<SortableActivityItemProps> = ({
           : 'bg-stone-900/90 border-white/5 hover:border-emerald-500/30 hover:bg-stone-800/80'
       }`}
     >
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <div
           className={`flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-lg border ${
             activity.crowdLevel === 'High'
@@ -197,6 +234,20 @@ const SortableActivityItem: React.FC<SortableActivityItemProps> = ({
           <Zap className="w-3 h-3" />
           <span>{activity.crowdLevel || 'Low'} Crowd</span>
         </div>
+
+        {activity.isHighElevationTrail && (
+          <div className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border bg-cyan-950/50 text-cyan-300 border-cyan-500/30">
+            <Mountain className="w-3 h-3" />
+            <span>Cloud-Window 07:00–10:30</span>
+          </div>
+        )}
+
+        {activity.isRainForecastAtSlot && activity.isOutdoor !== false && (
+          <div className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border bg-amber-950/60 text-amber-300 border-amber-500/40">
+            <CloudRain className="w-3 h-3" />
+            <span>Rain {activity.hourlyRainProb ?? 60}%</span>
+          </div>
+        )}
       </div>
 
       {index > 0 && activity.travelTimeFromPrevMins !== undefined && (
@@ -299,8 +350,63 @@ const SortableActivityItem: React.FC<SortableActivityItemProps> = ({
               />
             </div>
           </div>
+          {activity.openingHours && (
+            <div className="mt-1.5 text-[10.5px] text-stone-400">
+              Hours: <span className="text-stone-300 font-medium">{activity.openingHours}</span>
+            </div>
+          )}
+
+          {activity.notes && (
+            <p className="mt-1.5 text-[11px] text-stone-400 leading-relaxed">
+              {activity.notes}
+            </p>
+          )}
         </div>
       </div>
+
+      {/* 1-Tap Rainy-Day Alternative Swap / Restore */}
+      {onToggleRainSwap && (activity.originalBeforeRainSwap || (activity.rainyDayAlternative && activity.isOutdoor !== false)) && (
+        <div
+          className="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {activity.originalBeforeRainSwap ? (
+            <>
+              <span className="text-[11px] text-cyan-300 font-medium">
+                Indoor rain swap active (was: {activity.originalBeforeRainSwap.title})
+              </span>
+              <button
+                type="button"
+                onClick={onToggleRainSwap}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-200 text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                Restore Original
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="text-[11px] text-stone-400 flex items-center gap-1.5 min-w-0">
+                <Umbrella className={`w-3.5 h-3.5 shrink-0 ${activity.isRainForecastAtSlot ? 'text-amber-400' : 'text-sky-400'}`} />
+                <span className="truncate">
+                  Rain backup: <strong className="text-stone-200">{activity.rainyDayAlternative?.title}</strong>
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={onToggleRainSwap}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors shrink-0 border ${
+                  activity.isRainForecastAtSlot
+                    ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 border-amber-400 shadow-sm'
+                    : 'bg-sky-950/60 hover:bg-sky-900/70 text-sky-200 border-sky-500/30'
+                }`}
+              >
+                Swap to Rainy-Day Alternative
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {activity.crowdLevel === 'High' && (
         <div className="mt-3 text-[10px] text-rose-400 bg-rose-950/20 px-2 py-1.5 rounded-lg border border-rose-500/20 flex items-center gap-1.5">
           <AlertTriangle className="w-3 h-3" />
@@ -467,6 +573,73 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
   const [aiInsights, setAiInsights] = useState<{ type: 'alert' | 'tip' | 'warning' | 'success'; msg: string }[]>([]);
   const [showAiPanel, setShowAiPanel] = useState(false);
 
+  const [startDate, setStartDate] = useState<string>(() => {
+    const saved = firebaseService.getItinerary();
+    return saved?.startDate || getTodayDateInKL();
+  });
+  const [numDays, setNumDays] = useState<number>(() => {
+    const saved = firebaseService.getItinerary();
+    return saved?.numDays || saved?.days?.length || 2;
+  });
+  const [entryCorridor, setEntryCorridor] = useState<CorridorGateway>(() => {
+    const saved = firebaseService.getItinerary();
+    return saved?.entryCorridor || 'FT185_SIMPANG_PULAI';
+  });
+  const [exitCorridor, setExitCorridor] = useState<CorridorGateway>(() => {
+    const saved = firebaseService.getItinerary();
+    return saved?.exitCorridor || 'FT59_TAPAH';
+  });
+  const [departureTime, setDepartureTime] = useState<string>(() => {
+    const saved = firebaseService.getItinerary();
+    return saved?.departureTime || '10:30 AM';
+  });
+  const [travelerMode, setTravelerMode] = useState<TravelerMode>(() => {
+    const saved = firebaseService.getItinerary();
+    return saved?.travelerMode || 'with_car';
+  });
+  const [isGeneratingSmart, setIsGeneratingSmart] = useState(false);
+  const [showSmartGenerator, setShowSmartGenerator] = useState<boolean>(() => {
+    const saved = firebaseService.getItinerary();
+    return !saved || !saved.days?.some((d) => d.activities?.length > 0);
+  });
+  const [openMeteoForecast, setOpenMeteoForecast] = useState<Record<string, CameronDayForecast>>({});
+  const [liveCamgoHazards, setLiveCamgoHazards] = useState<CamgoHazard[]>(() =>
+    camgoHazardsService.getCachedActiveHazards()
+  );
+  const [offlinePacks, setOfflinePacks] = useState<OfflineTripPack[]>([]);
+  const [showOfflineDrawer, setShowOfflineDrawer] = useState(false);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast((prev) => (prev === msg ? null : prev)), 3800);
+  };
+
+  useEffect(() => {
+    const unsub = camgoHazardsService.subscribeActiveHazards((list) => {
+      if (Array.isArray(list)) setLiveCamgoHazards(list);
+    });
+    loadOfflineTripPacks().then(setOfflinePacks).catch(() => {});
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchCameronOpenMeteoForecast(startDate, numDays)
+      .then((res) => {
+        if (active) setOpenMeteoForecast(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [startDate, numDays]);
+
+  const activeCorridorHazards = useMemo(
+    () => findActiveCorridorHazards(liveCamgoHazards, hazards, entryCorridor, exitCorridor),
+    [liveCamgoHazards, hazards, entryCorridor, exitCorridor]
+  );
+
   const currentWeatherSummary = useMemo(() => {
     if (!weatherList || weatherList.length === 0) return 'Clear';
     const trWeather = weatherList.find((w) => w.township === 'Tanah Rata') || weatherList[0];
@@ -494,8 +667,8 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     id: 'itinerary-highland-01',
     title: 'Highland Scenic Trail Itinerary',
     days: [
-      { dayNumber: 1, title: 'Day 1', activities: [] },
-      { dayNumber: 2, title: 'Day 2', activities: [] },
+      { dayNumber: 1, title: 'Day 1', date: getTodayDateInKL(), activities: [] },
+      { dayNumber: 2, title: 'Day 2', date: addDaysToIsoDate(getTodayDateInKL(), 1), activities: [] },
     ],
     updatedAt: new Date().toISOString(),
   });
@@ -832,12 +1005,39 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const currentDayDate = currentDay?.date || addDaysToIsoDate(startDate, activeDayIdx);
+  const currentDayForecast = openMeteoForecast[currentDayDate];
+  const currentDayWeekday = useMemo(() => getKLWeekdayInfo(currentDayDate), [currentDayDate]);
+
   const enrichedActivities: EnrichedActivity[] = useMemo(() => {
     const list = [...(currentDay?.activities || [])];
     return list.map((act, i) => {
       const crowdLevel = calculateCrowdLevel(act);
+      const slotHour = parseTimeSlotToHour24(act.timeSlot);
+      const hourlyWeather = currentDayForecast?.hourlyRainByHour?.[slotHour];
+      const isRainForecastAtSlot = Boolean(
+        hourlyWeather?.isRain || (!hourlyWeather && currentDayForecast?.isRainLikely && slotHour >= 13)
+      );
+      const hourlyRainProb = hourlyWeather?.precipProb ?? (currentDayForecast?.isRainLikely ? currentDayForecast.precipProbMax : undefined);
 
-      if (i === 0) return { ...act, travelTimeFromPrevMins: 0, distanceFromPrevKm: 0, isPeakTraffic: false, crowdLevel };
+      const isTrail = act.isHighElevationTrail ?? isHighElevationCloudWindowSpot(act.title);
+      const isOut = act.isOutdoor ?? isOutdoorSpot(act.title);
+      const rainBackup =
+        act.rainyDayAlternative ||
+        (isOut ? getRainyDayBackupForStop(act.township, act.title) : undefined);
+
+      const baseFields = {
+        ...act,
+        isHighElevationTrail: isTrail,
+        isOutdoor: isOut,
+        openingHours: act.openingHours || getDefaultOpeningHours(act.title),
+        rainyDayAlternative: rainBackup,
+        crowdLevel,
+        hourlyRainProb,
+        isRainForecastAtSlot,
+      };
+
+      if (i === 0) return { ...baseFields, travelTimeFromPrevMins: 0, distanceFromPrevKm: 0, isPeakTraffic: false };
 
       const prev = list[i - 1];
       const dist = Number(calculateDistanceKm(prev.coordinates, act.coordinates).toFixed(1));
@@ -849,21 +1049,20 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         multiplier *= 3.5;
       }
 
-      if (currentWeatherSummary === 'Rainy') {
+      if (currentWeatherSummary === 'Rainy' || isRainForecastAtSlot) {
         multiplier *= 1.3;
       }
 
       const adjustedTime = Math.round(baseTime * multiplier);
 
       return {
-        ...act,
+        ...baseFields,
         distanceFromPrevKm: dist,
         travelTimeFromPrevMins: adjustedTime,
         isPeakTraffic: multiplier > 1.5,
-        crowdLevel,
       };
     });
-  }, [currentDay?.activities, currentWeatherSummary]);
+  }, [currentDay?.activities, currentWeatherSummary, currentDayForecast]);
 
   const totalDrivingMins = useMemo(() => {
     return enrichedActivities.reduce((acc, curr) => acc + (curr.travelTimeFromPrevMins || 0), 0);
@@ -931,6 +1130,151 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     return () => window.removeEventListener('add-itinerary-budget-item', handleAddBudgetItem);
   }, [currentDay, activeDayIdx]);
 
+  const handleGenerateSmartItinerary = async () => {
+    setIsGeneratingSmart(true);
+    try {
+      const forecastSummary = Object.values(openMeteoForecast)
+        .slice(0, numDays)
+        .map((f) => `${f.date}: ${f.summaryLabel} (${f.tempMin}-${f.tempMax}C, max rain ${f.precipProbMax}%)`)
+        .join('; ');
+
+      const result = await geminiService.generateSmartItinerary({
+        startDate,
+        numDays,
+        entryCorridor,
+        exitCorridor,
+        departureTime,
+        travelerMode,
+        weatherSummary: forecastSummary || currentWeatherSummary,
+        activeHazards: activeCorridorHazards.map((h) => ({
+          title: h.title,
+          corridor: h.corridor,
+          severity: h.severity,
+        })),
+        places: allPlaces,
+      });
+
+      setPlan(result.plan);
+      setActiveDayIdx(0);
+      setSelectedActivityId(null);
+      safeFirebaseSave(result.plan);
+      setShowSmartGenerator(false);
+      triggerToast(
+        result.source === 'ai'
+          ? 'Smart Highland Itinerary generated with live weather & corridor checks!'
+          : 'Smart Highland Itinerary built with offline microclimate engine!'
+      );
+    } catch {
+      triggerToast('Could not generate itinerary. Please try again.');
+    } finally {
+      setIsGeneratingSmart(false);
+    }
+  };
+
+  const handleToggleRainySwap = (activityId: string) => {
+    const safeActivities = currentDay?.activities || [];
+    const updated = safeActivities.map((act) => {
+      if (act.id !== activityId) return act;
+      if (act.originalBeforeRainSwap) {
+        return {
+          ...act,
+          title: act.originalBeforeRainSwap.title,
+          township: act.originalBeforeRainSwap.township,
+          coordinates: act.originalBeforeRainSwap.coordinates,
+          estimatedCost: act.originalBeforeRainSwap.estimatedCost,
+          openingHours: act.originalBeforeRainSwap.openingHours,
+          notes: act.originalBeforeRainSwap.notes,
+          isOutdoor: true,
+          originalBeforeRainSwap: undefined,
+        };
+      }
+      const alt = act.rainyDayAlternative || getRainyDayBackupForStop(act.township, act.title);
+      return {
+        ...act,
+        originalBeforeRainSwap: {
+          title: act.title,
+          township: act.township,
+          coordinates: act.coordinates,
+          estimatedCost: act.estimatedCost,
+          openingHours: act.openingHours,
+          notes: act.notes,
+        },
+        title: alt.title,
+        township: alt.township,
+        coordinates: alt.coordinates,
+        estimatedCost: alt.estimatedCost ?? act.estimatedCost,
+        openingHours: alt.openingHours || act.openingHours,
+        notes: `Rainy-Day Indoor Swap: ${alt.reason}`,
+        isOutdoor: false,
+      };
+    });
+    updateCurrentDayActivities(updated);
+    triggerToast('Updated stop for highland rain conditions!');
+  };
+
+  const handleSaveOfflinePack = async () => {
+    const pack = await saveOfflineTripPack(plan);
+    setPlan(pack.plan);
+    safeFirebaseSave(pack.plan);
+    const allPacks = await loadOfflineTripPacks();
+    setOfflinePacks(allPacks);
+    triggerToast('Offline Trip Pack saved (IndexedDB + cache) for zero-signal trails & FT102!');
+  };
+
+  const handleShareWhatsApp = async () => {
+    const text = formatItineraryForWhatsApp(plan);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && window.innerWidth < 640) {
+        navigator.share({ title: plan.title, text }).catch(() => {});
+      }
+      triggerToast('Copied WhatsApp-ready itinerary to clipboard!');
+    } catch {
+      triggerToast('Unable to copy automatically — please check clipboard permission.');
+    }
+  };
+
+  const handlePinToMainMap = () => {
+    const stopsToPin = enrichedActivities
+      .filter((a) => a.coordinates && Number.isFinite(a.coordinates.lat) && Number.isFinite(a.coordinates.lng))
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        township: a.township,
+        timeSlot: a.timeSlot,
+        openingHours: a.openingHours,
+        dayNumber: currentDay?.dayNumber || 1,
+        coordinates: a.coordinates,
+      }));
+
+    if (stopsToPin.length === 0) {
+      triggerToast('Add or generate stops first before pinning to the main map.');
+      return;
+    }
+
+    try {
+      localStorage.setItem(PINNED_ITINERARY_STORAGE_KEY, JSON.stringify(stopsToPin));
+      window.dispatchEvent(new CustomEvent('camgo-pin-itinerary-to-map', { detail: stopsToPin }));
+    } catch {
+      // ignore storage errors
+    }
+
+    if (onOpenFullMap) {
+      onOpenFullMap();
+    } else {
+      setMobileMapVisible(true);
+    }
+  };
+
   const handleAnalyzeRoute = async () => {
     setIsAnalyzing(true);
     setShowAiPanel(true);
@@ -955,58 +1299,32 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     setShowAiPanel(true);
 
     setTimeout(() => {
-      const sorted = [...enrichedActivities].sort((a, b) => {
-        const orderA = TOWNSHIP_ORDER[a.township] || 99;
-        const orderB = TOWNSHIP_ORDER[b.township] || 99;
-        return orderA - orderB;
+      const enforced = enforceHighlandDomainRules(plan.days, {
+        startDate,
+        entryCorridor,
+        exitCorridor,
+        departureTime,
+        travelerMode,
       });
 
-      const startTimeH = 8;
-      let currentMins = startTimeH * 60;
+      const updatedPlan: ItineraryPlan = {
+        ...plan,
+        days: enforced.days,
+        safetyAdvisories: enforced.safetyAdvisories,
+        updatedAt: new Date().toISOString(),
+      };
 
-      const reScheduled = sorted.map((act, idx) => {
-        if (idx > 0) {
-          const travelTime = calculateTravelTimeMins(
-            calculateDistanceKm(sorted[idx - 1].coordinates, act.coordinates)
-          );
-          currentMins += 90 + (travelTime || 0);
-        }
-
-        const h = Math.floor(currentMins / 60);
-        const m = Math.floor(currentMins % 60);
-        const ampm = h >= 12 ? 'PM' : 'AM';
-        const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
-        const displayM = m < 10 ? `0${m}` : m;
-
-        const { distanceFromPrevKm, travelTimeFromPrevMins, isPeakTraffic, ...baseActivity } = act;
-
-        return {
-          ...baseActivity,
-          timeSlot: `${displayH}:${displayM} ${ampm}`,
-        };
-      });
-
-      setPlan((prev) => {
-        const nextDays = [...prev.days];
-        nextDays[activeDayIdx] = {
-          ...nextDays[activeDayIdx],
-          activities: reScheduled,
-        };
-        const updatedPlan = { ...prev, days: nextDays, updatedAt: new Date().toISOString() };
-
-        safeFirebaseSave(updatedPlan);
-
-        return updatedPlan;
-      });
+      setPlan(updatedPlan);
+      safeFirebaseSave(updatedPlan);
 
       setAiInsights([
         {
           type: 'success',
-          msg: 'Route successfully reordered geographically (South to North) and timeslots adjusted!',
+          msg: 'Route sequenced along single-spine geography with 07:00–10:30 morning cloud windows & Asia/Kuala_Lumpur Pasar Malam rules!',
         },
       ]);
       setIsAnalyzing(false);
-    }, 1200);
+    }, 500);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -1724,8 +2042,221 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             mapViewMode === 'fullscreen' ? 'hidden' : 'flex'
           }`}
         >
-          {/* Day Tabs */}
-          <div className="p-3 sm:p-4 border-b border-white/10 bg-stone-900/60 shrink-0">
+          {/* Day Tabs + Smart Generator Controls + Corridor Hazard & Weather */}
+          <div className="p-3 sm:p-4 border-b border-white/10 bg-stone-900/60 shrink-0 space-y-2.5">
+            {/* Active Corridor Hazard Cross-Check Banner */}
+            {activeCorridorHazards.length > 0 ? (
+              <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-100 space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-rose-300">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Active Corridor Hazard Warning ({activeCorridorHazards.length})</span>
+                </div>
+                {activeCorridorHazards.slice(0, 2).map((hz) => (
+                  <div key={hz.id} className="text-[11px] text-rose-200/95 leading-snug">
+                    • <strong>{hz.corridor}:</strong> {hz.title} ({hz.status})
+                    {hz.alternativeRoute ? ` — ${hz.alternativeRoute}` : ''}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-2.5 py-1.5 rounded-xl bg-emerald-950/35 border border-emerald-500/20 text-[11px] text-emerald-300 flex items-center gap-2">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>No active roadblocks or landslides flagged along your selected corridors.</span>
+              </div>
+            )}
+
+            {/* Toggle Bar for Smart Generator & Offline Trip Packs */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowSmartGenerator((v) => !v)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                  showSmartGenerator
+                    ? 'bg-emerald-600 text-white border-emerald-400'
+                    : 'bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-200 border-emerald-500/35'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Smart Highland Builder</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowOfflineDrawer((v) => !v)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                <span>Offline Packs ({offlinePacks.length})</span>
+              </button>
+            </div>
+
+            {/* Offline Packs Drawer (works zero-signal at Mossy Forest / FT102) */}
+            {showOfflineDrawer && (
+              <div className="p-3 rounded-2xl bg-stone-950/90 border border-amber-500/30 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-300">Saved Offline Trip Packs</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowOfflineDrawer(false)}
+                    className="text-xs text-stone-400 hover:text-white cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+                {offlinePacks.length === 0 ? (
+                  <p className="text-[11px] text-stone-400">
+                    No offline pack saved yet. Tap "Save Offline Pack" below to store stops, opening hours, rainy-day swaps & emergency hotlines in IndexedDB.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {offlinePacks.map((pack) => (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        onClick={() => {
+                          setPlan(pack.plan);
+                          setActiveDayIdx(0);
+                          setShowOfflineDrawer(false);
+                          triggerToast('Loaded Offline Trip Pack from IndexedDB!');
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-stone-100 truncate">{pack.plan.title}</div>
+                          <div className="text-[10px] text-stone-400">
+                            {pack.plan.days.length} days • Saved {new Date(pack.savedAt).toLocaleString()}
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-bold text-emerald-400 shrink-0">Load</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="pt-2 border-t border-white/10 text-[10px] text-stone-400 grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  {CAMERON_EMERGENCY_CONTACTS.slice(0, 4).map((c) => (
+                    <div key={c.label}>
+                      {c.label}: <strong className="text-stone-200">{c.phone}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Collapsible Smart Itinerary Generator Panel */}
+            {showSmartGenerator && (
+              <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-emerald-500/30 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-stone-400 uppercase block mb-1">
+                      Start Date (MYT)
+                    </label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value || getTodayDateInKL())}
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-stone-400 uppercase block mb-1">
+                      Trip Length
+                    </label>
+                    <select
+                      value={numDays}
+                      onChange={(e) => setNumDays(Number(e.target.value))}
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 outline-none focus:border-emerald-500"
+                    >
+                      {[1, 2, 3, 4].map((d) => (
+                        <option key={d} value={d}>
+                          {d} Day{d > 1 ? 's' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-stone-400 uppercase block mb-1">
+                      Arrival Route
+                    </label>
+                    <select
+                      value={entryCorridor}
+                      onChange={(e) => setEntryCorridor(e.target.value as CorridorGateway)}
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 outline-none focus:border-emerald-500"
+                    >
+                      {CORRIDOR_GATEWAY_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-stone-400 uppercase block mb-1">
+                      Exit Route & Return Time
+                    </label>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={exitCorridor}
+                        onChange={(e) => setExitCorridor(e.target.value as CorridorGateway)}
+                        className="flex-1 min-w-0 min-h-[38px] px-2 py-1.5 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 outline-none focus:border-emerald-500"
+                      >
+                        {CORRIDOR_GATEWAY_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={departureTime}
+                        onChange={(e) => setDepartureTime(e.target.value)}
+                        className="w-28 min-h-[38px] px-2 py-1.5 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 outline-none focus:border-emerald-500"
+                      >
+                        <option value="09:30 AM">09:30 AM</option>
+                        <option value="01:30 PM">01:30 PM</option>
+                        <option value="04:30 PM">04:30 PM (Late)</option>
+                        <option value="05:30 PM">05:30 PM (Dusk)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-stone-400 uppercase block mb-1.5">
+                    Traveler Mode
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TRAVELER_MODE_OPTIONS.map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setTravelerMode(mode.id)}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                          travelerMode === mode.id
+                            ? 'bg-emerald-600 text-white border-emerald-400'
+                            : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border-white/10'
+                        }`}
+                        title={mode.desc}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGenerateSmartItinerary}
+                  disabled={isGeneratingSmart}
+                  className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg"
+                >
+                  <Sparkles className={`w-4 h-4 ${isGeneratingSmart ? 'animate-spin' : ''}`} />
+                  <span>{isGeneratingSmart ? 'Building Microclimate Route...' : 'Generate Smart Highland Itinerary'}</span>
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {plan.days.map((day, idx) => (
                 <button
@@ -1734,7 +2265,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                     setActiveDayIdx(idx);
                     setSelectedActivityId(null);
                   }}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
                     activeDayIdx === idx ? 'bg-emerald-600 text-white shadow-md' : 'bg-stone-800/80 text-stone-400 hover:text-stone-200'
                   }`}
                 >
@@ -1761,15 +2292,59 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                   }
                 }}
                 className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all active:scale-95 shadow-md border border-emerald-400/30"
-                title="View Full Map"
+                title="View Route Map"
               >
                 <MapPin className="w-3.5 h-3.5 text-emerald-200" />
-                <span>Map</span>
+                <span>Route Map</span>
               </button>
             </div>
 
+            {/* Day Weekday / Pasar Malam + Live Open-Meteo Forecast Strip */}
+            <div className="p-2.5 rounded-xl bg-stone-900/90 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-stone-200">
+                  {currentDayWeekday.weekdayShort}, {currentDayWeekday.readableDate}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-lg font-semibold ${
+                    currentDayWeekday.isPasarMalamNight
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      : 'bg-stone-800 text-stone-300 border border-white/10'
+                  }`}
+                >
+                  {currentDayWeekday.isPasarMalamNight
+                    ? 'Pasar Malam Open Tonight'
+                    : 'Sun–Thu: Steamboat & Café Evening'}
+                </span>
+              </div>
+              {currentDayForecast && (
+                <div className="flex items-center gap-1.5 text-sky-300 font-semibold">
+                  {currentDayForecast.isRainLikely ? (
+                    <CloudRain className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  ) : (
+                    <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  )}
+                  <span>
+                    {currentDayForecast.tempMin}–{currentDayForecast.tempMax}°C • {currentDayForecast.precipProbMax}% rain
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Late-Afternoon FT59 / FT185 / FT102 Safety Advisories */}
+            {plan.safetyAdvisories && plan.safetyAdvisories.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-amber-950/45 border border-amber-500/35 text-[11px] text-amber-200 space-y-1">
+                {plan.safetyAdvisories.map((adv, idx) => (
+                  <div key={idx} className="flex items-start gap-1.5 leading-snug">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                    <span>{adv}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* AI Advisor Trigger & Basic Stats */}
-            <div className="mt-3 p-3 rounded-2xl bg-stone-900/90 border border-white/5 flex items-center justify-between text-xs">
+            <div className="p-3 rounded-2xl bg-stone-900/90 border border-white/5 flex items-center justify-between text-xs">
               <div className="flex flex-col gap-1 min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-stone-300 font-medium flex-wrap">
@@ -1790,13 +2365,13 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                       <span>Live Road Telemetry</span>
                     </button>
                   </div>
-                  
+
                   {/* Mobile Only Budget & Save Buttons */}
                   <div className="flex sm:hidden items-center gap-1.5 shrink-0">
                     <div className="bg-[#2a1d15] px-3 py-1.5 rounded-full border border-amber-900/30 text-[#d4af37] font-black text-[10px] shadow-lg">
                       RM {totalDayCost}
                     </div>
-                    <button 
+                    <button
                       onClick={handleSaveItinerary}
                       className="bg-emerald-600 p-2 rounded-xl text-white shadow-lg active:scale-90 transition-transform flex items-center justify-center border border-emerald-500/30"
                     >
@@ -1804,7 +2379,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                     </button>
                   </div>
                 </div>
-                
+
                 <div className="flex items-center gap-3 text-[10px] font-mono ml-6">
                   <span className="text-stone-500">{totalDistanceKm} km • {enrichedActivities.length} stops</span>
                   <div className="w-1 h-1 rounded-full bg-stone-700" />
@@ -1813,7 +2388,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
               </div>
 
               <div className="flex gap-1 hidden sm:flex">
-                <button 
+                <button
                   onClick={handleAnalyzeRoute}
                   disabled={isAnalyzing || enrichedActivities.length < 2}
                   className="px-1.5 py-1 sm:px-3 sm:py-1.5 bg-indigo-600/20 hover:bg-indigo-600/40 border border-indigo-500/30 text-indigo-300 font-bold rounded-xl flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 text-[9px] sm:text-xs"
@@ -1821,11 +2396,11 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                   <Bot className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${isAnalyzing ? 'animate-pulse' : ''}`} />
                   Analyze
                 </button>
-                <button 
+                <button
                   onClick={handleAutoOptimize}
                   disabled={isAnalyzing || enrichedActivities.length < 2}
                   className="px-1.5 py-1 sm:px-3 sm:py-1.5 bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/30 text-amber-300 font-bold rounded-xl flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 text-[9px] sm:text-xs"
-                  title="Geographically organize route"
+                  title="Sequence route along highland spine without backtracking"
                 >
                   <Zap className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${isAnalyzing ? 'animate-pulse' : ''}`} />
                   Optimize
@@ -1836,7 +2411,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             {/* Active Starting Location Pill */}
             <div
               onClick={() => setShowLocationPickerModal(true)}
-              className="mt-2 p-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-950/60 to-cyan-950/60 border border-blue-500/30 hover:border-cyan-400 flex items-center justify-between gap-2 text-xs cursor-pointer transition-all group min-w-0"
+              className="p-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-950/60 to-cyan-950/60 border border-blue-500/30 hover:border-cyan-400 flex items-center justify-between gap-2 text-xs cursor-pointer transition-all group min-w-0"
               title="Click to change your starting location in Cameron Highlands"
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1846,8 +2421,41 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 </span>
               </div>
               <span className="text-[10px] font-bold text-cyan-300 bg-blue-500/20 px-2 py-0.5 rounded border border-blue-400/30 shrink-0">
-                Change 📍
+                Change
               </span>
+            </div>
+
+            {/* Action Toolbar: Offline Pack + WhatsApp Copy/Share + Pin to InteractiveMap */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={handleSaveOfflinePack}
+                className="min-h-[40px] px-2 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-100 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                title="Save full itinerary, coordinates, hours & emergency contacts for zero-signal trails"
+              >
+                <HardDriveDownload className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">Offline Pack</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                className="min-h-[40px] px-2 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-100 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                title="Copy clean day-by-day plan formatted for WhatsApp"
+              >
+                <Share2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="truncate">WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePinToMainMap}
+                className="min-h-[40px] px-2 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                title="Pin today's stops onto CamGo's InteractiveMap"
+              >
+                <MapPin className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span className="truncate">Pin to Map</span>
+              </button>
             </div>
           </div>
 
@@ -1875,12 +2483,22 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
           {/* Activity Drag/Drop Container */}
           <div className="flex-1 p-3 sm:p-4 space-y-3">
             {enrichedActivities.length === 0 ? (
-              <div className="text-center py-12 px-4 rounded-3xl border border-dashed border-white/10 bg-stone-900/40">
-                <Compass className="w-10 h-10 text-stone-600 mx-auto mb-3" />
-                <h4 className="font-bold text-sm text-stone-300 mb-1">No activities for Day {currentDay?.dayNumber}</h4>
-                <button onClick={openAddStopModal} className="mt-4 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer transition-colors">
-                  <Plus className="w-4 h-4" /> Add First Activity
-                </button>
+              <div className="text-center py-10 px-4 rounded-3xl border border-dashed border-white/10 bg-stone-900/40 space-y-3">
+                <Compass className="w-10 h-10 text-stone-600 mx-auto" />
+                <h4 className="font-bold text-sm text-stone-300">No activities for Day {currentDay?.dayNumber}</h4>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGenerateSmartItinerary}
+                    disabled={isGeneratingSmart}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" /> Generate Smart Plan
+                  </button>
+                  <button onClick={openAddStopModal} className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs inline-flex items-center gap-2 cursor-pointer transition-colors">
+                    <Plus className="w-4 h-4" /> Add Manual Stop
+                  </button>
+                </div>
               </div>
             ) : (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -1903,6 +2521,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                         onRemove={() => handleRemove(act.id)}
                         onMoveUp={() => handleMove(idx, 'up')}
                         onMoveDown={() => handleMove(idx, 'down')}
+                        onToggleRainSwap={() => handleToggleRainySwap(act.id)}
                         onTimeChange={(newTime) => {
                           const safeActivities = currentDay?.activities || [];
                           const updated = safeActivities.map((a) => (a.id === act.id ? { ...a, timeSlot: newTime } : a));
@@ -2129,9 +2748,10 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         </div>
       </div>
 
-      {saveToast && (
-        <div className="fixed bottom-6 right-6 z-[600] flex items-center gap-2 px-4 py-3 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-2xl animate-in slide-in-from-bottom">
-          <CheckCircle2 className="w-4 h-4" /> Itinerary successfully saved!
+      {(saveToast || actionToast) && (
+        <div className="fixed bottom-6 right-6 z-[950] flex items-center gap-2 px-4 py-3 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-2xl animate-in slide-in-from-bottom max-w-[90vw]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{actionToast || 'Itinerary successfully saved!'}</span>
         </div>
       )}
 

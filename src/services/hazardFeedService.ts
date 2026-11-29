@@ -112,6 +112,10 @@ function mapRawHazardToAlert(item: any): HazardAlert {
   const nowIso = new Date().toISOString();
   const reportedAt = String(item?.reportedAt || item?.timestamp || nowIso);
 
+  const rawLat = Number(item?.lat);
+  const rawLng = Number(item?.lng);
+  const hasCoords = Number.isFinite(rawLat) && Number.isFinite(rawLng) && rawLat !== 0 && rawLng !== 0;
+
   return {
     id: String(item?.id || `web-hazard-${Date.now()}`),
     title: String(item?.titleEn || item?.title || 'Road Advisory'),
@@ -137,6 +141,8 @@ function mapRawHazardToAlert(item: any): HazardAlert {
     reportedAt,
     lastVerified: nowIso,
     timestamp: reportedAt,
+    lat: hasCoords ? rawLat : undefined,
+    lng: hasCoords ? rawLng : undefined,
   };
 }
 
@@ -187,11 +193,12 @@ class HazardFeedService {
       { headers: { Accept: 'application/json' } }
     );
 
-    const resolvedAlerts: HazardAlert[] = Array.isArray(data?.alerts) && data.alerts.length > 0
-      ? data.alerts
-      : Array.isArray(data?.hazards) && data.hazards.length > 0
-      ? [...data.hazards.map(mapRawHazardToAlert), ...this.getDefaultVerifiedFeeds()]
-      : [];
+    const resolvedAlerts: HazardAlert[] =
+      Array.isArray(data?.alerts) && data.alerts.length > 0
+        ? data.alerts
+        : Array.isArray(data?.hazards) && data.hazards.length > 0
+        ? data.hazards.map(mapRawHazardToAlert)
+        : [];
 
     if (resolvedAlerts.length > 0) {
       localStorage.setItem('camgo_hazards', JSON.stringify(resolvedAlerts));
@@ -202,6 +209,16 @@ class HazardFeedService {
         window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: resolvedAlerts }));
       }
       return resolvedAlerts;
+    }
+
+    if (data?.ok) {
+      // Live feed returned successfully with zero active road incidents in the past 72 hours
+      const baseline = await this.readFirestoreFallbackAlerts();
+      localStorage.setItem('camgo_hazards', JSON.stringify(baseline));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: baseline }));
+      }
+      return baseline;
     }
 
     return this.readFirestoreFallbackAlerts();
@@ -233,10 +250,10 @@ class HazardFeedService {
       if (Array.isArray(feedData?.alerts) && feedData.alerts.length > 0) {
         fetchedAlerts = feedData.alerts;
       } else if (Array.isArray(feedData?.hazards) && feedData.hazards.length > 0) {
-        fetchedAlerts = [...feedData.hazards.map(mapRawHazardToAlert), ...this.getDefaultVerifiedFeeds()];
+        fetchedAlerts = feedData.hazards.map(mapRawHazardToAlert);
       }
 
-      // If API route is unavailable (e.g. 404 in local/AI Studio preview), fall back silently to Firestore camgo_hazards
+      // If API returned zero active incidents or is unavailable, read Firestore camgo_hazards or neutral baseline notices
       if (fetchedAlerts.length === 0) {
         fetchedAlerts = await this.readFirestoreFallbackAlerts();
       }
@@ -291,168 +308,100 @@ class HazardFeedService {
   }
 
   /**
-   * Fallback verified dispatches matching PDRM, JKR and MDCH official registers
+   * Neutral baseline agency monitoring registers (only shown when zero active incidents exist in live feed / Firestore)
    */
   private getDefaultVerifiedFeeds(): HazardAlert[] {
     const now = new Date();
     return [
       {
-        id: 'pdrm-ipd-ch-live-status',
-        title: 'IPD Cameron Highlands (PDRM) Traffic & Public Safety Monitoring',
-        titleBm: 'Pemantauan Trafik & Keselamatan Awam IPD Cameron Highlands (PDRM)',
+        id: 'pdrm-ipd-ch-monitor',
+        title: 'IPD Cameron Highlands (PDRM) 24/7 District Patrol',
+        titleBm: 'Rondaan 24 Jam IPD Cameron Highlands (PDRM)',
         location: 'Cameron Highlands District (Tanah Rata, Brinchang, Ringlet & Kea Farm)',
         roadRoute: 'FT059 / FT185 / FT102 District Patrols',
         severity: 'low',
         type: 'hazard',
         status: '24/7 Active Patrol',
         description:
-          'PDRM Cameron Highlands (IPD Tanah Rata, Balai Polis Brinchang, Ringlet & Kampung Raja) maintains continuous patrol along highland corridors. Contact Bilik Gerakan IPD (+60 5-491 1222) for urgent reports or road incidents.',
+          'PDRM Cameron Highlands maintains continuous patrol across district roads. No verified police roadblocks or closures in the baseline cache.',
         descriptionBm:
-          'PDRM Cameron Highlands (IPD Tanah Rata, Balai Polis Brinchang, Ringlet & Kampung Raja) menjalankan rondaan berkala di laluan utama tanah tinggi. Hubungi Bilik Gerakan IPD (+60 5-491 1222) untuk laporan segera.',
-        actionTaken: 'Check official PDRM Cameron Highlands Facebook page or tap Sync Official Feeds for live web updates.',
-        actionTakenBm: 'Semak laman Facebook rasmi PDRM Cameron Highlands atau klik Kemaskini Suapan untuk info terkini.',
+          'PDRM Cameron Highlands menjalankan rondaan 24 jam di jalan utama daerah. Tiada sekatan atau penutupan polis direkodkan dalam cache asas.',
+        actionTaken: 'Tap Refresh Alerts to query live web and news dispatches, or call +60 5-491 1222.',
+        actionTakenBm: 'Tekan Muat Semula Amaran untuk menyemak berita terkini atau hubungi +60 5-491 1222.',
         agency: 'PDRM',
         agencyName: 'PDRM • IPD Cameron Highlands',
         source: 'Polis Daerah Cameron Highlands (PDRM)',
         sourceType: 'pdrm_portal',
         sourceUrl: 'https://www.facebook.com/PolisDaerahCameronHighlands',
-        referenceNo: 'PDRM-CH/PATROL-24H',
+        referenceNo: 'CH-MONITOR-PDRM',
         agencyHotline: '+60 5-491 1222',
         isVerifiedAgency: true,
-        reportedTime: 'Live • Monitoring Active',
-        reportedAt: 'Active 24/7',
+        reportedTime: '24/7 Baseline Monitoring',
+        reportedAt: 'Standby',
         lastVerified: now.toISOString(),
         timestamp: now.toISOString(),
+        lat: 4.4721,
+        lng: 101.3766,
       },
       {
-        id: 'jkr-ch-059-lata-iskandar',
-        title: 'Landslide & Slope Stabilization Works (1-Lane Open)',
-        titleBm: 'Runtuhan Cerun & Kerja Penstabilan (Laluan 1 Lorong Dibuka)',
-        location: 'FT059 Jalan Tapah - Ringlet (Seksyen 44.20 berhampiran Lata Iskandar)',
-        roadRoute: 'FT059 Seksyen 44.20',
-        severity: 'critical',
-        type: 'landslide',
-        status: 'Active Control',
-        description: 'Slope failure occurred following prolonged highland downpour. JKR Cameron Highlands Rapid Response Team on-site with heavy excavator and canvas tarping. Traffic controlled alternately in one lane.',
-        descriptionBm: 'Runtuhan cerun berlaku susulan hujan lebat tanah tinggi. Pasukan Tindakan Pantas JKR Daerah Cameron Highlands berada di lokasi bersama jentera jengkaut dan pemasangan kanvas. Trafik dikawal bergilir satu lorong.',
-        actionTaken: 'Excavator clearance & slope tarping. Flagmen deployed 24/7 for contraflow control.',
-        actionTakenBm: 'Pembersihan jengkaut & penutupan kanvas cerun. Pengawal bendera bertugas 24 jam kawalan satu lorong.',
+        id: 'jkr-ch-corridor-monitor',
+        title: 'JKR Federal Route Slope & Corridor Watch (FT59 / FT185 / FT102)',
+        titleBm: 'Pemantauan Cerun & Jalan Persekutuan JKR (FT59 / FT185 / FT102)',
+        location: 'Sg. Koyan, Simpang Pulai, Lojing, Gua Musang & Tapah Gateways',
+        roadRoute: 'FT59 / FT185 / FT102',
+        severity: 'low',
+        type: 'roadwork',
+        status: '24/7 Monitoring',
+        description:
+          'No active static JKR hazard is hardcoded. Live landslides, closures, and slope advisories appear here directly from 72-hour web search, Google News RSS, and community pins.',
+        descriptionBm:
+          'Tiada amaran statik JKR dipaparkan. Laporan tanah runtuh, penutupan jalan dan cerun disegerak terus daripada carian web 72 jam, RSS berita dan pin komuniti.',
+        actionTaken: 'Verify weather and corridor status before evening departures.',
+        actionTakenBm: 'Semak cuaca dan status koridor sebelum perjalanan waktu petang.',
         agency: 'JKR',
         agencyName: 'JKR Daerah Cameron Highlands (eBencana)',
         source: 'JKR Cameron Highlands • eBencana',
         sourceType: 'ebencana_portal',
         sourceUrl: 'https://bencanaalam.jkr.gov.my',
-        referenceNo: 'JKR-CH/EBENCANA-2025/084',
+        referenceNo: 'CH-MONITOR-JKR',
         agencyHotline: '+60 5-491 1040',
         isVerifiedAgency: true,
-        reportedTime: 'Live • Updated 18 mins ago',
-        reportedAt: '18 mins ago Today',
+        reportedTime: '24/7 Baseline Monitoring',
+        reportedAt: 'Standby',
         lastVerified: now.toISOString(),
         timestamp: now.toISOString(),
+        lat: 4.4721,
+        lng: 101.3766,
       },
       {
-        id: 'jkr-ch-185-simpang-pulai',
-        title: 'Highland Slope Sensor Movement Warning (Passable With Caution)',
-        titleBm: 'Amaran Sensor Pergerakan Cerun Simpang Pulai (Laluan Dibuka, Berwaspada)',
-        location: 'FT185 Jalan Simpang Pulai - Blue Valley (Seksyen 38.60 Pos Selim)',
-        roadRoute: 'FT185 Seksyen 38.60',
-        severity: 'moderate',
-        type: 'hazard',
-        status: 'Active Monitoring',
-        description: 'JKR Slope Engineering Branch real-time tiltmeters detected minor soil saturation movement. Roadway remains open to all passenger vehicles with a 30 km/h advisory speed limit.',
-        descriptionBm: 'Cawangan Kejuruteraan Cerun JKR mengesan pergerakan tanah lembap tahap rendah menerusi tiltmeter masa nyata. Laluan kekal dibuka untuk semua kenderaan ringan dengan had laju 30 km/j.',
-        actionTaken: 'Continuous sensor monitoring and slope patrol by JKR maintenance concessionaire.',
-        actionTakenBm: 'Pemantauan berterusan sensor dan rondaan berkala konsesi penyelenggaraan JKR.',
-        agency: 'JKR',
-        agencyName: 'JKR Daerah Cameron Highlands',
-        source: 'JKR Cameron Highlands Facebook Official',
-        sourceType: 'facebook_page',
-        sourceUrl: 'https://www.facebook.com/JKRDaerahCameronHighlands',
-        referenceNo: 'JKR-CH/CERUN-185/2025-019',
-        agencyHotline: '+60 5-491 1040',
-        isVerifiedAgency: true,
-        reportedTime: 'Live • Updated 42 mins ago',
-        reportedAt: '42 mins ago Today',
-        lastVerified: now.toISOString(),
-        timestamp: now.toISOString(),
-      },
-      {
-        id: 'mdch-brinchang-market-flow',
-        title: 'Golden Hills Night Market Traffic Rerouting & Pedestrian Safety',
-        titleBm: 'Pelan Alihan Trafik & Keselamatan Pejalan Kaki Pasar Malam Golden Hills',
-        location: 'Pekan Brinchang / Golden Hills Corridor',
-        roadRoute: 'MDCH Corridor Laluan Golden Hills',
-        severity: 'moderate',
-        type: 'road_closure',
-        status: 'Enforcement Active',
-        description: 'Majlis Daerah Cameron Highlands (MDCH) municipal enforcement active managing visitor pedestrian crossings and heavy weekend bazaar traffic. Emergency ambulance lane strictly reserved.',
-        descriptionBm: 'Penguatkuasa Majlis Daerah Cameron Highlands (MDCH) mengawal lintasan pejalan kaki dan aliran kenderaan pasar malam. Lorong kecemasan ambulans dikhaskan sepenuhnya.',
-        actionTaken: '14 MDCH enforcement officers deployed with traffic cones and directional signages.',
-        actionTakenBm: '14 anggota penguatkuasa MDCH ditempatkan bersama kon keselamatan dan papan tanda arah.',
-        agency: 'MDCH',
-        agencyName: 'Majlis Daerah Cameron Highlands (MDCH)',
-        source: 'MDCH Facebook Official',
-        sourceType: 'facebook_page',
-        sourceUrl: 'https://www.facebook.com/mdcameronhighlands',
-        referenceNo: 'MDCH/PENGUATKUASAAN/2025-03',
-        agencyHotline: '+60 5-491 1455',
-        isVerifiedAgency: true,
-        reportedTime: 'Live • Updated 65 mins ago',
-        reportedAt: '65 mins ago Today',
-        lastVerified: now.toISOString(),
-        timestamp: now.toISOString(),
-      },
-      {
-        id: 'mdch-fallen-trees-tanah-rata',
-        title: 'Municipal Fallen Tree Clearance Completed & Trail Advisory',
-        titleBm: 'Pembersihan Pokok Tumbang Majlis Selesai & Nasihat Denai',
-        location: 'Jalan Besar Tanah Rata (Near MDCH Public Square & Forest Trailheads)',
-        roadRoute: 'Jalan Persiaran Tanah Rata',
+        id: 'mdch-municipal-monitor',
+        title: 'MDCH Municipal Town & Weekend Market Advisory',
+        titleBm: 'Nasihat Trafik Bandar & Pasar Hujung Minggu MDCH',
+        location: 'Tanah Rata, Brinchang & Kea Farm Town Centres',
+        roadRoute: 'Central Spine FT59',
         severity: 'low',
         type: 'hazard',
-        status: 'Cleared & Safe',
-        description: 'MDCH Landscape & Emergency Response Unit successfully removed fallen branches caused by high-elevation gusts. Municipal walkway and roadway fully restored.',
-        descriptionBm: 'Unit Landskap & Kecemasan MDCH berjaya mengalihkan dahan pokok tumbang akibat angin kencang tanah tinggi. Laluan kenderaan dan pejalan kaki telah pulih sepenuhnya.',
-        actionTaken: 'Chainsaw clearance, wood mulching, and thorough sweep of drainage grates.',
-        actionTakenBm: 'Pemotongan gergaji rantai, pembersihan sisa kayu, dan semakan longkang awam.',
+        status: '24/7 Monitoring',
+        description:
+          'Baseline municipal status for Tanah Rata, Brinchang, Golden Hills Night Market (Fri–Sat evenings), and Kea Farm bottleneck hours.',
+        descriptionBm:
+          'Status perbandaran asas bagi Tanah Rata, Brinchang, Pasar Malam Golden Hills (malam Jumaat–Sabtu) dan waktu sesak Kea Farm.',
+        actionTaken: 'Check live updates before driving through Brinchang–Kea Farm at midday.',
+        actionTakenBm: 'Semak status trafik sebelum melalui Brinchang–Kea Farm pada tengah hari.',
         agency: 'MDCH',
         agencyName: 'Majlis Daerah Cameron Highlands (MDCH)',
         source: 'Portal Rasmi MDCH (mdcameron.gov.my)',
         sourceType: 'mdch_portal',
         sourceUrl: 'https://mdcameron.gov.my',
-        referenceNo: 'MDCH/LANDSKAP/2025-11',
+        referenceNo: 'CH-MONITOR-MDCH',
         agencyHotline: '+60 5-491 1455',
         isVerifiedAgency: true,
-        reportedTime: 'Live • Cleared 2 hours ago',
-        reportedAt: '2 hours ago Today',
+        reportedTime: '24/7 Baseline Monitoring',
+        reportedAt: 'Standby',
         lastVerified: now.toISOString(),
         timestamp: now.toISOString(),
-      },
-      {
-        id: 'jkr-ch-102-habu-betau',
-        title: 'Sungai Koyan - Habu Route Fully Clear & Drainage Inspected',
-        titleBm: 'Laluan Sungai Koyan - Habu Lancar & Saliran Diperiksa',
-        location: 'FT102 Jalan Ringlet - Sungai Koyan (Seksyen 22 Pos Betau)',
-        roadRoute: 'FT102 Seksyen 22',
-        severity: 'low',
-        type: 'roadwork',
-        status: 'Cleared & Safe',
-        description: 'JKR routine culvert clearing along FT102 successfully completed. Both lanes clear with good visibility and smooth flow connecting to Eastern Pahang corridor.',
-        descriptionBm: 'Penyelenggaraan berkala pembetung FT102 oleh JKR selesai sepenuhnya. Kedua-dua lorong lancar dengan penglihatan baik menuju koridor Pahang Timur.',
-        actionTaken: 'Debris clearing from road verges and culverts completed.',
-        actionTakenBm: 'Pembersihan sisa di bahu jalan dan pembetung selesai.',
-        agency: 'JKR',
-        agencyName: 'JKR Daerah Cameron Highlands (eBencana)',
-        source: 'JKR Cameron Highlands • eBencana',
-        sourceType: 'ebencana_portal',
-        sourceUrl: 'https://ebencana.jkr.gov.my',
-        referenceNo: 'JKR-CH/PENYELENGGARAAN/2025-055',
-        agencyHotline: '+60 5-491 1040',
-        isVerifiedAgency: true,
-        reportedTime: 'Live • Verified 3 hours ago',
-        reportedAt: '3 hours ago Today',
-        lastVerified: now.toISOString(),
-        timestamp: now.toISOString(),
+        lat: 4.491,
+        lng: 101.374,
       },
     ];
   }

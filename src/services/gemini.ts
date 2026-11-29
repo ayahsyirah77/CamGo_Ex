@@ -332,6 +332,146 @@ class GeminiHighlandService {
     }
     return null;
   }
+
+  /**
+   * Smart Highland Itinerary Generator (Microclimate + Spine + Pasar Malam + Rain-Pivot + Corridor Hazards)
+   */
+  public async generateSmartItinerary(params: {
+    startDate: string;
+    numDays: number;
+    entryCorridor: import('../types').CorridorGateway;
+    exitCorridor: import('../types').CorridorGateway;
+    departureTime: string;
+    travelerMode: import('../types').TravelerMode;
+    weatherSummary: string;
+    activeHazards: Array<{ title: string; corridor: string; severity: string }>;
+    places: Place[];
+  }): Promise<{
+    plan: ItineraryPlan;
+    source: 'ai' | 'offline_engine';
+    model?: string;
+  }> {
+    const {
+      buildDeterministicSmartItinerary,
+      enforceHighlandDomainRules,
+      TOWN_COORDS_LOOKUP,
+    } = await import('../utils/highlandItineraryEngine');
+
+    const condensedPlaces = params.places.slice(0, 36).map((p) => ({
+      name: p.name,
+      township: p.township,
+      category: p.subCategory || p.category,
+      coordinates: p.coordinates,
+      elevation: p.elevation,
+    }));
+
+    try {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        const response = await fetch('/api/ai/generate-itinerary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...params,
+            places: condensedPlaces,
+          }),
+        });
+
+        const ct = (response.headers.get('content-type') || '').toLowerCase();
+        if (response.ok && ct.includes('application/json')) {
+          const data = await response.json();
+          if (data?.ok && data?.plan && Array.isArray(data.plan.days) && data.plan.days.length > 0) {
+            const sanitizedDays = data.plan.days.map((d: any, dayIdx: number) => ({
+              dayNumber: Number(d.dayNumber) || dayIdx + 1,
+              title: String(d.title || `Day ${dayIdx + 1}`),
+              date: typeof d.date === 'string' ? d.date : undefined,
+              activities: Array.isArray(d.activities)
+                ? d.activities.map((a: any, actIdx: number) => {
+                    const town = (a.township in TOWN_COORDS_LOOKUP
+                      ? a.township
+                      : 'Tanah Rata') as import('../types').Township;
+                    const fallbackCoord = TOWN_COORDS_LOOKUP[town];
+                    const lat = Number(a?.coordinates?.lat);
+                    const lng = Number(a?.coordinates?.lng);
+                    const matchedPlace = params.places.find(
+                      (p) => p.name.toLowerCase() === String(a.title || '').toLowerCase()
+                    );
+                    return {
+                      id: `act-${Date.now()}-${dayIdx}-${actIdx}-${Math.random().toString(36).slice(2, 6)}`,
+                      placeId: matchedPlace?.id,
+                      title: String(a.title || 'Highland Stop'),
+                      township: town,
+                      timeSlot: String(a.timeSlot || '09:00 AM'),
+                      coordinates: {
+                        lat: Number.isFinite(lat) && lat > 4.0 && lat < 4.8 ? lat : matchedPlace?.coordinates?.lat || fallbackCoord.lat,
+                        lng: Number.isFinite(lng) && lng > 101.0 && lng < 101.8 ? lng : matchedPlace?.coordinates?.lng || fallbackCoord.lng,
+                      },
+                      elevation: a.elevation || matchedPlace?.elevation,
+                      imageUrl: matchedPlace?.imageUrl,
+                      estimatedCost: Number.isFinite(Number(a.estimatedCost)) ? Number(a.estimatedCost) : 20,
+                      openingHours: typeof a.openingHours === 'string' ? a.openingHours : undefined,
+                      isOutdoor: typeof a.isOutdoor === 'boolean' ? a.isOutdoor : undefined,
+                      isHighElevationTrail:
+                        typeof a.isHighElevationTrail === 'boolean' ? a.isHighElevationTrail : undefined,
+                      notes: typeof a.notes === 'string' ? a.notes : undefined,
+                      rainyDayAlternative: a.rainyDayAlternative?.title
+                        ? {
+                            title: String(a.rainyDayAlternative.title),
+                            township: (a.rainyDayAlternative.township in TOWN_COORDS_LOOKUP
+                              ? a.rainyDayAlternative.township
+                              : town) as import('../types').Township,
+                            coordinates: a.rainyDayAlternative.coordinates?.lat
+                              ? a.rainyDayAlternative.coordinates
+                              : TOWN_COORDS_LOOKUP[town],
+                            estimatedCost: Number(a.rainyDayAlternative.estimatedCost) || 15,
+                            openingHours: a.rainyDayAlternative.openingHours || '09:00 AM – 05:30 PM',
+                            reason: String(a.rainyDayAlternative.reason || 'Sheltered indoor alternative'),
+                          }
+                        : undefined,
+                    };
+                  })
+                : [],
+            }));
+
+            const enforced = enforceHighlandDomainRules(sanitizedDays, {
+              startDate: params.startDate,
+              entryCorridor: params.entryCorridor,
+              exitCorridor: params.exitCorridor,
+              departureTime: params.departureTime,
+              travelerMode: params.travelerMode,
+            });
+
+            return {
+              plan: {
+                id: `itinerary-ai-${Date.now()}`,
+                title: String(data.plan.title || 'CamGo Smart Highland Itinerary'),
+                days: enforced.days,
+                updatedAt: new Date().toISOString(),
+                budget: 250 * params.numDays,
+                currency: 'MYR',
+                startDate: params.startDate,
+                numDays: params.numDays,
+                travelerMode: params.travelerMode,
+                entryCorridor: params.entryCorridor,
+                exitCorridor: params.exitCorridor,
+                departureTime: params.departureTime,
+                safetyAdvisories: enforced.safetyAdvisories,
+              },
+              source: 'ai',
+              model: data.model,
+            };
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[GeminiService] AI itinerary generation fell back to highland domain engine:', err);
+    }
+
+    const fallbackPlan = buildDeterministicSmartItinerary(params);
+    return {
+      plan: fallbackPlan,
+      source: 'offline_engine',
+    };
+  }
 }
 
 export const geminiService = new GeminiHighlandService();

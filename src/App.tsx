@@ -1233,6 +1233,10 @@ export default function App() {
           language={language}
           onClose={() => setIsItineraryOpen(false)}
           onSelectPlaceForMap={handleSelectPlaceForMap}
+          onOpenFullMap={() => {
+            setIsItineraryOpen(false);
+            setIsMapModalOpen(true);
+          }}
         />
       )}
 
@@ -1710,7 +1714,7 @@ export default function App() {
             className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-6 pb-20"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            <div className="max-w-4xl mx-auto">
+            <div className="max-w-5xl mx-auto">
               <HazardWidget hazards={hazards} language={language} />
             </div>
           </div>

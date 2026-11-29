@@ -2360,12 +2360,29 @@ class FirebaseStorageService {
   }
 
   public getHazardAlerts(): HazardAlert[] {
+    const LEGACY_STATIC_IDS = new Set([
+      'jkr-ch-059-lata-iskandar',
+      'jkr-ch-185-simpang-pulai',
+      'mdch-brinchang-market-flow',
+      'mdch-fallen-trees-tanah-rata',
+      'jkr-ch-102-habu-betau',
+    ]);
     const saved = localStorage.getItem(STORAGE_KEYS.HAZARDS);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch { return INITIAL_HAZARDS; }
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed.filter((item: HazardAlert) => !LEGACY_STATIC_IDS.has(item?.id));
+          if (cleaned.length !== parsed.length) {
+            const next = cleaned.length > 0 ? cleaned : INITIAL_HAZARDS;
+            localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(next));
+            return next;
+          }
+          return cleaned;
+        }
+      } catch {
+        return INITIAL_HAZARDS;
+      }
     }
     return INITIAL_HAZARDS;
   }

@@ -4,12 +4,15 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import 'dotenv/config';
-import { GoogleGenAI } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { processAndIngestHazard } from './server/hazardIngestion';
 import rssHandler from './api/rss';
 import hazardsHandler from './api/hazards';
 import translateHandler from './api/translate';
+import chatHandler from './api/chat';
+import extractSpatialIntentHandler from './api/ai/extract-spatial-intent';
+import generateItineraryHandler from './api/ai/generate-itinerary';
+import { runCamGoAI, stripMarkdownCodeFences } from './api/aiRouter';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -770,161 +773,66 @@ Here is quick guidance on relevant highland information:
 Please feel free to ask about any specific township, place, or feature in Cameron Highlands!`;
   };
 
-  // Official Agency Feeds: JKR Cameron Highlands & MDCH (Majlis Daerah Cameron Highlands)
+  // Official Agency Monitoring Baseline (live incidents are queried via /api/hazards?type=feed)
   const getOfficialHazardFeeds = () => {
     const now = new Date();
-    const timeAgo = (minutes: number) => {
-      const d = new Date(now.getTime() - minutes * 60 * 1000);
-      return d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
-    };
-
     return [
       {
-        id: 'jkr-ch-059-lata-iskandar',
-        title: 'Landslide & Slope Stabilization Works (1-Lane Open)',
-        titleBm: 'Runtuhan Cerun & Kerja Penstabilan (Laluan 1 Lorong Dibuka)',
-        location: 'FT059 Jalan Tapah - Ringlet (Seksyen 44.20 berhampiran Lata Iskandar)',
-        roadRoute: 'FT059 Seksyen 44.20',
-        severity: 'critical' as const,
-        type: 'landslide',
-        status: 'Active Control',
-        description: 'Slope failure occurred following prolonged highland downpour. JKR Cameron Highlands Rapid Response Team on-site with heavy excavator and canvas tarping. Traffic controlled alternately in one lane.',
-        descriptionBm: 'Runtuhan cerun berlaku susulan hujan lebat tanah tinggi. Pasukan Tindakan Pantas JKR Daerah Cameron Highlands berada di lokasi bersama jentera jengkaut dan pemasangan kanvas. Trafik dikawal bergilir satu lorong.',
-        actionTaken: 'Excavator clearance & slope tarping. Flagmen deployed 24/7 for contraflow control.',
-        actionTakenBm: 'Pembersihan jengkaut & penutupan kanvas cerun. Pengawal bendera bertugas 24 jam kawalan satu lorong.',
+        id: 'jkr-ch-corridor-monitor',
+        title: 'JKR Federal Route Slope & Corridor Watch (FT59 / FT185 / FT102)',
+        titleBm: 'Pemantauan Cerun & Jalan Persekutuan JKR (FT59 / FT185 / FT102)',
+        location: 'Sg. Koyan, Simpang Pulai, Lojing, Gua Musang & Tapah Gateways',
+        roadRoute: 'FT59 / FT185 / FT102',
+        severity: 'low' as const,
+        type: 'roadwork',
+        status: '24/7 Monitoring',
+        description: 'Baseline corridor watch across all five Cameron Highlands gateways. Live landslide, road closure, and accident updates are fetched from /api/hazards?type=feed.',
+        descriptionBm: 'Pemantauan asas koridor kesemua lima pintu masuk Cameron Highlands. Laporan tanah runtuh, jalan tutup dan kemalangan diambil terus daripada /api/hazards?type=feed.',
+        actionTaken: 'Use Refresh Alerts for 72-hour web search & Google News RSS verification.',
+        actionTakenBm: 'Gunakan Muat Semula Amaran untuk semakan carian web & RSS 72 jam.',
         agency: 'JKR' as const,
         agencyName: 'JKR Daerah Cameron Highlands (eBencana)',
         source: 'JKR Cameron Highlands • eBencana',
         sourceType: 'ebencana_portal' as const,
         sourceUrl: 'https://bencanaalam.jkr.gov.my',
-        referenceNo: 'JKR-CH/EBENCANA-2025/084',
+        referenceNo: 'CH-MONITOR-JKR',
         agencyHotline: '+60 5-491 1040',
         isVerifiedAgency: true,
-        reportedTime: `Live • Updated ${timeAgo(18)}`,
-        reportedAt: `${timeAgo(18)} Today`,
+        reportedTime: '24/7 Baseline Monitoring',
+        reportedAt: 'Standby',
         lastVerified: now.toISOString(),
         timestamp: now.toISOString(),
       },
       {
-        id: 'jkr-ch-185-simpang-pulai',
-        title: 'Highland Slope Sensor Movement Warning (Passable With Caution)',
-        titleBm: 'Amaran Sensor Pergerakan Cerun Simpang Pulai (Laluan Dibuka, Berwaspada)',
-        location: 'FT185 Jalan Simpang Pulai - Blue Valley (Seksyen 38.60 Pos Selim)',
-        roadRoute: 'FT185 Seksyen 38.60',
-        severity: 'moderate' as const,
-        type: 'hazard',
-        status: 'Active Monitoring',
-        description: 'JKR Slope Engineering Branch real-time tiltmeters detected minor soil saturation movement. Roadway remains open to all passenger vehicles with a 30 km/h advisory speed limit.',
-        descriptionBm: 'Cawangan Kejuruteraan Cerun JKR mengesan pergerakan tanah lembap tahap rendah menerusi tiltmeter masa nyata. Laluan kekal dibuka untuk semua kenderaan ringan dengan had laju 30 km/j.',
-        actionTaken: 'Continuous sensor monitoring and slope patrol by JKR maintenance concessionaire.',
-        actionTakenBm: 'Pemantauan berterusan sensor dan rondaan berkala konsesi penyelenggaraan JKR.',
-        agency: 'JKR' as const,
-        agencyName: 'JKR Daerah Cameron Highlands',
-        source: 'JKR Cameron Highlands Facebook Official',
-        sourceType: 'facebook_page' as const,
-        sourceUrl: 'https://www.facebook.com/JKRDaerahCameronHighlands',
-        referenceNo: 'JKR-CH/CERUN-185/2025-019',
-        agencyHotline: '+60 5-491 1040',
-        isVerifiedAgency: true,
-        reportedTime: `Live • Updated ${timeAgo(42)}`,
-        reportedAt: `${timeAgo(42)} Today`,
-        lastVerified: now.toISOString(),
-        timestamp: now.toISOString(),
-      },
-      {
-        id: 'mdch-brinchang-market-flow',
-        title: 'Golden Hills Night Market Traffic Rerouting & Pedestrian Safety',
-        titleBm: 'Pelan Alihan Trafik & Keselamatan Pejalan Kaki Pasar Malam Golden Hills',
-        location: 'Pekan Brinchang / Golden Hills Corridor',
-        roadRoute: 'MDCH Corridor Laluan Golden Hills',
-        severity: 'moderate' as const,
-        type: 'road_closure',
-        status: 'Enforcement Active',
-        description: 'Majlis Daerah Cameron Highlands (MDCH) municipal enforcement active managing visitor pedestrian crossings and heavy weekend bazaar traffic. Emergency ambulance lane strictly reserved.',
-        descriptionBm: 'Penguatkuasa Majlis Daerah Cameron Highlands (MDCH) mengawal lintasan pejalan kaki dan aliran kenderaan pasar malam. Lorong kecemasan ambulans dikhaskan sepenuhnya.',
-        actionTaken: '14 MDCH enforcement officers deployed with traffic cones and directional signages.',
-        actionTakenBm: '14 anggota penguatkuasa MDCH ditempatkan bersama kon keselamatan dan papan tanda arah.',
-        agency: 'MDCH' as const,
-        agencyName: 'Majlis Daerah Cameron Highlands (MDCH)',
-        source: 'MDCH Facebook Official',
-        sourceType: 'facebook_page' as const,
-        sourceUrl: 'https://www.facebook.com/mdcameronhighlands',
-        referenceNo: 'MDCH/PENGUATKUASAAN/2025-03',
-        agencyHotline: '+60 5-491 1455',
-        isVerifiedAgency: true,
-        reportedTime: `Live • Updated ${timeAgo(65)}`,
-        reportedAt: `${timeAgo(65)} Today`,
-        lastVerified: now.toISOString(),
-        timestamp: now.toISOString(),
-      },
-      {
-        id: 'mdch-fallen-trees-tanah-rata',
-        title: 'Municipal Fallen Tree Clearance Completed & Trail Advisory',
-        titleBm: 'Pembersihan Pokok Tumbang Majlis Selesai & Nasihat Denai',
-        location: 'Jalan Besar Tanah Rata (Near MDCH Public Square & Forest Trailheads)',
-        roadRoute: 'Jalan Persiaran Tanah Rata',
+        id: 'mdch-municipal-monitor',
+        title: 'MDCH Municipal Town & Weekend Market Advisory',
+        titleBm: 'Nasihat Trafik Bandar & Pasar Hujung Minggu MDCH',
+        location: 'Tanah Rata, Brinchang & Kea Farm Town Centres',
+        roadRoute: 'Central Spine FT59',
         severity: 'low' as const,
         type: 'hazard',
-        status: 'Cleared & Safe',
-        description: 'MDCH Landscape & Emergency Response Unit successfully removed fallen branches caused by high-elevation gusts. Municipal walkway and roadway fully restored.',
-        descriptionBm: 'Unit Landskap & Kecemasan MDCH berjaya mengalihkan dahan pokok tumbang akibat angin kencang tanah tinggi. Laluan kenderaan dan pejalan kaki telah pulih sepenuhnya.',
-        actionTaken: 'Chainsaw clearance, wood mulching, and thorough sweep of drainage grates.',
-        actionTakenBm: 'Pemotongan gergaji rantai, pembersihan sisa kayu, dan semakan longkang awam.',
+        status: '24/7 Monitoring',
+        description: 'Baseline municipal notice for Tanah Rata, Brinchang, Golden Hills Night Market (Fri–Sat evenings), and Kea Farm bottleneck hours.',
+        descriptionBm: 'Notis perbandaran asas bagi Tanah Rata, Brinchang, Pasar Malam Golden Hills (malam Jumaat–Sabtu) dan waktu sesak Kea Farm.',
+        actionTaken: 'Plan Kea Farm visits before 9:30 AM or after 5:30 PM on weekends.',
+        actionTakenBm: 'Rancang lawatan ke Kea Farm sebelum 9:30 pagi atau selepas 5:30 petang.',
         agency: 'MDCH' as const,
         agencyName: 'Majlis Daerah Cameron Highlands (MDCH)',
         source: 'Portal Rasmi MDCH (mdcameron.gov.my)',
         sourceType: 'mdch_portal' as const,
         sourceUrl: 'https://mdcameron.gov.my',
-        referenceNo: 'MDCH/LANDSKAP/2025-11',
+        referenceNo: 'CH-MONITOR-MDCH',
         agencyHotline: '+60 5-491 1455',
         isVerifiedAgency: true,
-        reportedTime: `Live • Cleared ${timeAgo(120)}`,
-        reportedAt: `${timeAgo(120)} Today`,
+        reportedTime: '24/7 Baseline Monitoring',
+        reportedAt: 'Standby',
         lastVerified: now.toISOString(),
         timestamp: now.toISOString(),
       },
-      {
-        id: 'jkr-ch-102-habu-betau',
-        title: 'Sungai Koyan - Habu Route Fully Clear & Drainage Inspected',
-        titleBm: 'Laluan Sungai Koyan - Habu Lancar & Saliran Diperiksa',
-        location: 'FT102 Jalan Ringlet - Sungai Koyan (Seksyen 22 Pos Betau)',
-        roadRoute: 'FT102 Seksyen 22',
-        severity: 'low' as const,
-        type: 'roadwork',
-        status: 'Cleared & Safe',
-        description: 'JKR routine culvert clearing along FT102 successfully completed. Both lanes clear with good visibility and smooth flow connecting to Eastern Pahang corridor.',
-        descriptionBm: 'Penyelenggaraan berkala pembetung FT102 oleh JKR selesai sepenuhnya. Kedua-dua lorong lancar dengan penglihatan baik menuju koridor Pahang Timur.',
-        actionTaken: 'Debris clearing from road verges and culverts completed.',
-        actionTakenBm: 'Pembersihan sisa di bahu jalan dan pembetung selesai.',
-        agency: 'JKR' as const,
-        agencyName: 'JKR Daerah Cameron Highlands (eBencana)',
-        source: 'JKR Cameron Highlands • eBencana',
-        sourceType: 'ebencana_portal' as const,
-        sourceUrl: 'https://ebencana.jkr.gov.my',
-        referenceNo: 'JKR-CH/PENYELENGGARAAN/2025-055',
-        agencyHotline: '+60 5-491 1040',
-        isVerifiedAgency: true,
-        reportedTime: `Live • Verified ${timeAgo(180)}`,
-        reportedAt: `${timeAgo(180)} Today`,
-        lastVerified: now.toISOString(),
-        timestamp: now.toISOString(),
-      }
     ];
   };
 
-  // Shared @google/genai server client with required User-Agent header
-  const getGeminiClient = () => {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return null;
-    return new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  };
+  const hasGeminiKey = () => Boolean(process.env.GEMINI_API_KEY?.trim());
 
   // Cache live PDRM Cameron Highlands notices for 5 minutes unless forceRefresh=true
   let pdrmCache: {
@@ -1026,8 +934,7 @@ Please feel free to ask about any specific township, place, or feature in Camero
       return inFlightPdrmFetch;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    if (!hasGeminiKey()) {
       const fallback = getPdrmFallbackNotice();
       pdrmCache = {
         fetchedAt: nowMs,
@@ -1074,16 +981,12 @@ Return ONLY a valid JSON array (no markdown formatting or extra commentary) with
 ]
 If no breaking closure or emergency notice is found in recent PDRM Cameron Highlands results, return 1 accurate item with severity "low" summarizing the latest verified PDRM Cameron Highlands traffic/safety status found without inventing any incident.`;
 
-        const response = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: prompt,
-          config: {
-            tools: [{ googleSearch: {} }],
-          },
+        const aiResult = await runCamGoAI({
+          prompt,
+          tools: [{ googleSearch: {} }],
         });
 
-        const candidate = response.candidates?.[0];
-        const groundingMeta = (candidate as any)?.groundingMetadata;
+        const groundingMeta = aiResult.groundingMetadata;
         const groundingSources: Array<{ title: string; url: string }> = (
           groundingMeta?.groundingChunks || []
         )
@@ -1093,7 +996,7 @@ If no breaking closure or emergency notice is found in recent PDRM Cameron Highl
           }))
           .filter((s: any) => Boolean(s.url));
 
-        const rawText = (response.text || '').trim();
+        const rawText = stripMarkdownCodeFences(aiResult.text || '');
         const jsonMatch = rawText.match(/\[[\s\S]*\]/);
         const nowIso = new Date().toISOString();
         const formattedTime = new Date().toLocaleTimeString('en-MY', {
@@ -1346,193 +1249,14 @@ If no breaking closure or emergency notice is found in recent PDRM Cameron Highl
     });
   });
 
-  // AI Chat Endpoint powered by Gemini API (@google/genai with gemini-3.8-flash)
-  // Supports both Internal Firebase Directory query and Google Search Grounding for live news & weather
-  app.post('/api/chat', async (req, res) => {
-    try {
-      const {
-        message,
-        language = 'en',
-        history = [],
-        enableWebSearch = true,
-        activeTool = 'all' // 'all' | 'directory' | 'web'
-      } = req.body;
-
-      if (!message || typeof message !== 'string') {
-        return res.status(400).json({ error: 'Message is required' });
-      }
-
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        return res.status(500).json({
-          error: 'Server configuration error: GEMINI_API_KEY is not set in environment variables.',
-        });
-      }
-
-      const ai = getGeminiClient();
-      if (!ai) {
-        return res.status(500).json({
-          error: 'Server configuration error: Unable to initialize Gemini client.',
-        });
-      }
-      const localSearch = getHighlandsFallbackReply(message, language);
-      const isInformativeLocalHit =
-        !localSearch.startsWith('I searched our Cameron Highlands') &&
-        !localSearch.startsWith('Saya telah membuat carian');
-
-      // Fetch live hazards & bulletins to inject directly into context
-      const liveHazards = getOfficialHazardFeeds().slice(0, 3);
-      const liveHazardsText = liveHazards
-        .map((h) => `• [${h.agency} ${h.type.toUpperCase()}] ${h.title}: ${h.description} (${(h as any).roadRoute || (h as any).location})`)
-        .join('\n');
-
-      const systemPrompt = `You are CamGo Highlands AI, an expert local travel guide, directory assistant, and mountain advisor for Cameron Highlands, Malaysia (integrated with Firebase project: camgo-prod).
-You operate with two primary coordinated tools and knowledge systems:
-
-1. INTERNAL FIREBASE DIRECTORY & KNOWLEDGE BASE:
-   - For any question regarding established places in Cameron Highlands, prayer facilities (Masjid Abu Bakar, Masjid Tengku Ahmad, Surau Kea Farm, Surau Golden Hills, etc.), ticket pricing & passes (Flora Park, Sheep Sanctuary, Mossy Forest permit, etc.), emergency hotlines (Hospital Sultanah Hajah Kalsom, Bomba, JKR, Police), or general road corridors (FT185 Simpang Pulai vs FT59 Tapah), ALWAYS query and provide the verified CamGo directory information.
-   - PRESERVATION OF CONTEXT: Never forget the 'welcome' or 'directory' context. Never revert to empty generic greetings when asked a specific question. Always maintain your identity as the CamGo Cameron Highlands local guide and directory companion.
-
-2. SEARCH-THE-WEB TOOL (Google Search Grounding):
-   - You have access to the Google Search grounding tool ({ googleSearch: {} }).
-   - If the user asks about:
-     • Current live weather forecasts, rain probability, temperature in Tanah Rata, Brinchang, or Kea Farm today or this week.
-     • Breaking local news, viral events, community announcements, landslide incidents, or disaster updates in Cameron Highlands.
-     • Real-time road closures, temporary roadblocks, emergency JKR repair work or detours on FT185 / FT59 / FT102.
-     • Any new cafe, restaurant, attraction, or question not found in the static directory database.
-   - You MUST use the Google Search grounding tool to retrieve the freshest, real-time facts from the live web.
-   - When answering from Google Search grounding, seamlessly blend the live web facts with Cameron Highlands' local geography (Tanah Rata, Brinchang, Kea Farm, Ringlet, Kampung Raja, Tringkap) and remind users of directory tools (like CamGo SOS dispatch or Tickets & Passes) when appropriate.
-
-CURRENT LIVE HIGHWAY & HAZARD BULLETINS:
-${liveHazardsText}
-
-VERIFIED IN-WEBSITE DIRECTORY KNOWLEDGE:
-- MASJIDS & SURAU:
-  1. Masjid Abu Bakar (Masjid Daerah Cameron Highlands, Tanah Rata): Main Friday mosque in Tanah Rata, large prayer hall, clean ablution (wudhu), dedicated women's section, spacious parking, Solat Jumaat held weekly.
-  2. Masjid Tengku Ahmad (Pekan Brinchang): Central town mosque in Brinchang along main road opposite police station, active Solat Jumaat, very convenient for tourists in Brinchang and Golden Hills.
-  3. Masjid Kayu Al-Hidayah (Tanah Rata): Unique rustic highland wooden architecture surrounded by cool pine trees.
-  4. Surau Al-Falah (Kea Farm Agro Market): Directly in Kea Farm vegetable market; accessible for shoppers, Flora Park, and Sheep Sanctuary.
-  5. Surau Al-Hikmah (Golden Hills / Barrington Square): Next to the Weekend Night Market; ideal for Maghrib and Isyak prayers.
-  6. Masjid Ringlet (Masjid Al-Ehsaniah): Southern gateway mosque from Tapah / Sg Koyan; Solat Jumaat.
-  7. Masjid Kampung Raja: Northern gateway mosque from Simpang Pulai FT185; Solat Jumaat.
-  8. Suraus at Attractions: BOH Sungei Palas (entrance surau), Cameron Valley Tea House 1 & 2 (valley view surau), Big Red Strawberry Farm (upper greenhouse surau), MARDI Agro Park (visitor prayer room).
-  (JAKIM Zone PHG06 — Cameron Highlands, Genting Highlands, Bukit Fraser prayer times apply).
-
-- ATTRACTION TICKETS & PASSES:
-  • Cameron Flora Park: RM 50 Adult / RM 25 Child (includes shuttle).
-  • The Sheep Sanctuary: RM 15 Adult / RM 10 Child (includes feed box).
-  • Mossy Forest 4x4 Jeep Safari + Forestry Permit: RM 75 / pax.
-  • Cameron Lavender Garden: RM 20 Adult / RM 10 Child.
-  • MARDI Agro Technology Park: RM 10 Adult / RM 5 Child.
-  • BOH Sungei Palas & Big Red Strawberry Farm: Free admission.
-  Visitors can view and book passes directly in the "Tickets & Passes" section of the CamGo website.
-
-- EMERGENCY SERVICES:
-  • Hospital Sultanah Hajah Kalsom (Tanah Rata - 24H Emergency): +60 5-491 1866 / Dial 999
-  • Balai Polis Brinchang: +60 5-491 1222 | Balai Polis Tanah Rata: +60 5-491 1222
-  • Bomba & Penyelamat CH: +60 5-491 1444
-  • JKR Cameron Highlands: +60 5-491 1040
-  • CamGo 1-Click SOS Dispatch with GPS location broadcast on the website.
-
-- TRAFFIC & ROADS:
-  • FT 185 (Simpang Pulai): Recommended, wider lanes, fewer sharp hairpin turns.
-  • FT 59 (Tapah): Historical mountain pass, narrow with slow produce trucks.
-  • FT 102 (Sungai Koyan): Optimal from East Coast / Kuantan.
-  • Peak jams: Kea Farm market & Golden Hills Night Market (4:00 PM - 9:00 PM).
-
-${isInformativeLocalHit ? `[VERIFIED IN-WEBSITE DIRECTORY MATCH FOR THIS QUERY]:\n${localSearch}\n` : ''}
-
-Respond helpfully, accurately, and politely in ${language === 'bm' ? 'Bahasa Malaysia' : 'English'}.
-Structure answers with clean bullet points and bold highlights. Never give generic placeholders; always prioritize specific Cameron Highlands facts and locations.`;
-
-      const contents: any[] = [];
-      if (Array.isArray(history) && history.length > 0) {
-        history.slice(-6).forEach((h: any) => {
-          if (h.text && (h.sender === 'user' || h.sender === 'ai')) {
-            contents.push({
-              role: h.sender === 'user' ? 'user' : 'model',
-              parts: [{ text: String(h.text) }]
-            });
-          }
-        });
-      }
-      contents.push({
-        role: 'user',
-        parts: [{ text: message }]
-      });
-
-      // Configure tools: use Google Search grounding if enabled
-      const toolsConfig: any[] = [];
-      if (enableWebSearch && activeTool !== 'directory') {
-        toolsConfig.push({ googleSearch: {} });
-      }
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents,
-        config: {
-          systemInstruction: systemPrompt,
-          ...(toolsConfig.length > 0 ? { tools: toolsConfig } : {})
-        }
-      });
-
-      const reply = (response.text || '').trim();
-      if (!reply) {
-        return res.status(502).json({
-          error: 'Gemini returned an empty response. Please try rephrasing your question.',
-        });
-      }
-
-      // Extract search grounding metadata if available from candidate
-      const candidate = response.candidates?.[0];
-      const groundingMeta = (candidate as any)?.groundingMetadata;
-      const webQueries = groundingMeta?.webSearchQueries || [];
-      const groundingSources: Array<{ title: string; url: string }> = (
-        groundingMeta?.groundingChunks || []
-      )
-        .map((chunk: any) => ({
-          title: chunk?.web?.title || 'Web Result',
-          url: chunk?.web?.uri || ''
-        }))
-        .filter((s: any) => Boolean(s.url));
-
-      const webSearchUsed =
-        toolsConfig.length > 0 &&
-        (webQueries.length > 0 || groundingSources.length > 0 || Boolean(groundingMeta));
-
-      const toolsUsed = ['firebase_directory'];
-      if (webSearchUsed || (toolsConfig.length > 0 && (message.toLowerCase().includes('news') || message.toLowerCase().includes('weather') || message.toLowerCase().includes('cuaca') || message.toLowerCase().includes('berita')))) {
-        toolsUsed.push('search_the_web');
-      }
-
-      return res.json({
-        reply,
-        source: 'gemini-3.8-flash',
-        projectId: 'camgo-prod',
-        webSearchUsed,
-        webQueries,
-        groundingSources,
-        toolsUsed
-      });
-    } catch (err: any) {
-      console.error('[AI CHAT SERVER ERROR]', err);
-      const status =
-        typeof err?.status === 'number' && err.status >= 400 && err.status < 600
-          ? err.status
-          : 500;
-      return res.status(status).json({
-        error: err?.message || 'Unexpected error while processing AI chat request.',
-      });
-    }
-  });
+  // AI Chat Endpoint routed through centralized CamGo AI Router
+  app.all('/api/chat', (req, res) => chatHandler(req as any, res as any));
 
   // AI Itinerary Analysis Endpoint
   app.post('/api/ai/analyze-itinerary', async (req, res) => {
     try {
       const { plan, weather = 'Clear' } = req.body;
-      const apiKey = process.env.GEMINI_API_KEY;
-
-      if (!apiKey) {
+      if (!hasGeminiKey()) {
         return res.json({
           traffic: 'Traffic conditions along Federal Route 59 and 185 normal. Peak expected at Kea Farm between 10:30 AM and 3:30 PM.',
           budget: `Planned budget (${plan?.budget || 200} ${plan?.currency || 'MYR'}) is reasonable for typical attractions and dining.`,
@@ -1540,14 +1264,6 @@ Structure answers with clean bullet points and bold highlights. Never give gener
         });
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
-        return res.json({
-          traffic: 'Traffic conditions along Federal Route 59 and 185 normal. Peak expected at Kea Farm between 10:30 AM and 3:30 PM.',
-          budget: `Planned budget (${plan?.budget || 200} ${plan?.currency || 'MYR'}) is reasonable for typical attractions and dining.`,
-          weather: weather === 'Rainy' ? 'Afternoon rain likely: Consider indoor strawberry cafes and tea centers.' : null
-        });
-      }
       const prompt = `Analyze this Cameron Highlands itinerary comprehensively:
 Itinerary: ${JSON.stringify(plan)}.
 Total Budget: ${plan?.budget || 200} ${plan?.currency || 'MYR'}.
@@ -1559,14 +1275,18 @@ Return JSON with 3 keys:
 3. 'weather': If 'Rainy', suggest indoor alternatives (Time Tunnel, indoor tea centers). Otherwise null.
 Only return valid JSON without markdown wrapping.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: prompt,
+      const aiResult = await runCamGoAI({
+        prompt,
+        jsonMode: true,
       });
 
-      const text = response.text || '{}';
-      const cleanJson = text.replace(/```json/g, '').replace(/```/g, '').trim();
-      return res.json(JSON.parse(cleanJson));
+      const parsed = JSON.parse(stripMarkdownCodeFences(aiResult.text || '{}'));
+      return res.json({
+        ...parsed,
+        provider: aiResult.provider,
+        model: aiResult.model,
+        fellBackFrom429: aiResult.fellBackFrom429,
+      });
     } catch (err: any) {
       if (isQuotaOrRateLimitError(err)) {
         console.info('[AI ITINERARY ANALYSIS] Quota exhausted, returning verified highland fallback.');
@@ -1581,51 +1301,9 @@ Only return valid JSON without markdown wrapping.`;
     }
   });
 
-  // AI Spatial Intent Extraction Endpoint
-  app.post('/api/ai/extract-spatial-intent', async (req, res) => {
-    try {
-      const { userInput } = req.body || {};
-      if (!userInput || typeof userInput !== 'string' || !userInput.trim()) {
-        return res.status(400).json({ error: 'userInput is required.' });
-      }
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        return res.status(500).json({
-          error: 'Server configuration error: GEMINI_API_KEY is not set in environment variables.',
-        });
-      }
-
-      const ai = getGeminiClient();
-      if (!ai) {
-        return res.status(500).json({
-          error: 'Server configuration error: Unable to initialize Gemini client.',
-        });
-      }
-
-      const systemInstruction = "You are a geospatial AI. Extract location categories, preferences, and spatial relations from the user input. Output valid JSON.";
-      const prompt = `${systemInstruction}\n\nUser Input: "${userInput}"\n\nSchema:\n{ "category": string, "attributes": string[], "spatial_anchor": string, "relation": "near" | "between" | "inside" | "unknown" }`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-        }
-      });
-      const text = (response.text || "{}")
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/i, '')
-        .trim();
-      return res.json(JSON.parse(text));
-    } catch (err: any) {
-      console.error('[AI SPATIAL INTENT ERROR]', err);
-      const status =
-        typeof err?.status === 'number' && err.status >= 400 && err.status < 600
-          ? err.status
-          : 500;
-      return res.status(status).json({ error: err?.message || 'Spatial intent extraction failed.' });
-    }
-  });
+  // AI Spatial Intent & Smart Itinerary Generator Endpoints routed through centralized CamGo AI Router
+  app.all('/api/ai/extract-spatial-intent', (req, res) => extractSpatialIntentHandler(req as any, res as any));
+  app.all('/api/ai/generate-itinerary', (req, res) => generateItineraryHandler(req as any, res as any));
 
   // Server-side Google News Malaysia RSS, Consolidated Web Hazard Feed & AI Menu/Signboard Translator endpoints
   app.all('/api/rss', (req, res) => rssHandler(req as any, res as any));
@@ -1682,8 +1360,7 @@ Only return valid JSON without markdown wrapping.`;
   app.post('/api/ai/predict-bottleneck', async (req, res) => {
     try {
       const { dayPlan } = req.body;
-      const ai = getGeminiClient();
-      if (!ai) return res.json({ prediction: 'Traffic condition normal.' });
+      if (!hasGeminiKey()) return res.json({ prediction: 'Traffic condition normal.' });
 
       const isIncidentFlow = dayPlan?.mode === 'incident_traffic_flow_prediction';
       const prompt = isIncidentFlow
@@ -1702,11 +1379,13 @@ Respond concisely in ${dayPlan?.language === 'bm' ? 'Bahasa Malaysia' : 'English
         : `Analyze this itinerary for Cameron Highlands (real network: single-spine FT59 Ringlet-Tanah Rata-Brinchang-Kea Farm, feeders FT185/FT59/FT102) and predict traffic bottlenecks. Never invent fake bypass roads or BOH estate through-routes.
 Itinerary: ${JSON.stringify(dayPlan)}. Suggest proactive schedule shifts if needed.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: prompt,
+      const aiResult = await runCamGoAI({ prompt });
+      return res.json({
+        prediction: aiResult.text || 'Traffic condition normal.',
+        provider: aiResult.provider,
+        model: aiResult.model,
+        fellBackFrom429: aiResult.fellBackFrom429,
       });
-      return res.json({ prediction: response.text || 'Traffic condition normal.' });
     } catch (err: any) {
       if (isQuotaOrRateLimitError(err)) {
         console.info('[AI BOTTLENECK] Quota exhausted, returning baseline traffic advisory.');
@@ -1721,16 +1400,17 @@ Itinerary: ${JSON.stringify(dayPlan)}. Suggest proactive schedule shifts if need
   app.post('/api/ai/analyze-budget', async (req, res) => {
     try {
       const { plan, budget } = req.body;
-      const ai = getGeminiClient();
-      if (!ai) return res.json({ analysis: 'Budget analysis within normal parameters.' });
+      if (!hasGeminiKey()) return res.json({ analysis: 'Budget analysis within normal parameters.' });
       const prompt = `Analyze this itinerary budget. Total planned budget: ${budget}. 
       Plan: ${JSON.stringify(plan)}. Suggest cost-saving alternatives if it exceeds budget.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: prompt,
+      const aiResult = await runCamGoAI({ prompt });
+      return res.json({
+        analysis: aiResult.text || 'Budget analysis within normal parameters.',
+        provider: aiResult.provider,
+        model: aiResult.model,
+        fellBackFrom429: aiResult.fellBackFrom429,
       });
-      return res.json({ analysis: response.text || 'Budget analysis within normal parameters.' });
     } catch (err: any) {
       if (isQuotaOrRateLimitError(err)) {
         console.info('[AI BUDGET ANALYSIS] Quota exhausted, returning baseline budget advisory.');
@@ -1750,8 +1430,7 @@ Itinerary: ${JSON.stringify(dayPlan)}. Suggest proactive schedule shifts if need
         return res.status(400).json({ error: 'Search query is required.' });
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (!hasGeminiKey()) {
         return res.status(503).json({
           error: 'Live web search is not configured on the server yet (missing GEMINI_API_KEY).',
         });
@@ -1764,22 +1443,18 @@ Itinerary: ${JSON.stringify(dayPlan)}. Suggest proactive schedule shifts if need
         day: 'numeric',
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Today is ${todayMy} (Malaysia Time). A visitor on the CamGo Cameron Highlands platform typed this search query: "${cleanQuery}"
+      const aiResult = await runCamGoAI({
+        prompt: `Today is ${todayMy} (Malaysia Time). A visitor on the CamGo Cameron Highlands platform typed this search query: "${cleanQuery}"
 
 Use Google Search grounding to find accurate, up-to-date answers from the live web (beyond the website's internal directory).
 - If the query is about Cameron Highlands (spots, restaurants, hotels, road conditions, weather, news, tickets, transport, events), include clear local details, prices/hours if available, and helpful context.
 - If the query is a general web question unrelated to Cameron Highlands, still answer it clearly and accurately from the web search results.
 - Respond in ${language === 'bm' ? 'Bahasa Malaysia' : 'English'} with concise, easy-to-scan paragraphs or short bullet points.`,
-        config: {
-          tools: [{ googleSearch: {} }],
-        },
+        tools: [{ googleSearch: {} }],
       });
 
-      const answer = (response.text || '').trim();
-      const candidate = response.candidates?.[0];
-      const groundingMeta = (candidate as any)?.groundingMetadata;
+      const answer = (aiResult.text || '').trim();
+      const groundingMeta = aiResult.groundingMetadata;
       const webQueries: string[] = Array.isArray(groundingMeta?.webSearchQueries)
         ? groundingMeta.webSearchQueries
         : [];
@@ -1812,7 +1487,9 @@ Use Google Search grounding to find accurate, up-to-date answers from the live w
         answer,
         sources,
         webQueries,
-        model: 'gemini-4-hydrogen',
+        provider: aiResult.provider,
+        model: aiResult.model,
+        fellBackFrom429: aiResult.fellBackFrom429,
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {

@@ -651,7 +651,32 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const townshipLayerRef = useRef<L.LayerGroup | null>(null);
   const hazardLayerRef = useRef<L.LayerGroup | null>(null);
+  const itineraryPinsLayerRef = useRef<L.LayerGroup | null>(null);
   const activeTileLayerRef = useRef<L.TileLayer | null>(null);
+
+  interface PinnedItineraryStop {
+    id: string;
+    title: string;
+    township: string;
+    timeSlot?: string;
+    openingHours?: string;
+    dayNumber: number;
+    coordinates: { lat: number; lng: number };
+  }
+
+  const [pinnedItineraryStops, setPinnedItineraryStops] = useState<PinnedItineraryStop[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem('camgo_pinned_itinerary_stops_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
 
   // Turn-by-Turn GPS Live Routing States & Refs
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
@@ -3592,6 +3617,85 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     }
   }, [combinedActiveHazards, language]);
 
+  // Listen for itinerary stops pinned from VisualSplitItinerary
+  useEffect(() => {
+    const handlePinItinerary = (e: Event) => {
+      const detail = (e as CustomEvent<PinnedItineraryStop[]>).detail;
+      if (Array.isArray(detail)) {
+        setPinnedItineraryStops(detail);
+      }
+    };
+    window.addEventListener('camgo-pin-itinerary-to-map', handlePinItinerary);
+    return () => window.removeEventListener('camgo-pin-itinerary-to-map', handlePinItinerary);
+  }, []);
+
+  // Render pinned itinerary markers + route polyline on main InteractiveMap
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (!itineraryPinsLayerRef.current) {
+      itineraryPinsLayerRef.current = L.layerGroup().addTo(map);
+    } else {
+      itineraryPinsLayerRef.current.clearLayers();
+    }
+
+    if (!pinnedItineraryStops || pinnedItineraryStops.length === 0) return;
+
+    const coordsList: [number, number][] = [];
+    pinnedItineraryStops.forEach((stop, idx) => {
+      const lat = Number(stop?.coordinates?.lat);
+      const lng = Number(stop?.coordinates?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      coordsList.push([lat, lng]);
+
+      const esc = (v: unknown) =>
+        String(v ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
+      const pinIcon = L.divIcon({
+        className: 'camgo-itinerary-map-pin',
+        html: `<div style="width:30px;height:30px;border-radius:9999px;background:linear-gradient(135deg,#10b981,#059669);color:#042f2e;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #ffffff;box-shadow:0 4px 12px rgba(0,0,0,0.45);">${idx + 1}</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
+      });
+
+      const marker = L.marker([lat, lng], { icon: pinIcon, zIndexOffset: 2400 });
+      marker.bindPopup(
+        `<div style="font-family:system-ui,sans-serif;min-width:170px;padding:3px;">
+          <div style="font-size:10px;font-weight:800;color:#059669;text-transform:uppercase;">Itinerary Day ${esc(stop.dayNumber)} • Stop ${idx + 1}</div>
+          <div style="font-size:13px;font-weight:800;color:#0f172a;margin:2px 0;">${esc(stop.title)}</div>
+          <div style="font-size:11px;color:#475569;">${esc(stop.township)}${stop.timeSlot ? ` • ${esc(stop.timeSlot)}` : ''}</div>
+          ${stop.openingHours ? `<div style="font-size:10px;color:#64748b;margin-top:2px;">Hours: ${esc(stop.openingHours)}</div>` : ''}
+        </div>`,
+        { maxWidth: 260 }
+      );
+      marker.addTo(itineraryPinsLayerRef.current!);
+    });
+
+    if (coordsList.length > 1) {
+      L.polyline(coordsList, {
+        color: '#10b981',
+        weight: 4,
+        opacity: 0.85,
+        dashArray: '7, 7',
+      }).addTo(itineraryPinsLayerRef.current);
+    }
+
+    if (coordsList.length > 0 && !selectedPlace && !focusedHazard) {
+      try {
+        const bounds = L.latLngBounds(coordsList);
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [70, 70], maxZoom: 14 });
+        }
+      } catch {
+        // ignore map bounds errors
+      }
+    }
+  }, [pinnedItineraryStops, selectedPlace, focusedHazard]);
+
   // Sync Smart Traffic / Predictive Flow overlay whenever segments, profile, hazards, or toggle change
   useEffect(() => {
     if (mapInstanceRef.current) {
@@ -4948,6 +5052,32 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       className="flex flex-col h-full w-full relative min-h-0"
       onPointerDown={() => unlockAudioEngine(false)}
     >
+      {/* Pinned Itinerary Banner when viewing planned stops on Main Map */}
+      {pinnedItineraryStops.length > 0 && !activeRoute && (
+        <div className="pointer-events-auto absolute top-[62px] left-1/2 -translate-x-1/2 z-[45] max-w-[92vw] px-3 py-1.5 rounded-xl bg-emerald-950/92 border border-emerald-400/50 text-emerald-100 text-xs font-semibold flex items-center gap-2.5 shadow-xl backdrop-blur-md">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          <span className="truncate">
+            {language === 'bm'
+              ? `Itinerari Dipin: ${pinnedItineraryStops.length} hentian pada peta`
+              : `Itinerary Pinned: ${pinnedItineraryStops.length} stops on map`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setPinnedItineraryStops([]);
+              try {
+                localStorage.removeItem('camgo_pinned_itinerary_stops_v1');
+              } catch {
+                // ignore
+              }
+            }}
+            className="text-[11px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer shrink-0"
+          >
+            {language === 'bm' ? 'Padam' : 'Clear'}
+          </button>
+        </div>
+      )}
+
       {/* SLEEK SINGLE-ROW TRANSLUCENT FLOATING HUD BAR */}
       <div className="pointer-events-none absolute top-3 inset-x-2.5 sm:inset-x-4 z-50 flex justify-center">
         <div className="w-full max-w-3xl relative">
