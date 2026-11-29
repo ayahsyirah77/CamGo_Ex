@@ -27,6 +27,7 @@ import {
   ArrowUpRight,
   Layers,
   Hospital,
+  ScanText,
 } from 'lucide-react';
 import {
   MobileHomeCard,
@@ -64,6 +65,7 @@ interface MobileHomeCardsProps {
   onOpenClassifieds?: () => void;
   onOpenDirectories?: () => void;
   onOpenPortals?: () => void;
+  onOpenTranslator?: () => void;
   onSelectTownshipOnMap?: (town: Township) => void;
   weatherList?: WeatherData[];
   trafficAlerts?: TrafficAlert[];
@@ -91,6 +93,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   onOpenClassifieds,
   onOpenDirectories,
   onOpenPortals,
+  onOpenTranslator,
   onSelectTownshipOnMap,
   weatherList = [],
   hazards = [],
@@ -309,6 +312,15 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
       label: 'Parking & EV',
       icon: <Zap className="w-5 h-5 text-cyan-400" />,
       onClick: () => onOpenParkingEv && onOpenParkingEv(),
+    },
+    {
+      id: 'translator',
+      label: language === 'bm' ? 'Penterjemah' : 'Translator',
+      icon: <ScanText className="w-5 h-5 text-teal-400" />,
+      onClick: () =>
+        onOpenTranslator
+          ? onOpenTranslator()
+          : window.dispatchEvent(new CustomEvent('open-menu-translator')),
     },
     {
       id: 'ai',
@@ -936,7 +948,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
          ===================================================================== */}
       <div className="hidden sm:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-10 space-y-6">
         {/* PC Quick-Launch Utility Bar */}
-        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5">
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
           {quickDockItems.map((item) => (
             <button
               key={item.id}

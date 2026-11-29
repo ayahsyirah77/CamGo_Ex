@@ -52,6 +52,7 @@ import {
   Bell,
   BellRing,
   FileText,
+  ScanText,
 } from 'lucide-react';
 
 // Dedicated Masjid / Mosque silhouette icon with central dome, crescent & minarets
@@ -114,6 +115,7 @@ interface NavbarProps {
   onOpenFindMyParty?: () => void;
   onOpenSos?: () => void;
   onOpenTraffic?: () => void;
+  onOpenTranslator?: () => void;
   places?: Place[];
   events?: EventNotification[];
   trafficAlerts?: TrafficAlert[];
@@ -153,6 +155,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenFindMyParty,
   onOpenSos,
   onOpenTraffic,
+  onOpenTranslator,
   places = [],
   events = [],
   trafficAlerts = [],
@@ -877,6 +880,23 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Route className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>{language === 'bm' ? 'Itinerari' : 'Itinerary'}</span>
+            </motion.button>
+
+            {/* Menu & Signboard Translator (PC View) */}
+            <motion.button
+              variants={itemVariants}
+              onClick={() => {
+                if (onOpenTranslator) {
+                  onOpenTranslator();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-menu-translator'));
+                }
+              }}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              title={language === 'bm' ? 'Penterjemah Menu & Papan Tanda' : 'Menu & Signboard Translator'}
+            >
+              <ScanText className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+              <span>{language === 'bm' ? 'Penterjemah' : 'Translator'}</span>
             </motion.button>
 
             {/* Non-Citizen Hospital Fee */}

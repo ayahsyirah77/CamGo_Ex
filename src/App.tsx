@@ -917,6 +917,7 @@ export default function App() {
         onOpenFindMyParty={() => setIsFindMyPartyOpen(true)}
         onOpenSos={() => window.dispatchEvent(new CustomEvent('open-emergency-sos'))}
         onOpenTraffic={() => setActiveCapsuleModal('traffic')}
+        onOpenTranslator={() => setIsTranslatorOpen(true)}
         places={places}
         events={events}
         trafficAlerts={trafficAlerts}
@@ -1145,6 +1146,7 @@ export default function App() {
             setExploreInitialState({ mode: 'main' });
             setIsPortalsModalOpen(true);
           }}
+          onOpenTranslator={() => setIsTranslatorOpen(true)}
           onSelectTownshipOnMap={(town) => {
             const match = places.find((p) => p.township === town);
             if (match) setSelectedPlaceForMap(match);
