@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Camera,
+  CameraOff,
   Upload,
   X,
   ArrowLeft,
@@ -23,6 +24,9 @@ import {
   ChevronDown,
   Layers,
   RefreshCw,
+  Pin,
+  History,
+  Trash2,
 } from 'lucide-react';
 import { Language } from '../types';
 
@@ -71,6 +75,19 @@ interface TranslationResult {
   model?: string;
 }
 
+interface TranslationHistoryItem {
+  id: string;
+  timestamp: number;
+  pinned: boolean;
+  detectedLanguage: string;
+  targetLanguage: string;
+  summary: string;
+  originalText: string;
+  translatedText: string;
+  contextNotes: Array<{ term: string; note: string }>;
+  regions?: TextRegionOverlay[];
+}
+
 interface CompressedImagePayload {
   base64: string;
   dataUrl: string;
@@ -85,25 +102,82 @@ interface BoxDimensions {
   height: number;
 }
 
-const LIVE_FRAME_MAX_WIDTH = 640;
-const LIVE_FRAME_QUALITY = 0.65;
-const LIVE_SCAN_COOLDOWN_MS = 2600;
+const MAX_CAPTURE_DIM = 1024;
+const CAPTURE_JPEG_QUALITY = 0.75;
+const LIVE_SCAN_COOLDOWN_MS = 3500; // 3.5s cooldown after completed scan
+const RATE_LIMIT_BACKOFF_MS = 10000; // 10s backoff after 429
 const MOTION_POLL_MS = 450;
-const SAMPLE_W = 32;
-const SAMPLE_H = 18;
+const SAMPLE_W = 64;
+const SAMPLE_H = 36;
+const MOTION_JITTER_THRESHOLD = 0.16; // tolerates handheld micro-tremor without resetting stability
+const SCENE_CHANGE_THRESHOLD = 0.055; // triggers fresh scan on distinct scene/menu shift
+const REQUIRED_STEADY_POLLS = 2; // requires ~0.9s steady frame before scanning
+const HISTORY_STORAGE_KEY = 'camgo_translator_history_v1';
+const MAX_RECENT_HISTORY = 16;
+
+function stripDataUrlPrefix(raw: string): string {
+  return raw.replace(/^data:image\/[^;]+;base64,/i, '').trim();
+}
+
+function loadHistoryFromStorage(): TranslationHistoryItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.translatedText === 'string' &&
+        typeof item.originalText === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistHistoryToStorage(items: TranslationHistoryItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function makeHistorySignature(originalText: string, targetLanguage: string): string {
+  return `${originalText.trim().replace(/\s+/g, ' ').toLowerCase()}::${targetLanguage}`;
+}
 
 function sampleVideoLuma(video: HTMLVideoElement, sampleCanvas: HTMLCanvasElement): Uint8Array | null {
-  if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return null;
+  if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return null;
+  }
   sampleCanvas.width = SAMPLE_W;
   sampleCanvas.height = SAMPLE_H;
   const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
+
   ctx.drawImage(video, 0, 0, SAMPLE_W, SAMPLE_H);
   const { data } = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
   const luma = new Uint8Array(SAMPLE_W * SAMPLE_H);
+
+  let nonZeroCount = 0;
+  let maxLuma = 0;
   for (let i = 0, p = 0; i < luma.length; i++, p += 4) {
-    luma[i] = Math.round(0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]);
+    const val = Math.round(0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]);
+    luma[i] = val;
+    if (val > 4) nonZeroCount += 1;
+    if (val > maxLuma) maxLuma = val;
   }
+
+  // Reject uninitialized / all-black frames before first real exposure
+  if (nonZeroCount < Math.floor(luma.length * 0.03) || maxLuma <= 5) {
+    return null;
+  }
+
   return luma;
 }
 
@@ -119,18 +193,23 @@ function computeLumaDiff(a: Uint8Array | null, b: Uint8Array | null): number {
 function captureVideoJpegFrame(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  maxWidth = LIVE_FRAME_MAX_WIDTH,
-  quality = LIVE_FRAME_QUALITY
+  maxDim = MAX_CAPTURE_DIM,
+  quality = CAPTURE_JPEG_QUALITY
 ): CompressedImagePayload | null {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
-  if (!vw || !vh || video.readyState < 2) return null;
+  if (video.readyState < 2 || vw <= 0 || vh <= 0) return null;
 
   let targetW = vw;
   let targetH = vh;
-  if (targetW > maxWidth) {
-    targetH = Math.max(1, Math.round((vh * maxWidth) / vw));
-    targetW = maxWidth;
+  if (targetW > maxDim || targetH > maxDim) {
+    if (targetW >= targetH) {
+      targetH = Math.max(1, Math.round((vh * maxDim) / vw));
+      targetW = maxDim;
+    } else {
+      targetW = Math.max(1, Math.round((vw * maxDim) / vh));
+      targetH = maxDim;
+    }
   }
 
   canvas.width = targetW;
@@ -140,7 +219,7 @@ function captureVideoJpegFrame(
 
   ctx.drawImage(video, 0, 0, targetW, targetH);
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
-  const base64 = dataUrl.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
+  const base64 = stripDataUrlPrefix(dataUrl);
   if (!base64) return null;
 
   const approxBytes = Math.round((base64.length * 3) / 4);
@@ -188,17 +267,16 @@ async function compressImageFile(file: File): Promise<CompressedImagePayload> {
       image.src = objectUrl;
     });
 
-    const maxDim = 1280;
-    let targetW = img.naturalWidth || img.width || 1280;
-    let targetH = img.naturalHeight || img.height || 1280;
+    let targetW = img.naturalWidth || img.width || MAX_CAPTURE_DIM;
+    let targetH = img.naturalHeight || img.height || MAX_CAPTURE_DIM;
 
-    if (targetW > maxDim || targetH > maxDim) {
+    if (targetW > MAX_CAPTURE_DIM || targetH > MAX_CAPTURE_DIM) {
       if (targetW >= targetH) {
-        targetH = Math.round((targetH * maxDim) / targetW);
-        targetW = maxDim;
+        targetH = Math.max(1, Math.round((targetH * MAX_CAPTURE_DIM) / targetW));
+        targetW = MAX_CAPTURE_DIM;
       } else {
-        targetW = Math.round((targetW * maxDim) / targetH);
-        targetH = maxDim;
+        targetW = Math.max(1, Math.round((targetW * MAX_CAPTURE_DIM) / targetH));
+        targetH = MAX_CAPTURE_DIM;
       }
     }
 
@@ -215,8 +293,8 @@ async function compressImageFile(file: File): Promise<CompressedImagePayload> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-    const base64 = dataUrl.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
+    const dataUrl = canvas.toDataURL('image/jpeg', CAPTURE_JPEG_QUALITY);
+    const base64 = stripDataUrlPrefix(dataUrl);
     if (!base64) {
       throw new Error('Failed to encode compressed image.');
     }
@@ -243,7 +321,6 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   const isBm = language === 'bm';
 
   const [mode, setMode] = useState<TranslatorMode>('live');
-  // Default live translation target to English as requested for instant camera overlay translation
   const [targetLanguage, setTargetLanguage] = useState<TargetLanguageOption['value']>('English');
   const [compressedImage, setCompressedImage] = useState<CompressedImagePayload | null>(null);
   const [isCompressing, setIsCompressing] = useState(false);
@@ -254,8 +331,9 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     isRateLimit?: boolean;
     isOffline?: boolean;
   } | null>(null);
-  const [copiedField, setCopiedField] = useState<'original' | 'translated' | null>(null);
-  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [copiedField, setCopiedField] = useState<'original' | 'translated' | string | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
 
   // Live viewfinder states
   const [cameraStatus, setCameraStatus] = useState<'starting' | 'ready' | 'denied' | 'unavailable'>(
@@ -263,16 +341,23 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   );
   const [cameraError, setCameraError] = useState<string>('');
   const [cameraFallbackNotice, setCameraFallbackNotice] = useState<string | null>(null);
-  const [isPaused, setIsPaused] = useState(false);
+  const [isFrozen, setIsFrozen] = useState(false);
+  const [isAutoScanPaused, setIsAutoScanPaused] = useState(false);
   const [frozenFrameUrl, setFrozenFrameUrl] = useState<string | null>(null);
-  const [motionState, setMotionState] = useState<'scanning' | 'moving' | 'translating' | 'paused'>(
-    'scanning'
-  );
+  const [motionState, setMotionState] = useState<'steady' | 'moving' | 'translating'>('steady');
+  const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(0);
+  const [cooldownNowMs, setCooldownNowMs] = useState<number>(() => Date.now());
   const [showArOverlay, setShowArOverlay] = useState(true);
   const [isSheetExpanded, setIsSheetExpanded] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<TextRegionOverlay | null>(null);
   const [viewportDims, setViewportDims] = useState<BoxDimensions>({ width: 0, height: 0 });
   const [videoDims, setVideoDims] = useState<BoxDimensions>({ width: 640, height: 480 });
+
+  // Pinned & Recent history state
+  const [historyItems, setHistoryItems] = useState<TranslationHistoryItem[]>(() =>
+    loadHistoryFromStorage()
+  );
+  const [showHistoryPanel, setShowHistoryPanel] = useState(false);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -284,22 +369,36 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Frame-diff & in-flight locks
-  const inFlightRef = useRef(false);
-  const lastAttemptAtRef = useRef(0);
+  // Frame-diff & concurrency locks
+  const isScanningRef = useRef(false);
+  const lastCompletedAtRef = useRef(0);
   const rateLimitUntilRef = useRef(0);
   const prevPollSigRef = useRef<Uint8Array | null>(null);
   const lastScannedSigRef = useRef<Uint8Array | null>(null);
   const lastScannedLangRef = useRef<string>('');
   const steadyCountRef = useRef(0);
+
+  // Latest-state refs to prevent stale closures in intervals
   const targetLanguageRef = useRef(targetLanguage);
   targetLanguageRef.current = targetLanguage;
+  const isFrozenRef = useRef(isFrozen);
+  isFrozenRef.current = isFrozen;
+  const isAutoScanPausedRef = useRef(isAutoScanPaused);
+  isAutoScanPausedRef.current = isAutoScanPaused;
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
+  const stopSpeech = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore speech cancellation issues
+      }
+    }
+    setSpeakingId(null);
   }, []);
 
   const stopCameraStream = useCallback(() => {
@@ -315,20 +414,102 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       streamRef.current = null;
     }
     if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+      } catch {
+        // ignore pause errors
+      }
       videoRef.current.srcObject = null;
     }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      stopCameraStream();
+      stopSpeech();
+      isScanningRef.current = false;
+    };
+  }, [stopCameraStream, stopSpeech]);
+
+  const recordTranslationHistory = useCallback((nextResult: TranslationResult) => {
+    if (!nextResult.hasText) return;
+    const orig = nextResult.originalText.trim();
+    const trans = nextResult.translatedText.trim();
+    if (!orig && !trans) return;
+
+    const sig = makeHistorySignature(orig || trans, nextResult.targetLanguage);
+    setHistoryItems((prev) => {
+      const existing = prev.find(
+        (item) => makeHistorySignature(item.originalText || item.translatedText, item.targetLanguage) === sig
+      );
+      const entry: TranslationHistoryItem = {
+        id: existing?.id || `tr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: Date.now(),
+        pinned: existing?.pinned || false,
+        detectedLanguage: nextResult.detectedLanguage,
+        targetLanguage: nextResult.targetLanguage,
+        summary: nextResult.summary,
+        originalText: orig,
+        translatedText: trans,
+        contextNotes: nextResult.contextNotes,
+        regions: nextResult.regions,
+      };
+
+      const withoutDup = prev.filter(
+        (item) => makeHistorySignature(item.originalText || item.translatedText, item.targetLanguage) !== sig
+      );
+      const all = [entry, ...withoutDup];
+      const pinned = all.filter((item) => item.pinned);
+      const recent = all.filter((item) => !item.pinned).slice(0, MAX_RECENT_HISTORY);
+      const merged = [...pinned, ...recent].sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return b.timestamp - a.timestamp;
+      });
+      persistHistoryToStorage(merged);
+      return merged;
+    });
+  }, []);
+
+  const togglePinItem = useCallback((id: string) => {
+    setHistoryItems((prev) => {
+      const updated = prev
+        .map((item) => (item.id === id ? { ...item, pinned: !item.pinned } : item))
+        .sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return b.timestamp - a.timestamp;
+        });
+      persistHistoryToStorage(updated);
+      return updated;
+    });
+  }, []);
+
+  const deleteHistoryItem = useCallback((id: string) => {
+    setHistoryItems((prev) => {
+      const updated = prev.filter((item) => item.id !== id);
+      persistHistoryToStorage(updated);
+      return updated;
+    });
+  }, []);
+
+  const clearRecentHistory = useCallback(() => {
+    setHistoryItems((prev) => {
+      const updated = prev.filter((item) => item.pinned);
+      persistHistoryToStorage(updated);
+      return updated;
+    });
   }, []);
 
   const startCameraStream = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       stopCameraStream();
       const notice = isBm
-        ? 'Pratonton kamera langsung tidak disokong dalam persekitaran ini — muat naik atau ambil foto di bawah.'
-        : 'Live camera preview is unavailable in this browser environment — upload or snap a photo below.';
+        ? 'Kamera disekat atau tidak disokong — sila guna muat naik foto.'
+        : 'Camera blocked — use photo upload below to scan menus or signs.';
       setCameraStatus('unavailable');
       setCameraError(notice);
       setCameraFallbackNotice(notice);
-      setMode('manual');
       return;
     }
 
@@ -390,16 +571,45 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       }
 
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
-        if (videoRef.current.videoWidth && videoRef.current.videoHeight) {
+      const videoEl = videoRef.current;
+      if (videoEl) {
+        videoEl.srcObject = stream;
+        await videoEl.play().catch(() => {});
+
+        // Wait briefly for video.readyState >= 2 && videoWidth > 0 && videoHeight > 0
+        if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+          await new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              videoEl.removeEventListener('loadeddata', onReady);
+              videoEl.removeEventListener('playing', onReady);
+              resolve();
+            };
+            const onReady = () => {
+              if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+                finish();
+              }
+            };
+            videoEl.addEventListener('loadeddata', onReady);
+            videoEl.addEventListener('playing', onReady);
+            window.setTimeout(finish, 2200);
+          });
+        }
+
+        if (!isMountedRef.current || attemptId !== cameraAttemptIdRef.current) {
+          return;
+        }
+
+        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
           setVideoDims({
-            width: videoRef.current.videoWidth,
-            height: videoRef.current.videoHeight,
+            width: videoEl.videoWidth,
+            height: videoEl.videoHeight,
           });
         }
       }
+
       setCameraStatus('ready');
     } catch (err: any) {
       if (!isMountedRef.current || attemptId !== cameraAttemptIdRef.current) {
@@ -416,16 +626,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
       const fallbackNotice = blockedByPolicyOrPermission
         ? isBm
-          ? 'Pratonton kamera langsung disekat dalam bingkai terbenam ini — muat naik atau ambil foto di bawah.'
-          : 'Live camera preview is blocked in this embedded frame — upload or snap a photo below.'
+          ? 'Kamera disekat oleh pelayar/iframe — ambil atau muat naik foto untuk terjemah serta-merta.'
+          : 'Camera blocked in this embedded browser frame — take or upload a photo to translate instantly.'
         : isBm
-          ? 'Kamera langsung tidak ditemui atau sibuk — muat naik atau ambil foto di bawah.'
-          : 'Live camera is unavailable on this device — upload or snap a photo below.';
+          ? 'Kamera langsung tidak tersedia — ambil atau muat naik foto untuk terjemah.'
+          : 'Live camera is unavailable on this device — take or upload a photo below.';
 
       setCameraStatus(blockedByPolicyOrPermission ? 'denied' : 'unavailable');
       setCameraError(fallbackNotice);
       setCameraFallbackNotice(fallbackNotice);
-      setMode('manual');
     }
   }, [isBm, stopCameraStream]);
 
@@ -433,18 +642,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       stopCameraStream();
-      inFlightRef.current = false;
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      setIsSpeaking(false);
+      stopSpeech();
+      isScanningRef.current = false;
+      setIsTranslating(false);
+      setShowHistoryPanel(false);
       return;
     }
 
     if (mode === 'live') {
-      setIsPaused(false);
+      setIsFrozen(false);
+      setIsAutoScanPaused(false);
       setFrozenFrameUrl(null);
-      setMotionState('scanning');
+      setMotionState('steady');
       prevPollSigRef.current = null;
       lastScannedSigRef.current = null;
       steadyCountRef.current = 0;
@@ -456,7 +665,34 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     return () => {
       stopCameraStream();
     };
-  }, [isOpen, mode, startCameraStream, stopCameraStream]);
+  }, [isOpen, mode, startCameraStream, stopCameraStream, stopSpeech]);
+
+  // Auto-pause live auto-scan when tab goes into background
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden' && modeRef.current === 'live') {
+        setIsAutoScanPaused(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [isOpen]);
+
+  // Live 1-second tick while 429 rate-limit backoff is active
+  useEffect(() => {
+    if (cooldownUntilMs <= Date.now()) return;
+    setCooldownNowMs(Date.now());
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setCooldownNowMs(now);
+      if (now >= cooldownUntilMs) {
+        setCooldownUntilMs(0);
+        window.clearInterval(id);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [cooldownUntilMs]);
 
   // Measure live viewfinder container dimensions for accurate AR overlay mapping
   useEffect(() => {
@@ -490,26 +726,31 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         setErrorState({
           isOffline: true,
           message: isBm
-            ? 'Anda sedang luar talian. Sambungkan internet sebentar dan cuba semula.'
-            : 'You appear to be offline. Reconnect to mobile data or Wi-Fi and tap Retry.',
+            ? 'Anda sedang luar talian. Sambungkan internet dan cuba semula, atau semak sejarah tersimpan.'
+            : 'You appear to be offline. Reconnect to translate new photos, or open Saved History.',
         });
         return false;
       }
 
-      if (inFlightRef.current) return false;
-      inFlightRef.current = true;
-      lastAttemptAtRef.current = Date.now();
+      if (isScanningRef.current) return false;
+      isScanningRef.current = true;
 
-      setIsTranslating(true);
-      if (scanType === 'live') {
-        setMotionState('translating');
+      if (isMountedRef.current) {
+        setIsTranslating(true);
+        if (scanType === 'live') {
+          setMotionState('translating');
+        }
+        setErrorState(null);
       }
-      setErrorState(null);
 
       try {
-        const cleanBase64 = payload.base64
-          .replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '')
-          .trim();
+        const cleanBase64 = stripDataUrlPrefix(payload.base64);
+        if (!cleanBase64) {
+          throw new Error(
+            isBm ? 'Data imej tidak sah untuk diterjemah.' : 'Invalid image data for translation.'
+          );
+        }
+
         const response = await fetch('/api/translate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -523,15 +764,19 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         });
 
         const data = await response.json().catch(() => ({}));
+        if (!isMountedRef.current || !isOpenRef.current) return false;
 
         if (!response.ok) {
           if (response.status === 429 || data?.code === 'RATE_LIMITED') {
-            rateLimitUntilRef.current = Date.now() + 6000;
+            const backoffUntil = Date.now() + RATE_LIMIT_BACKOFF_MS;
+            rateLimitUntilRef.current = backoffUntil;
+            setCooldownUntilMs(backoffUntil);
+            setCooldownNowMs(Date.now());
             setErrorState({
               isRateLimit: true,
               message: isBm
-                ? 'Had permintaan AI sedang sibuk sebentar (429). Menunggu beberapa saat...'
-                : 'Translation quota is momentarily busy (429). Pausing briefly before retry.',
+                ? 'Had permintaan AI sedang sibuk (429). Berehat 10 saat sebelum imbasan seterusnya...'
+                : 'AI translation quota busy (429). Cooling down for 10 seconds before next scan...',
             });
             return false;
           }
@@ -549,22 +794,28 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             ? data.hasText
             : Boolean(data.originalText || data.translatedText || nextRegions.length > 0);
 
+        const nextResult: TranslationResult = {
+          hasText: hasReadableText,
+          detectedLanguage: data.detectedLanguage || 'Detected Text',
+          summary: data.summary || '',
+          originalText: data.originalText || '',
+          translatedText: data.translatedText || '',
+          regions: nextRegions,
+          contextNotes: Array.isArray(data.contextNotes) ? data.contextNotes : [],
+          targetLanguage: data.targetLanguage || lang,
+          model: data.model,
+        };
+
         if (scanType === 'photo' || hasReadableText) {
-          setResult({
-            hasText: hasReadableText,
-            detectedLanguage: data.detectedLanguage || 'Detected Text',
-            summary: data.summary || '',
-            originalText: data.originalText || '',
-            translatedText: data.translatedText || '',
-            regions: nextRegions,
-            contextNotes: Array.isArray(data.contextNotes) ? data.contextNotes : [],
-            targetLanguage: data.targetLanguage || lang,
-            model: data.model,
-          });
+          setResult(nextResult);
           setSelectedRegion(null);
+          if (hasReadableText) {
+            recordTranslationHistory(nextResult);
+          }
         }
         return true;
       } catch (err: any) {
+        if (!isMountedRef.current || !isOpenRef.current) return false;
         const msg = String(err?.message || '');
         const offline =
           (typeof navigator !== 'undefined' && !navigator.onLine) ||
@@ -583,62 +834,102 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         });
         return false;
       } finally {
-        inFlightRef.current = false;
-        setIsTranslating(false);
+        isScanningRef.current = false;
+        lastCompletedAtRef.current = Date.now();
+        if (isMountedRef.current) {
+          setIsTranslating(false);
+          setMotionState('steady');
+        }
       }
     },
-    [isBm, language]
+    [isBm, language, recordTranslationHistory]
   );
 
   // Trigger a live capture immediately (used both by auto-scanner and manual "Refresh Scan")
   const triggerLiveFrameScan = useCallback(
     async (force = false) => {
+      if (isScanningRef.current) return;
+
+      // If frozen and user explicitly triggers Refresh Scan / language switch, translate frozen still
+      if (force && isFrozenRef.current && frozenFrameUrl) {
+        rateLimitUntilRef.current = 0;
+        setCooldownUntilMs(0);
+        const cleanBase64 = stripDataUrlPrefix(frozenFrameUrl);
+        if (cleanBase64) {
+          await sendTranslateRequest(
+            {
+              base64: cleanBase64,
+              dataUrl: frozenFrameUrl,
+              mimeType: 'image/jpeg',
+              sizeKb: Math.max(1, Math.round((cleanBase64.length * 3) / 4 / 1024)),
+              width: videoDims.width,
+              height: videoDims.height,
+            },
+            targetLanguageRef.current,
+            'live'
+          );
+        }
+        return;
+      }
+
       const video = videoRef.current;
-      if (!video || video.readyState < 2 || inFlightRef.current) return;
+      if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return;
+      }
 
       if (!captureCanvasRef.current) captureCanvasRef.current = document.createElement('canvas');
       if (!sampleCanvasRef.current) sampleCanvasRef.current = document.createElement('canvas');
 
       if (force) {
         rateLimitUntilRef.current = 0;
-        lastAttemptAtRef.current = 0;
+        setCooldownUntilMs(0);
+        lastCompletedAtRef.current = 0;
         prevPollSigRef.current = null;
         lastScannedSigRef.current = null;
         lastScannedLangRef.current = '';
         steadyCountRef.current = 0;
         setFrozenFrameUrl(null);
-        setIsPaused(false);
+        setIsFrozen(false);
+        setIsAutoScanPaused(false);
         setSelectedRegion(null);
       }
 
-      const sig = sampleVideoLuma(video, sampleCanvasRef.current);
-      const payload = captureVideoJpegFrame(
-        video,
-        captureCanvasRef.current,
-        LIVE_FRAME_MAX_WIDTH,
-        LIVE_FRAME_QUALITY
-      );
-      if (!payload) return;
+      try {
+        const sig = sampleVideoLuma(video, sampleCanvasRef.current);
+        if (!sig) return;
 
-      setVideoDims({ width: video.videoWidth || payload.width, height: video.videoHeight || payload.height });
+        const payload = captureVideoJpegFrame(
+          video,
+          captureCanvasRef.current,
+          MAX_CAPTURE_DIM,
+          CAPTURE_JPEG_QUALITY
+        );
+        if (!payload) return;
 
-      if (sig) {
+        setVideoDims({
+          width: video.videoWidth || payload.width,
+          height: video.videoHeight || payload.height,
+        });
+
         lastScannedSigRef.current = sig;
-      }
-      lastScannedLangRef.current = targetLanguageRef.current;
+        lastScannedLangRef.current = targetLanguageRef.current;
 
-      await sendTranslateRequest(payload, targetLanguageRef.current, 'live');
-      if (!isPaused || force) {
-        setMotionState('scanning');
+        await sendTranslateRequest(payload, targetLanguageRef.current, 'live');
+      } catch {
+        // Ensure lock cannot remain held even if canvas draw throws unexpectedly
+        isScanningRef.current = false;
+        if (isMountedRef.current) {
+          setIsTranslating(false);
+          setMotionState('steady');
+        }
       }
     },
-    [isPaused, sendTranslateRequest]
+    [frozenFrameUrl, sendTranslateRequest, videoDims.height, videoDims.width]
   );
 
-  // Live Auto-Scan loop with frame-diff stability detection & in-flight lock
+  // Live Auto-Scan loop with 64x36 stability detection, baseline non-zero guard & rate-limit cooldown
   useEffect(() => {
-    if (!isOpen || mode !== 'live' || cameraStatus !== 'ready' || isPaused) {
-      if (isPaused) setMotionState('paused');
+    if (!isOpen || mode !== 'live' || cameraStatus !== 'ready' || isFrozen || isAutoScanPaused) {
       return;
     }
 
@@ -646,51 +937,67 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     if (!captureCanvasRef.current) captureCanvasRef.current = document.createElement('canvas');
 
     const timer = window.setInterval(() => {
+      if (!isOpenRef.current || modeRef.current !== 'live' || isFrozenRef.current || isAutoScanPausedRef.current) {
+        return;
+      }
+
       const video = videoRef.current;
-      if (!video || !video.videoWidth || video.readyState < 2) return;
-      if (inFlightRef.current) {
+      if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return;
+      }
+
+      if (isScanningRef.current) {
         setMotionState('translating');
         return;
       }
 
       const now = Date.now();
-      if (now < rateLimitUntilRef.current) return;
+      if (now < rateLimitUntilRef.current) {
+        return;
+      }
 
       const currentSig = sampleVideoLuma(video, sampleCanvasRef.current!);
-      if (!currentSig) return;
+      if (!currentSig) {
+        return;
+      }
 
       if (!prevPollSigRef.current) {
         prevPollSigRef.current = currentSig;
         steadyCountRef.current = 1;
-        setMotionState('scanning');
-        if (!lastScannedSigRef.current) {
-          triggerLiveFrameScan(false);
-        }
+        setMotionState('steady');
         return;
       }
 
       const motionDiff = computeLumaDiff(currentSig, prevPollSigRef.current);
       prevPollSigRef.current = currentSig;
 
-      // Require camera to be held reasonably steady (allow slight handheld tremor)
-      if (motionDiff > 0.14) {
+      // Natural handheld micro-tremor (<= 0.16) keeps stability intact
+      if (motionDiff > MOTION_JITTER_THRESHOLD) {
         steadyCountRef.current = 0;
         setMotionState('moving');
         return;
       }
 
       steadyCountRef.current += 1;
-      setMotionState('scanning');
+      setMotionState('steady');
 
-      if (steadyCountRef.current < 1) return;
-      if (now - lastAttemptAtRef.current < LIVE_SCAN_COOLDOWN_MS) return;
+      if (steadyCountRef.current < REQUIRED_STEADY_POLLS) {
+        return;
+      }
+
+      // Enforce 3.5s cooldown AFTER previous scan completed
+      if (lastCompletedAtRef.current > 0 && now - lastCompletedAtRef.current < LIVE_SCAN_COOLDOWN_MS) {
+        return;
+      }
 
       const sceneChanged =
         !lastScannedSigRef.current ||
-        computeLumaDiff(currentSig, lastScannedSigRef.current) > 0.045 ||
+        computeLumaDiff(currentSig, lastScannedSigRef.current) > SCENE_CHANGE_THRESHOLD ||
         lastScannedLangRef.current !== targetLanguageRef.current;
 
-      if (!sceneChanged) return;
+      if (!sceneChanged) {
+        return;
+      }
 
       triggerLiveFrameScan(false);
     }, MOTION_POLL_MS);
@@ -698,29 +1005,52 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     return () => {
       window.clearInterval(timer);
     };
-  }, [isOpen, mode, cameraStatus, isPaused, triggerLiveFrameScan]);
+  }, [isOpen, mode, cameraStatus, isFrozen, isAutoScanPaused, triggerLiveFrameScan]);
 
-  // Freeze / Resume Live toggle
+  // Freeze / Resume Viewfinder toggle
   const handleToggleFreeze = () => {
-    if (isPaused) {
-      setIsPaused(false);
+    if (isFrozen) {
+      setIsFrozen(false);
+      setIsAutoScanPaused(false);
       setFrozenFrameUrl(null);
-      setMotionState('scanning');
-      // Allow immediate fresh scan after unpausing
-      lastAttemptAtRef.current = 0;
+      setMotionState('steady');
+      lastCompletedAtRef.current = 0;
+      prevPollSigRef.current = null;
+      steadyCountRef.current = 0;
       return;
     }
 
     const video = videoRef.current;
-    if (video && video.readyState >= 2) {
+    if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
       if (!captureCanvasRef.current) captureCanvasRef.current = document.createElement('canvas');
-      const snap = captureVideoJpegFrame(video, captureCanvasRef.current, 1024, 0.85);
+      const snap = captureVideoJpegFrame(
+        video,
+        captureCanvasRef.current,
+        MAX_CAPTURE_DIM,
+        CAPTURE_JPEG_QUALITY
+      );
       if (snap) {
         setFrozenFrameUrl(snap.dataUrl);
       }
     }
-    setIsPaused(true);
-    setMotionState('paused');
+    setIsFrozen(true);
+  };
+
+  // Pause / Resume Live Auto-Scan toggle without freezing video
+  const handleToggleAutoScanPause = () => {
+    if (isFrozen) {
+      setIsFrozen(false);
+      setFrozenFrameUrl(null);
+    }
+    setIsAutoScanPaused((prev) => {
+      const next = !prev;
+      if (!next) {
+        lastCompletedAtRef.current = 0;
+        prevPollSigRef.current = null;
+        steadyCountRef.current = 0;
+      }
+      return next;
+    });
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -728,7 +1058,9 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     e.target.value = '';
     if (!file) return;
 
+    stopCameraStream();
     setMode('manual');
+    setShowHistoryPanel(false);
     setErrorState(null);
     setResult(null);
     setIsCompressing(true);
@@ -761,15 +1093,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     }
 
     if (mode === 'live' && cameraStatus === 'ready') {
-      if (isPaused && frozenFrameUrl) {
-        const base64 = frozenFrameUrl.split(',')[1] || '';
-        if (base64) {
+      if (isFrozen && frozenFrameUrl) {
+        const cleanBase64 = stripDataUrlPrefix(frozenFrameUrl);
+        if (cleanBase64) {
           sendTranslateRequest(
             {
-              base64,
+              base64: cleanBase64,
               dataUrl: frozenFrameUrl,
               mimeType: 'image/jpeg',
-              sizeKb: Math.round((base64.length * 3) / 4 / 1024),
+              sizeKb: Math.max(1, Math.round((cleanBase64.length * 3) / 4 / 1024)),
               width: videoDims.width,
               height: videoDims.height,
             },
@@ -779,23 +1111,22 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         }
       } else {
         lastScannedLangRef.current = '';
-        lastAttemptAtRef.current = 0;
-        triggerLiveFrameScan(true);
+        lastCompletedAtRef.current = 0;
+        if (!isAutoScanPaused) {
+          triggerLiveFrameScan(true);
+        }
       }
     }
   };
 
   const handleResetManual = () => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setIsSpeaking(false);
+    stopSpeech();
     setCompressedImage(null);
     setResult(null);
     setErrorState(null);
   };
 
-  const handleCopy = async (text: string, field: 'original' | 'translated') => {
+  const handleCopy = async (text: string, field: string) => {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -806,46 +1137,157 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     }
   };
 
-  const handleListen = () => {
-    if (!result?.translatedText || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  const speakTranslation = (
+    text: string,
+    langName: string,
+    speakKey: string
+  ) => {
+    const cleanText = (text || '').trim();
+    if (!cleanText) return;
+
+    if (
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      typeof SpeechSynthesisUtterance === 'undefined'
+    ) {
+      setSpeechNotice(
+        isBm
+          ? 'Main balik suara Web Speech tidak disokong dalam pelayar ini.'
+          : 'Web Speech audio playback is not supported in this browser.'
+      );
+      window.setTimeout(() => setSpeechNotice(null), 3500);
       return;
     }
 
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
+    if (speakingId === speakKey) {
+      stopSpeech();
       return;
     }
 
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(result.translatedText);
-    const langMeta =
-      TARGET_LANGUAGES.find((t) => t.value === result.targetLanguage) ||
-      TARGET_LANGUAGES.find((t) => t.value === targetLanguage) ||
-      TARGET_LANGUAGES[0];
+    stopSpeech();
+    setSpeechNotice(null);
 
-    utterance.lang = langMeta.speechLang;
-    utterance.rate = 0.95;
+    try {
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      const langMeta =
+        TARGET_LANGUAGES.find((t) => t.value === langName) ||
+        TARGET_LANGUAGES.find((t) => t.value === targetLanguage) ||
+        TARGET_LANGUAGES[0];
 
-    const voices = window.speechSynthesis.getVoices();
-    if (voices.length > 0) {
-      const langPrefix = langMeta.speechLang.split('-')[0].toLowerCase();
-      const exactVoice =
-        voices.find((v) => v.lang.toLowerCase() === langMeta.speechLang.toLowerCase()) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
-      if (exactVoice) {
-        utterance.voice = exactVoice;
+      utterance.lang = langMeta.speechLang;
+      utterance.rate = 0.95;
+
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length > 0) {
+        const langPrefix = langMeta.speechLang.split('-')[0].toLowerCase();
+        const exactVoice =
+          voices.find((v) => v.lang.toLowerCase() === langMeta.speechLang.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+        if (exactVoice) {
+          utterance.voice = exactVoice;
+        }
       }
+
+      utterance.onend = () => {
+        if (isMountedRef.current) setSpeakingId(null);
+      };
+      utterance.onerror = () => {
+        if (isMountedRef.current) setSpeakingId(null);
+      };
+
+      setSpeakingId(speakKey);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setSpeakingId(null);
+      setSpeechNotice(
+        isBm
+          ? 'Tidak dapat memainkan audio pada peranti ini.'
+          : 'Unable to start audio playback on this browser.'
+      );
     }
+  };
 
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-
-    setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+  const handleLoadHistoryItem = (item: TranslationHistoryItem) => {
+    stopSpeech();
+    setResult({
+      hasText: true,
+      detectedLanguage: item.detectedLanguage,
+      summary: item.summary,
+      originalText: item.originalText,
+      translatedText: item.translatedText,
+      regions: item.regions || [],
+      contextNotes: item.contextNotes || [],
+      targetLanguage: item.targetLanguage,
+    });
+    setShowHistoryPanel(false);
+    if (mode === 'live') {
+      setIsAutoScanPaused(true);
+      setIsSheetExpanded(true);
+    }
   };
 
   if (!isOpen) return null;
+
+  const isRateLimitCooling = cooldownUntilMs > cooldownNowMs;
+  const cooldownSecs = Math.max(1, Math.ceil((cooldownUntilMs - cooldownNowMs) / 1000));
+
+  // Concise unified live status badge computation
+  const getLiveStatusBadge = (): {
+    label: string;
+    tone: 'blocked' | 'frozen' | 'paused' | 'cooling' | 'scanning' | 'steady';
+  } => {
+    if (cameraStatus === 'denied' || cameraStatus === 'unavailable') {
+      return {
+        label: isBm
+          ? 'Kamera disekat — guna muat naik foto'
+          : 'Camera blocked — use photo upload',
+        tone: 'blocked',
+      };
+    }
+    if (isFrozen) {
+      return {
+        label: isBm ? 'Dibekukan' : 'Frozen',
+        tone: 'frozen',
+      };
+    }
+    if (isAutoScanPaused) {
+      return {
+        label: isBm ? 'Dijeda' : 'Paused',
+        tone: 'paused',
+      };
+    }
+    if (isRateLimitCooling) {
+      return {
+        label: isBm
+          ? `Menunggu had laju (429)... ${cooldownSecs}s`
+          : `Cooling down (429)... ${cooldownSecs}s`,
+        tone: 'cooling',
+      };
+    }
+    if (isTranslating || motionState === 'translating') {
+      return {
+        label: isBm ? 'Mengimbas...' : 'Scanning...',
+        tone: 'scanning',
+      };
+    }
+    return {
+      label: isBm
+        ? 'Pegang stabil pada menu/papan tanda...'
+        : 'Hold steady on menu/sign...',
+      tone: 'steady',
+    };
+  };
+
+  const liveBadge = getLiveStatusBadge();
+  const currentHistoryMatch = result?.hasText
+    ? historyItems.find(
+        (item) =>
+          makeHistorySignature(item.originalText || item.translatedText, item.targetLanguage) ===
+          makeHistorySignature(result.originalText || result.translatedText, result.targetLanguage)
+      )
+    : undefined;
+  const isCurrentResultPinned = Boolean(currentHistoryMatch?.pinned);
+  const pinnedCount = historyItems.filter((h) => h.pinned).length;
 
   const liveMediaRect = getRenderedMediaRect(
     viewportDims.width,
@@ -871,7 +1313,6 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           const width = Math.max(44, ((region.xmax - region.xmin) / 1000) * mediaRect.width);
           const height = Math.max(22, ((region.ymax - region.ymin) / 1000) * mediaRect.height);
 
-          // Skip overlays completely off-screen
           if (
             left + width < 0 ||
             top + height < 0 ||
@@ -900,7 +1341,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               className={`pointer-events-auto absolute px-2 py-0.5 rounded-md backdrop-blur-md text-left font-semibold leading-snug shadow-[0_4px_16px_rgba(0,0,0,0.75)] transition-all duration-200 cursor-pointer flex items-center ${
                 isSelected
                   ? 'bg-teal-600/95 border-2 border-white text-white z-30 scale-[1.02]'
-                  : 'bg-stone-950/82 hover:bg-stone-900/95 border border-teal-400/75 text-white z-20'
+                  : 'bg-stone-950/85 hover:bg-stone-900/95 border border-teal-400/75 text-white z-20'
               }`}
               title={region.original || undefined}
             >
@@ -919,7 +1360,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       aria-modal="true"
       aria-label="Live Menu and Signboard Translator"
     >
-      {/* Hidden File Inputs for Manual Capture / Upload */}
+      {/* Hidden File Inputs for Photo Capture / Upload Fallback */}
       <input
         ref={cameraInputRef}
         type="file"
@@ -943,7 +1384,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0 transition-colors"
+              className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0 transition-colors flex items-center justify-center"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -953,36 +1394,64 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="no-mobile-clamp text-sm sm:text-base font-heading font-black text-white truncate leading-tight">
-                {isBm ? 'Penterjemah Kamera Langsung' : 'Live AR Menu & Sign Translator'}
+                {isBm ? 'Penterjemah Kamera & Menu' : 'Menu & Signboard Translator'}
               </h2>
               <p className="text-[11px] text-stone-400 truncate hidden sm:block">
                 {isBm
-                  ? 'Halakan kamera untuk terjemahan automatik di atas skrin'
-                  : 'Point camera at menus or road signs for instant on-screen translation'}
+                  ? 'Halakan kamera untuk imbasan automatik atau muat naik foto'
+                  : 'Point camera at menus or signs for live auto-scan, or upload a photo'}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white border border-white/10 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowHistoryPanel((v) => !v)}
+              className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                showHistoryPanel
+                  ? 'bg-amber-500 text-stone-950 border-amber-400'
+                  : 'bg-stone-900 hover:bg-stone-800 text-stone-200 border-white/10'
+              }`}
+              aria-label={isBm ? 'Sejarah & Dipin' : 'Saved & Recent Translations'}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>{isBm ? 'Disimpan' : 'Saved'}</span>
+              {historyItems.length > 0 && (
+                <span
+                  className={`tabular-nums text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                    showHistoryPanel
+                      ? 'bg-stone-950/20 text-stone-950'
+                      : 'bg-white/10 text-teal-300'
+                  }`}
+                >
+                  {pinnedCount > 0 ? `${pinnedCount}★ / ${historyItems.length}` : historyItems.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white border border-white/10 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* Mode Switcher + Language Pills */}
+        {/* Mode Switcher + Target Language Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="grid grid-cols-2 p-1 rounded-xl bg-stone-900 border border-white/10 shrink-0">
             <button
               type="button"
               onClick={() => {
+                setShowHistoryPanel(false);
                 setCameraFallbackNotice(null);
                 setMode('live');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 mode === 'live'
                   ? 'bg-emerald-500 text-stone-950 shadow-sm'
                   : 'text-stone-300 hover:text-white'
@@ -993,15 +1462,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setMode('manual')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              onClick={() => {
+                setShowHistoryPanel(false);
+                setMode('manual');
+              }}
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 mode === 'manual'
                   ? 'bg-teal-500 text-stone-950 shadow-sm'
                   : 'text-stone-300 hover:text-white'
               }`}
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>{isBm ? 'Ambil Foto / Muat Naik' : 'Capture / Upload'}</span>
+              <span>{isBm ? 'Foto / Muat Naik' : 'Photo / Upload'}</span>
             </button>
           </div>
 
@@ -1014,7 +1486,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   key={lang.value}
                   type="button"
                   onClick={() => handleLanguageChange(lang.value)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border shrink-0 ${
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border shrink-0 ${
                     active
                       ? 'bg-teal-500/25 border-teal-400 text-teal-200'
                       : 'bg-stone-900 border-white/10 text-stone-300 hover:border-white/25 hover:text-white'
@@ -1028,8 +1500,185 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         </div>
       </header>
 
+      {/* Non-blocking Web Speech notice if unsupported */}
+      {speechNotice && (
+        <div className="shrink-0 bg-amber-950/85 border-b border-amber-500/40 px-4 py-2 text-xs text-amber-200 flex items-center justify-between gap-2">
+          <span>{speechNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSpeechNotice(null)}
+            className="p-1 text-amber-300 hover:text-white cursor-pointer"
+            aria-label="Dismiss speech notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* PINNED & RECENT TRANSLATIONS DRAWER OVERLAY */}
+      {showHistoryPanel && (
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 pb-20 bg-stone-950"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="max-w-3xl mx-auto space-y-4">
+            <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/10">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  {isBm ? 'Terjemahan Dipin & Terkini' : 'Pinned & Recent Translations'}
+                </h3>
+                <p className="text-xs text-stone-400">
+                  {isBm
+                    ? 'Disimpan di telefon anda untuk rujukan luar talian.'
+                    : 'Saved locally on your device for offline review at stalls and trails.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {historyItems.some((h) => !h.pinned) && (
+                  <button
+                    type="button"
+                    onClick={clearRecentHistory}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-white/10 text-xs font-bold text-stone-300 cursor-pointer"
+                  >
+                    {isBm ? 'Padam Terkini' : 'Clear Recent'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowHistoryPanel(false)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-xs font-bold text-white cursor-pointer"
+                >
+                  {isBm ? 'Tutup' : 'Done'}
+                </button>
+              </div>
+            </div>
+
+            {historyItems.length === 0 ? (
+              <div className="rounded-2xl bg-stone-900/70 border border-white/10 p-6 text-center space-y-2">
+                <History className="w-7 h-7 text-stone-500 mx-auto" />
+                <p className="text-sm font-bold text-stone-200">
+                  {isBm ? 'Tiada terjemahan disimpan lagi' : 'No saved translations yet'}
+                </p>
+                <p className="text-xs text-stone-400 max-w-md mx-auto">
+                  {isBm
+                    ? 'Terjemahan berjaya akan disimpan automatik di sini. Tekan ikon Pin untuk menyimpannya secara kekal.'
+                    : 'Successful menu or signboard translations appear here automatically. Pin key dishes to keep them handy.'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {historyItems.map((item) => {
+                  const speakKey = `history-${item.id}`;
+                  const itemSpeaking = speakingId === speakKey;
+                  const timeLabel = new Date(item.timestamp).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border p-3.5 transition-colors ${
+                        item.pinned
+                          ? 'bg-amber-950/20 border-amber-500/40'
+                          : 'bg-stone-900/90 border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadHistoryItem(item)}
+                          className="flex-1 min-w-0 text-left cursor-pointer space-y-1"
+                        >
+                          <div className="flex items-center gap-2 text-[11px] text-stone-400">
+                            <span className="font-semibold text-teal-300">
+                              {item.detectedLanguage} → {item.targetLanguage}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{timeLabel}</span>
+                            {item.pinned && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-amber-300 font-semibold">
+                                  {isBm ? 'Dipin' : 'Pinned'}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-sm font-semibold text-white line-clamp-2 break-words">
+                            {item.translatedText}
+                          </p>
+                          {item.originalText && (
+                            <p className="text-xs text-stone-400 line-clamp-1 break-words">
+                              {item.originalText}
+                            </p>
+                          )}
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speakTranslation(item.translatedText, item.targetLanguage, speakKey)
+                            }
+                            className={`min-w-[38px] min-h-[38px] p-2 rounded-xl border flex items-center justify-center cursor-pointer ${
+                              itemSpeaking
+                                ? 'bg-rose-600 border-rose-400 text-white'
+                                : 'bg-teal-500/15 hover:bg-teal-500/30 border-teal-400/30 text-teal-200'
+                            }`}
+                            aria-label={itemSpeaking ? 'Stop speaking' : 'Speak translation'}
+                          >
+                            {itemSpeaking ? (
+                              <Square className="w-3.5 h-3.5 fill-current" />
+                            ) : (
+                              <Volume2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePinItem(item.id)}
+                            className={`min-w-[38px] min-h-[38px] p-2 rounded-xl border flex items-center justify-center cursor-pointer ${
+                              item.pinned
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                                : 'bg-stone-800 hover:bg-stone-700 border-white/10 text-stone-300'
+                            }`}
+                            aria-label={item.pinned ? 'Unpin translation' : 'Pin translation'}
+                          >
+                            <Pin className={`w-3.5 h-3.5 ${item.pinned ? 'fill-current' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(item.translatedText, item.id)}
+                            className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 flex items-center justify-center cursor-pointer"
+                            aria-label="Copy saved translation"
+                          >
+                            {copiedField === item.id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteHistoryItem(item.id)}
+                            className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-stone-800 hover:bg-rose-950/70 border border-white/10 text-stone-400 hover:text-rose-300 flex items-center justify-center cursor-pointer"
+                            aria-label="Remove from history"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* LIVE AUTO-SCAN VIEWFINDER MODE */}
-      {mode === 'live' && (
+      {!showHistoryPanel && mode === 'live' && (
         <div className="flex-1 min-h-0 relative bg-black flex flex-col overflow-hidden">
           <div ref={viewportContainerRef} className="relative flex-1 min-h-0 w-full overflow-hidden">
             {/* Live Video Feed */}
@@ -1040,13 +1689,20 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               autoPlay
               onLoadedMetadata={(e) => {
                 const v = e.currentTarget;
-                if (v.videoWidth && v.videoHeight) {
+                if (v.videoWidth > 0 && v.videoHeight > 0) {
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                }
+              }}
+              onLoadedData={(e) => {
+                const v = e.currentTarget;
+                if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+                  setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                  setCameraStatus('ready');
                 }
               }}
               onPlaying={(e) => {
                 const v = e.currentTarget;
-                if (v.videoWidth && v.videoHeight) {
+                if (v.videoWidth > 0 && v.videoHeight > 0) {
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
                 }
                 if (viewportContainerRef.current) {
@@ -1059,7 +1715,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               className={`w-full h-full object-cover ${frozenFrameUrl ? 'opacity-0' : 'opacity-100'}`}
             />
 
-            {/* Frozen Frame Still Overlay when Paused */}
+            {/* Frozen Frame Still Overlay when Frozen */}
             {frozenFrameUrl && (
               <img
                 src={frozenFrameUrl}
@@ -1071,7 +1727,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             {/* Direct On-Screen AR Translation Overlays */}
             {cameraStatus === 'ready' && result?.regions && renderArOverlays(result.regions, liveMediaRect)}
 
-            {/* Viewfinder Corner Framing Guide (subtle) */}
+            {/* Viewfinder Corner Framing Guide */}
             {cameraStatus === 'ready' && !frozenFrameUrl && (
               <div className="absolute inset-4 sm:inset-8 pointer-events-none z-10">
                 <div className="w-6 h-6 border-t-2 border-l-2 border-emerald-400/60 rounded-tl-lg absolute top-0 left-0" />
@@ -1081,60 +1737,46 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               </div>
             )}
 
-            {/* Top Viewfinder HUD: Auto-Scanning Status Pill + Manual Refresh Scan & Freeze Controls */}
-            {cameraStatus === 'ready' && (
-              <div className="absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-                <div
-                  className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-bold shadow-lg ${
-                    motionState === 'paused'
-                      ? 'bg-amber-950/85 border-amber-400/60 text-amber-200'
-                      : motionState === 'translating'
-                        ? 'bg-teal-950/85 border-teal-400/60 text-teal-200'
-                        : motionState === 'moving'
-                          ? 'bg-stone-900/85 border-white/20 text-stone-200'
-                          : 'bg-stone-950/80 border-emerald-400/50 text-emerald-200'
-                  }`}
-                >
-                  {motionState === 'translating' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-300" />
-                  ) : motionState === 'paused' ? (
-                    <Pause className="w-3.5 h-3.5 text-amber-300" />
-                  ) : (
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        motionState === 'moving'
-                          ? 'bg-amber-400'
-                          : 'bg-emerald-400 animate-pulse'
-                      }`}
-                    />
-                  )}
-                  <span>
-                    {motionState === 'paused'
-                      ? isBm
-                        ? 'Dijeda · Bingkai Dibekukan'
-                        : 'Paused · Frame Frozen'
-                      : motionState === 'translating'
-                        ? isBm
-                          ? 'Menterjemah...'
-                          : 'Translating...'
-                        : motionState === 'moving'
-                          ? isBm
-                            ? 'Pegang stabil...'
-                            : 'Hold steady...'
-                          : isBm
-                            ? 'Mengimbas automatik...'
-                            : 'Auto-scanning...'}
-                  </span>
-                </div>
+            {/* Top Viewfinder HUD: Live Status Badge & Action Controls */}
+            <div className="absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+              <div
+                className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold shadow-lg ${
+                  liveBadge.tone === 'blocked'
+                    ? 'bg-rose-950/90 border-rose-400/60 text-rose-200'
+                    : liveBadge.tone === 'cooling'
+                      ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                      : liveBadge.tone === 'frozen'
+                        ? 'bg-amber-950/85 border-amber-400/60 text-amber-200'
+                        : liveBadge.tone === 'paused'
+                          ? 'bg-stone-900/90 border-white/25 text-stone-200'
+                          : liveBadge.tone === 'scanning'
+                            ? 'bg-teal-950/85 border-teal-400/60 text-teal-200'
+                            : 'bg-stone-950/85 border-emerald-400/50 text-emerald-200'
+                }`}
+              >
+                {liveBadge.tone === 'blocked' ? (
+                  <CameraOff className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                ) : liveBadge.tone === 'scanning' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-300 shrink-0" />
+                ) : liveBadge.tone === 'frozen' || liveBadge.tone === 'paused' ? (
+                  <Pause className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                ) : liveBadge.tone === 'cooling' ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                ) : (
+                  <ScanText className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                )}
+                <span>{liveBadge.label}</span>
+              </div>
 
+              {cameraStatus === 'ready' && (
                 <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setShowArOverlay((v) => !v)}
-                    className={`min-h-[36px] px-2.5 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-lg whitespace-nowrap shrink-0 ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg whitespace-nowrap shrink-0 ${
                       showArOverlay
-                        ? 'bg-teal-600/85 border-teal-300 text-white'
-                        : 'bg-stone-950/80 border-white/20 text-stone-300'
+                        ? 'bg-teal-600/90 border-teal-300 text-white'
+                        : 'bg-stone-950/85 border-white/20 text-stone-300'
                     }`}
                     aria-label={isBm ? 'Togol Lapisan AR' : 'Toggle AR Overlay'}
                   >
@@ -1146,12 +1788,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     type="button"
                     onClick={() => triggerLiveFrameScan(true)}
                     disabled={isTranslating}
-                    className="min-h-[36px] px-3 py-1.5 rounded-full bg-teal-600/90 hover:bg-teal-500 border border-teal-300/70 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
-                    title={
-                      isBm
-                        ? 'Tangkap bingkai baharu dan terjemah semula serta-merta'
-                        : 'Capture a fresh frame and run AI translation immediately'
-                    }
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 border border-teal-300/70 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isTranslating ? 'animate-spin' : ''}`} />
                     <span>{isBm ? 'Imbas Semula' : 'Refresh Scan'}</span>
@@ -1159,35 +1796,57 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
                   <button
                     type="button"
+                    onClick={handleToggleAutoScanPause}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg whitespace-nowrap shrink-0 ${
+                      isAutoScanPaused
+                        ? 'bg-emerald-500/90 hover:bg-emerald-400 border-emerald-300 text-stone-950'
+                        : 'bg-stone-900/90 hover:bg-stone-800 border-white/20 text-stone-100'
+                    }`}
+                  >
+                    {isAutoScanPaused ? (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span className="hidden sm:inline">{isBm ? 'Aktifkan' : 'Resume Auto'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">{isBm ? 'Jeda' : 'Pause'}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleToggleFreeze}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg transition-all whitespace-nowrap shrink-0 ${
-                      isPaused
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg transition-all whitespace-nowrap shrink-0 ${
+                      isFrozen
                         ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-stone-950'
                         : 'bg-amber-500/90 hover:bg-amber-400 border-amber-300 text-stone-950'
                     }`}
                   >
-                    {isPaused ? (
+                    {isFrozen ? (
                       <>
                         <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>{isBm ? 'Sambung' : 'Resume'}</span>
+                        <span>{isBm ? 'Sambung Viewfinder' : 'Resume Viewfinder'}</span>
                       </>
                     ) : (
                       <>
                         <Pause className="w-3.5 h-3.5 fill-current" />
-                        <span>{isBm ? 'Bekukan' : 'Freeze'}</span>
+                        <span>{isBm ? 'Bekukan Viewfinder' : 'Freeze Viewfinder'}</span>
                       </>
                     )}
                   </button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            {/* Selected Region Popover Pill */}
+            {/* Selected Region Popover */}
             {selectedRegion && (
-              <div className="absolute top-14 left-3 right-3 z-30 flex justify-center pointer-events-none">
+              <div className="absolute top-16 left-3 right-3 z-30 flex justify-center pointer-events-none">
                 <div className="pointer-events-auto max-w-md rounded-2xl bg-stone-950/95 border border-teal-400/50 px-3.5 py-2.5 shadow-2xl flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
-                    <span className="text-[10px] font-mono uppercase text-amber-300 block">
+                    <span className="text-[11px] font-mono text-amber-300 block">
                       {selectedRegion.original || (isBm ? 'Teks Asal' : 'Original')}
                     </span>
                     <p className="text-xs sm:text-sm font-bold text-white">
@@ -1197,7 +1856,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedRegion(null)}
-                    className="p-1 rounded-full bg-stone-800 text-stone-300 hover:text-white shrink-0 cursor-pointer"
+                    className="p-1.5 rounded-full bg-stone-800 text-stone-300 hover:text-white shrink-0 cursor-pointer"
+                    aria-label="Close region details"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1205,7 +1865,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               </div>
             )}
 
-            {/* Camera Starting / Permission Denied / Unavailable Fallback */}
+            {/* Camera Starting / Blocked Fallback with Instant Photo Upload */}
             {cameraStatus !== 'ready' && (
               <div className="absolute inset-0 z-20 bg-stone-950/95 flex items-center justify-center p-6 text-center">
                 <div className="max-w-sm space-y-4">
@@ -1219,28 +1879,39 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   ) : (
                     <>
                       <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
-                        <Camera className="w-6 h-6" />
+                        <CameraOff className="w-6 h-6" />
                       </div>
                       <div className="space-y-1.5">
                         <h3 className="text-sm font-bold text-white">
-                          {isBm ? 'Akses Kamera Diperlukan' : 'Camera Access Needed'}
+                          {isBm
+                            ? 'Kamera disekat — guna muat naik foto'
+                            : 'Camera blocked — use photo upload'}
                         </h3>
                         <p className="text-xs text-stone-300 leading-relaxed">{cameraError}</p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         <button
                           type="button"
-                          onClick={startCameraStream}
-                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                          onClick={() => cameraInputRef.current?.click()}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                         >
-                          {isBm ? 'Cuba Kamera Semula' : 'Retry Camera'}
+                          <Camera className="w-4 h-4" />
+                          <span>{isBm ? 'Ambil Foto Kamera' : 'Snap Photo Fallback'}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setMode('manual')}
-                          className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-100 text-xs font-bold cursor-pointer"
+                          onClick={() => galleryInputRef.current?.click()}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
-                          {isBm ? 'Guna Foto / Muat Naik' : 'Use Photo / Upload'}
+                          <Upload className="w-4 h-4" />
+                          <span>{isBm ? 'Muat Naik Foto' : 'Upload Photo'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={startCameraStream}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-300 text-xs font-bold cursor-pointer"
+                        >
+                          {isBm ? 'Cuba Semula' : 'Retry Camera'}
                         </button>
                       </div>
                     </>
@@ -1255,7 +1926,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             <button
               type="button"
               onClick={() => setIsSheetExpanded((v) => !v)}
-              className="w-full px-4 pt-2.5 pb-2 flex items-center justify-between gap-2 cursor-pointer text-left shrink-0"
+              className="w-full min-h-[44px] px-4 pt-2.5 pb-2 flex items-center justify-between gap-2 cursor-pointer text-left shrink-0"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
@@ -1267,13 +1938,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                       : 'Aim at any menu, stall sign, or trail notice'}
                 </span>
                 {result?.regions && result.regions.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-teal-500/20 border border-teal-400/40 text-[10px] font-mono font-bold text-teal-200 shrink-0">
-                    {result.regions.length} {isBm ? 'blok' : 'AR'}
+                  <span className="text-[11px] font-mono font-bold text-teal-300 shrink-0 tabular-nums">
+                    · {result.regions.length} {isBm ? 'blok' : 'AR'}
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0 text-stone-400 text-[11px] font-bold">
-                <span>{isSheetExpanded ? (isBm ? 'Tutup' : 'Minimize') : (isBm ? 'Penuh' : 'Details')}</span>
+                <span>
+                  {isSheetExpanded ? (isBm ? 'Tutup' : 'Minimize') : isBm ? 'Penuh' : 'Details'}
+                </span>
                 {isSheetExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
               </div>
             </button>
@@ -1292,7 +1965,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => triggerLiveFrameScan(true)}
-                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold shrink-0 cursor-pointer"
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-600 text-white font-bold shrink-0 cursor-pointer"
                 >
                   {isBm ? 'Cuba' : 'Retry'}
                 </button>
@@ -1317,20 +1990,42 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={handleListen}
-                          className={`p-2 rounded-xl border cursor-pointer ${
-                            isSpeaking
+                          onClick={() =>
+                            speakTranslation(result.translatedText, result.targetLanguage, 'current')
+                          }
+                          className={`min-w-[40px] min-h-[40px] p-2 rounded-xl border cursor-pointer flex items-center justify-center ${
+                            speakingId === 'current'
                               ? 'bg-rose-600 border-rose-400 text-white'
                               : 'bg-teal-500/20 border-teal-400/40 text-teal-200'
                           }`}
-                          aria-label="Listen"
+                          aria-label={speakingId === 'current' ? 'Stop speech' : 'Speak translation'}
                         >
-                          {isSpeaking ? <Square className="w-3.5 h-3.5 fill-current" /> : <Volume2 className="w-3.5 h-3.5" />}
+                          {speakingId === 'current' ? (
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
                         </button>
+                        {currentHistoryMatch && (
+                          <button
+                            type="button"
+                            onClick={() => togglePinItem(currentHistoryMatch.id)}
+                            className={`min-w-[40px] min-h-[40px] p-2 rounded-xl border cursor-pointer flex items-center justify-center ${
+                              isCurrentResultPinned
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                                : 'bg-stone-800 border-white/10 text-stone-300'
+                            }`}
+                            aria-label={isCurrentResultPinned ? 'Unpin' : 'Pin translation'}
+                          >
+                            <Pin
+                              className={`w-3.5 h-3.5 ${isCurrentResultPinned ? 'fill-current' : ''}`}
+                            />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleCopy(result.translatedText, 'translated')}
-                          className="p-2 rounded-xl bg-stone-800 border border-white/10 text-stone-200 cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] p-2 rounded-xl bg-stone-800 border border-white/10 text-stone-200 cursor-pointer flex items-center justify-center"
                           aria-label="Copy translation"
                         >
                           {copiedField === 'translated' ? (
@@ -1352,16 +2047,28 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div className="rounded-xl bg-stone-900 border border-white/10 p-3 space-y-2">
                           <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-                            <span className="text-[10px] font-mono font-bold uppercase text-amber-300">
-                              {isBm ? 'Teks Asal' : 'Detected Original'} ({result.detectedLanguage})
+                            <span className="text-[11px] font-mono font-bold text-amber-300">
+                              {isBm ? 'Teks Asal' : 'Original'} ({result.detectedLanguage})
                             </span>
                             <button
                               type="button"
                               onClick={() => handleCopy(result.originalText, 'original')}
-                              className="px-2 py-1 rounded-lg bg-stone-800 text-[11px] font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-stone-800 text-[11px] font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
                             >
-                              {copiedField === 'original' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                              <span>{copiedField === 'original' ? (isBm ? 'Disalin' : 'Copied') : (isBm ? 'Salin' : 'Copy')}</span>
+                              {copiedField === 'original' ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>
+                                {copiedField === 'original'
+                                  ? isBm
+                                    ? 'Disalin'
+                                    : 'Copied'
+                                  : isBm
+                                    ? 'Salin'
+                                    : 'Copy'}
+                              </span>
                             </button>
                           </div>
                           <p className="text-xs text-stone-200 whitespace-pre-line leading-relaxed">
@@ -1371,27 +2078,77 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
                         <div className="rounded-xl bg-teal-950/40 border border-teal-400/40 p-3 space-y-2">
                           <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-                            <span className="text-[10px] font-mono font-bold uppercase text-teal-300">
+                            <span className="text-[11px] font-mono font-bold text-teal-300">
                               {result.targetLanguage}
                             </span>
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={handleListen}
-                                className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
-                                  isSpeaking ? 'bg-rose-600 text-white' : 'bg-teal-500/20 text-teal-200'
+                                onClick={() =>
+                                  speakTranslation(
+                                    result.translatedText,
+                                    result.targetLanguage,
+                                    'current'
+                                  )
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                                  speakingId === 'current'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'bg-teal-500/20 text-teal-200'
                                 }`}
                               >
-                                {isSpeaking ? <Square className="w-3 h-3 fill-current" /> : <Volume2 className="w-3 h-3" />}
-                                <span>{isSpeaking ? (isBm ? 'Henti' : 'Stop') : (isBm ? 'Dengar' : 'Listen')}</span>
+                                {speakingId === 'current' ? (
+                                  <Square className="w-3 h-3 fill-current" />
+                                ) : (
+                                  <Volume2 className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {speakingId === 'current'
+                                    ? isBm
+                                      ? 'Henti'
+                                      : 'Stop'
+                                    : isBm
+                                      ? 'Sebut'
+                                      : 'Speak'}
+                                </span>
                               </button>
+                              {currentHistoryMatch && (
+                                <button
+                                  type="button"
+                                  onClick={() => togglePinItem(currentHistoryMatch.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                                    isCurrentResultPinned
+                                      ? 'bg-amber-500/25 text-amber-200'
+                                      : 'bg-stone-800 text-stone-200'
+                                  }`}
+                                >
+                                  <Pin
+                                    className={`w-3 h-3 ${isCurrentResultPinned ? 'fill-current' : ''}`}
+                                  />
+                                  <span>
+                                    {isCurrentResultPinned ? (isBm ? 'Dipin' : 'Pinned') : 'Pin'}
+                                  </span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleCopy(result.translatedText, 'translated')}
-                                className="px-2 py-1 rounded-lg bg-stone-800 text-[11px] font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-stone-800 text-[11px] font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
                               >
-                                {copiedField === 'translated' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                                <span>{copiedField === 'translated' ? (isBm ? 'Disalin' : 'Copied') : (isBm ? 'Salin' : 'Copy')}</span>
+                                {copiedField === 'translated' ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {copiedField === 'translated'
+                                    ? isBm
+                                      ? 'Disalin'
+                                      : 'Copied'
+                                    : isBm
+                                      ? 'Salin'
+                                      : 'Copy'}
+                                </span>
                               </button>
                             </div>
                           </div>
@@ -1403,15 +2160,22 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
                       {result.contextNotes.length > 0 && (
                         <div className="rounded-xl bg-stone-900/90 border border-amber-500/30 p-3 space-y-2">
-                          <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase text-amber-300">
+                          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-300">
                             <Info className="w-3.5 h-3.5" />
                             <span>{isBm ? 'Nota Konteks Tempatan' : 'Local Malaysian Context'}</span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {result.contextNotes.map((item, idx) => (
-                              <div key={`${item.term}-${idx}`} className="rounded-lg bg-stone-950/80 border border-white/10 p-2.5">
-                                <span className="text-xs font-bold text-amber-200 block">{item.term}</span>
-                                <p className="text-[11px] text-stone-300 mt-0.5 leading-relaxed">{item.note}</p>
+                              <div
+                                key={`${item.term}-${idx}`}
+                                className="rounded-lg bg-stone-950/80 border border-white/10 p-2.5"
+                              >
+                                <span className="text-xs font-bold text-amber-200 block">
+                                  {item.term}
+                                </span>
+                                <p className="text-[11px] text-stone-300 mt-0.5 leading-relaxed">
+                                  {item.note}
+                                </p>
                               </div>
                             ))}
                           </div>
@@ -1424,7 +2188,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 <p className="text-xs text-stone-400 pb-1">
                   {isBm
                     ? 'Terjemahan akan muncul secara langsung di atas teks asal apabila kamera berada dalam keadaan stabil.'
-                    : 'Translated text will appear directly over the original text on screen once the camera holds steady.'}
+                    : 'Hold steady over menus or road signs—translated labels will appear directly over the viewfinder.'}
                 </p>
               )}
             </div>
@@ -1433,7 +2197,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       )}
 
       {/* MANUAL CAPTURE PHOTO / UPLOAD IMAGE MODE */}
-      {mode === 'manual' && (
+      {!showHistoryPanel && mode === 'manual' && (
         <div
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 sm:px-6 py-5 pb-24"
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -1462,7 +2226,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
                 disabled={isCompressing || isTranslating}
-                className="group rounded-2xl p-4 bg-gradient-to-br from-emerald-950/90 via-stone-900 to-teal-950/85 border-2 border-emerald-400/60 hover:border-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.2)] flex items-center gap-3.5 text-left transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60"
+                className="group min-h-[68px] rounded-2xl p-4 bg-gradient-to-br from-emerald-950/90 via-stone-900 to-teal-950/85 border border-emerald-400/60 hover:border-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.18)] flex items-center gap-3.5 text-left transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60"
               >
                 <div className="w-12 h-12 rounded-2xl bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                   <Camera className="w-6 h-6" />
@@ -1483,7 +2247,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
                 disabled={isCompressing || isTranslating}
-                className="group rounded-2xl p-4 bg-stone-900/95 border-2 border-cyan-400/45 hover:border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.14)] flex items-center gap-3.5 text-left transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60"
+                className="group min-h-[68px] rounded-2xl p-4 bg-stone-900/95 border border-cyan-400/45 hover:border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.12)] flex items-center gap-3.5 text-left transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60"
               >
                 <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                   <Upload className="w-6 h-6" />
@@ -1524,7 +2288,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                         'contain'
                       )
                     )}
-                  <span className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-full bg-black/80 text-[10px] font-mono font-bold text-emerald-300 border border-white/15">
+                  <span className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-lg bg-black/80 text-[10px] font-mono font-bold text-emerald-300 border border-white/15 tabular-nums">
                     {compressedImage.width}×{compressedImage.height} · {compressedImage.sizeKb} KB
                   </span>
                 </div>
@@ -1535,7 +2299,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                       type="button"
                       onClick={handleResetManual}
                       disabled={isTranslating}
-                      className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
                       <span>{isBm ? 'Ambil Semula / Pilih Lain' : 'Retake / Choose Another'}</span>
@@ -1545,7 +2309,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                       <button
                         type="button"
                         onClick={() => sendTranslateRequest(compressedImage, targetLanguage, 'photo')}
-                        className="px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>{isBm ? 'Terjemah Semula' : 'Re-translate'}</span>
@@ -1557,7 +2321,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowArOverlay((v) => !v)}
-                      className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                         showArOverlay
                           ? 'bg-teal-500/20 border-teal-400 text-teal-200'
                           : 'bg-stone-800 border-white/10 text-stone-300'
@@ -1609,8 +2373,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     <h3 className="text-sm font-bold text-rose-200">
                       {errorState.isRateLimit
                         ? isBm
-                          ? 'Had Permintaan Sementara'
-                          : 'Temporary Rate Limit'
+                          ? 'Menunggu Had Laju (429)'
+                          : 'Cooling Down (429)'
                         : errorState.isOffline
                           ? isBm
                             ? 'Tiada Sambungan Internet'
@@ -1629,7 +2393,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   <button
                     type="button"
                     onClick={() => sendTranslateRequest(compressedImage, targetLanguage, 'photo')}
-                    className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>{isBm ? 'Cuba Lagi' : 'Retry'}</span>
@@ -1654,7 +2418,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
                         <div className="min-w-0">
-                          <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-stone-400 block">
+                          <span className="text-[11px] font-mono font-bold text-stone-400 block">
                             {isBm ? 'Teks Asal Dikesan' : 'Detected Original Text'}
                           </span>
                           <span className="text-xs font-bold text-amber-300 truncate block">
@@ -1664,7 +2428,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopy(result.originalText, 'original')}
-                          className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                         >
                           {copiedField === 'original' ? (
                             <>
@@ -1692,7 +2456,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
                         <div className="min-w-0">
-                          <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-300 block">
+                          <span className="text-[11px] font-mono font-bold text-teal-300 block">
                             {isBm ? 'Teks Terjemahan' : 'Translated Text'}
                           </span>
                           <span className="text-xs font-bold text-white truncate block">
@@ -1702,14 +2466,16 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={handleListen}
-                            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                              isSpeaking
+                            onClick={() =>
+                              speakTranslation(result.translatedText, result.targetLanguage, 'current')
+                            }
+                            className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                              speakingId === 'current'
                                 ? 'bg-rose-600/80 border-rose-400 text-white'
                                 : 'bg-teal-500/20 hover:bg-teal-500/30 border-teal-400/40 text-teal-200'
                             }`}
                           >
-                            {isSpeaking ? (
+                            {speakingId === 'current' ? (
                               <>
                                 <Square className="w-3 h-3 fill-current" />
                                 <span>{isBm ? 'Henti' : 'Stop'}</span>
@@ -1717,14 +2483,34 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                             ) : (
                               <>
                                 <Volume2 className="w-3.5 h-3.5" />
-                                <span>{isBm ? 'Dengar' : 'Listen'}</span>
+                                <span>{isBm ? 'Sebut' : 'Speak'}</span>
                               </>
                             )}
                           </button>
+
+                          {currentHistoryMatch && (
+                            <button
+                              type="button"
+                              onClick={() => togglePinItem(currentHistoryMatch.id)}
+                              className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                                isCurrentResultPinned
+                                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                                  : 'bg-stone-800 hover:bg-stone-700 border-white/10 text-stone-200'
+                              }`}
+                            >
+                              <Pin
+                                className={`w-3.5 h-3.5 ${isCurrentResultPinned ? 'fill-current' : ''}`}
+                              />
+                              <span>
+                                {isCurrentResultPinned ? (isBm ? 'Dipin' : 'Pinned') : 'Pin'}
+                              </span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => handleCopy(result.translatedText, 'translated')}
-                            className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             {copiedField === 'translated' ? (
                               <>
@@ -1752,7 +2538,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 {/* Local Malaysian Context Notes */}
                 {result.contextNotes.length > 0 && (
                   <div className="rounded-2xl bg-stone-900/90 border border-amber-500/30 p-4 space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300">
                       <Info className="w-4 h-4 shrink-0" />
                       <span>
                         {isBm
@@ -1766,9 +2552,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                           key={`${item.term}-${idx}`}
                           className="rounded-xl bg-stone-950/80 border border-white/10 p-3 space-y-1"
                         >
-                          <span className="text-xs font-bold text-amber-200 block">
-                            {item.term}
-                          </span>
+                          <span className="text-xs font-bold text-amber-200 block">{item.term}</span>
                           <p className="text-xs text-stone-300 leading-relaxed">{item.note}</p>
                         </div>
                       ))}
@@ -1789,7 +2573,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 <p className="text-xs text-stone-400 max-w-md mx-auto leading-relaxed">
                   {isBm
                     ? 'Foto dimampatkan secara automatik di telefon anda sebelum diterjemah supaya kekal pantas walaupun liputan tanah tinggi lemah.'
-                    : 'Photos are compressed right in your browser before translating so it stays fast even on weak Cameron Highlands mobile signals.'}
+                    : 'Photos are resized to 1024px max and compressed right in your browser before translating so it stays fast on highland mobile signals.'}
                 </p>
               </section>
             )}
