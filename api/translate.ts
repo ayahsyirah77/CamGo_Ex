@@ -5,7 +5,7 @@ import {
   stripBase64DataUrlPrefix,
   stripMarkdownCodeFences,
   isRateLimitError,
-} from './aiRouter';
+} from './aiRouter.js';
 
 function parseJsonBody(req: VercelRequest): Record<string, any> {
   let body: any = req?.body;

@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, stripMarkdownCodeFences } from './aiRouter';
+import { runCamGoAI, stripMarkdownCodeFences } from './aiRouter.js';
 
 export interface ParsedRssHazardItem {
   id: string;
