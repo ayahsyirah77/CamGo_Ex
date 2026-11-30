@@ -104,14 +104,18 @@ interface BoxDimensions {
 
 const MAX_CAPTURE_DIM = 1024;
 const CAPTURE_JPEG_QUALITY = 0.75;
+const LIVE_CAPTURE_MAX_DIM = 720;
+const LIVE_CAPTURE_QUALITY = 0.7;
+const TRANSLATE_FETCH_TIMEOUT_MS = 20000;
 const LIVE_SCAN_COOLDOWN_MS = 3500; // 3.5s cooldown after completed scan
 const RATE_LIMIT_BACKOFF_MS = 10000; // 10s backoff after 429
+const BUSY_BACKOFF_MS = 6000; // 6s gentle retry after 503/504 high demand
 const MOTION_POLL_MS = 450;
 const SAMPLE_W = 64;
 const SAMPLE_H = 36;
 const MOTION_JITTER_THRESHOLD = 0.16; // tolerates handheld micro-tremor without resetting stability
 const SCENE_CHANGE_THRESHOLD = 0.055; // triggers fresh scan on distinct scene/menu shift
-const REQUIRED_STEADY_POLLS = 2; // requires ~0.9s steady frame before scanning
+const REQUIRED_STEADY_POLLS = 2; // requires ~0.6s-0.9s steady frame before scanning
 const HISTORY_STORAGE_KEY = 'camgo_translator_history_v1';
 const MAX_RECENT_HISTORY = 16;
 
@@ -169,12 +173,12 @@ function sampleVideoLuma(video: HTMLVideoElement, sampleCanvas: HTMLCanvasElemen
   for (let i = 0, p = 0; i < luma.length; i++, p += 4) {
     const val = Math.round(0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]);
     luma[i] = val;
-    if (val > 4) nonZeroCount += 1;
+    if (val > 2) nonZeroCount += 1;
     if (val > maxLuma) maxLuma = val;
   }
 
   // Reject uninitialized / all-black frames before first real exposure
-  if (nonZeroCount < Math.floor(luma.length * 0.03) || maxLuma <= 5) {
+  if (nonZeroCount < Math.floor(luma.length * 0.01) || maxLuma <= 3) {
     return null;
   }
 
@@ -584,6 +588,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               if (done) return;
               done = true;
               videoEl.removeEventListener('loadeddata', onReady);
+              videoEl.removeEventListener('canplay', onReady);
               videoEl.removeEventListener('playing', onReady);
               resolve();
             };
@@ -593,6 +598,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               }
             };
             videoEl.addEventListener('loadeddata', onReady);
+            videoEl.addEventListener('canplay', onReady);
             videoEl.addEventListener('playing', onReady);
             window.setTimeout(finish, 2200);
           });
@@ -646,6 +652,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       isScanningRef.current = false;
       setIsTranslating(false);
       setShowHistoryPanel(false);
+      setErrorState(null);
       return;
     }
 
@@ -654,6 +661,10 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       setIsAutoScanPaused(false);
       setFrozenFrameUrl(null);
       setMotionState('steady');
+      setErrorState(null);
+      lastCompletedAtRef.current = 0;
+      rateLimitUntilRef.current = 0;
+      setCooldownUntilMs(0);
       prevPollSigRef.current = null;
       lastScannedSigRef.current = null;
       steadyCountRef.current = 0;
@@ -666,6 +677,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       stopCameraStream();
     };
   }, [isOpen, mode, startCameraStream, stopCameraStream, stopSpeech]);
+
+  // Ensure live video resumes cleanly when returning from the Saved History drawer
+  useEffect(() => {
+    if (!isOpen || mode !== 'live' || showHistoryPanel) return;
+    const v = videoRef.current;
+    if (v && streamRef.current) {
+      if (v.srcObject !== streamRef.current) {
+        v.srcObject = streamRef.current;
+      }
+      v.play().catch(() => {});
+    }
+  }, [isOpen, mode, showHistoryPanel]);
 
   // Auto-pause live auto-scan when tab goes into background
   useEffect(() => {
@@ -720,7 +743,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     async (
       payload: CompressedImagePayload,
       lang: TargetLanguageOption['value'],
-      scanType: 'live' | 'photo'
+      scanType: 'live' | 'photo',
+      isAutoLive = false
     ): Promise<boolean> => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setErrorState({
@@ -743,6 +767,9 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         setErrorState(null);
       }
 
+      const fetchController = new AbortController();
+      const timeoutHandle = window.setTimeout(() => fetchController.abort(), TRANSLATE_FETCH_TIMEOUT_MS);
+
       try {
         const cleanBase64 = stripDataUrlPrefix(payload.base64);
         if (!cleanBase64) {
@@ -754,6 +781,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         const response = await fetch('/api/translate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: fetchController.signal,
           body: JSON.stringify({
             imageBase64: cleanBase64,
             mimeType: payload.mimeType,
@@ -772,14 +800,42 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             rateLimitUntilRef.current = backoffUntil;
             setCooldownUntilMs(backoffUntil);
             setCooldownNowMs(Date.now());
-            setErrorState({
-              isRateLimit: true,
-              message: isBm
-                ? 'Had permintaan AI sedang sibuk (429). Berehat 10 saat sebelum imbasan seterusnya...'
-                : 'AI translation quota busy (429). Cooling down for 10 seconds before next scan...',
-            });
+            if (!isAutoLive) {
+              setErrorState({
+                isRateLimit: true,
+                message: isBm
+                  ? 'Had permintaan AI sedang sibuk (429). Berehat 10 saat sebelum imbasan seterusnya...'
+                  : 'AI translation quota busy (429). Cooling down for 10 seconds before next scan...',
+              });
+            }
             return false;
           }
+
+          if (
+            response.status === 503 ||
+            response.status === 504 ||
+            data?.code === 'MODEL_BUSY'
+          ) {
+            const backoffUntil = Date.now() + BUSY_BACKOFF_MS;
+            rateLimitUntilRef.current = backoffUntil;
+            setCooldownUntilMs(backoffUntil);
+            setCooldownNowMs(Date.now());
+            if (!isAutoLive) {
+              setErrorState({
+                isRateLimit: true,
+                message: isBm
+                  ? 'Pelayan AI sedang sibuk sebentar. Mencuba semula secara automatik...'
+                  : 'AI service is briefly busy. Cooling down 6 seconds before retry...',
+              });
+            }
+            return false;
+          }
+
+          // Background live auto-scan silently ignores occasional unreadable-frame 502s and retries
+          if (isAutoLive && (response.status === 502 || data?.code === 'INVALID_FORMAT')) {
+            return false;
+          }
+
           throw new Error(
             data?.error ||
               (isBm
@@ -817,6 +873,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       } catch (err: any) {
         if (!isMountedRef.current || !isOpenRef.current) return false;
         const msg = String(err?.message || '');
+        const isAbortTimeout = err?.name === 'AbortError' || /abort|timed out/i.test(msg);
+        if (isAutoLive && isAbortTimeout) {
+          const backoffUntil = Date.now() + BUSY_BACKOFF_MS;
+          rateLimitUntilRef.current = backoffUntil;
+          setCooldownUntilMs(backoffUntil);
+          setCooldownNowMs(Date.now());
+          return false;
+        }
+
         const offline =
           (typeof navigator !== 'undefined' && !navigator.onLine) ||
           /failed to fetch|networkerror|load failed/i.test(msg);
@@ -827,13 +892,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             ? isBm
               ? 'Sambungan internet terputus. Sila semak liputan anda.'
               : 'Network connection interrupted. Please check your signal.'
-            : msg ||
-              (isBm
-                ? 'Ralat terjemahan berlaku. Sila cuba sebentar lagi.'
-                : 'Something went wrong while translating.'),
+            : isAbortTimeout
+              ? isBm
+                ? 'Permintaan mengambil masa terlalu lama. Sila cuba semula.'
+                : 'Translation request timed out. Please try again.'
+              : msg ||
+                (isBm
+                  ? 'Ralat terjemahan berlaku. Sila cuba sebentar lagi.'
+                  : 'Something went wrong while translating.'),
         });
         return false;
       } finally {
+        window.clearTimeout(timeoutHandle);
         isScanningRef.current = false;
         lastCompletedAtRef.current = Date.now();
         if (isMountedRef.current) {
@@ -866,7 +936,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               height: videoDims.height,
             },
             targetLanguageRef.current,
-            'live'
+            'live',
+            false
           );
         }
         return;
@@ -896,13 +967,13 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
       try {
         const sig = sampleVideoLuma(video, sampleCanvasRef.current);
-        if (!sig) return;
+        if (!sig && !force) return;
 
         const payload = captureVideoJpegFrame(
           video,
           captureCanvasRef.current,
-          MAX_CAPTURE_DIM,
-          CAPTURE_JPEG_QUALITY
+          LIVE_CAPTURE_MAX_DIM,
+          LIVE_CAPTURE_QUALITY
         );
         if (!payload) return;
 
@@ -911,10 +982,19 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           height: video.videoHeight || payload.height,
         });
 
-        lastScannedSigRef.current = sig;
-        lastScannedLangRef.current = targetLanguageRef.current;
+        const scanSucceeded = await sendTranslateRequest(
+          payload,
+          targetLanguageRef.current,
+          'live',
+          !force
+        );
 
-        await sendTranslateRequest(payload, targetLanguageRef.current, 'live');
+        // Lock frame signature ONLY after a completed translation response;
+        // on transient errors/rate-limits, leave lastScannedSigRef unset so auto-scan retries smoothly
+        if (scanSucceeded && sig) {
+          lastScannedSigRef.current = sig;
+          lastScannedLangRef.current = targetLanguageRef.current;
+        }
       } catch {
         // Ensure lock cannot remain held even if canvas draw throws unexpectedly
         isScanningRef.current = false;
@@ -929,15 +1009,27 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
   // Live Auto-Scan loop with 64x36 stability detection, baseline non-zero guard & rate-limit cooldown
   useEffect(() => {
-    if (!isOpen || mode !== 'live' || cameraStatus !== 'ready' || isFrozen || isAutoScanPaused) {
+    if (
+      !isOpen ||
+      mode !== 'live' ||
+      cameraStatus !== 'ready' ||
+      isFrozen ||
+      isAutoScanPaused ||
+      showHistoryPanel
+    ) {
       return;
     }
 
     if (!sampleCanvasRef.current) sampleCanvasRef.current = document.createElement('canvas');
     if (!captureCanvasRef.current) captureCanvasRef.current = document.createElement('canvas');
 
-    const timer = window.setInterval(() => {
-      if (!isOpenRef.current || modeRef.current !== 'live' || isFrozenRef.current || isAutoScanPausedRef.current) {
+    const runPoll = () => {
+      if (
+        !isOpenRef.current ||
+        modeRef.current !== 'live' ||
+        isFrozenRef.current ||
+        isAutoScanPausedRef.current
+      ) {
         return;
       }
 
@@ -1000,12 +1092,16 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       }
 
       triggerLiveFrameScan(false);
-    }, MOTION_POLL_MS);
+    };
+
+    const initialTimer = window.setTimeout(runPoll, 150);
+    const timer = window.setInterval(runPoll, MOTION_POLL_MS);
 
     return () => {
+      window.clearTimeout(initialTimer);
       window.clearInterval(timer);
     };
-  }, [isOpen, mode, cameraStatus, isFrozen, isAutoScanPaused, triggerLiveFrameScan]);
+  }, [isOpen, mode, cameraStatus, isFrozen, isAutoScanPaused, showHistoryPanel, triggerLiveFrameScan]);
 
   // Freeze / Resume Viewfinder toggle
   const handleToggleFreeze = () => {
@@ -1677,9 +1773,13 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         </div>
       )}
 
-      {/* LIVE AUTO-SCAN VIEWFINDER MODE */}
-      {!showHistoryPanel && mode === 'live' && (
-        <div className="flex-1 min-h-0 relative bg-black flex flex-col overflow-hidden">
+      {/* LIVE AUTO-SCAN VIEWFINDER MODE (kept mounted when Saved drawer opens so camera stream stays warm) */}
+      {mode === 'live' && (
+        <div
+          className={`flex-1 min-h-0 relative bg-black flex flex-col overflow-hidden ${
+            showHistoryPanel ? 'hidden' : ''
+          }`}
+        >
           <div ref={viewportContainerRef} className="relative flex-1 min-h-0 w-full overflow-hidden">
             {/* Live Video Feed */}
             <video
@@ -1700,10 +1800,18 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   setCameraStatus('ready');
                 }
               }}
+              onCanPlay={(e) => {
+                const v = e.currentTarget;
+                if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+                  setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                  setCameraStatus('ready');
+                }
+              }}
               onPlaying={(e) => {
                 const v = e.currentTarget;
                 if (v.videoWidth > 0 && v.videoHeight > 0) {
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                  setCameraStatus('ready');
                 }
                 if (viewportContainerRef.current) {
                   const rect = viewportContainerRef.current.getBoundingClientRect();
