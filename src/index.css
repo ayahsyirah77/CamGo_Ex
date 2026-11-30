@@ -3,14 +3,33 @@
 @import "leaflet-draw/dist/leaflet.draw.css";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: #111814;
     -webkit-tap-highlight-color: transparent;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
   }
   h1, h2, h3, h4, h5, h6, .font-heading {
     font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+.mobile-fluid-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
+  touch-action: pan-y;
 }
 
 /* Glassmorphism custom styling */
@@ -122,17 +141,17 @@
    Applied strictly to mobile viewport (< 640px), keeping PC & tablet untouched
    ========================================================================== */
 @media (max-width: 639px) {
-  /* 1. Mobile-First & Flexible Layout Architecture */
+  /* 1. Mobile-First & Flexible Layout Architecture (use clip instead of hidden to avoid nested scroll traps) */
   html,
   body,
   #root {
     width: 100% !important;
     max-width: 100vw !important;
     box-sizing: border-box !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
   }
 
-  /* Root & section containers containment */
+  /* Root & section containers containment without blocking document scroll momentum */
   main,
   section,
   header,
@@ -141,7 +160,8 @@
     width: 100% !important;
     max-width: 100vw !important;
     box-sizing: border-box !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
+    overflow-y: visible;
     padding-left: clamp(1rem, 4vw, 1.5rem);
     padding-right: clamp(1rem, 4vw, 1.5rem);
   }

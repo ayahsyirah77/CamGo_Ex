@@ -1,13 +1,14 @@
 /**
- * Community Report Submission Modal / Drawer
- * Enhanced with Live GPS Coordinates capture, manual lat/lng inputs,
- * multimedia image attachment (with compression), and detailed incident info.
+ * Community & Verified Notice Publishing Modal / Drawer
+ * Fast 1-tap corridor & hazard chip publishing to Firestore ('camgo_hazards')
+ * with bilingual EN/BM ticker formatting, 36h TTL, optional mile marker, GPS lock, and photo evidence.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ShieldAlert,
+  ShieldCheck,
   X,
   Send,
   Loader2,
@@ -16,9 +17,14 @@ import {
   Camera,
   Navigation,
   Trash2,
-  Image as ImageIcon,
 } from 'lucide-react';
-import { Language, CamgoHazard, CamgoHazardType } from '../types';
+import {
+  Language,
+  CamgoHazard,
+  CamgoHazardType,
+  NormalizedCorridorCode,
+  NormalizedHazardCategory,
+} from '../types';
 import { camgoHazardsService } from '../services/camgoHazardsService';
 import { firebaseService } from '../services/firebase';
 
@@ -28,6 +34,118 @@ interface CommunityReportModalProps {
   onClose: () => void;
   onSuccess?: () => void;
 }
+
+const HAZARD_TTL_MS = 36 * 60 * 60 * 1000; // 36-hour TTL
+
+interface CorridorChipDef {
+  id: 'FT59_TAPAH' | 'FT185_SIMPANG_PULAI' | 'FT185_LOJING' | 'FT102_SG_KOYAN' | 'LOCAL_SPINE';
+  corridor: NormalizedCorridorCode;
+  corridorDetail: string;
+  chipLabel: string;
+  routeLabel: string;
+  lat: number;
+  lng: number;
+}
+
+const CORRIDOR_CHIPS: CorridorChipDef[] = [
+  {
+    id: 'FT59_TAPAH',
+    corridor: 'FT59',
+    corridorDetail: 'FT59_TAPAH',
+    chipLabel: 'FT59 Tapah',
+    routeLabel: 'Jalan Tapah–Cameron Highlands (FT59)',
+    lat: 4.316,
+    lng: 101.326,
+  },
+  {
+    id: 'FT185_SIMPANG_PULAI',
+    corridor: 'FT185',
+    corridorDetail: 'FT185_SIMPANG_PULAI',
+    chipLabel: 'FT185 Simpang Pulai',
+    routeLabel: 'Jalan Simpang Pulai–Blue Valley (FT185)',
+    lat: 4.558,
+    lng: 101.345,
+  },
+  {
+    id: 'FT185_LOJING',
+    corridor: 'FT185',
+    corridorDetail: 'FT185_GUA_MUSANG_LOJING',
+    chipLabel: 'FT185 Lojing',
+    routeLabel: 'Jalan Lojing–Gua Musang (FT185)',
+    lat: 4.6185,
+    lng: 101.482,
+  },
+  {
+    id: 'FT102_SG_KOYAN',
+    corridor: 'FT102',
+    corridorDetail: 'FT102_SUNGAI_KOYAN',
+    chipLabel: 'FT102 Sg. Koyan',
+    routeLabel: 'Jalan Sungai Koyan–Ringlet (FT102)',
+    lat: 4.289,
+    lng: 101.592,
+  },
+  {
+    id: 'LOCAL_SPINE',
+    corridor: 'LOCAL',
+    corridorDetail: 'LOCAL',
+    chipLabel: 'Brinchang / Tanah Rata',
+    routeLabel: 'Brinchang / Tanah Rata',
+    lat: 4.4825,
+    lng: 101.3845,
+  },
+];
+
+interface HazardChipDef {
+  hazardType: NormalizedHazardCategory;
+  firestoreType: CamgoHazardType;
+  label: string;
+  enName: string;
+  bmName: string;
+  defaultSeverity: 'high' | 'medium' | 'low';
+}
+
+const HAZARD_CHIPS: HazardChipDef[] = [
+  {
+    hazardType: 'fallen_tree',
+    firestoreType: 'fallen_tree',
+    label: '🌳 Pokok Tumbang / Fallen Tree',
+    enName: 'Fallen Tree',
+    bmName: 'Pokok Tumbang',
+    defaultSeverity: 'high',
+  },
+  {
+    hazardType: 'landslide',
+    firestoreType: 'landslide',
+    label: '⛰️ Tanah Runtuh / Landslide',
+    enName: 'Landslide',
+    bmName: 'Tanah Runtuh',
+    defaultSeverity: 'high',
+  },
+  {
+    hazardType: 'flash_flood',
+    firestoreType: 'flood',
+    label: '🌊 Banjir Kilat / Flash Flood',
+    enName: 'Flash Flood',
+    bmName: 'Banjir Kilat',
+    defaultSeverity: 'high',
+  },
+  {
+    hazardType: 'road_closure',
+    firestoreType: 'road_closure',
+    label: '🚧 Jalan Ditutup / Road Blocked',
+    enName: 'Road Blocked',
+    bmName: 'Jalan Ditutup',
+    defaultSeverity: 'high',
+  },
+  {
+    hazardType: 'traffic_delay',
+    firestoreType: 'sudden_congestion',
+    label: '🚗 Kesesakan / Traffic Delay',
+    enName: 'Traffic Delay',
+    bmName: 'Kelewatan Trafik',
+    defaultSeverity: 'medium',
+  },
+];
 
 const compressImageFile = (
   file: File,
@@ -90,19 +208,32 @@ const resolveNearestCameronArea = (latitude: number, longitude: number): string 
   return minSqDist < 0.04 ? `Near ${nearest}` : 'Cameron Highlands';
 };
 
+function clampFirestoreLat(val: number): number {
+  if (!Number.isFinite(val)) return 4.4734;
+  return Math.min(4.99, Math.max(4.01, Number(val.toFixed(6))));
+}
+
+function clampFirestoreLng(val: number): number {
+  if (!Number.isFinite(val)) return 101.3787;
+  return Math.min(101.99, Math.max(101.01, Number(val.toFixed(6))));
+}
+
 export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
   language,
   isOpen,
   onClose,
   onSuccess,
 }) => {
-  const [hazardType, setHazardType] = useState<CamgoHazardType>('landslide');
-  const [severity, setSeverity] = useState<'low' | 'moderate' | 'high' | 'critical'>('high');
-  const [titleInput, setTitleInput] = useState<string>('');
+  const [selectedCorridorId, setSelectedCorridorId] = useState<CorridorChipDef['id']>('FT59_TAPAH');
+  const [selectedHazardType, setSelectedHazardType] = useState<NormalizedHazardCategory>('fallen_tree');
+  const [severity, setSeverity] = useState<'high' | 'medium' | 'low'>('high');
+  const [milestoneInput, setMilestoneInput] = useState<string>('');
+  const [notesInput, setNotesInput] = useState<string>('');
 
-  // Precise Location Sharing (Get Current GPS)
-  const [lat, setLat] = useState<number>(4.4734);
-  const [lng, setLng] = useState<number>(101.3787);
+  // Precise Location Sharing (Get Current GPS or corridor default)
+  const [lat, setLat] = useState<number>(4.316);
+  const [lng, setLng] = useState<number>(101.326);
+  const [hasGpsLock, setHasGpsLock] = useState<boolean>(false);
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [gpsStatus, setGpsStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -111,9 +242,53 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
   const [imageUploading, setImageUploading] = useState<boolean>(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState(false);
 
+  const currentUser = firebaseService.getCurrentUser();
+  const isVerifiedAdmin = currentUser?.role === 'admin';
+
+  const selectedCorridor = useMemo(
+    () => CORRIDOR_CHIPS.find((c) => c.id === selectedCorridorId) || CORRIDOR_CHIPS[0],
+    [selectedCorridorId]
+  );
+
+  const selectedHazard = useMemo(
+    () => HAZARD_CHIPS.find((h) => h.hazardType === selectedHazardType) || HAZARD_CHIPS[0],
+    [selectedHazardType]
+  );
+
+  const formattedNotices = useMemo(() => {
+    const landmarkTrimmed = milestoneInput.trim();
+    const noteTrimmed = notesInput.trim();
+    const locationLabel = landmarkTrimmed
+      ? `${landmarkTrimmed}, ${selectedCorridor.routeLabel}`
+      : selectedCorridor.routeLabel;
+
+    const noteSuffix = noteTrimmed ? ` — ${noteTrimmed}` : '';
+    const titleEn = `⚠️ ROAD ALERT (${selectedCorridor.corridor}): ${selectedHazard.enName} at ${locationLabel}${noteSuffix}`;
+    const titleBm = `⚠️ AMARAN JALAN (${selectedCorridor.corridor}): ${selectedHazard.bmName} di ${locationLabel}${noteSuffix}`;
+
+    const summaryEn = `${selectedHazard.enName} reported at ${locationLabel}. ${noteTrimmed || 'Drive with caution and check alternative corridors.'}`;
+    const summaryBm = `${selectedHazard.bmName} dilaporkan di ${locationLabel}. ${noteTrimmed || 'Pandu berhati-hati dan semak laluan alternatif.'}`;
+
+    return { locationLabel, titleEn, titleBm, summaryEn, summaryBm };
+  }, [milestoneInput, notesInput, selectedCorridor, selectedHazard]);
+
   if (!isOpen) return null;
+
+  const handleSelectCorridor = (chip: CorridorChipDef) => {
+    setSelectedCorridorId(chip.id);
+    if (!hasGpsLock) {
+      setLat(chip.lat);
+      setLng(chip.lng);
+    }
+  };
+
+  const handleSelectHazard = (chip: HazardChipDef) => {
+    setSelectedHazardType(chip.hazardType);
+    setSeverity(chip.defaultSeverity);
+  };
 
   const handleCaptureGps = () => {
     setIsLocating(true);
@@ -132,10 +307,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const nextLat = pos.coords.latitude;
-        const nextLng = pos.coords.longitude;
+        const nextLat = clampFirestoreLat(pos.coords.latitude);
+        const nextLng = clampFirestoreLng(pos.coords.longitude);
         setLat(nextLat);
         setLng(nextLng);
+        setHasGpsLock(true);
         setIsLocating(false);
         const area = resolveNearestCameronArea(nextLat, nextLng);
         setGpsStatus({
@@ -153,8 +329,8 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
           type: 'error',
           text:
             language === 'bm'
-              ? 'Gagal mendapatkan GPS semasa. Menggunakan koordinat lalai Cameron Highlands.'
-              : 'Failed to capture GPS. Using default Cameron Highlands coordinates.',
+              ? 'Gagal mendapatkan GPS semasa. Menggunakan koordinat koridor lalai.'
+              : 'Failed to capture GPS. Using selected corridor default coordinates.',
         });
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
@@ -177,59 +353,94 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalTitle = titleInput.trim();
-    if (!finalTitle) return;
-
+    setSubmitError(null);
     setIsSubmitting(true);
-    try {
-      const currentUser = firebaseService.getCurrentUser();
-      const author = currentUser?.displayName || currentUser?.email || 'CamGo Community Driver';
-      const hazardId = 'comm-rep-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
-      const nowIso = new Date().toISOString();
-      const areaLabel = resolveNearestCameronArea(lat, lng);
-      const gpsLocation = `${areaLabel} (GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-      const autoSummary = `${finalTitle} • ${gpsLocation}`;
 
-      const newHazard: CamgoHazard & { imageUrl?: string; status: 'active' } = {
+    try {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const expiresAt = nowMs + HAZARD_TTL_MS;
+      const author =
+        currentUser?.displayName ||
+        currentUser?.email ||
+        (isVerifiedAdmin ? 'CamGo Verified Admin' : 'CamGo Community Driver');
+
+      const milestoneSlug = milestoneInput
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24);
+      const hazardId = `comm-rep-${selectedCorridor.corridor.toLowerCase()}-${
+        milestoneSlug || selectedHazard.hazardType.replace(/_/g, '-')
+      }-${nowMs.toString(36)}`;
+
+      const safeLat = clampFirestoreLat(lat);
+      const safeLng = clampFirestoreLng(lng);
+
+      const sourceLabel = isVerifiedAdmin
+        ? `CamGo Verified Notice • ${author}`
+        : `Community Report • ${author}`;
+
+      const newHazard: CamgoHazard = {
         id: hazardId,
-        title: finalTitle,
-        titleBm: finalTitle,
-        description: autoSummary,
-        descriptionBm: autoSummary,
-        type: hazardType,
+        corridor: selectedCorridor.corridor,
+        corridorDetail: selectedCorridor.corridorDetail,
+        locationLabel: formattedNotices.locationLabel,
+        hazardType: selectedHazard.hazardType,
+        type: selectedHazard.firestoreType,
         severity,
-        location: gpsLocation,
-        corridor: 'central_highlands',
+        title: formattedNotices.titleEn,
+        titleEn: formattedNotices.titleEn,
+        titleBm: formattedNotices.titleBm,
+        titleMs: formattedNotices.titleBm,
+        summary: formattedNotices.summaryEn,
+        summaryEn: formattedNotices.summaryEn,
+        summaryBm: formattedNotices.summaryBm,
+        summaryMs: formattedNotices.summaryBm,
+        description: formattedNotices.summaryEn,
+        descriptionBm: formattedNotices.summaryBm,
+        location: formattedNotices.locationLabel,
+        landmark: formattedNotices.locationLabel,
         milestoneKm: null,
-        lat,
-        lng,
-        source: `Community Report • ${author}`,
+        lat: safeLat,
+        lng: safeLng,
+        source: sourceLabel,
+        sourceName: sourceLabel,
+        verified: isVerifiedAdmin,
+        verifiedBy: isVerifiedAdmin ? 'admin' : 'community',
+        active: true,
         status: 'active',
         stillThereVotes: 1,
         clearedVotes: 0,
         isProvisional: false,
         extractionMethod: 'deterministic_nlp_fallback',
+        reportedAt: nowIso,
         timestamp: nowIso,
         updatedAt: nowIso,
+        expiresAt,
         imageUrl: imageUrl || undefined,
       };
 
-      await camgoHazardsService.upsertActiveHazard(newHazard as CamgoHazard);
+      await camgoHazardsService.upsertActiveHazard(newHazard);
 
       setIsSubmitting(false);
       setSuccessMessage(true);
-      setTitleInput('');
+      setMilestoneInput('');
+      setNotesInput('');
       setImageUrl('');
       setGpsStatus(null);
+      setHasGpsLock(false);
 
       if (onSuccess) onSuccess();
 
       setTimeout(() => {
         setSuccessMessage(false);
         onClose();
-      }, 2200);
-    } catch (err) {
+      }, 1800);
+    } catch (err: any) {
       console.error('[CommunityReportModal] Submission error:', err);
+      setSubmitError(err?.message || 'Unable to publish alert. Please try again.');
       setIsSubmitting(false);
     }
   };
@@ -239,22 +450,40 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
       <div className="w-full h-[100dvh] bg-stone-950 text-stone-100 relative overflow-hidden flex flex-col">
         {/* Header */}
         <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 sm:px-6 py-3.5 bg-stone-950/95 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400">
-              <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 shrink-0">
+              {isVerifiedAdmin ? (
+                <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
+              ) : (
+                <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6" />
+              )}
             </div>
-            <div>
-              <h3 className="no-mobile-clamp font-heading font-black text-sm sm:text-lg text-white">
-                {language === 'bm' ? 'Laporan Komuniti / Insiden' : 'Enhanced Community Incident Report'}
-              </h3>
-              <p className="text-[11px] text-stone-400">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="no-mobile-clamp font-heading font-black text-sm sm:text-lg text-white truncate">
+                  {language === 'bm'
+                    ? isVerifiedAdmin
+                      ? 'Siarkan Notis Jalan Sah'
+                      : 'Lapor Insiden / Amaran Jalan'
+                    : isVerifiedAdmin
+                    ? 'Publish Verified Road Notice'
+                    : 'Fast Road Alert & Incident Report'}
+                </h3>
+                {isVerifiedAdmin && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono font-bold text-emerald-300 uppercase">
+                    Verified Admin
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-stone-400 truncate">
                 {language === 'bm'
-                  ? 'Kongsi status trafik, koordinat GPS tepat & bukti foto'
-                  : 'Share real-time traffic, precise GPS coordinates & photo evidence'}
+                  ? 'Disiarkan terus ke Ticker Live EN/BM & Peta CamGo (TTL 36 jam)'
+                  : 'Publishes live to EN/BM Marquee Ticker & CamGo Map (36h TTL)'}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-2 rounded-full bg-stone-800 text-stone-400 hover:text-white transition-colors cursor-pointer shrink-0"
           >
@@ -272,61 +501,86 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
             <div className="p-6 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-center space-y-2 animate-in zoom-in-95">
               <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
               <h4 className="font-bold text-white text-base">
-                {language === 'bm' ? 'Laporan Disiarkan Secara Langsung!' : 'Incident Posted Live!'}
+                {language === 'bm' ? 'Notis Disiarkan Secara Langsung!' : 'Road Alert Posted Live!'}
               </h4>
               <p className="text-xs text-stone-300">
                 {language === 'bm'
-                  ? 'Laporan insiden anda kini disiarkan terus ke peta & penanda trafik CamGo.'
-                  : 'Your incident report is now live on the Cameron Highlands map and community ticker.'}
+                  ? 'Amaran EN/BM kini disiarkan terus di Ticker Live dan peta Cameron Highlands.'
+                  : 'Your bilingual EN/BM notice is now live at the front of the marquee ticker and map.'}
               </p>
             </div>
           ) : (
             <>
-              {/* Incident Category */}
+              {/* 1. Quick-Select Corridor Chips */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-stone-300">
-                  {language === 'bm' ? 'Jenis Insiden / Kategori' : 'Incident Category'}
+                  {language === 'bm' ? '1. Pilih Koridor Laluan' : '1. Quick-Select Corridor'}
                 </label>
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  {(
-                    [
-                      { id: 'landslide', label: language === 'bm' ? 'Tanah Runtuh' : 'Landslide' },
-                      { id: 'accident', label: language === 'bm' ? 'Kemalangan' : 'Accident' },
-                      { id: 'fallen_tree', label: language === 'bm' ? 'Pokok Tumbang' : 'Fallen Tree' },
-                      { id: 'roadblock', label: language === 'bm' ? 'Sekatan Trafik' : 'Roadblock' },
-                      { id: 'flood', label: language === 'bm' ? 'Takungan Air' : 'Flood / Water' },
-                      { id: 'sudden_congestion', label: language === 'bm' ? 'Kesesakan / Lain' : 'Congestion / Other' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setHazardType(item.id as CamgoHazardType)}
-                      className={`p-2.5 rounded-xl border text-center font-semibold transition-all cursor-pointer truncate ${
-                        hazardType === item.id
-                          ? 'bg-emerald-500/25 border-emerald-400 text-white shadow-sm'
-                          : 'bg-stone-950/60 border-white/10 text-stone-400 hover:border-white/20'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-2">
+                  {CORRIDOR_CHIPS.map((chip) => {
+                    const active = selectedCorridorId === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => handleSelectCorridor(chip)}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          active
+                            ? 'bg-emerald-500/25 border-emerald-400 text-white shadow-sm'
+                            : 'bg-stone-900/70 border-white/10 text-stone-300 hover:border-white/25'
+                        }`}
+                      >
+                        {chip.chipLabel}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Title & Severity */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+              {/* 2. Quick-Select Hazard Chips */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-stone-300">
+                  {language === 'bm' ? '2. Pilih Jenis Insiden' : '2. Quick-Select Hazard Type'}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {HAZARD_CHIPS.map((chip) => {
+                    const active = selectedHazardType === chip.hazardType;
+                    return (
+                      <button
+                        key={chip.hazardType}
+                        type="button"
+                        onClick={() => handleSelectHazard(chip)}
+                        className={`px-3 py-2.5 rounded-xl border text-left font-semibold transition-all cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-white shadow-sm'
+                            : 'bg-stone-900/70 border-white/10 text-stone-300 hover:border-white/25'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Optional Mile Marker / Landmark & Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2 space-y-1.5">
                   <label className="text-xs font-bold text-stone-300">
-                    {language === 'bm' ? 'Tajuk Ringkas' : 'Incident Title'}
+                    {language === 'bm'
+                      ? '3. Batu / Mercu Tanda (Pilihan)'
+                      : '3. Mile Marker / Landmark (Optional)'}
                   </label>
                   <input
                     type="text"
-                    value={titleInput}
-                    onChange={(e) => setTitleInput(e.target.value)}
-                    placeholder={language === 'bm' ? 'Contoh: Pokok tumbang di Kea Farm' : 'e.g. Fallen tree near Kea Farm'}
+                    value={milestoneInput}
+                    onChange={(e) => setMilestoneInput(e.target.value)}
+                    placeholder={
+                      language === 'bm'
+                        ? 'Contoh: Batu 18, Lata Iskandar, Seksyen 84'
+                        : 'e.g. Batu 18, Lata Iskandar, Seksyen 84'
+                    }
                     className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-white/15 text-xs text-white focus:border-emerald-400 outline-none"
-                    required
                   />
                 </div>
 
@@ -336,23 +590,62 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                   </label>
                   <select
                     value={severity}
-                    onChange={(e: any) => setSeverity(e.target.value)}
+                    onChange={(e) => setSeverity(e.target.value as 'high' | 'medium' | 'low')}
                     className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-white/15 text-xs text-white focus:border-emerald-400 outline-none"
                   >
-                    <option value="low">Low / Smooth</option>
-                    <option value="moderate">Moderate / Caution</option>
-                    <option value="high">High / Major Delay</option>
-                    <option value="critical">Critical / Blocked</option>
+                    <option value="high">High / Urgent</option>
+                    <option value="medium">Medium / Caution</option>
+                    <option value="low">Low / Advisory</option>
                   </select>
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-stone-300">
+                  {language === 'bm'
+                    ? 'Nota Tambahan (Pilihan — e.g. 1 lorong dibuka / Bomba di lokasi)'
+                    : 'Extra Note (Optional — e.g. 1 lane passable / Bomba on site)'}
+                </label>
+                <input
+                  type="text"
+                  value={notesInput}
+                  onChange={(e) => setNotesInput(e.target.value)}
+                  placeholder={
+                    language === 'bm'
+                      ? 'Contoh: 1 lorong dibuka, kerja pembersihan sedang berjalan'
+                      : 'e.g. 1 lane blocked, Bomba clearance underway'
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-white/15 text-xs text-white focus:border-emerald-400 outline-none"
+                />
+              </div>
+
+              {/* Bilingual Live Ticker Preview */}
+              <div className="p-3 rounded-2xl bg-amber-950/30 border border-amber-500/30 space-y-1.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">
+                  {language === 'bm' ? 'Pratonton Ticker Dwibahasa' : 'Live Bilingual Ticker Preview'}
+                </div>
+                <p className="text-[11px] font-semibold text-white leading-snug break-words">
+                  {formattedNotices.titleEn}
+                </p>
+                <p className="text-[11px] font-medium text-stone-300 leading-snug break-words">
+                  {formattedNotices.titleBm}
+                </p>
+              </div>
+
               {/* Location Sharing: GPS Capture & Lat/Lng */}
-              <div className="p-3.5 rounded-2xl bg-stone-950/80 border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="p-3.5 rounded-2xl bg-stone-900/70 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                    <MapPin className="w-4 h-4 text-emerald-400" />
-                    <span>{language === 'bm' ? 'Perkongsian Lokasi GPS Peta' : 'Precise GPS Coordinates'}</span>
+                    <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {language === 'bm'
+                        ? hasGpsLock
+                          ? 'Koordinat GPS Semasa Dikunci'
+                          : 'Koordinat Lalai Koridor'
+                        : hasGpsLock
+                        ? 'Live GPS Coordinates Locked'
+                        : 'Corridor Default Coordinates'}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -360,7 +653,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                     disabled={isLocating}
                     className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
                   >
-                    {isLocating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
+                    {isLocating ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Navigation className="w-3.5 h-3.5" />
+                    )}
                     <span>{language === 'bm' ? 'Guna GPS Semasa' : 'Get Current GPS'}</span>
                   </button>
                 </div>
@@ -372,8 +669,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                       type="number"
                       step="0.000001"
                       value={lat}
-                      onChange={(e) => setLat(parseFloat(e.target.value) || 4.4734)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-stone-900 border border-white/10 font-mono text-xs text-white outline-none focus:border-emerald-400"
+                      onChange={(e) => {
+                        setHasGpsLock(true);
+                        setLat(parseFloat(e.target.value) || selectedCorridor.lat);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-white/10 font-mono text-xs text-white outline-none focus:border-emerald-400"
                     />
                   </div>
                   <div>
@@ -382,8 +682,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                       type="number"
                       step="0.000001"
                       value={lng}
-                      onChange={(e) => setLng(parseFloat(e.target.value) || 101.3787)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-stone-900 border border-white/10 font-mono text-xs text-white outline-none focus:border-emerald-400"
+                      onChange={(e) => {
+                        setHasGpsLock(true);
+                        setLng(parseFloat(e.target.value) || selectedCorridor.lng);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-white/10 font-mono text-xs text-white outline-none focus:border-emerald-400"
                     />
                   </div>
                 </div>
@@ -404,8 +707,12 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
               {/* Multimedia Support: Image Upload & Preview */}
               <div className="space-y-2">
                 <label className="text-xs font-bold text-stone-300 flex items-center justify-between">
-                  <span>{language === 'bm' ? 'Lampiran Foto (Bukti Visual)' : 'Multimedia Evidence (Image Attach)'}</span>
-                  <span className="text-[10px] text-stone-400 font-mono">Optional</span>
+                  <span>
+                    {language === 'bm'
+                      ? 'Lampiran Foto (Pilihan)'
+                      : 'Multimedia Evidence (Optional)'}
+                  </span>
+                  <span className="text-[10px] text-stone-400 font-mono">JPEG / PNG / WEBP</span>
                 </label>
 
                 {imageUrl ? (
@@ -421,14 +728,13 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <label className="border-2 border-dashed border-white/20 hover:border-emerald-400/60 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 bg-stone-950/60 cursor-pointer transition-colors group">
+                  <label className="border-2 border-dashed border-white/20 hover:border-emerald-400/60 rounded-2xl p-3.5 flex flex-col items-center justify-center gap-1 bg-stone-950/60 cursor-pointer transition-colors group">
                     <div className="p-2 rounded-xl bg-stone-900 text-stone-400 group-hover:text-emerald-400 transition-colors">
                       {imageUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Camera className="w-5 h-5" />}
                     </div>
                     <span className="text-xs font-semibold text-stone-300 group-hover:text-white">
                       {language === 'bm' ? 'Klik untuk muat naik foto insiden' : 'Click to attach photo evidence'}
                     </span>
-                    <span className="text-[10px] text-stone-500 font-mono">JPEG, PNG, WEBP</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -439,21 +745,35 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                 )}
               </div>
 
+              {submitError && (
+                <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200">
+                  {submitError}
+                </div>
+              )}
+
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isSubmitting || !titleInput.trim()}
+                disabled={isSubmitting}
                 className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white font-extrabold text-xs tracking-wider uppercase shadow-lg shadow-emerald-950 flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-transform"
               >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>{language === 'bm' ? 'Menghantar Laporan...' : 'Submitting Report...'}</span>
+                    <span>{language === 'bm' ? 'Menyiarkan Notis...' : 'Publishing Alert...'}</span>
                   </>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    <span>{language === 'bm' ? 'Siarkan Laporan Insiden' : 'Post Live Incident'}</span>
+                    <span>
+                      {language === 'bm'
+                        ? isVerifiedAdmin
+                          ? 'Siarkan Notis Sah Sekarang'
+                          : 'Siarkan Amaran Jalan'
+                        : isVerifiedAdmin
+                        ? 'Publish Verified Notice Now'
+                        : 'Post Live Road Alert'}
+                    </span>
                   </>
                 )}
               </button>

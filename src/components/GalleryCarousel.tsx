@@ -1,12 +1,25 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, MapPin, Mountain, Compass, Camera } from 'lucide-react';
-import { GalleryItem, Language, Place } from '../types';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  Mountain,
+  Compass,
+  Camera,
+  ArrowLeft,
+  X,
+  Calendar,
+  Maximize2,
+  User,
+} from 'lucide-react';
+import { EventNotification, GalleryItem, Language, Place } from '../types';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 
 interface GalleryCarouselProps {
   items: GalleryItem[];
   language?: Language;
   onSelectPlace?: (place: Place) => void;
+  onOpenFullPage?: (item: GalleryItem) => void;
 }
 
 const TOWNSHIP_COORDS: Record<string, { lat: number; lng: number }> = {
@@ -18,12 +31,38 @@ const TOWNSHIP_COORDS: Record<string, { lat: number; lng: number }> = {
   'Tringkap': { lat: 4.5122, lng: 101.4215 },
   'Kuala Terla': { lat: 4.5422, lng: 101.4182 },
   'Bertam Valley': { lat: 4.4188, lng: 101.3982 },
+  'Habu': { lat: 4.4472, lng: 101.3865 },
 };
+
+function buildGalleryPlace(item: GalleryItem): Place {
+  const coords = TOWNSHIP_COORDS[item.township] || { lat: 4.475, lng: 101.385 };
+  return {
+    id: `gal-place-${item.id}`,
+    name: item.title,
+    nameBm: item.titleBm || item.title,
+    category: 'attraction',
+    subCategory: 'agrotourism_farms',
+    township: item.township,
+    description: item.description,
+    descriptionBm: item.descriptionBm || item.description,
+    location: `${item.township}, Cameron Highlands, Pahang`,
+    contact: '',
+    coordinates: coords,
+    elevation: item.elevation || '1,560 m',
+    rating: 4.9,
+    reviewsCount: 24,
+    tags: [item.category, item.township, 'Featured Lens'],
+    imageUrl: item.imageUrl,
+    operatingHours: { from: '08:30', to: '18:00', isOpen: true, isOpen24Hours: false },
+    trafficStatus: 'smooth',
+  };
+}
 
 export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
   items,
   language = 'en',
   onSelectPlace,
+  onOpenFullPage,
 }) => {
   const isBm = language === 'bm';
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -32,6 +71,7 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
   const dragStartXRef = useRef(0);
   const scrollStartLeftRef = useRef(0);
   const hasDraggedRef = useRef(false);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const scrollToIndex = useCallback(
     (idx: number) => {
@@ -99,7 +139,7 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
     const track = trackRef.current;
     if (!isDraggingRef.current || !track) return;
     const delta = e.pageX - dragStartXRef.current;
-    if (Math.abs(delta) > 5) {
+    if (Math.abs(delta) > 6) {
       hasDraggedRef.current = true;
     }
     track.scrollLeft = scrollStartLeftRef.current - delta;
@@ -109,7 +149,30 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
     isDraggingRef.current = false;
     setTimeout(() => {
       hasDraggedRef.current = false;
-    }, 60);
+    }, 80);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (!t) return;
+    hasDraggedRef.current = false;
+    touchStartPosRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartPosRef.current;
+    const t = e.touches[0];
+    if (!start || !t) return;
+    if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) {
+      hasDraggedRef.current = true;
+    }
+  };
+
+  const handleTouchEnd = () => {
+    touchStartPosRef.current = null;
+    setTimeout(() => {
+      hasDraggedRef.current = false;
+    }, 80);
   };
 
   useEffect(() => {
@@ -120,28 +183,16 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
 
   const handleViewDetails = (item: GalleryItem) => {
     if (hasDraggedRef.current) return;
-    const coords = TOWNSHIP_COORDS[item.township] || { lat: 4.475, lng: 101.385 };
-    const galleryPlace: Place = {
-      id: `gal-place-${item.id}`,
-      name: item.title,
-      nameBm: item.titleBm || item.title,
-      category: 'attraction',
-      subCategory: 'agrotourism_farms',
-      township: item.township,
-      description: item.description,
-      descriptionBm: item.descriptionBm || item.description,
-      location: `${item.township}, Cameron Highlands, Pahang`,
-      contact: '',
-      coordinates: coords,
-      elevation: item.elevation || '1,560 m',
-      rating: 4.9,
-      reviewsCount: 24,
-      tags: [item.category, item.township, 'Featured Lens'],
-      imageUrl: item.imageUrl,
-      operatingHours: { from: '08:30', to: '18:00', isOpen: true, isOpen24Hours: false },
-      trafficStatus: 'smooth',
-    };
-    onSelectPlace?.(galleryPlace);
+    onSelectPlace?.(buildGalleryPlace(item));
+  };
+
+  const handleOpenCardFullPage = (item: GalleryItem) => {
+    if (hasDraggedRef.current) return;
+    if (onOpenFullPage) {
+      onOpenFullPage(item);
+    } else if (onSelectPlace) {
+      onSelectPlace(buildGalleryPlace(item));
+    }
   };
 
   if (items.length === 0) {
@@ -169,27 +220,31 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
       {/* Section Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] sm:text-xs font-mono font-bold tracking-wider uppercase mb-1">
-            <Camera className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+          <p className="text-[11px] sm:text-xs font-mono font-bold tracking-wider uppercase text-emerald-400 mb-0.5 flex items-center gap-1.5">
+            <Camera className="w-3.5 h-3.5 shrink-0" />
             <span>{isBm ? 'Sorotan Tanah Tinggi' : 'Highland Horizons'}</span>
-          </div>
+          </p>
           <h2 className="text-lg sm:text-2xl md:text-3xl font-heading font-extrabold text-stone-100 leading-tight">
             {isBm ? 'Acara & Galeri Foto Tanah Tinggi' : 'Highland Events / Photo Gallery'}
           </h2>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-full">
-            <span className="animate-pulse">↔</span>
-            <span>{isBm ? 'Leret' : 'Slide'}</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => onOpenFullPage?.(items[currentIndex] || items[0])}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/15 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>{isBm ? 'Semua' : 'View All'}</span>
+          </button>
           <div className="text-xs text-stone-400 font-mono hidden sm:block tabular-nums">
             {currentIndex + 1} / {items.length}
           </div>
         </div>
       </div>
 
-      {/* Direct Horizontal Carousel Track (Immediately Slide Left/Right Without Clicking) */}
+      {/* Direct Horizontal Carousel Track (Allows both horizontal swipe & vertical page scroll fluidly) */}
       <div className="relative group/carousel">
         <div
           ref={trackRef}
@@ -198,7 +253,10 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          className="flex gap-3.5 sm:gap-5 overflow-x-auto snap-x snap-mandatory pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-pan-x cursor-grab active:cursor-grabbing select-none"
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="flex gap-3.5 sm:gap-5 overflow-x-auto overscroll-x-contain snap-x snap-proximity sm:snap-mandatory pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [touch-action:pan-x_pan-y] cursor-grab active:cursor-grabbing select-none"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           {items.map((item) => {
@@ -207,7 +265,17 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
             return (
               <article
                 key={item.id}
-                className="w-[86%] sm:w-[76%] md:w-[48%] lg:w-[46%] shrink-0 snap-start bg-stone-900/95 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 hover:border-emerald-500/40 flex flex-col transition-colors"
+                role="button"
+                tabIndex={0}
+                onClick={() => handleOpenCardFullPage(item)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleOpenCardFullPage(item);
+                  }
+                }}
+                aria-label={`${title} — ${isBm ? 'Buka paparan penuh' : 'Open full page'}`}
+                className="w-[85%] sm:w-[76%] md:w-[48%] lg:w-[46%] shrink-0 snap-start bg-stone-900/95 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 hover:border-emerald-500/45 flex flex-col transition-all duration-200 active:scale-[0.985] cursor-pointer group/card transform-gpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {/* Image Header */}
                 <div className="w-full h-44 sm:h-56 relative overflow-hidden bg-stone-950 shrink-0">
@@ -215,29 +283,29 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                     src={safeSrc(item.imageUrl, DEFAULT_PLACE_IMAGE)}
                     alt=""
                     aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-30 pointer-events-none"
+                    className="hidden sm:block absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-30 pointer-events-none"
                   />
                   <img
                     src={safeSrc(item.imageUrl, DEFAULT_PLACE_IMAGE)}
                     alt={title}
+                    referrerPolicy="no-referrer"
                     draggable={false}
+                    loading="lazy"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = DEFAULT_PLACE_IMAGE;
                     }}
-                    className="relative z-10 w-full h-full object-cover object-center transition-transform duration-700 hover:scale-105"
+                    className="relative z-10 w-full h-full object-cover object-center transition-transform duration-500 group-hover/card:scale-105"
                   />
-                  <div className="absolute inset-0 z-10 bg-gradient-to-t from-stone-950/85 via-transparent to-transparent" />
-                  {item.elevation && (
-                    <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-[10px] sm:text-[11px] font-mono text-emerald-400 border border-white/10 shadow-lg">
-                      <Mountain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                      <span>{item.elevation} ASL</span>
-                    </div>
-                  )}
-                  <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold uppercase tracking-wider backdrop-blur-sm">
+                  <div className="absolute inset-0 z-10 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-transparent pointer-events-none" />
+                  <div className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-stone-100 flex items-center justify-center opacity-90 group-hover/card:bg-emerald-600 group-hover/card:border-emerald-400 transition-colors pointer-events-none">
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+                    <span className="text-[11px] font-semibold text-emerald-300 truncate">
                       {item.category || 'Highlands'}
+                      {item.elevation ? ` · ${item.elevation}` : ''}
                     </span>
-                    <span className="text-[11px] text-stone-200 flex items-center gap-1 font-medium drop-shadow">
+                    <span className="text-[11px] text-stone-200 flex items-center gap-1 font-medium drop-shadow shrink-0">
                       <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
                       <span className="truncate">{item.township}</span>
                     </span>
@@ -247,7 +315,7 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                 {/* Card Copy & Action */}
                 <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
                   <div className="space-y-1.5">
-                    <h3 className="text-base sm:text-lg font-heading font-bold text-stone-100 leading-snug line-clamp-1">
+                    <h3 className="text-base sm:text-lg font-heading font-bold text-stone-100 leading-snug line-clamp-1 group-hover/card:text-emerald-300 transition-colors">
                       {title}
                     </h3>
                     <p className="text-stone-300 text-xs sm:text-sm leading-relaxed line-clamp-2">
@@ -255,18 +323,26 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                     </p>
                   </div>
 
-                  {onSelectPlace && (
-                    <div className="pt-2.5 border-t border-white/10 flex items-center justify-end">
+                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Buka Halaman Penuh' : 'Open Full Page'}</span>
+                    </span>
+
+                    {onSelectPlace && (
                       <button
                         type="button"
-                        onClick={() => handleViewDetails(item)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 hover:text-white border border-emerald-500/35 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleViewDetails(item);
+                        }}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-emerald-600/30 text-stone-200 hover:text-white border border-white/10 hover:border-emerald-500/40 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
                       >
-                        <Compass className="w-3.5 h-3.5" />
-                        <span>{isBm ? 'Teroka di Peta' : 'Explore on Map'}</span>
+                        <Compass className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{isBm ? 'Peta' : 'Map'}</span>
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </article>
             );
@@ -279,7 +355,7 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
         <button
           type="button"
           onClick={prevSlide}
-          className="p-2 sm:p-2.5 rounded-full bg-stone-800 text-stone-300 hover:text-white hover:bg-stone-700 border border-white/10 transition-colors cursor-pointer"
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-full bg-stone-800 text-stone-300 hover:text-white hover:bg-stone-700 border border-white/10 transition-colors cursor-pointer flex items-center justify-center"
           aria-label="Previous Spotlight"
         >
           <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -304,11 +380,447 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
         <button
           type="button"
           onClick={nextSlide}
-          className="p-2 sm:p-2.5 rounded-full bg-stone-800 text-stone-300 hover:text-white hover:bg-stone-700 border border-white/10 transition-colors cursor-pointer"
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-full bg-stone-800 text-stone-300 hover:text-white hover:bg-stone-700 border border-white/10 transition-colors cursor-pointer flex items-center justify-center"
           aria-label="Next Spotlight"
         >
           <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
+      </div>
+    </div>
+  );
+};
+
+interface HighlandGalleryFullPageProps {
+  isOpen: boolean;
+  items: GalleryItem[];
+  events?: EventNotification[];
+  initialItem?: GalleryItem | null;
+  language?: Language;
+  onClose: () => void;
+  onSelectPlace?: (place: Place) => void;
+}
+
+export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = ({
+  isOpen,
+  items,
+  events = [],
+  initialItem = null,
+  language = 'en',
+  onClose,
+  onSelectPlace,
+}) => {
+  const isBm = language === 'bm';
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const swipeStartXRef = useRef<number | null>(null);
+  const swipeStartYRef = useRef<number | null>(null);
+
+  const resolveInitialIndex = useCallback(() => {
+    if (!items.length) return 0;
+    if (!initialItem) return 0;
+    const idx = items.findIndex((i) => i.id === initialItem.id);
+    return idx >= 0 ? idx : 0;
+  }, [items, initialItem]);
+
+  const [activeIndex, setActiveIndex] = useState<number>(resolveInitialIndex);
+  const [selectedEvent, setSelectedEvent] = useState<EventNotification | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveIndex(resolveInitialIndex());
+      setSelectedEvent(null);
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+    }
+  }, [isOpen, resolveInitialIndex]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowRight' && items.length > 1) {
+        setActiveIndex((prev) => (prev + 1) % items.length);
+      } else if (e.key === 'ArrowLeft' && items.length > 1) {
+        setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, items.length, onClose]);
+
+  if (!isOpen) return null;
+
+  const activeItem = items[activeIndex] || items[0] || null;
+  const activeTitle = activeItem ? (isBm ? activeItem.titleBm || activeItem.title : activeItem.title) : '';
+  const activeDesc = activeItem ? (isBm ? activeItem.descriptionBm || activeItem.description : activeItem.description) : '';
+
+  const handleSelectSpotlight = (idx: number) => {
+    setSelectedEvent(null);
+    setActiveIndex(idx);
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handlePrevSpotlight = () => {
+    if (items.length <= 1) return;
+    setSelectedEvent(null);
+    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+  };
+
+  const handleNextSpotlight = () => {
+    if (items.length <= 1) return;
+    setSelectedEvent(null);
+    setActiveIndex((prev) => (prev + 1) % items.length);
+  };
+
+  const handleHeroTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (!t) return;
+    swipeStartXRef.current = t.clientX;
+    swipeStartYRef.current = t.clientY;
+  };
+
+  const handleHeroTouchEnd = (e: React.TouchEvent) => {
+    const startX = swipeStartXRef.current;
+    const startY = swipeStartYRef.current;
+    const t = e.changedTouches[0];
+    swipeStartXRef.current = null;
+    swipeStartYRef.current = null;
+    if (startX === null || startY === null || !t) return;
+
+    const dx = startX - t.clientX;
+    const dy = startY - t.clientY;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx > 0) handleNextSpotlight();
+      else handlePrevSpotlight();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[140] bg-stone-950 flex flex-col overflow-hidden text-stone-100"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isBm ? 'Acara & Galeri Foto Tanah Tinggi' : 'Highland Events & Photo Gallery'}
+    >
+      {/* Compact Sticky Top App Bar */}
+      <header className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-6 h-14 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] rounded-full bg-stone-900 hover:bg-stone-800 text-stone-200 border border-white/10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            aria-label={isBm ? 'Kembali' : 'Back'}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-stone-100 truncate">
+              {isBm ? 'Acara & Galeri Tanah Tinggi' : 'Highland Events & Photo Gallery'}
+            </h2>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {items.length > 0 && !selectedEvent && (
+            <span className="text-xs font-mono text-stone-400 tabular-nums px-2">
+              {activeIndex + 1} / {items.length}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] rounded-full bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-white border border-white/10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            aria-label={isBm ? 'Tutup' : 'Close'}
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Fluid Scrollable Full-Page Body */}
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll px-4 sm:px-6 lg:px-8 py-5 pb-24"
+      >
+        <div className="max-w-5xl mx-auto space-y-8">
+          {/* Active Full-Page Spotlight (Selected Event or Gallery Photo) */}
+          {selectedEvent ? (
+            <article className="rounded-3xl overflow-hidden bg-stone-900 border border-white/10 shadow-2xl">
+              {safeSrc(selectedEvent.imageUrl) && (
+                <div className="relative w-full aspect-[16/10] sm:aspect-[16/8] bg-stone-950 overflow-hidden">
+                  <img
+                    src={safeSrc(selectedEvent.imageUrl, DEFAULT_PLACE_IMAGE)}
+                    alt={isBm ? selectedEvent.titleBm || selectedEvent.title : selectedEvent.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/20 to-transparent" />
+                </div>
+              )}
+              <div className="p-5 sm:p-8 space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
+                  {selectedEvent.category && (
+                    <>
+                      <span className="text-emerald-400 font-semibold">{selectedEvent.category}</span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{selectedEvent.date}</span>
+                  </span>
+                  {selectedEvent.township && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{selectedEvent.township}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <h1 className="no-mobile-clamp text-2xl sm:text-3xl font-heading font-black text-white leading-tight [text-wrap:balance]">
+                  {isBm ? selectedEvent.titleBm || selectedEvent.title : selectedEvent.title}
+                </h1>
+
+                <p className="text-sm sm:text-base text-stone-300 leading-relaxed whitespace-pre-line">
+                  {isBm ? selectedEvent.descriptionBm || selectedEvent.description : selectedEvent.description}
+                </p>
+
+                {selectedEvent.location && (
+                  <p className="text-xs sm:text-sm text-stone-400">
+                    {isBm ? 'Lokasi:' : 'Location:'} {selectedEvent.location}
+                  </p>
+                )}
+
+                <div className="pt-4 border-t border-white/10 flex flex-wrap items-center gap-3">
+                  {activeItem && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEvent(null)}
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+                    >
+                      {isBm ? 'Kembali ke Galeri Foto' : 'Back to Photo Spotlight'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </article>
+          ) : activeItem ? (
+            <article
+              onTouchStart={handleHeroTouchStart}
+              onTouchEnd={handleHeroTouchEnd}
+              className="rounded-3xl overflow-hidden bg-stone-900 border border-white/10 shadow-2xl"
+            >
+              <div className="relative w-full aspect-[16/10] sm:aspect-[16/8] bg-stone-950 overflow-hidden">
+                <img
+                  src={safeSrc(activeItem.imageUrl, DEFAULT_PLACE_IMAGE)}
+                  alt={activeTitle}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = DEFAULT_PLACE_IMAGE;
+                  }}
+                  className="w-full h-full object-cover object-center"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-stone-950/85 via-transparent to-stone-950/20 pointer-events-none" />
+
+                {items.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePrevSpotlight}
+                      aria-label={isBm ? 'Foto sebelumnya' : 'Previous photo'}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNextSpotlight}
+                      aria-label={isBm ? 'Foto seterusnya' : 'Next photo'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <div className="p-5 sm:p-8 space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
+                  <span className="text-emerald-400 font-semibold">{activeItem.category || 'Highlands'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-stone-200">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{activeItem.township}</span>
+                  </span>
+                  {activeItem.elevation && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                        <Mountain className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{activeItem.elevation} ASL</span>
+                      </span>
+                    </>
+                  )}
+                  {activeItem.photographer && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <User className="w-3.5 h-3.5 text-stone-400" />
+                        <span>{activeItem.photographer}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <h1 className="no-mobile-clamp text-2xl sm:text-3xl font-heading font-black text-white leading-tight [text-wrap:balance]">
+                  {activeTitle}
+                </h1>
+
+                <p className="text-sm sm:text-base text-stone-300 leading-relaxed whitespace-pre-line">
+                  {activeDesc}
+                </p>
+
+                <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  {onSelectPlace && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPlace(buildGalleryPlace(activeItem))}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all shadow-lg"
+                    >
+                      <Compass className="w-4 h-4" />
+                      <span>{isBm ? 'Teroka di Peta Interaktif' : 'Explore on Interactive Map'}</span>
+                    </button>
+                  )}
+
+                  {items.length > 1 && (
+                    <div className="flex items-center gap-2 ml-auto">
+                      <button
+                        type="button"
+                        onClick={handlePrevSpotlight}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>{isBm ? 'Sebelum' : 'Prev'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNextSpotlight}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <span>{isBm ? 'Seterusnya' : 'Next'}</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </article>
+          ) : (
+            <div className="rounded-3xl p-8 text-center bg-stone-900 border border-white/10 space-y-2">
+              <Camera className="w-8 h-8 text-emerald-400 mx-auto" />
+              <p className="text-sm text-stone-300">
+                {isBm ? 'Tiada sorotan galeri tersedia.' : 'No gallery spotlights available.'}
+              </p>
+            </div>
+          )}
+
+          {/* Upcoming Highland Events Grid (if available) */}
+          {events.length > 0 && (
+            <section className="space-y-3">
+              <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-bold text-stone-100">
+                {isBm ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Festivals'}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {events.map((evt) => {
+                  const evtTitle = isBm ? evt.titleBm || evt.title : evt.title;
+                  const evtDesc = isBm ? evt.descriptionBm || evt.description : evt.description;
+                  return (
+                    <button
+                      key={evt.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedEvent(evt);
+                        scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="text-left rounded-2xl p-4 bg-stone-900/90 hover:bg-stone-800/90 border border-white/10 hover:border-emerald-500/40 transition-colors flex gap-3.5 items-start cursor-pointer"
+                    >
+                      {safeSrc(evt.imageUrl) && (
+                        <img
+                          src={safeSrc(evt.imageUrl, DEFAULT_PLACE_IMAGE)}
+                          alt={evtTitle}
+                          referrerPolicy="no-referrer"
+                          className="w-20 h-20 rounded-xl object-cover shrink-0 bg-stone-950"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[11px] font-medium text-emerald-400">
+                          {evt.date}
+                          {evt.township ? ` · ${evt.township}` : ''}
+                        </div>
+                        <h4 className="no-mobile-clamp text-sm font-bold text-stone-100 line-clamp-1">
+                          {evtTitle}
+                        </h4>
+                        <p className="text-xs text-stone-400 line-clamp-2">{evtDesc}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* All Photo Gallery Cards Grid */}
+          {items.length > 1 && (
+            <section className="space-y-3">
+              <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-bold text-stone-100">
+                {isBm ? 'Semua Sorotan Galeri' : 'All Gallery Spotlights'}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {items.map((item, idx) => {
+                  const isSelected = !selectedEvent && idx === activeIndex;
+                  const title = isBm ? item.titleBm || item.title : item.title;
+                  const desc = isBm ? item.descriptionBm || item.description : item.description;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectSpotlight(idx)}
+                      className={`text-left rounded-2xl overflow-hidden bg-stone-900 border transition-all cursor-pointer active:scale-[0.985] flex flex-col ${
+                        isSelected
+                          ? 'border-emerald-500 ring-1 ring-emerald-500/50'
+                          : 'border-white/10 hover:border-emerald-500/40'
+                      }`}
+                    >
+                      <div className="w-full h-40 bg-stone-950 relative overflow-hidden">
+                        <img
+                          src={safeSrc(item.imageUrl, DEFAULT_PLACE_IMAGE)}
+                          alt={title}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-transparent to-transparent" />
+                      </div>
+                      <div className="p-4 space-y-1.5 flex-1">
+                        <div className="text-[11px] text-emerald-400 font-medium">
+                          {item.category || 'Highlands'} · {item.township}
+                        </div>
+                        <h4 className="no-mobile-clamp text-sm sm:text-base font-bold text-stone-100 line-clamp-1">
+                          {title}
+                        </h4>
+                        <p className="text-xs text-stone-400 line-clamp-2 leading-relaxed">{desc}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

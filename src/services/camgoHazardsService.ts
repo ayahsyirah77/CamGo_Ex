@@ -85,11 +85,14 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
     descriptionBm: raw.descriptionBm || summaryMs,
     summary: raw.summary || summaryEn,
     summaryEn,
+    summaryBm: raw.summaryBm || summaryMs,
     summaryMs,
-    location: raw.location || raw.landmark || raw.corridor || 'Cameron Highlands',
-    landmark: raw.landmark || raw.location || '',
+    locationLabel: raw.locationLabel || raw.landmark || raw.location || '',
+    location: raw.location || raw.locationLabel || raw.landmark || raw.corridor || 'Cameron Highlands',
+    landmark: raw.landmark || raw.locationLabel || raw.location || '',
     source: raw.source || raw.sourceName || 'CamGo Live',
     sourceName: raw.sourceName || raw.source || 'CamGo Live',
+    verified: typeof raw.verified === 'boolean' ? raw.verified : Boolean(raw.verifiedBy === 'admin' || raw.verifiedBy === 'web_search'),
     status,
     active: raw.active !== undefined ? Boolean(raw.active) : status === 'active',
     stillThereVotes: typeof raw.stillThereVotes === 'number' ? raw.stillThereVotes : 0,
@@ -183,7 +186,7 @@ class CamgoHazardsService {
         (l) =>
           isHazardActive(l, nowMs) &&
           !mergedById.has(l.id) &&
-          (l.id.startsWith('local-') || l.verifiedBy === 'web_search')
+          (l.id.startsWith('local-') || l.id.startsWith('comm-rep-') || l.verifiedBy === 'web_search')
       );
       localPending.forEach((l) => mergedById.set(l.id, l));
 

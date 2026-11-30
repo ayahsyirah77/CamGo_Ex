@@ -461,7 +461,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           <div className="relative">
             <div
               ref={exploreScrollRef}
-              className="w-full flex gap-2.5 overflow-x-auto snap-x snap-mandatory touch-pan-x pb-1.5 pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="w-full flex gap-2.5 overflow-x-auto overscroll-x-contain snap-x snap-proximity sm:snap-mandatory [touch-action:pan-x_pan-y] pb-1.5 pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               style={{ WebkitOverflowScrolling: 'touch' }}
             >
             {/* Card 1: Weather */}

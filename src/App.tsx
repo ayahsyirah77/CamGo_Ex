@@ -33,7 +33,7 @@ import { HeroSearchBar } from './components/HeroSearchBar';
 import { MobileUpperHero } from './components/MobileUpperHero';
 import { BackToTop } from './components/BackToTop';
 import { InteractiveMap } from './components/InteractiveMap';
-import { GalleryCarousel } from './components/GalleryCarousel';
+import { GalleryCarousel, HighlandGalleryFullPage } from './components/GalleryCarousel';
 import { ChatLoungeModal } from './components/ChatLoungeModal';
 import { MobileHomeCards } from './components/MobileHomeCards';
 import { AiChatModal } from './components/AiChatModal';
@@ -87,7 +87,6 @@ import {
   Bike,
   Route,
   Megaphone,
-  Camera,
   Smartphone,
   X,
   BedDouble,
@@ -278,6 +277,7 @@ export default function App() {
     null | 'microclimate' | 'traffic' | 'hazard' | 'events'
   >(null);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
   const [isVendorPortalOpen, setIsVendorPortalOpen] = useState<boolean>(checkIsVendorRoute);
   const [isVendorAlertsModalOpen, setIsVendorAlertsModalOpen] = useState(false);
@@ -863,11 +863,16 @@ export default function App() {
   }
 
   return (
-    <div 
-      className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-stone-950 bg-cover bg-center bg-fixed"
-      style={mainBgUrl ? { backgroundImage: `url(${mainBgUrl})` } : undefined}
-    >
-      {mainBgUrl && <div className="absolute inset-0 bg-stone-950/85 backdrop-blur-[1px] pointer-events-none z-0" />}
+    <div className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-stone-950">
+      {mainBgUrl && (
+        <>
+          <div
+            className="fixed inset-0 bg-cover bg-center pointer-events-none z-0 transform-gpu"
+            style={{ backgroundImage: `url(${mainBgUrl})` }}
+          />
+          <div className="fixed inset-0 bg-stone-950/88 sm:bg-stone-950/85 sm:backdrop-blur-[1px] pointer-events-none z-0" />
+        </>
+      )}
       <div className="relative z-10 flex flex-col min-h-screen pb-24 sm:pb-14">
       {/* 1. Intro Loading Screen */}
       <LoadingScreen language={language} onFinish={() => {}} />
@@ -905,7 +910,10 @@ export default function App() {
         onOpenItinerary={() => setIsItineraryOpen(true)}
         onOpenMap={() => setIsMapModalOpen(true)}
         onOpenChat={() => setIsChatOpen(true)}
-        onOpenGalleryModal={() => setIsGalleryOpen(true)}
+        onOpenGalleryModal={() => {
+          setSelectedGalleryItem(galleryItems[0] || null);
+          setIsGalleryOpen(true);
+        }}
         onOpenCurrencyConverter={() => setIsCurrencyOpen(true)}
         onOpenVendorPortal={handleOpenVendorPortal}
         onOpenVendorAlerts={() => setIsVendorAlertsModalOpen(true)}
@@ -1157,12 +1165,16 @@ export default function App() {
           hazards={hazards}
         />
 
-        {/* Direct Horizontal Highland Events / Photo Gallery Carousel (Swipe / Slide Ready) */}
+        {/* Direct Horizontal Highland Events / Photo Gallery Carousel (Swipe / Slide Ready + Clickable Full-Page) */}
         <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12">
           <GalleryCarousel
             items={galleryItems}
             language={language}
             onSelectPlace={(place) => handleSelectPlaceForMap(place)}
+            onOpenFullPage={(item) => {
+              setSelectedGalleryItem(item);
+              setIsGalleryOpen(true);
+            }}
           />
         </section>
       </main>
@@ -1455,56 +1467,23 @@ export default function App() {
           window.dispatchEvent(new CustomEvent('open-emergency-sos'));
         }}
       />
-      {/* Highland Photo Gallery Full-Page View */}
-      {isGalleryOpen && (
-        <div className="fixed inset-0 z-[140] bg-stone-950 flex flex-col overflow-hidden text-stone-100 animate-in fade-in duration-200">
-          <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setIsGalleryOpen(false)}
-                className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-                <Camera className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="no-mobile-clamp text-sm sm:text-xl font-heading font-black text-stone-100 truncate">
-                  Highland Events/Photo Gallery
-                </h3>
-                <p className="text-[11px] sm:text-xs text-stone-400 truncate">
-                  High-elevation photography, tea valley horizons, &amp; cultural spotlights
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setIsGalleryOpen(false)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-6 pb-20"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            <div className="max-w-6xl mx-auto">
-              <GalleryCarousel
-                items={galleryItems}
-                onSelectPlace={(place) => {
-                  setIsGalleryOpen(false);
-                  handleSelectPlaceForMap(place);
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Highland Events / Photo Gallery Full-Page View */}
+      <HighlandGalleryFullPage
+        isOpen={isGalleryOpen}
+        items={galleryItems}
+        events={events}
+        initialItem={selectedGalleryItem}
+        language={language}
+        onClose={() => {
+          setIsGalleryOpen(false);
+          setSelectedGalleryItem(null);
+        }}
+        onSelectPlace={(place) => {
+          setIsGalleryOpen(false);
+          setSelectedGalleryItem(null);
+          handleSelectPlaceForMap(place);
+        }}
+      />
 
       {/* Unified Explore & Directory View (Merged Hub + Directories) */}
       <ExploreDirectoryView
@@ -1628,7 +1607,7 @@ export default function App() {
             </button>
           </div>
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-6 pb-20"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div className="max-w-4xl mx-auto">
@@ -1667,7 +1646,7 @@ export default function App() {
             </button>
           </div>
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-6 pb-20"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div className="max-w-4xl mx-auto">
@@ -1713,7 +1692,7 @@ export default function App() {
             </button>
           </div>
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-6 pb-20"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div className="max-w-5xl mx-auto">
@@ -1752,7 +1731,7 @@ export default function App() {
             </button>
           </div>
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-6 pb-20"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div className="max-w-4xl mx-auto">

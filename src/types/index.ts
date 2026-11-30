@@ -334,15 +334,29 @@ export type CamGoCorridor =
   | 'FT59_TAPAH'
   | 'FT102_SUNGAI_KOYAN';
 
+export type NormalizedCorridorCode = 'FT59' | 'FT185' | 'FT102' | 'LOCAL';
+
+export type NormalizedHazardCategory =
+  | 'fallen_tree'
+  | 'landslide'
+  | 'flash_flood'
+  | 'road_closure'
+  | 'traffic_delay';
+
 export interface CamGoHazard {
   id: string; // deterministic slug e.g. "ft185-sec84-15-landslide" to prevent duplicate pins
-  corridor: CamGoCorridor;
+  corridor: CamGoCorridor | NormalizedCorridorCode;
+  corridorDetail?: CamGoCorridor;
   type: 'landslide' | 'accident' | 'road_closure' | 'flood_or_fallen_tree';
-  severity: 'critical' | 'moderate' | 'advisory';
+  hazardType?: NormalizedHazardCategory;
+  severity: 'critical' | 'moderate' | 'advisory' | 'high' | 'medium' | 'low';
   titleEn: string;
+  titleBm?: string;
   titleMs: string;
   summaryEn: string;
+  summaryBm?: string;
   summaryMs: string;
+  locationLabel?: string;
   landmark: string;
   passableStatus: string; // e.g., "1 lane open / diversion active" or "Closed to all vehicles"
   alternativeRoute: string; // e.g., "Use FT102 Sungai Koyan - Ringlet if heading from Kelantan"
@@ -351,18 +365,24 @@ export interface CamGoHazard {
   sourceName: string;
   sourceUrl: string;
   reportedAt: string; // ISO date string
-  expiresAt: number; // Unix timestamp (auto-expire accidents after 12h, landslides after 7d unless refreshed)
+  expiresAt: number; // Unix timestamp (36h TTL)
+  verified?: boolean;
 }
 
 export interface CamgoHazard {
   id: string;
-  corridor?: CamGoCorridor | string;
+  corridor?: CamGoCorridor | NormalizedCorridorCode | string;
+  corridorDetail?: CamGoCorridor | string;
+  locationLabel?: string;
+  hazardType?: NormalizedHazardCategory;
+  verified?: boolean;
   title: string;
   titleBm?: string;
   titleEn?: string;
   titleMs?: string;
   summary?: string;
   summaryEn?: string;
+  summaryBm?: string;
   summaryMs?: string;
   description: string;
   descriptionBm?: string;
