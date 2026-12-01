@@ -642,6 +642,9 @@ class CamgoHazardsService {
    * Administrative Moderation: Subscribe to all hazards regardless of status (pending, active, cleared).
    */
   public subscribeAllHazards(onUpdate: (hazards: CamgoHazard[]) => void): () => void {
+    const initial = this.getCachedActiveHazards();
+    onUpdate(initial);
+
     let unsubFirestore: (() => void) | null = null;
     if (db) {
       try {
@@ -649,12 +652,22 @@ class CamgoHazardsService {
         unsubFirestore = onSnapshot(
           q,
           (snapshot) => {
-            const list: CamgoHazard[] = snapshot.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as any),
-            })) as CamgoHazard[];
-            list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-            onUpdate(list);
+            const firestoreList: CamgoHazard[] = snapshot.docs.map((d) =>
+              normalizeHazardRecord(d.data(), d.id)
+            );
+            const byId = new Map<string, CamgoHazard>(firestoreList.map((h) => [h.id, h]));
+            const clearedBaselines = getClearedBaselineIds();
+            for (const baseline of buildAuthoritativeCorridorNotices(Date.now())) {
+              if (!clearedBaselines.has(baseline.id) && !byId.has(baseline.id)) {
+                byId.set(baseline.id, baseline);
+              }
+            }
+            const merged = Array.from(byId.values()).sort(
+              (a, b) =>
+                new Date(b.updatedAt || b.timestamp).getTime() -
+                new Date(a.updatedAt || a.timestamp).getTime()
+            );
+            onUpdate(merged);
           },
           (err) => {
             handleFirestoreError(err, OperationType.LIST, CAMGO_HAZARDS_COLLECTION);
@@ -667,6 +680,90 @@ class CamgoHazardsService {
     return () => {
       if (unsubFirestore) unsubFirestore();
     };
+  }
+
+  /**
+   * Administrative Live Ticker Edit: Update alert headline/text, corridor tag, severity, and status.
+   */
+  public async updateHazardAlert(
+    hazardId: string,
+    updates: Partial<CamgoHazard>,
+    existingBase?: CamgoHazard
+  ): Promise<CamgoHazard> {
+    const existing =
+      existingBase ||
+      this.memoryCache.find((h) => h.id === hazardId) ||
+      this.getCachedActiveHazards().find((h) => h.id === hazardId) ||
+      buildAuthoritativeCorridorNotices().find((h) => h.id === hazardId);
+
+    const nowIso = new Date().toISOString();
+    const nextStatus = updates.status || existing?.status || 'active';
+    const nextTitle = (updates.title ?? existing?.title ?? 'Road Alert').trim();
+    const nextDesc = (updates.description ?? existing?.description ?? nextTitle).trim();
+
+    const mergedRaw: CamgoHazard = {
+      id: hazardId,
+      corridor: updates.corridor ?? existing?.corridor ?? 'LOCAL',
+      corridorDetail: updates.corridorDetail ?? existing?.corridorDetail,
+      locationLabel: updates.locationLabel ?? existing?.locationLabel ?? existing?.location ?? 'Cameron Highlands',
+      location: updates.location ?? existing?.location ?? 'Cameron Highlands',
+      landmark: updates.landmark ?? existing?.landmark ?? existing?.location ?? 'Cameron Highlands',
+      type: updates.type ?? existing?.type ?? 'weather',
+      corridorStatus: updates.corridorStatus ?? existing?.corridorStatus,
+      laneState: updates.laneState ?? updates.corridorStatus ?? existing?.laneState,
+      severity: updates.severity ?? existing?.severity ?? 'moderate',
+      title: nextTitle,
+      titleEn: updates.titleEn ?? nextTitle,
+      titleBm: updates.titleBm ?? existing?.titleBm ?? nextTitle,
+      titleMs: updates.titleMs ?? existing?.titleMs ?? nextTitle,
+      description: nextDesc,
+      descriptionBm: updates.descriptionBm ?? existing?.descriptionBm ?? nextDesc,
+      summary: updates.summary ?? nextDesc,
+      summaryEn: updates.summaryEn ?? nextDesc,
+      summaryBm: updates.summaryBm ?? existing?.summaryBm ?? nextDesc,
+      summaryMs: updates.summaryMs ?? existing?.summaryMs ?? nextDesc,
+      lat: typeof existing?.lat === 'number' && existing.lat >= 4.0 && existing.lat <= 5.0 ? existing.lat : 4.4718,
+      lng: typeof existing?.lng === 'number' && existing.lng >= 101.0 && existing.lng <= 102.0 ? existing.lng : 101.3755,
+      source: updates.source ?? existing?.source ?? 'CamGo Admin',
+      sourceName: updates.sourceName ?? existing?.sourceName ?? 'CamGo Admin',
+      verified: true,
+      verifiedBy: updates.verifiedBy ?? existing?.verifiedBy ?? 'admin',
+      status: nextStatus,
+      active: nextStatus === 'active',
+      stillThereVotes: typeof existing?.stillThereVotes === 'number' ? existing.stillThereVotes : 0,
+      clearedVotes: typeof existing?.clearedVotes === 'number' ? existing.clearedVotes : 0,
+      reportedAt: existing?.reportedAt || nowIso,
+      timestamp: existing?.timestamp || nowIso,
+      updatedAt: nowIso,
+      expiresAt:
+        nextStatus === 'active'
+          ? Date.now() + BASELINE_TTL_MS
+          : existing?.expiresAt || Date.now(),
+      ...(nextStatus === 'cleared' ? { clearedAt: nowIso } : {}),
+    };
+
+    const normalized = normalizeHazardRecord(mergedRaw, hazardId);
+    if (nextStatus === 'cleared') {
+      markBaselineCleared(hazardId);
+    }
+
+    const activePool = this.getCachedActiveHazards().filter((h) => h.id !== hazardId);
+    const nextCache = nextStatus === 'active' ? [normalized, ...activePool] : activePool;
+    this.memoryCache = nextCache;
+    writeLocalHazards(nextCache);
+
+    if (db) {
+      try {
+        const cleanDoc = Object.fromEntries(
+          Object.entries(normalized).filter(([_, v]) => v !== undefined && v !== null)
+        );
+        await setDoc(doc(db, CAMGO_HAZARDS_COLLECTION, hazardId), cleanDoc, { merge: true });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `${CAMGO_HAZARDS_COLLECTION}/${hazardId}`);
+      }
+    }
+
+    return normalized;
   }
 
   public async clearStaleCorridorClosures(supersededCorridors: string[]): Promise<number> {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   Award,
@@ -11,6 +12,7 @@ import {
   Camera,
   Check,
   CheckCircle,
+  ChevronRight,
   Clock,
   CloudRain,
   Compass,
@@ -31,6 +33,7 @@ import {
   RotateCcw,
   Route,
   Save,
+  Search,
   Share2,
   ShieldAlert,
   SlidersHorizontal,
@@ -298,10 +301,10 @@ const compressAndAdaptAvatar = (
   });
 
 function getTravelerRankTitle(count: number, isBm: boolean): string {
-  if (count >= 10) return isBm ? 'Penjelajah Agung Cameron' : 'Grand Cameron Explorer';
-  if (count >= 8) return isBm ? 'Veteran Puncak Tanah Tinggi' : 'Highland Summit Veteran';
-  if (count >= 5) return isBm ? 'Perintis Hutan Berlumut' : 'Cloud Forest Pathfinder';
-  if (count >= 2) return isBm ? 'Pengembara Lembah Kabus' : 'Mist Valley Wanderer';
+  if (count >= 25) return isBm ? 'Legenda Agung Cameron' : 'Grand Cameron Legend';
+  if (count >= 18) return isBm ? 'Veteran Puncak Tanah Tinggi' : 'Highland Summit Veteran';
+  if (count >= 10) return isBm ? 'Perintis Hutan Berlumut' : 'Cloud Forest Pathfinder';
+  if (count >= 4) return isBm ? 'Pengembara Lembah Kabus' : 'Mist Valley Wanderer';
   return isBm ? 'Pelawat Sehari Tanah Tinggi' : 'Highland Day-Tripper';
 }
 
@@ -378,8 +381,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const themeMode: AppThemeMode = dashState.themeMode === 'night' ? 'night' : 'dark';
   const isNight = themeMode === 'night';
 
-  // Customize Mode state (draft layout before Save Layout)
+  // Customize Mode & Full-Page Widget Overlay state
   const [isCustomizing, setIsCustomizing] = useState(false);
+  const [activeWidgetOverlay, setActiveWidgetOverlay] = useState<DashboardWidgetId | null>(null);
   const [draftOrder, setDraftOrder] = useState<DashboardWidgetId[]>(dashState.widgetOrder);
   const [draftHidden, setDraftHidden] = useState<DashboardWidgetId[]>(dashState.hiddenWidgets);
   const [draftCorridors, setDraftCorridors] = useState<CorridorId[]>(dashState.pinnedCorridors);
@@ -387,7 +391,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [layoutToast, setLayoutToast] = useState<string>('');
 
   useEffect(() => {
-    if (!isCustomizing) {
+    if (isCustomizing) {
+      setActiveWidgetOverlay(null);
+    } else {
       setDraftOrder(dashState.widgetOrder);
       setDraftHidden(dashState.hiddenWidgets);
       setDraftCorridors(dashState.pinnedCorridors);
@@ -421,8 +427,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   // Packing widget custom item input
   const [newPackingInput, setNewPackingInput] = useState('');
 
-  // Passport share feedback
+  // Passport share feedback & filtering
   const [shareToast, setShareToast] = useState('');
+  const [passportZoneFilter, setPassportZoneFilter] = useState<'all' | HighlandZone>('all');
+  const [passportSearch, setPassportSearch] = useState('');
 
   // Profile & Address Edit State
   const [editName, setEditName] = useState(currentUser?.displayName || 'Traveler');
@@ -693,9 +701,22 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const passportStats = useMemo(() => {
     const total = dashState.passportStamps.length;
     const collected = dashState.passportStamps.filter((s) => Boolean(s.collectedAt)).length;
+    const pct = total > 0 ? Math.round((collected / total) * 100) : 0;
     const rankTitle = getTravelerRankTitle(collected, isBm);
-    return { total, collected, rankTitle };
+    return { total, collected, pct, rankTitle };
   }, [dashState.passportStamps, isBm]);
+
+  const filteredPassportStamps = useMemo(() => {
+    const q = passportSearch.trim().toLowerCase();
+    return dashState.passportStamps.filter((stamp) => {
+      if (passportZoneFilter !== 'all' && stamp.zone !== passportZoneFilter) return false;
+      if (q) {
+        const hay = `${stamp.title} ${stamp.zone} ${stamp.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [dashState.passportStamps, passportZoneFilter, passportSearch]);
 
   // Packing checklist items
   const packingDisplayItems = useMemo(() => {
@@ -1128,7 +1149,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           </div>
 
           {/* Checklist Items */}
-          <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1 mobile-fluid-scroll">
+          <div className="space-y-2 pr-0.5">
             {filteredItinerary.length === 0 ? (
               <div className={`rounded-xl p-4 text-center text-xs border ${innerTileClass} ${mutedTextClass}`}>
                 {isBm ? 'Tiada hentian dalam penapis ini. Tambah di bawah.' : 'No stops in this filter yet. Add one below.'}
@@ -1270,25 +1291,93 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     if (widgetId === 'passport') {
       return (
         <div className="space-y-3">
-          <div className={`rounded-2xl p-3 border ${innerTileClass} flex flex-wrap items-center justify-between gap-2`}>
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
-                <Award className="w-4 h-4 shrink-0" />
-                <span>{passportStats.rankTitle}</span>
+          <div className={`rounded-2xl p-3.5 border ${innerTileClass} space-y-2.5`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                  <Award className="w-4 h-4 shrink-0" />
+                  <span>{passportStats.rankTitle}</span>
+                </div>
+                <p className="text-[11px] font-mono text-stone-400 tabular-nums mt-0.5">
+                  {passportStats.collected} / {passportStats.total}{' '}
+                  {isBm ? 'Tarikan Pelancong Dikumpul' : 'Highland Attractions Stamped'} ({passportStats.pct}%)
+                </p>
               </div>
-              <p className="text-[11px] font-mono text-stone-400 tabular-nums mt-0.5">
-                {passportStats.collected} / {passportStats.total}{' '}
-                {isBm ? 'Cop Dikumpul' : 'Stamps Collected'}
-              </p>
+              <button
+                type="button"
+                onClick={handleSharePassport}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{isBm ? 'Kongsi Pasport' : 'Share Passport'}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleSharePassport}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>{isBm ? 'Kongsi Pasport' : 'Share Passport'}</span>
-            </button>
+            <div className="h-2 rounded-full bg-stone-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-amber-500 via-emerald-400 to-teal-400 transition-all duration-500"
+                style={{ width: `${passportStats.pct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Search & Zone Filter for All Cameron Highlands Attractions */}
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={passportSearch}
+                onChange={(e) => setPassportSearch(e.target.value)}
+                placeholder={isBm ? 'Cari tarikan (cth: Mossy Forest, BOH, Flora)...' : 'Search attractions (e.g. Mossy Forest, BOH, Flora)...'}
+                className="w-full pl-8 pr-8 py-2 rounded-xl bg-stone-900/90 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-amber-400/50"
+              />
+              {passportSearch && (
+                <button
+                  type="button"
+                  onClick={() => setPassportSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+              <button
+                type="button"
+                onClick={() => setPassportZoneFilter('all')}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 border cursor-pointer transition-colors ${
+                  passportZoneFilter === 'all'
+                    ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
+                    : 'bg-stone-900/70 border-white/10 text-stone-400 hover:text-white'
+                }`}
+              >
+                {isBm ? `Semua (${dashState.passportStamps.length})` : `All (${dashState.passportStamps.length})`}
+              </button>
+              {HIGHLAND_ZONE_SOUTH_TO_NORTH.map((zone) => {
+                const zoneItems = dashState.passportStamps.filter((s) => s.zone === zone);
+                const zoneDone = zoneItems.filter((s) => Boolean(s.collectedAt)).length;
+                const active = passportZoneFilter === zone;
+                return (
+                  <button
+                    key={zone}
+                    type="button"
+                    onClick={() => setPassportZoneFilter(zone)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 border cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                        : 'bg-stone-900/70 border-white/10 text-stone-400 hover:text-white'
+                    }`}
+                  >
+                    {zone === 'Tringkap / Kampung Raja' ? 'Tringkap / Kg Raja' : zone}{' '}
+                    <span className="font-mono opacity-80">
+                      {zoneDone}/{zoneItems.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {shareToast && (
@@ -1297,46 +1386,52 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {dashState.passportStamps.map((stamp) => {
-              const stamped = Boolean(stamp.collectedAt);
-              return (
-                <button
-                  key={stamp.id}
-                  type="button"
-                  onClick={() => togglePassportStamp(stamp.id)}
-                  className={`rounded-2xl p-2.5 border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[82px] ${
-                    stamped
-                      ? 'bg-gradient-to-br from-emerald-950/80 to-teal-950/60 border-emerald-400/60 shadow-md shadow-emerald-950/40'
-                      : `${innerTileClass} opacity-75 hover:opacity-100`
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[9px] font-mono uppercase tracking-wider text-stone-400 truncate">
-                      {stamp.category}
-                    </span>
-                    <span
-                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
-                        stamped
-                          ? 'bg-emerald-500 border-emerald-300 text-stone-950'
-                          : 'border-white/20 text-stone-500'
-                      }`}
-                    >
-                      {stamped ? <Check className="w-3 h-3 stroke-[3]" /> : <Mountain className="w-2.5 h-2.5" />}
-                    </span>
-                  </div>
-                  <div className="mt-1.5">
-                    <div className="text-xs font-extrabold text-white leading-tight">
-                      {stamp.title}
+          {filteredPassportStamps.length === 0 ? (
+            <div className={`rounded-2xl p-5 border text-center text-xs text-stone-400 ${innerTileClass}`}>
+              {isBm ? 'Tiada tarikan sepadan dengan carian anda.' : 'No attractions matched your search filter.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              {filteredPassportStamps.map((stamp) => {
+                const stamped = Boolean(stamp.collectedAt);
+                return (
+                  <button
+                    key={stamp.id}
+                    type="button"
+                    onClick={() => togglePassportStamp(stamp.id)}
+                    className={`rounded-2xl p-2.5 border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[86px] ${
+                      stamped
+                        ? 'bg-gradient-to-br from-emerald-950/80 to-teal-950/60 border-emerald-400/60 shadow-md shadow-emerald-950/40'
+                        : `${innerTileClass} opacity-80 hover:opacity-100`
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[9px] font-mono uppercase tracking-wider text-stone-400 truncate">
+                        {stamp.category}
+                      </span>
+                      <span
+                        className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                          stamped
+                            ? 'bg-emerald-500 border-emerald-300 text-stone-950'
+                            : 'border-white/20 text-stone-500'
+                        }`}
+                      >
+                        {stamped ? <Check className="w-3 h-3 stroke-[3]" /> : <Mountain className="w-2.5 h-2.5" />}
+                      </span>
                     </div>
-                    <div className="text-[10px] text-emerald-300/90 mt-0.5 truncate">
-                      {stamp.zone}
+                    <div className="mt-1.5">
+                      <div className="text-xs font-extrabold text-white leading-tight">
+                        {stamp.title}
+                      </div>
+                      <div className="text-[10px] text-emerald-300/90 mt-0.5 truncate">
+                        {stamp.zone}
+                      </div>
                     </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       );
     }
@@ -1487,11 +1582,99 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   };
 
   const renderWidgetIcon = (widgetId: DashboardWidgetId) => {
-    if (widgetId === 'highwayWatch') return <Route className="w-4 h-4 text-emerald-400" />;
-    if (widgetId === 'goOutAdvisor') return <Clock className="w-4 h-4 text-amber-400" />;
-    if (widgetId === 'itinerary') return <Calendar className="w-4 h-4 text-teal-400" />;
-    if (widgetId === 'passport') return <Award className="w-4 h-4 text-amber-300" />;
-    return <Backpack className="w-4 h-4 text-sky-400" />;
+    if (widgetId === 'highwayWatch') return <Route className="w-5 h-5 text-emerald-400" />;
+    if (widgetId === 'goOutAdvisor') return <Clock className="w-5 h-5 text-amber-400" />;
+    if (widgetId === 'itinerary') return <Calendar className="w-5 h-5 text-teal-400" />;
+    if (widgetId === 'passport') return <Award className="w-5 h-5 text-amber-300" />;
+    return <Backpack className="w-5 h-5 text-sky-400" />;
+  };
+
+  const getWidgetCapsuleBadge = (widgetId: DashboardWidgetId): { label: string; badgeClass: string } => {
+    if (widgetId === 'highwayWatch') {
+      const pinned = corridorCardsData.filter((c) => c.isPinned);
+      const list = pinned.length > 0 ? pinned : corridorCardsData;
+      const closedCount = list.filter((c) => c.status === 'closed').length;
+      const watchCount = list.filter((c) => c.status === 'diversion' || c.status === 'caution').length;
+      if (closedCount > 0) {
+        return {
+          label: isBm ? `${closedCount} Laluan Ditutup` : `${closedCount} Closed Alert`,
+          badgeClass: 'bg-rose-500/20 border-rose-500/40 text-rose-300',
+        };
+      }
+      if (watchCount > 0) {
+        const primary = list.find((c) => c.status === 'diversion' || c.status === 'caution') || list[0];
+        return {
+          label:
+            primary.status === 'diversion'
+              ? isBm
+                ? `${primary.code} Lencongan · ${watchCount} Amaran`
+                : `${primary.code} Diversion · ${watchCount} Watch`
+              : isBm
+              ? `${primary.code} Waspada · ${watchCount} Dipantau`
+              : `${primary.code} Caution · ${watchCount} Active`,
+          badgeClass: 'bg-amber-500/20 border-amber-500/40 text-amber-300',
+        };
+      }
+      return {
+        label: isBm ? `${list.length} Koridor Dibuka` : `${list.length} Pinned Open`,
+        badgeClass: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300',
+      };
+    }
+
+    if (widgetId === 'goOutAdvisor') {
+      const tone = goOutTimeline.current.tone;
+      if (tone === 'red') {
+        return {
+          label: isBm
+            ? `Merah · Sesak (${highlandWeather.temp}°C)`
+            : `Red · Heavy Crowd (${highlandWeather.temp}°C)`,
+          badgeClass: 'bg-rose-500/20 border-rose-500/40 text-rose-300',
+        };
+      }
+      if (tone === 'amber') {
+        return {
+          label: isBm
+            ? `Amber · Sibuk (${highlandWeather.temp}°C)`
+            : `Amber · Moderate (${highlandWeather.temp}°C)`,
+          badgeClass: 'bg-amber-500/20 border-amber-500/40 text-amber-300',
+        };
+      }
+      return {
+        label: isBm
+          ? `Hijau · Masa Ideal (${highlandWeather.temp}°C)`
+          : `Green · Ideal Now (${highlandWeather.temp}°C)`,
+        badgeClass: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300',
+      };
+    }
+
+    if (widgetId === 'itinerary') {
+      return {
+        label: isBm
+          ? `${itineraryStats.done}/${itineraryStats.total} Hentian (${itineraryStats.pct}%)`
+          : `${itineraryStats.done}/${itineraryStats.total} Stops (${itineraryStats.pct}%)`,
+        badgeClass: 'bg-teal-500/20 border-teal-500/40 text-teal-200',
+      };
+    }
+
+    if (widgetId === 'passport') {
+      return {
+        label: isBm
+          ? `${passportStats.collected}/${passportStats.total} Cop · ${passportStats.rankTitle}`
+          : `${passportStats.collected}/${passportStats.total} Stamps · ${passportStats.rankTitle}`,
+        badgeClass: 'bg-amber-500/20 border-amber-500/40 text-amber-200',
+      };
+    }
+
+    // packing
+    const rainAlert = highlandWeather.rainProb >= 40;
+    return {
+      label: isBm
+        ? `${packingCheckedCount}/${packingDisplayItems.length} Siap · ${highlandWeather.temp}°C · ${highlandWeather.rainProb}% hujan`
+        : `${packingCheckedCount}/${packingDisplayItems.length} Packed · ${highlandWeather.temp}°C · ${highlandWeather.rainProb}% rain`,
+      badgeClass: rainAlert
+        ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+        : 'bg-sky-500/20 border-sky-500/40 text-sky-200',
+    };
   };
 
   return (
@@ -1885,84 +2068,120 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 </div>
               )}
 
-              {/* Responsive Widget Grid */}
-              <div className="no-mobile-clamp grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Compact Glassmorphism Capsules Grid */}
+              <div className="no-mobile-clamp grid grid-cols-1 md:grid-cols-2 gap-3">
                 {visibleWidgets.map((widgetId, idx) => {
                   const isHidden = activeHiddenSet.has(widgetId);
                   const meta = WIDGET_META[widgetId];
-                  const isWide = widgetId === 'passport' || widgetId === 'itinerary';
+                  const capsuleBadge = getWidgetCapsuleBadge(widgetId);
 
-                  return (
-                    <article
-                      key={widgetId}
-                      className={`no-mobile-clamp rounded-3xl p-4 sm:p-5 border shadow-xl transition-all flex flex-col gap-3.5 ${cardSurfaceClass} ${
-                        isWide ? 'lg:col-span-2' : ''
-                      } ${isHidden ? 'opacity-50 ring-1 ring-amber-500/30' : ''}`}
-                    >
-                      {/* Widget Header + Customize Controls */}
-                      <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-white/10">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-stone-950/90 border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                  if (isCustomizing) {
+                    return (
+                      <div
+                        key={widgetId}
+                        className={`no-mobile-clamp rounded-2xl px-4 py-3.5 border shadow-lg transition-all flex items-center justify-between gap-3 ${cardSurfaceClass} ${
+                          isHidden ? 'opacity-50 ring-1 ring-amber-500/30' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-10 h-10 rounded-xl bg-stone-950/90 border border-white/10 flex items-center justify-center shrink-0">
                             {renderWidgetIcon(widgetId)}
                           </div>
-                          <div className="min-w-0">
-                            <h4 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-tight flex flex-wrap items-center gap-2">
-                              <span>{isBm ? meta.titleBm : meta.titleEn}</span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="no-mobile-clamp text-sm font-heading font-extrabold text-white leading-tight">
+                                {isBm ? meta.titleBm : meta.titleEn}
+                              </h4>
                               {isHidden && (
-                                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono">
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono font-bold">
                                   {isBm ? 'Disembunyi' : 'Hidden'}
                                 </span>
                               )}
-                            </h4>
-                            <p className={`text-[11px] mt-0.5 ${mutedTextClass}`}>
-                              {isBm ? meta.subtitleBm : meta.subtitleEn}
-                            </p>
+                            </div>
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-mono font-bold truncate max-w-full ${capsuleBadge.badgeClass}`}
+                            >
+                              {capsuleBadge.label}
+                            </span>
                           </div>
                         </div>
 
-                        {isCustomizing && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => moveWidget(widgetId, -1)}
-                              aria-label="Move widget up"
-                              className="min-h-[44px] min-w-[44px] rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-35 text-stone-200 flex items-center justify-center cursor-pointer border border-white/10"
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveWidget(widgetId, -1)}
+                            aria-label="Move widget up"
+                            className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-35 text-stone-200 flex items-center justify-center cursor-pointer border border-white/10"
+                          >
+                            <ArrowUp className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === visibleWidgets.length - 1}
+                            onClick={() => moveWidget(widgetId, 1)}
+                            aria-label="Move widget down"
+                            className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-35 text-stone-200 flex items-center justify-center cursor-pointer border border-white/10"
+                          >
+                            <ArrowDown className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleWidgetVisibility(widgetId)}
+                            aria-label={isHidden ? 'Show widget' : 'Hide widget'}
+                            className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                              isHidden
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                                : 'bg-stone-800 hover:bg-stone-700 border-white/10 text-stone-200'
+                            }`}
+                          >
+                            {isHidden ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4 text-emerald-400" />
+                            )}
+                            <span className="hidden sm:inline">
+                              {isHidden ? (isBm ? 'Tunjuk' : 'Show') : isBm ? 'Sorok' : 'Hide'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={widgetId}
+                      type="button"
+                      onClick={() => setActiveWidgetOverlay(widgetId)}
+                      className={`no-mobile-clamp w-full rounded-2xl px-4 py-3.5 border shadow-lg transition-all flex items-center justify-between gap-3 text-left cursor-pointer group active:scale-[0.99] backdrop-blur-xl ${cardSurfaceClass} ${
+                        isNight
+                          ? 'hover:border-amber-400/50 hover:bg-[#0c1118]'
+                          : 'hover:border-emerald-400/50 hover:bg-stone-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-11 h-11 rounded-xl bg-stone-950/90 border border-white/10 group-hover:border-emerald-400/40 flex items-center justify-center shrink-0 transition-colors">
+                          {renderWidgetIcon(widgetId)}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <h4 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-tight truncate">
+                            {isBm ? meta.titleBm : meta.titleEn}
+                          </h4>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-mono font-bold truncate max-w-full tabular-nums ${capsuleBadge.badgeClass}`}
                             >
-                              <ArrowUp className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === visibleWidgets.length - 1}
-                              onClick={() => moveWidget(widgetId, 1)}
-                              aria-label="Move widget down"
-                              className="min-h-[44px] min-w-[44px] rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-35 text-stone-200 flex items-center justify-center cursor-pointer border border-white/10"
-                            >
-                              <ArrowDown className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleWidgetVisibility(widgetId)}
-                              aria-label={isHidden ? 'Show widget' : 'Hide widget'}
-                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                                isHidden
-                                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
-                                  : 'bg-stone-800 hover:bg-stone-700 border-white/10 text-stone-200'
-                              }`}
-                            >
-                              {isHidden ? (
-                                <EyeOff className="w-4 h-4" />
-                              ) : (
-                                <Eye className="w-4 h-4 text-emerald-400" />
-                              )}
-                              <span>{isHidden ? (isBm ? 'Tunjuk' : 'Show') : isBm ? 'Sorok' : 'Hide'}</span>
-                            </button>
+                              {capsuleBadge.label}
+                            </span>
                           </div>
-                        )}
+                        </div>
                       </div>
 
-                      {renderWidgetBody(widgetId)}
-                    </article>
+                      <span className="w-8 h-8 rounded-xl bg-stone-950/80 border border-white/10 group-hover:border-emerald-400/40 text-stone-400 group-hover:text-emerald-300 flex items-center justify-center shrink-0 transition-colors">
+                        <ChevronRight className="w-4 h-4" />
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -2346,6 +2565,69 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           )}
         </div>
       </div>
+
+      {/* Full-Page Scrollable Widget Overlay View */}
+      {activeWidgetOverlay && (
+        <div
+          className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain touch-pan-y no-mobile-clamp animate-in fade-in duration-200 ${shellBgClass}`}
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          {/* Sticky Top Header */}
+          <header
+            className={`sticky top-0 z-20 backdrop-blur-xl border-b px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3.5 ${
+              isNight
+                ? 'bg-[#030508]/95 border-amber-500/25'
+                : 'bg-stone-950/92 border-emerald-500/25'
+            }`}
+          >
+            <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveWidgetOverlay(null)}
+                  className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  aria-label={isBm ? 'Kembali' : 'Back'}
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+
+                <div className="w-9 h-9 rounded-xl bg-stone-900 border border-white/10 flex items-center justify-center shrink-0">
+                  {renderWidgetIcon(activeWidgetOverlay)}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-tight truncate">
+                    {isBm
+                      ? WIDGET_META[activeWidgetOverlay].titleBm
+                      : WIDGET_META[activeWidgetOverlay].titleEn}
+                  </h3>
+                  <p className={`text-[11px] truncate ${mutedTextClass}`}>
+                    {isBm
+                      ? WIDGET_META[activeWidgetOverlay].subtitleBm
+                      : WIDGET_META[activeWidgetOverlay].subtitleEn}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveWidgetOverlay(null)}
+                className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                aria-label={isBm ? 'Tutup' : 'Close'}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </header>
+
+          {/* Smoothly Scrollable Widget Body */}
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 pb-24">
+            <div className={`rounded-3xl p-4 sm:p-6 border shadow-2xl ${cardSurfaceClass}`}>
+              {renderWidgetBody(activeWidgetOverlay)}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -42,6 +42,9 @@ import {
   Sunset,
   Sun,
   SlidersHorizontal,
+  ArrowUp,
+  BatteryWarning,
+  VolumeX,
 } from 'lucide-react';
 import {
   CAMERON_TRAILS,
@@ -80,6 +83,22 @@ import { sendOrQueueEmergencySos, SosDispatchOutcome } from '../services/offline
 import { usePersistentGeolocation, PersistentGpsPosition } from '../hooks/usePersistentGeolocation';
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
 import { ModulePwaControls } from './ModulePwaControls';
+import { TurnAroundPill, TurnAroundWarningBanner } from './TurnAroundTimer';
+import { SurvivalModeOverlay } from './SurvivalModeOverlay';
+import {
+  OffRouteEvaluation,
+  buildInitialBacktrackQueue,
+  cacheMalaysiaSunsetClock,
+  calculateBearingDegrees,
+  clearActiveBreadcrumbsLocalStorage,
+  computeTurnAroundStatus,
+  evaluateBacktrackStep,
+  evaluateOffRouteDistance,
+  haversineMeters,
+  loadActiveBreadcrumbsFromLocalStorage,
+  saveActiveBreadcrumbsToLocalStorage,
+  triggerOffRouteGeofenceFeedback,
+} from '../utils/trailSafetyMath';
 
 interface OfflineTrailEngineModalProps {
   isOpen: boolean;
@@ -177,6 +196,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const peakMarkerRef = useRef<L.CircleMarker | null>(null);
   const gpsMarkerRef = useRef<L.Marker | null>(null);
   const breadcrumbLineRef = useRef<L.Polyline | null>(null);
+  const backtrackGlowLineRef = useRef<L.Polyline | null>(null);
+  const backtrackCoreLineRef = useRef<L.Polyline | null>(null);
+  const backtrackTargetMarkerRef = useRef<L.CircleMarker | null>(null);
 
   // Live GPS & Breadcrumb State
   const [isRecording, setIsRecording] = useState(false);
@@ -266,6 +288,17 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [copiedSos, setCopiedSos] = useState(false);
   const [isIceCardExpandedMobile, setIsIceCardExpandedMobile] = useState(false);
 
+  // Offline Safety Suite State: Off-Route Geofence, Turn-Around Timer, Survival Mode & Backtrack
+  const [offRouteEval, setOffRouteEval] = useState<OffRouteEvaluation | null>(null);
+  const [isOffRouteAlertActive, setIsOffRouteAlertActive] = useState(false);
+  const [isOffRouteMuted, setIsOffRouteMuted] = useState(false);
+  const [turnAroundNowMs, setTurnAroundNowMs] = useState<number>(() => Date.now());
+  const [isSurvivalMode, setIsSurvivalMode] = useState(false);
+  const [batteryPromptDismissed, setBatteryPromptDismissed] = useState(false);
+  const [isBacktrackActive, setIsBacktrackActive] = useState(false);
+  const [backtrackQueue, setBacktrackQueue] = useState<[number, number][]>([]);
+  const [backtrackNotice, setBacktrackNotice] = useState<string | null>(null);
+
   // Mutable Refs for async listeners without stale closures
   const sosCancelTokenRef = useRef<number>(0);
   const currentGpsRef = useRef(currentGps);
@@ -280,6 +313,15 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   isRecordingRef.current = isRecording;
   const isFullScreenMapRef = useRef(isFullScreenMap);
   isFullScreenMapRef.current = isFullScreenMap;
+  const isSurvivalModeRef = useRef(isSurvivalMode);
+  isSurvivalModeRef.current = isSurvivalMode;
+  const isOffRouteMutedRef = useRef(isOffRouteMuted);
+  isOffRouteMutedRef.current = isOffRouteMuted;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const offRouteConsecutiveCountRef = useRef(0);
+  const offRouteChimedRef = useRef(false);
+  const prevRealGpsRef = useRef<{ lat: number; lng: number } | null>(null);
   const autoCenteredFullScreenRef = useRef(false);
   const autoPingedOnOpenRef = useRef(false);
 
@@ -329,9 +371,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     setCompassSource(source);
   }, []);
 
-  // Real-time DeviceOrientationEvent Compass Listener when Compass modal or Full-Screen Map is active
+  // Real-time DeviceOrientationEvent Compass Listener when Compass modal, Full-Screen Map, or Backtrack HUD is active
   useEffect(() => {
-    if (!isOpen || (!isCompassModalOpen && !isFullScreenMap)) return;
+    if (!isOpen || (!isCompassModalOpen && !isFullScreenMap && !isBacktrackActive)) return;
 
     const DOE = (typeof window !== 'undefined' ? (window as any).DeviceOrientationEvent : null);
     if (DOE && typeof DOE.requestPermission === 'function') {
@@ -359,7 +401,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       window.removeEventListener('deviceorientationabsolute' as any, handleOrientation, true);
       window.removeEventListener('deviceorientation', handleOrientation, true);
     };
-  }, [isOpen, isCompassModalOpen, isFullScreenMap, applyHeadingUpdate]);
+  }, [isOpen, isCompassModalOpen, isFullScreenMap, isBacktrackActive, applyHeadingUpdate]);
 
   // Cleanup hardware torch stream if modal closes
   useEffect(() => {
@@ -389,6 +431,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     const fetchSafety = async () => {
       const status = await weatherService.evaluateTrailSafety();
       setSafetyStatus(status);
+      if (status?.sunset) {
+        cacheMalaysiaSunsetClock(status.sunset);
+      }
     };
     fetchSafety();
 
@@ -400,6 +445,35 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
     setResumableSession(isFreshActiveSession && existingSession ? existingSession : null);
   }, [isOpen]);
+
+  // Live 1s clock tick for Turn-Around Time & Sunset countdown
+  useEffect(() => {
+    if (!isOpen || !passportUnlocked) return;
+    setTurnAroundNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setTurnAroundNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isOpen, passportUnlocked]);
+
+  // Pause Leaflet animations when entering Black Box Survival Mode & restore layout on exit
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (isSurvivalMode) {
+      try {
+        map.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    } else {
+      const gps = currentGpsRef.current;
+      if (gps.hasRealFix && gpsMarkerRef.current) {
+        gpsMarkerRef.current.setLatLng([gps.lat, gps.lng]);
+      }
+      window.setTimeout(() => mapInstanceRef.current?.invalidateSize(), 120);
+    }
+  }, [isSurvivalMode]);
 
   // Silent Firestore + IndexedDB sync helper
   const persistSessionProgress = useCallback(
@@ -436,17 +510,51 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         hasRealFix: true,
       };
       setCurrentGps(loc);
+
+      // Compass heading fallback: sensor heading -> GPS movement bearing (>= 5m displacement)
+      const prevGpsPt = prevRealGpsRef.current;
       if (
         typeof pos.heading === 'number' &&
         Number.isFinite(pos.heading) &&
         lastCompassHeadingRef.current === null
       ) {
         applyHeadingUpdate(pos.heading, 'gps');
+      } else if (prevGpsPt && lastCompassHeadingRef.current === null) {
+        const moveDist = haversineMeters(prevGpsPt.lat, prevGpsPt.lng, loc.lat, loc.lng);
+        if (moveDist >= 5) {
+          const courseDeg = calculateBearingDegrees(prevGpsPt.lat, prevGpsPt.lng, loc.lat, loc.lng);
+          applyHeadingUpdate(courseDeg, 'gps');
+        }
+      }
+      prevRealGpsRef.current = { lat: loc.lat, lng: loc.lng };
+
+      // Off-Route Geofence Check (pure client-side Haversine point-to-segment against active trail polyline)
+      const trail = selectedTrailRef.current;
+      if (isRecordingRef.current && trail?.coordinates?.length >= 2) {
+        const evalRes = evaluateOffRouteDistance([loc.lat, loc.lng], trail.coordinates, {
+          isBm: languageRef.current === 'bm',
+        });
+        setOffRouteEval(evalRes);
+        if (evalRes.distanceMeters > 45) {
+          offRouteConsecutiveCountRef.current += 1;
+          if (offRouteConsecutiveCountRef.current >= 2) {
+            setIsOffRouteAlertActive(true);
+            if (!isOffRouteMutedRef.current && !offRouteChimedRef.current) {
+              offRouteChimedRef.current = true;
+              triggerOffRouteGeofenceFeedback();
+            }
+          }
+        } else if (evalRes.distanceMeters <= 25) {
+          offRouteConsecutiveCountRef.current = 0;
+          offRouteChimedRef.current = false;
+          setIsOffRouteAlertActive(false);
+          setIsOffRouteMuted(false);
+        }
       }
 
-      // Update Leaflet live blue GPS dot & auto-center in full-screen view
+      // Update Leaflet live blue GPS dot & auto-center (paused in Black Box Survival Mode to preserve battery)
       const map = mapInstanceRef.current;
-      if (map) {
+      if (map && !isSurvivalModeRef.current) {
         if (!gpsMarkerRef.current) {
           const blueDotIcon = L.divIcon({
             className: 'custom-gps-marker',
@@ -464,7 +572,6 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         }
       }
 
-      const trail = selectedTrailRef.current;
       await updateLastKnownMapGps({
         lat: loc.lat,
         lng: loc.lng,
@@ -512,7 +619,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               ? [...prev, newPt]
               : prev;
 
-          if (map && nextList.length > 1) {
+          // Persist every breadcrumb immediately to localStorage (Black Box safe even during Survival Mode)
+          if (nextList !== prev || nextList.length > 0) {
+            saveActiveBreadcrumbsToLocalStorage(nextList);
+          }
+
+          if (map && !isSurvivalModeRef.current && nextList.length > 1) {
             const latLngs = nextList.map((b) => [b.lat, b.lng] as [number, number]);
             if (!breadcrumbLineRef.current) {
               breadcrumbLineRef.current = L.polyline(latLngs, {
@@ -575,9 +687,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     forceRefreshFix: forceRefreshTrailGps,
   } = usePersistentGeolocation({
     isActive: isOpen && (passportUnlocked || isRecording || sosActive),
-    wakeLockEnabledWhenActive: isOpen && passportUnlocked && (isRecording || sosActive),
+    wakeLockEnabledWhenActive:
+      isOpen && passportUnlocked && (isRecording || sosActive) && !isSurvivalMode,
     heartbeatIntervalMs: 12000,
     staleThresholdMs: 12000,
+    lowPowerPollingIntervalMs: isSurvivalMode ? 90000 : null,
     onPositionFix: handlePersistentTrailPosition,
     onErrorFix: (code, msg) => {
       console.warn(`[TrailEngine] Persistent GPS notice (code ${code}):`, msg);
@@ -649,6 +763,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         peakMarkerRef.current = null;
         gpsMarkerRef.current = null;
         breadcrumbLineRef.current = null;
+        backtrackGlowLineRef.current = null;
+        backtrackCoreLineRef.current = null;
+        backtrackTargetMarkerRef.current = null;
       }
     };
   }, [isOpen, passportUnlocked]);
@@ -656,7 +773,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   // Keep Leaflet breadcrumb polyline synchronized whenever breadcrumbs are restored, recorded, or reset
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !passportUnlocked) return;
+    if (!map || !passportUnlocked || isSurvivalMode) return;
 
     if (breadcrumbs.length > 1) {
       const latLngs = breadcrumbs.map((b) => [b.lat, b.lng] as [number, number]);
@@ -673,7 +790,81 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       breadcrumbLineRef.current.remove();
       breadcrumbLineRef.current = null;
     }
-  }, [breadcrumbs, passportUnlocked]);
+  }, [breadcrumbs, passportUnlocked, isSurvivalMode]);
+
+  // Auto-advance "Retrace My Steps" backtrack queue when user reaches within 12m of target waypoint
+  useEffect(() => {
+    if (!isBacktrackActive || backtrackQueue.length <= 1) return;
+    const step = evaluateBacktrackStep(
+      backtrackQueue,
+      [currentGps.lat, currentGps.lng],
+      compassHeading
+    );
+    if (step.updatedQueue.length !== backtrackQueue.length) {
+      setBacktrackQueue(step.updatedQueue);
+    }
+  }, [isBacktrackActive, backtrackQueue, currentGps.lat, currentGps.lng, compassHeading]);
+
+  // Render bright amber/cyan return breadcrumb polyline & target waypoint marker on Leaflet map
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !passportUnlocked || isSurvivalMode) return;
+
+    if (!isBacktrackActive || backtrackQueue.length === 0) {
+      if (backtrackGlowLineRef.current) {
+        backtrackGlowLineRef.current.remove();
+        backtrackGlowLineRef.current = null;
+      }
+      if (backtrackCoreLineRef.current) {
+        backtrackCoreLineRef.current.remove();
+        backtrackCoreLineRef.current = null;
+      }
+      if (backtrackTargetMarkerRef.current) {
+        backtrackTargetMarkerRef.current.remove();
+        backtrackTargetMarkerRef.current = null;
+      }
+      return;
+    }
+
+    const returnPath: [number, number][] = [
+      [currentGps.lat, currentGps.lng],
+      ...backtrackQueue,
+    ];
+
+    if (!backtrackGlowLineRef.current) {
+      backtrackGlowLineRef.current = L.polyline(returnPath, {
+        color: '#f59e0b',
+        weight: 8,
+        opacity: 0.45,
+      }).addTo(map);
+    } else {
+      backtrackGlowLineRef.current.setLatLngs(returnPath);
+    }
+
+    if (!backtrackCoreLineRef.current) {
+      backtrackCoreLineRef.current = L.polyline(returnPath, {
+        color: '#22d3ee',
+        weight: 4,
+        dashArray: '8 6',
+        opacity: 0.98,
+      }).addTo(map);
+    } else {
+      backtrackCoreLineRef.current.setLatLngs(returnPath);
+    }
+
+    const nextWp = backtrackQueue[0];
+    if (!backtrackTargetMarkerRef.current) {
+      backtrackTargetMarkerRef.current = L.circleMarker(nextWp, {
+        radius: 9,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#f59e0b',
+        fillOpacity: 1,
+      }).addTo(map);
+    } else {
+      backtrackTargetMarkerRef.current.setLatLng(nextWp);
+    }
+  }, [isBacktrackActive, backtrackQueue, currentGps.lat, currentGps.lng, passportUnlocked, isSurvivalMode]);
 
   // Reflow Leaflet canvas + auto-detect & center current GPS location when Full Screen Map opens
   useEffect(() => {
@@ -1227,6 +1418,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       setResumableSession(null);
       setActiveSession(newSession);
       setBreadcrumbs(newSession.breadcrumbs);
+      saveActiveBreadcrumbsToLocalStorage(newSession.breadcrumbs);
       setTimeRemainingSeconds(Math.round(parsedHours * 3600));
       setQuickPingFeedback({
         message: syncRes.queuedOffline
@@ -1258,6 +1450,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     setEmergencyContact(resumableSession.emergencyContact);
     setExpectedHours(String(resumableSession.expectedHours));
     setBreadcrumbs(restoredBreadcrumbs);
+    if (restoredBreadcrumbs.length > 0) {
+      saveActiveBreadcrumbsToLocalStorage(restoredBreadcrumbs);
+    }
     setIsRecording(Boolean(resumableSession.recordingStartedAt));
     if (restoredBreadcrumbs[0]) {
       setPinnedStart({ lat: restoredBreadcrumbs[0].lat, lng: restoredBreadcrumbs[0].lng });
@@ -1325,6 +1520,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
       setActiveSession(res.session);
       setBreadcrumbs(res.session.breadcrumbs);
+      saveActiveBreadcrumbsToLocalStorage(res.session.breadcrumbs);
       setPendingSyncCount(await getQueuedTrailSessionCount());
       setQuickPingFeedback({
         message: res.queuedOffline
@@ -1381,6 +1577,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
     const nextCrumbs = [...breadcrumbs, startPt];
     setBreadcrumbs(nextCrumbs);
+    saveActiveBreadcrumbsToLocalStorage(nextCrumbs);
     setIsRecording(true);
 
     await updateLastKnownMapGps({
@@ -1447,17 +1644,69 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       breadcrumbLineRef.current.remove();
       breadcrumbLineRef.current = null;
     }
+    if (backtrackGlowLineRef.current) {
+      backtrackGlowLineRef.current.remove();
+      backtrackGlowLineRef.current = null;
+    }
+    if (backtrackCoreLineRef.current) {
+      backtrackCoreLineRef.current.remove();
+      backtrackCoreLineRef.current = null;
+    }
+    if (backtrackTargetMarkerRef.current) {
+      backtrackTargetMarkerRef.current.remove();
+      backtrackTargetMarkerRef.current = null;
+    }
     setIsRecording(false);
     setBreadcrumbs([]);
+    clearActiveBreadcrumbsLocalStorage();
     setPinnedStart(null);
     setActiveSession(null);
     setResumableSession(null);
     setIsConfirmingResetSession(false);
     setIsFullScreenMap(false);
     setPassportUnlocked(false);
+    setOffRouteEval(null);
+    setIsOffRouteAlertActive(false);
+    setIsOffRouteMuted(false);
+    offRouteConsecutiveCountRef.current = 0;
+    offRouteChimedRef.current = false;
+    prevRealGpsRef.current = null;
+    setIsSurvivalMode(false);
+    setBatteryPromptDismissed(false);
+    setIsBacktrackActive(false);
+    setBacktrackQueue([]);
+    setBacktrackNotice(null);
     overdueFiredRef.current = false;
     autoStartFiredRef.current = false;
     autoPingedOnOpenRef.current = false;
+  };
+
+  const handleStartBacktrack = () => {
+    setIsToolsMenuOpen(false);
+    if (isBacktrackActive) {
+      setIsBacktrackActive(false);
+      setBacktrackQueue([]);
+      setBacktrackNotice(null);
+      return;
+    }
+
+    const fromState: [number, number][] = breadcrumbs.map((b) => [b.lat, b.lng]);
+    const points =
+      fromState.length > 0 ? fromState : loadActiveBreadcrumbsFromLocalStorage();
+
+    if (points.length === 0) {
+      setBacktrackNotice(
+        language === 'bm'
+          ? 'Tiada jejak dirakam lagi — tekan Rakam atau Quick Ping dahulu untuk menjejak langkah pulang.'
+          : 'No breadcrumbs recorded yet — tap Record or Quick Ping first so CamGo can guide you back.'
+      );
+      return;
+    }
+
+    const queue = buildInitialBacktrackQueue(points, [currentGps.lat, currentGps.lng]);
+    setBacktrackQueue(queue);
+    setBacktrackNotice(null);
+    setIsBacktrackActive(true);
   };
 
   const handleCheckOutSafely = async () => {
@@ -1734,6 +1983,37 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         minute: '2-digit',
       })}. Expected return: ${activeSession.expectedHours} hours. Live Footprint Map: ${liveTrackingUrl}`
     : '';
+
+  const activeTrailheadCoords: [number, number] =
+    selectedTrail.coordinates[0] || [4.4715, 101.3805];
+
+  const turnAroundStatus = computeTurnAroundStatus({
+    currentCoords: currentGps.hasRealFix
+      ? [currentGps.lat, currentGps.lng]
+      : activeTrailheadCoords,
+    trailheadCoords: activeTrailheadCoords,
+    currentAltitudeM: currentGps.altitude,
+    trailheadAltitudeM: selectedTrail.elevationProfile?.[0]?.altitude,
+    cachedSunsetClock: safetyStatus?.sunset,
+    nowMs: turnAroundNowMs,
+  });
+
+  const backtrackEval =
+    isBacktrackActive && backtrackQueue.length > 0
+      ? evaluateBacktrackStep(
+          backtrackQueue,
+          [currentGps.lat, currentGps.lng],
+          compassHeading
+        )
+      : null;
+
+  const shouldShowLowBatteryPrompt =
+    passportUnlocked &&
+    isRecording &&
+    telemetry.batteryPercent !== null &&
+    telemetry.batteryPercent < 15 &&
+    !isSurvivalMode &&
+    !batteryPromptDismissed;
 
   return (
     <div className="fixed inset-0 z-[150] bg-stone-950 flex flex-col overflow-hidden animate-in fade-in duration-200">
@@ -2689,6 +2969,41 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                     <button
                       type="button"
+                      onClick={handleStartBacktrack}
+                      className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                        isBacktrackActive
+                          ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200 font-bold'
+                          : 'bg-stone-900/90 hover:bg-stone-800 border-white/10 text-stone-200'
+                      }`}
+                    >
+                      <Navigation className="w-4 h-4 text-cyan-300 shrink-0" />
+                      <span className="truncate">
+                        {isBacktrackActive
+                          ? language === 'bm'
+                            ? 'Henti Jejak Balik'
+                            : 'Exit Retrace'
+                          : language === 'bm'
+                          ? 'Jejak Langkah Balik'
+                          : 'Retrace My Steps'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
+                        setIsSurvivalMode(true);
+                      }}
+                      className="min-h-[40px] px-2.5 py-2 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                    >
+                      <BatteryWarning className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="truncate">
+                        {language === 'bm' ? 'Mod Penyelamat' : 'Survival Mode'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => {
                         setIsToolsMenuOpen(false);
                         handleResetToSafetyPassport();
@@ -2710,6 +3025,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                           if (t) {
                             setSelectedTrail(t);
                             setSelectedTrailId(t.id);
+                            offRouteConsecutiveCountRef.current = 0;
+                            offRouteChimedRef.current = false;
+                            setOffRouteEval(null);
+                            setIsOffRouteAlertActive(false);
                           }
                         }}
                         className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 border border-emerald-500/35 text-xs font-semibold text-white focus:outline-none focus:border-emerald-400 cursor-pointer"
@@ -2720,6 +3039,203 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                           </option>
                         ))}
                       </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Centered Telemetry Strip: Turn-Around Sunset Pill, Warnings, Off-Route Geofence & Backtrack HUD */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <TurnAroundPill
+                    language={language}
+                    status={turnAroundStatus}
+                    onClick={() => setIsSunWeatherModalOpen(true)}
+                  />
+                </div>
+
+                <TurnAroundWarningBanner
+                  language={language}
+                  status={turnAroundStatus}
+                  isRecording={isRecording}
+                />
+
+                {shouldShowLowBatteryPrompt && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-2xl bg-amber-950/90 border border-amber-400/70 text-amber-100 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      <BatteryWarning className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">
+                          {language === 'bm'
+                            ? `Bateri Rendah (${telemetry.batteryPercent}%) — Tukar ke Mod Penyelamat Kotak Hitam?`
+                            : `Battery Low (${telemetry.batteryPercent}%) — Switch to Black Box Survival Mode?`}
+                        </div>
+                        <p className="text-[11px] text-amber-200/90 leading-snug">
+                          {language === 'bm'
+                            ? 'Menjeda paparan peta & menukar GPS ke selang 90 saat dengan skrin OLED hitam tulen.'
+                            : 'Pauses map tiles & switches GPS to 90s polling on a pure OLED #000000 screen.'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsSurvivalMode(true)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                      >
+                        {language === 'bm' ? 'Aktifkan Mod Penyelamat' : 'Switch to Survival Mode'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBatteryPromptDismissed(true)}
+                        aria-label="Dismiss battery prompt"
+                        className="min-h-[36px] min-w-[36px] rounded-xl bg-black/30 hover:bg-black/50 flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isOffRouteAlertActive && offRouteEval && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-2xl bg-gradient-to-r from-rose-950/95 via-amber-950/95 to-rose-950/95 border-2 border-rose-500/80 text-white shadow-2xl space-y-2 animate-in fade-in duration-150"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-mono font-black text-amber-200 tabular-nums">
+                            {language === 'bm'
+                              ? `LUAR LALUAN: ~${offRouteEval.distanceMeters}m — Halakan ke ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) kembali ke laluan`
+                              : `OFF TRAIL: ~${offRouteEval.distanceMeters}m — Head ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) back to route`}
+                          </div>
+                          <p className="text-[11px] text-rose-100/90 leading-snug">
+                            {language === 'bm'
+                              ? 'Amaran akan hilang automatik apabila anda berada dalam jarak 25m dari laluan.'
+                              : 'Alert auto-clears once within 25m of the trail centerline.'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsOffRouteMuted(true)}
+                        disabled={isOffRouteMuted}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 disabled:opacity-60 border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <VolumeX className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>
+                          {isOffRouteMuted
+                            ? language === 'bm'
+                              ? 'Bunyi Disenyapkan'
+                              : 'Muted / Acknowledged'
+                            : language === 'bm'
+                            ? 'Senyapkan / Sahkan'
+                            : 'Mute / Acknowledge'}
+                        </span>
+                      </button>
+                      {!isBacktrackActive && (
+                        <button
+                          type="button"
+                          onClick={handleStartBacktrack}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Navigation className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {language === 'bm' ? 'Jejak Langkah Balik' : 'Retrace My Steps'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {backtrackNotice && (
+                  <div className="p-2.5 rounded-2xl bg-stone-900/90 border border-cyan-500/40 text-xs text-cyan-200 flex items-center justify-between gap-2">
+                    <span>{backtrackNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setBacktrackNotice(null)}
+                      className="min-h-[32px] min-w-[32px] rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {isBacktrackActive && backtrackEval && (
+                  <div className="p-3 rounded-2xl bg-stone-900/85 backdrop-blur-xl border border-cyan-400/50 shadow-xl flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-cyan-500/20 border border-cyan-400/60 flex items-center justify-center shrink-0">
+                        <ArrowUp
+                          className="w-6 h-6 text-amber-300 transition-transform duration-150"
+                          style={{ transform: `rotate(${backtrackEval.relativeBearingDeg}deg)` }}
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-mono font-black uppercase text-cyan-300">
+                            {language === 'bm' ? 'JEJAK LANGKAH BALIK' : 'RETRACE MY STEPS'}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-200 tabular-nums">
+                            {backtrackEval.remainingWaypointsCount}{' '}
+                            {language === 'bm' ? 'titik' : 'pts'}
+                          </span>
+                        </div>
+                        {backtrackEval.arrivedAtTrailhead ? (
+                          <div className="text-xs font-bold text-emerald-300">
+                            {language === 'bm'
+                              ? 'Tiba di titik mula jejak!'
+                              : 'Arrived near trailhead start!'}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono text-white tabular-nums">
+                            <span>
+                              {language === 'bm' ? 'Seterusnya:' : 'Next:'}{' '}
+                              <strong className="text-amber-300">
+                                {backtrackEval.distanceToNextMeters}m
+                              </strong>
+                            </span>
+                            <span className="text-stone-400">·</span>
+                            <span>
+                              {language === 'bm' ? 'Pulang:' : 'Return:'}{' '}
+                              <strong className="text-cyan-300">
+                                {backtrackEval.totalReturnDistanceMeters >= 1000
+                                  ? `${(backtrackEval.totalReturnDistanceMeters / 1000).toFixed(2)} km`
+                                  : `${backtrackEval.totalReturnDistanceMeters}m`}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {compassNeedsPermission && (
+                        <button
+                          type="button"
+                          onClick={handleRequestCompassPermission}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-amber-500 text-stone-950 font-bold text-[11px] cursor-pointer"
+                        >
+                          {language === 'bm' ? 'Kalibrasi' : 'Calibrate'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsBacktrackActive(false);
+                          setBacktrackQueue([]);
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-200 font-bold text-xs cursor-pointer"
+                      >
+                        {language === 'bm' ? 'Keluar Jejak Balik' : 'Exit Backtrack'}
+                      </button>
                     </div>
                   </div>
                 )}
@@ -2864,6 +3380,37 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       </button>
                       <button
                         type="button"
+                        onClick={handleStartBacktrack}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                          isBacktrackActive
+                            ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                            : 'hover:bg-white/10 text-stone-100'
+                        }`}
+                      >
+                        <Navigation className="w-4 h-4 text-cyan-300 shrink-0" />
+                        <span>
+                          {isBacktrackActive
+                            ? language === 'bm'
+                              ? 'Henti Jejak Balik'
+                              : 'Exit Retrace'
+                            : language === 'bm'
+                            ? 'Jejak Langkah Balik'
+                            : 'Retrace My Steps'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          setIsSurvivalMode(true);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-amber-200 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <BatteryWarning className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>{language === 'bm' ? 'Mod Penyelamat OLED' : 'Survival Mode'}</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setIsToolsMenuOpen(false);
                           handleResetToSafetyPassport();
@@ -2885,6 +3432,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                             if (t) {
                               setSelectedTrail(t);
                               setSelectedTrailId(t.id);
+                              offRouteConsecutiveCountRef.current = 0;
+                              offRouteChimedRef.current = false;
+                              setOffRouteEval(null);
+                              setIsOffRouteAlertActive(false);
                             }
                           }}
                           className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-stone-900 border border-emerald-500/35 text-[11px] font-semibold text-white focus:outline-none cursor-pointer"
@@ -3045,7 +3596,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   )}
 
                   {/* Full-Screen Floating Contact Share Prompt */}
-                  {isFullScreenMap && initialAlertResult && !isToolsMenuOpen && (
+                  {isFullScreenMap && initialAlertResult && !isToolsMenuOpen && !isOffRouteAlertActive && !isBacktrackActive && (
                     <div className="absolute top-16 left-3 z-20 max-w-[66%]">
                       <div
                         role="button"
@@ -3072,6 +3623,70 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                           <X className="w-3 h-3" />
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {/* Full-Screen Floating Off-Route / Backtrack HUD */}
+                  {isFullScreenMap && (isOffRouteAlertActive || (isBacktrackActive && backtrackEval)) && !isToolsMenuOpen && (
+                    <div className="absolute top-16 left-3 right-16 z-30 space-y-1.5 pointer-events-auto">
+                      {isOffRouteAlertActive && offRouteEval && (
+                        <div className="px-3 py-2 rounded-2xl bg-rose-950/92 border border-rose-400/80 text-white shadow-xl backdrop-blur-xl flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                          <span className="font-black text-amber-200 tabular-nums">
+                            {language === 'bm'
+                              ? `LUAR LALUAN ~${offRouteEval.distanceMeters}m (${offRouteEval.cardinalDirection})`
+                              : `OFF TRAIL ~${offRouteEval.distanceMeters}m — Head ${offRouteEval.cardinalDirection}`}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setIsOffRouteMuted(true)}
+                              className="px-2 py-1 rounded-lg bg-stone-900 border border-white/20 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isOffRouteMuted ? 'Muted' : 'Mute'}
+                            </button>
+                            {!isBacktrackActive && (
+                              <button
+                                type="button"
+                                onClick={handleStartBacktrack}
+                                className="px-2 py-1 rounded-lg bg-cyan-500 text-stone-950 text-[10px] font-black cursor-pointer"
+                              >
+                                {language === 'bm' ? 'Jejak Balik' : 'Retrace'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {isBacktrackActive && backtrackEval && (
+                        <div className="px-3 py-2 rounded-2xl bg-stone-950/90 border border-cyan-400/70 text-white shadow-xl backdrop-blur-xl flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ArrowUp
+                              className="w-5 h-5 text-amber-300 shrink-0 transition-transform duration-150"
+                              style={{ transform: `rotate(${backtrackEval.relativeBearingDeg}deg)` }}
+                            />
+                            <div className="text-[11px] font-mono tabular-nums truncate">
+                              <strong className="text-amber-300">{backtrackEval.distanceToNextMeters}m</strong>{' '}
+                              <span className="text-stone-400">/</span>{' '}
+                              <strong className="text-cyan-300">
+                                {backtrackEval.totalReturnDistanceMeters >= 1000
+                                  ? `${(backtrackEval.totalReturnDistanceMeters / 1000).toFixed(1)}km`
+                                  : `${backtrackEval.totalReturnDistanceMeters}m`}
+                              </strong>{' '}
+                              <span className="text-stone-400">({backtrackEval.remainingWaypointsCount} pts)</span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsBacktrackActive(false);
+                              setBacktrackQueue([]);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-stone-800 text-[10px] font-bold cursor-pointer shrink-0"
+                          >
+                            Exit
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -3940,6 +4555,24 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           </div>
         </div>
       )}
+
+      {/* Low-Battery Black Box OLED Survival Mode Overlay */}
+      <SurvivalModeOverlay
+        isOpen={isSurvivalMode && passportUnlocked}
+        language={language}
+        currentGps={currentGps}
+        trailheadCoords={activeTrailheadCoords}
+        trailName={selectedTrail.name}
+        batteryPercent={telemetry.batteryPercent}
+        breadcrumbsCount={breadcrumbs.length}
+        lastFixAt={trailLastFixAt}
+        emergencyCard={firebaseService.getEmergencyCard()}
+        activeSession={activeSession}
+        sosActive={sosActive}
+        sosDispatching={manualSosDispatching}
+        onTriggerSos={handleTriggerSmartSos}
+        onExitSurvivalMode={() => setIsSurvivalMode(false)}
+      />
     </div>
   );
 };

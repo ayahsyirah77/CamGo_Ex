@@ -2349,11 +2349,36 @@ class FirebaseStorageService {
     const alerts = this.getTrafficAlerts();
     const updated = [alert, ...alerts.filter(a => a.id !== alert.id)];
     localStorage.setItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(updated));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('traffic-alerts-updated', { detail: updated }));
+    }
+    this.notify();
     if (db) {
       try {
-        await setDoc(doc(db, 'traffic_alerts', alert.id), alert);
+        const clean = Object.fromEntries(
+          Object.entries(alert).filter(([_, v]) => v !== undefined && v !== null)
+        );
+        await setDoc(doc(db, 'traffic_alerts', alert.id), clean, { merge: true });
       } catch (e) {
         console.error("Error saving traffic alert to Firestore:", e);
+      }
+    }
+    return updated;
+  }
+
+  public async deleteTrafficAlert(alertId: string): Promise<TrafficAlert[]> {
+    const alerts = this.getTrafficAlerts();
+    const updated = alerts.filter(a => a.id !== alertId);
+    localStorage.setItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(updated));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('traffic-alerts-updated', { detail: updated }));
+    }
+    this.notify();
+    if (db) {
+      try {
+        await deleteDoc(doc(db, 'traffic_alerts', alertId));
+      } catch (e) {
+        console.error("Error deleting traffic alert from Firestore:", e);
       }
     }
     return updated;
@@ -2391,11 +2416,36 @@ class FirebaseStorageService {
     const alerts = this.getHazardAlerts();
     const updated = [alert, ...alerts.filter(a => a.id !== alert.id)];
     localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(updated));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: updated }));
+    }
+    this.notify();
     if (db) {
       try {
-        await setDoc(doc(db, 'hazard_alerts', alert.id), alert);
+        const clean = Object.fromEntries(
+          Object.entries(alert).filter(([_, v]) => v !== undefined && v !== null)
+        );
+        await setDoc(doc(db, 'hazard_alerts', alert.id), clean, { merge: true });
       } catch (e) {
         console.error("Error saving hazard alert to Firestore:", e);
+      }
+    }
+    return updated;
+  }
+
+  public async deleteHazardAlert(alertId: string): Promise<HazardAlert[]> {
+    const alerts = this.getHazardAlerts();
+    const updated = alerts.filter(a => a.id !== alertId);
+    localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(updated));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: updated }));
+    }
+    this.notify();
+    if (db) {
+      try {
+        await deleteDoc(doc(db, 'hazard_alerts', alertId));
+      } catch (e) {
+        console.error("Error deleting hazard alert from Firestore:", e);
       }
     }
     return updated;

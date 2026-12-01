@@ -27,6 +27,9 @@ import {
   SiteVisitorStats,
   CamgoHazard,
   CamgoHazardType,
+  HazardAlert,
+  TrafficAlert,
+  CorridorLaneState,
   MotorbikeRentalPartner,
   MotorbikePackage,
 } from '../types';
@@ -984,12 +987,367 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isRefreshingWebAlerts, setIsRefreshingWebAlerts] = useState(false);
   const [webAlertToast, setWebAlertToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  // Live Ticker Alerts Manager (camgo_hazards + hazard_alerts + traffic_alerts)
+  const [tickerHazardAlerts, setTickerHazardAlerts] = useState<HazardAlert[]>(() =>
+    firebaseService.getHazardAlerts()
+  );
+  const [tickerTrafficAlerts, setTickerTrafficAlerts] = useState<TrafficAlert[]>(() =>
+    firebaseService.getTrafficAlerts()
+  );
+  const [tickerSourceFilter, setTickerSourceFilter] = useState<
+    'all' | 'camgo_hazards' | 'hazard_alerts' | 'traffic_alerts'
+  >('all');
+  const [tickerSearchQuery, setTickerSearchQuery] = useState('');
+  const [tickerToast, setTickerToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [editingTickerAlert, setEditingTickerAlert] = useState<{
+    id: string;
+    sourceCollection: 'camgo_hazards' | 'hazard_alerts' | 'traffic_alerts';
+    isNew?: boolean;
+    text: string;
+    textBm: string;
+    details: string;
+    corridorTag: 'FT59' | 'FT185' | 'FT102' | 'General';
+    severity: 'low' | 'moderate' | 'high' | 'critical';
+    status: string;
+    corridorStatus: CorridorLaneState;
+    rawRef?: any;
+  } | null>(null);
+  const [pendingDeleteTickerAlert, setPendingDeleteTickerAlert] = useState<{
+    id: string;
+    sourceCollection: 'camgo_hazards' | 'hazard_alerts' | 'traffic_alerts';
+    title: string;
+  } | null>(null);
+  const [isSavingTickerEdit, setIsSavingTickerEdit] = useState(false);
+
   useEffect(() => {
     const unsub = camgoHazardsService.subscribeAllHazards((list) => {
       setCommunityHazards(list);
     });
-    return () => unsub();
+    const unsubHazardAlerts = db
+      ? onSnapshot(collection(db, 'hazard_alerts'), (snap) => {
+          const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
+          if (items.length > 0) setTickerHazardAlerts(items);
+        })
+      : undefined;
+    const unsubTrafficAlerts = db
+      ? onSnapshot(collection(db, 'traffic_alerts'), (snap) => {
+          const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as TrafficAlert));
+          if (items.length > 0) setTickerTrafficAlerts(items);
+        })
+      : undefined;
+    return () => {
+      unsub();
+      if (unsubHazardAlerts) unsubHazardAlerts();
+      if (unsubTrafficAlerts) unsubTrafficAlerts();
+    };
   }, []);
+
+  const inferTickerCorridorTag = (raw: any): 'FT59' | 'FT185' | 'FT102' | 'General' => {
+    const blob = `${raw?.corridor || ''} ${raw?.corridorDetail || ''} ${raw?.route || ''} ${raw?.roadRoute || ''} ${raw?.location || ''} ${raw?.title || ''}`.toUpperCase();
+    if (blob.includes('FT59') || blob.includes('TAPAH')) return 'FT59';
+    if (blob.includes('FT185') || blob.includes('SIMPANG PULAI') || blob.includes('LOJING')) return 'FT185';
+    if (blob.includes('FT102') || blob.includes('SUNGAI KOYAN') || blob.includes('KOYAN')) return 'FT102';
+    return 'General';
+  };
+
+  const unifiedTickerRows = React.useMemo(() => {
+    const rows: Array<{
+      uid: string;
+      id: string;
+      sourceCollection: 'camgo_hazards' | 'hazard_alerts' | 'traffic_alerts';
+      text: string;
+      textBm: string;
+      details: string;
+      corridorTag: 'FT59' | 'FT185' | 'FT102' | 'General';
+      severity: 'low' | 'moderate' | 'high' | 'critical';
+      status: string;
+      corridorStatus: CorridorLaneState;
+      updatedAt: string;
+      rawRef: any;
+    }> = [];
+
+    communityHazards.forEach((h) => {
+      rows.push({
+        uid: `camgo_hazards:${h.id}`,
+        id: h.id,
+        sourceCollection: 'camgo_hazards',
+        text: h.titleEn || h.title || 'Road Alert',
+        textBm: h.titleBm || h.titleMs || h.title || '',
+        details: h.description || h.summaryEn || '',
+        corridorTag: inferTickerCorridorTag(h),
+        severity:
+          h.severity === 'critical'
+            ? 'critical'
+            : h.severity === 'high'
+            ? 'high'
+            : h.severity === 'low' || h.severity === 'advisory'
+            ? 'low'
+            : 'moderate',
+        status: h.status || 'active',
+        corridorStatus: (h.corridorStatus || h.laneState || (h.status === 'cleared' ? 'cleared' : 'caution')) as CorridorLaneState,
+        updatedAt: h.updatedAt || h.reportedAt || h.timestamp || '',
+        rawRef: h,
+      });
+    });
+
+    tickerHazardAlerts.forEach((h) => {
+      rows.push({
+        uid: `hazard_alerts:${h.id}`,
+        id: h.id,
+        sourceCollection: 'hazard_alerts',
+        text: h.title || 'Authority Alert',
+        textBm: h.titleBm || h.title || '',
+        details: h.description || '',
+        corridorTag: inferTickerCorridorTag(h),
+        severity:
+          h.severity === 'critical'
+            ? 'critical'
+            : h.severity === 'high'
+            ? 'high'
+            : h.severity === 'low'
+            ? 'low'
+            : 'moderate',
+        status: h.status || 'active',
+        corridorStatus: (h.corridorStatus || h.laneState || 'caution') as CorridorLaneState,
+        updatedAt: h.lastVerified || h.timestamp || h.reportedAt || '',
+        rawRef: h,
+      });
+    });
+
+    tickerTrafficAlerts.forEach((t) => {
+      const mappedSeverity: 'low' | 'moderate' | 'high' | 'critical' =
+        t.status === 'closed'
+          ? 'critical'
+          : t.status === 'heavy' || t.status === 'congested'
+          ? 'high'
+          : t.status === 'moderate'
+          ? 'moderate'
+          : 'low';
+      rows.push({
+        uid: `traffic_alerts:${t.id}`,
+        id: t.id,
+        sourceCollection: 'traffic_alerts',
+        text: t.message || t.description || t.location || t.roadName || 'Traffic Update',
+        textBm: t.messageBm || t.statusBm || t.message || '',
+        details: t.advisory || t.alternativeRoute || t.location || '',
+        corridorTag: inferTickerCorridorTag(t),
+        severity: mappedSeverity,
+        status: t.status || 'smooth',
+        corridorStatus:
+          t.status === 'closed'
+            ? 'closed'
+            : t.status === 'smooth'
+            ? 'cleared'
+            : 'caution',
+        updatedAt: t.updatedAt || t.reportedTime || '',
+        rawRef: t,
+      });
+    });
+
+    return rows
+      .filter((r) => tickerSourceFilter === 'all' || r.sourceCollection === tickerSourceFilter)
+      .filter((r) => {
+        if (!tickerSearchQuery.trim()) return true;
+        const q = tickerSearchQuery.toLowerCase();
+        return (
+          r.text.toLowerCase().includes(q) ||
+          r.textBm.toLowerCase().includes(q) ||
+          r.details.toLowerCase().includes(q) ||
+          r.corridorTag.toLowerCase().includes(q) ||
+          r.sourceCollection.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
+  }, [communityHazards, tickerHazardAlerts, tickerTrafficAlerts, tickerSourceFilter, tickerSearchQuery]);
+
+  const handleSaveTickerAlertEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTickerAlert || !editingTickerAlert.text.trim()) return;
+    setIsSavingTickerEdit(true);
+    try {
+      const {
+        id,
+        sourceCollection,
+        isNew,
+        text,
+        textBm,
+        details,
+        corridorTag,
+        severity,
+        status,
+        corridorStatus,
+        rawRef,
+      } = editingTickerAlert;
+      const cleanText = text.trim();
+      const cleanBm = textBm.trim() || cleanText;
+      const cleanDetails = details.trim() || cleanText;
+      const corridorValue = corridorTag === 'General' ? 'LOCAL' : corridorTag;
+      const nowIso = new Date().toISOString();
+
+      if (sourceCollection === 'camgo_hazards') {
+        const nextStatus: 'active' | 'cleared' | 'pending' =
+          status === 'cleared' ? 'cleared' : 'active';
+        if (isNew) {
+          const newDoc: CamgoHazard = {
+            id,
+            corridor: corridorValue,
+            locationLabel: corridorTag === 'General' ? 'Cameron Highlands' : `${corridorTag} Corridor`,
+            location: corridorTag === 'General' ? 'Cameron Highlands' : `${corridorTag} Corridor`,
+            landmark: corridorTag === 'General' ? 'Cameron Highlands' : `${corridorTag} Corridor`,
+            type: corridorStatus === 'closed' ? 'road_closure' : 'weather',
+            corridorStatus,
+            laneState: corridorStatus,
+            severity,
+            title: cleanText,
+            titleEn: cleanText,
+            titleBm: cleanBm,
+            titleMs: cleanBm,
+            description: cleanDetails,
+            descriptionBm: cleanDetails,
+            summary: cleanDetails,
+            summaryEn: cleanDetails,
+            summaryBm: cleanDetails,
+            summaryMs: cleanDetails,
+            lat: corridorTag === 'FT59' ? 4.355 : corridorTag === 'FT185' ? 4.5608 : corridorTag === 'FT102' ? 4.395 : 4.4718,
+            lng: corridorTag === 'FT59' ? 101.334 : corridorTag === 'FT185' ? 101.3412 : corridorTag === 'FT102' ? 101.448 : 101.3755,
+            source: 'CamGo Admin',
+            sourceName: 'CamGo Admin',
+            verified: true,
+            verifiedBy: 'admin',
+            status: nextStatus,
+            active: nextStatus === 'active',
+            stillThereVotes: 0,
+            clearedVotes: 0,
+            reportedAt: nowIso,
+            timestamp: nowIso,
+            updatedAt: nowIso,
+            expiresAt: Date.now() + 36 * 60 * 60 * 1000,
+          };
+          await camgoHazardsService.upsertActiveHazard(newDoc);
+        } else {
+          await camgoHazardsService.updateHazardAlert(
+            id,
+            {
+              title: cleanText,
+              titleEn: cleanText,
+              titleBm: cleanBm,
+              titleMs: cleanBm,
+              description: cleanDetails,
+              summary: cleanDetails,
+              summaryEn: cleanDetails,
+              corridor: corridorValue,
+              locationLabel:
+                corridorTag === 'General'
+                  ? rawRef?.locationLabel || 'Cameron Highlands'
+                  : `${corridorTag} Corridor`,
+              severity,
+              status: nextStatus,
+              corridorStatus,
+              laneState: corridorStatus,
+            },
+            rawRef
+          );
+        }
+      } else if (sourceCollection === 'hazard_alerts') {
+        const updatedAlert: HazardAlert = {
+          ...(rawRef || {}),
+          id,
+          title: cleanText,
+          titleBm: cleanBm,
+          description: cleanDetails,
+          severity,
+          status: status === 'cleared' ? 'cleared' : 'active',
+          corridorStatus,
+          laneState: corridorStatus,
+          roadRoute: corridorTag,
+          location: rawRef?.location || (corridorTag === 'General' ? 'Cameron Highlands' : corridorTag),
+          source: rawRef?.source || 'CamGo Admin',
+          timestamp: nowIso,
+          lastVerified: nowIso,
+        };
+        const updatedList = await firebaseService.saveHazardAlert(updatedAlert);
+        setTickerHazardAlerts(updatedList);
+      } else {
+        const trafficStatus: TrafficAlert['status'] =
+          status === 'smooth' ||
+          status === 'moderate' ||
+          status === 'heavy' ||
+          status === 'closed' ||
+          status === 'congested'
+            ? status
+            : severity === 'critical'
+            ? 'closed'
+            : severity === 'high'
+            ? 'heavy'
+            : severity === 'moderate'
+            ? 'moderate'
+            : 'smooth';
+        const updatedTraffic: TrafficAlert = {
+          ...(rawRef || {}),
+          id,
+          route: corridorTag,
+          location: rawRef?.location || (corridorTag === 'General' ? 'Cameron Highlands' : `${corridorTag} Corridor`),
+          message: cleanText,
+          messageBm: cleanBm,
+          description: cleanDetails,
+          advisory: cleanDetails,
+          status: trafficStatus,
+          updatedAt: nowIso,
+        };
+        const updatedList = await firebaseService.saveTrafficAlert(updatedTraffic);
+        setTickerTrafficAlerts(updatedList);
+      }
+
+      setTickerToast({
+        type: 'success',
+        message: isNew
+          ? `Published new live ticker alert "${cleanText}".`
+          : `Updated ticker alert "${cleanText}" (${corridorTag}).`,
+      });
+      addActivity(`${isNew ? 'Created' : 'Edited'} live ticker alert "${cleanText}" [${corridorTag}]`);
+      setEditingTickerAlert(null);
+      window.setTimeout(() => setTickerToast(null), 5000);
+    } catch (err: any) {
+      setTickerToast({
+        type: 'error',
+        message: err?.message || 'Failed to save ticker alert changes.',
+      });
+    } finally {
+      setIsSavingTickerEdit(false);
+    }
+  };
+
+  const handleConfirmDeleteTickerAlert = async () => {
+    if (!pendingDeleteTickerAlert) return;
+    const { id, sourceCollection, title } = pendingDeleteTickerAlert;
+    setModerationLoadingId(id);
+    try {
+      if (sourceCollection === 'camgo_hazards') {
+        await camgoHazardsService.deleteHazard(id);
+        setCommunityHazards((prev) => prev.filter((h) => h.id !== id));
+      } else if (sourceCollection === 'hazard_alerts') {
+        const nextList = await firebaseService.deleteHazardAlert(id);
+        setTickerHazardAlerts(nextList);
+      } else {
+        const nextList = await firebaseService.deleteTrafficAlert(id);
+        setTickerTrafficAlerts(nextList);
+      }
+      setTickerToast({
+        type: 'success',
+        message: `Removed ticker alert "${title}".`,
+      });
+      addActivity(`Deleted live ticker alert "${title}" (${sourceCollection})`);
+      setPendingDeleteTickerAlert(null);
+      window.setTimeout(() => setTickerToast(null), 5000);
+    } catch (err: any) {
+      setTickerToast({
+        type: 'error',
+        message: err?.message || 'Failed to delete ticker alert.',
+      });
+    } finally {
+      setModerationLoadingId(null);
+    }
+  };
 
   const handleRefreshWebAlerts = async () => {
     setIsRefreshingWebAlerts(true);
@@ -2472,6 +2830,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'overview'
     | 'visitors'
     | 'trails'
+    | 'ticker'
     | 'incidents'
     | 'broadcast'
     | 'tomtom'
@@ -2573,6 +2932,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               : 'bg-rose-500/20 text-rose-300 border-rose-500/30',
           onClick: () => openAdminSection('trails'),
           isActive: activeAdminSection === 'trails',
+        },
+        {
+          id: 'ticker',
+          label: 'Live Ticker Alerts Manager',
+          subtitle: 'Edit or delete camgo_hazards, hazard & traffic alerts',
+          icon: Radio,
+          iconClass: 'text-amber-400',
+          badge: unifiedTickerRows.length,
+          badgeTone: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+          onClick: () => openAdminSection('ticker'),
+          isActive: activeAdminSection === 'ticker',
         },
         {
           id: 'incidents',
@@ -4557,6 +4927,219 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           )}
 
+          {activeAdminSection === 'ticker' && (
+          /* Live Ticker Alerts Manager Panel (camgo_hazards / hazard_alerts / traffic_alerts) */
+          <div className="p-5 sm:p-6 rounded-3xl bg-stone-900/95 border-2 border-amber-500/40 shadow-2xl space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center shrink-0">
+                  <Radio className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-base font-bold text-white flex items-center gap-2 flex-wrap">
+                    <span>Live Ticker Alerts Manager</span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      FIRESTORE SYNCED
+                    </span>
+                  </h4>
+                  <p className="text-xs text-stone-400 mt-0.5">
+                    Edit alert text, corridor tag (FT59, FT185, FT102, General), severity/status, or delete outdated alerts across camgo_hazards, hazard_alerts &amp; traffic_alerts.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingTickerAlert({
+                      id: `admin-ticker-${Date.now()}`,
+                      sourceCollection: 'camgo_hazards',
+                      isNew: true,
+                      text: '',
+                      textBm: '',
+                      details: '',
+                      corridorTag: 'FT59',
+                      severity: 'moderate',
+                      status: 'active',
+                      corridorStatus: 'caution',
+                    })
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Post Ticker Alert</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRefreshWebAlerts}
+                  disabled={isRefreshingWebAlerts}
+                  className="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {isRefreshingWebAlerts ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                  <span>Refresh Live Feed</span>
+                </button>
+              </div>
+            </div>
+
+            {tickerToast && (
+              <div
+                className={`p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+                  tickerToast.type === 'success'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                <span>{tickerToast.message}</span>
+                <button type="button" onClick={() => setTickerToast(null)} className="p-1 hover:bg-white/10 rounded cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Source Filters + Search */}
+            <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+              <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-stone-950/80 border border-white/10 overflow-x-auto">
+                {(
+                  [
+                    { id: 'all', label: 'All Sources' },
+                    { id: 'camgo_hazards', label: 'camgo_hazards' },
+                    { id: 'hazard_alerts', label: 'hazard_alerts' },
+                    { id: 'traffic_alerts', label: 'traffic_alerts' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTickerSourceFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-all ${
+                      tickerSourceFilter === tab.id
+                        ? 'bg-amber-500 text-stone-950 shadow-md'
+                        : 'text-stone-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-3.5 h-3.5 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={tickerSearchQuery}
+                  onChange={(e) => setTickerSearchQuery(e.target.value)}
+                  placeholder="Search ticker text or corridor (FT59, FT185, FT102)..."
+                  className="w-full pl-8 pr-8 py-2 rounded-xl bg-stone-950 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-amber-400"
+                />
+                {tickerSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setTickerSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Ticker Alerts Rows */}
+            <div className="space-y-2.5">
+              {unifiedTickerRows.length === 0 ? (
+                <div className="py-10 text-center rounded-2xl bg-stone-950/50 border border-white/5 text-xs text-stone-400">
+                  No live ticker alerts match the current filter.
+                </div>
+              ) : (
+                unifiedTickerRows.map((row) => (
+                  <div
+                    key={row.uid}
+                    className="p-4 rounded-2xl bg-stone-950/85 border border-white/10 hover:border-amber-500/35 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/35 text-[10px] font-mono font-bold text-cyan-300">
+                          {row.corridorTag}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase ${
+                            row.severity === 'critical'
+                              ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+                              : row.severity === 'high'
+                              ? 'bg-orange-500/20 border-orange-500/40 text-orange-300'
+                              : row.severity === 'moderate'
+                              ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                              : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                          }`}
+                        >
+                          {row.severity}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase ${
+                            row.status === 'cleared'
+                              ? 'bg-stone-800 border-stone-700 text-stone-400'
+                              : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                          }`}
+                        >
+                          {row.status} · {row.corridorStatus}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-stone-900 border border-white/10 text-[10px] font-mono text-stone-400">
+                          {row.sourceCollection}
+                        </span>
+                      </div>
+
+                      <h5 className="text-sm font-bold text-white leading-snug">{row.text}</h5>
+                      {row.details && row.details !== row.text && (
+                        <p className="text-xs text-stone-400 line-clamp-2">{row.details}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTickerAlert({
+                            id: row.id,
+                            sourceCollection: row.sourceCollection,
+                            text: row.text,
+                            textBm: row.textBm,
+                            details: row.details,
+                            corridorTag: row.corridorTag,
+                            severity: row.severity,
+                            status: row.status,
+                            corridorStatus: row.corridorStatus,
+                            rawRef: row.rawRef,
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={moderationLoadingId === row.id}
+                        onClick={() =>
+                          setPendingDeleteTickerAlert({
+                            id: row.id,
+                            sourceCollection: row.sourceCollection,
+                            title: row.text,
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 hover:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+          )}
+
           {activeAdminSection === 'incidents' && (
           /* Administrative Incident Reporting & Broadcast Moderation Control Panel */
           <div className="p-6 rounded-3xl bg-stone-900/95 border-2 border-emerald-500/40 shadow-2xl space-y-5">
@@ -4839,8 +5422,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                         </div>
 
-                        {/* Right: Removal & Delete Controls (Fake / Inappropriate Post Moderation) */}
-                        <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                        {/* Right: Edit, Removal & Delete Controls */}
+                        <div className="flex items-center gap-2 shrink-0 self-end lg:self-center flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingTickerAlert({
+                                id: item.id,
+                                sourceCollection: 'camgo_hazards',
+                                text: item.titleEn || item.title || '',
+                                textBm: item.titleBm || item.titleMs || item.title || '',
+                                details: item.description || item.summaryEn || '',
+                                corridorTag: inferTickerCorridorTag(item),
+                                severity:
+                                  item.severity === 'critical'
+                                    ? 'critical'
+                                    : item.severity === 'high'
+                                    ? 'high'
+                                    : item.severity === 'low' || item.severity === 'advisory'
+                                    ? 'low'
+                                    : 'moderate',
+                                status: item.status || 'active',
+                                corridorStatus: (item.corridorStatus || item.laneState || 'caution') as CorridorLaneState,
+                                rawRef: item,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                            title="Edit live ticker text, corridor tag & severity"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit Ticker</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => setSelectedHazardModal(item)}
@@ -4871,12 +5484,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             disabled={isProcessing}
-                            onClick={() => handleDeleteHazardRecord(item.id, item.title)}
+                            onClick={() =>
+                              setPendingDeleteTickerAlert({
+                                id: item.id,
+                                sourceCollection: 'camgo_hazards',
+                                title: item.title,
+                              })
+                            }
                             className="px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 hover:text-white border border-rose-500/35 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                            title="Permanently remove fake or inappropriate post"
+                            title="Permanently remove outdated or resolved alert"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>Remove Post</span>
+                            <span>Delete</span>
                           </button>
                         </div>
                       </div>
@@ -9468,6 +10087,259 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onClose={() => setShowFarmMatrixModal(false)}
             language={language}
           />
+        )}
+
+      {/* Edit Live Ticker Alert Modal */}
+      {editingTickerAlert &&
+        renderModal(
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+            onClick={() => setEditingTickerAlert(null)}
+          >
+            <form
+              onSubmit={handleSaveTickerAlertEdit}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-3xl bg-stone-900 border border-amber-500/40 shadow-2xl text-stone-100 overflow-hidden"
+            >
+              <div className="flex items-center justify-between px-5 py-4 bg-stone-950 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <Radio className="w-4 h-4 text-amber-400" />
+                  <h4 className="font-heading font-black text-sm text-white">
+                    {editingTickerAlert.isNew ? 'Post New Live Ticker Alert' : 'Edit Live Ticker Alert'}
+                  </h4>
+                  <span className="px-2 py-0.5 rounded bg-stone-800 text-[10px] font-mono text-stone-300">
+                    {editingTickerAlert.sourceCollection}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingTickerAlert(null)}
+                  className="p-1.5 rounded-xl bg-stone-800 text-stone-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3.5 max-h-[78vh] overflow-y-auto text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold text-stone-300 block">Ticker Alert Text (EN)</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingTickerAlert.text}
+                    onChange={(e) =>
+                      setEditingTickerAlert((prev) => (prev ? { ...prev, text: e.target.value } : null))
+                    }
+                    placeholder="e.g., FT59 Tapah Batu 18 single-lane clearing active"
+                    className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-stone-300 block">Ticker Alert Text (BM)</label>
+                  <input
+                    type="text"
+                    value={editingTickerAlert.textBm}
+                    onChange={(e) =>
+                      setEditingTickerAlert((prev) => (prev ? { ...prev, textBm: e.target.value } : null))
+                    }
+                    placeholder="Optional Bahasa Malaysia headline"
+                    className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="font-bold text-stone-300 block">Corridor Tag</label>
+                    <select
+                      value={editingTickerAlert.corridorTag}
+                      onChange={(e) =>
+                        setEditingTickerAlert((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                corridorTag: e.target.value as 'FT59' | 'FT185' | 'FT102' | 'General',
+                              }
+                            : null
+                        )
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
+                    >
+                      <option value="FT59">FT59</option>
+                      <option value="FT185">FT185</option>
+                      <option value="FT102">FT102</option>
+                      <option value="General">General</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-stone-300 block">Severity</label>
+                    <select
+                      value={editingTickerAlert.severity}
+                      onChange={(e) =>
+                        setEditingTickerAlert((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                severity: e.target.value as 'low' | 'moderate' | 'high' | 'critical',
+                              }
+                            : null
+                        )
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
+                    >
+                      <option value="low">Low</option>
+                      <option value="moderate">Moderate</option>
+                      <option value="high">High</option>
+                      <option value="critical">Critical</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-stone-300 block">Status</label>
+                    {editingTickerAlert.sourceCollection === 'traffic_alerts' ? (
+                      <select
+                        value={editingTickerAlert.status}
+                        onChange={(e) =>
+                          setEditingTickerAlert((prev) =>
+                            prev ? { ...prev, status: e.target.value } : null
+                          )
+                        }
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
+                      >
+                        <option value="smooth">Smooth</option>
+                        <option value="moderate">Moderate</option>
+                        <option value="heavy">Heavy</option>
+                        <option value="congested">Congested</option>
+                        <option value="closed">Closed</option>
+                      </select>
+                    ) : (
+                      <select
+                        value={editingTickerAlert.status}
+                        onChange={(e) =>
+                          setEditingTickerAlert((prev) =>
+                            prev ? { ...prev, status: e.target.value } : null
+                          )
+                        }
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
+                      >
+                        <option value="active">Active (Live)</option>
+                        <option value="cleared">Cleared / Resolved</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+
+                {editingTickerAlert.sourceCollection !== 'traffic_alerts' && (
+                  <div className="space-y-1">
+                    <label className="font-bold text-stone-300 block">Corridor Advisory Tag</label>
+                    <select
+                      value={editingTickerAlert.corridorStatus}
+                      onChange={(e) =>
+                        setEditingTickerAlert((prev) =>
+                          prev
+                            ? { ...prev, corridorStatus: e.target.value as CorridorLaneState }
+                            : null
+                        )
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
+                    >
+                      <option value="caution">Caution</option>
+                      <option value="diversion">Diversion</option>
+                      <option value="single_lane">Single Lane (1-Lane)</option>
+                      <option value="monitored">Monitored</option>
+                      <option value="closed">Closed</option>
+                      <option value="cleared">Cleared / Open</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="font-bold text-stone-300 block">Advisory Details</label>
+                  <textarea
+                    rows={3}
+                    value={editingTickerAlert.details}
+                    onChange={(e) =>
+                      setEditingTickerAlert((prev) => (prev ? { ...prev, details: e.target.value } : null))
+                    }
+                    placeholder="Additional route context or alternative road advisory..."
+                    className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-stone-950 border-t border-white/10 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingTickerAlert(null)}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTickerEdit}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-stone-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isSavingTickerEdit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>Save Changes</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+      {/* Delete Live Ticker Alert Confirmation Prompt */}
+      {pendingDeleteTickerAlert &&
+        renderModal(
+          <div
+            className="fixed inset-0 z-[125] flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+            onClick={() => setPendingDeleteTickerAlert(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-stone-900 border border-rose-500/40 shadow-2xl text-stone-100 p-6 space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="font-heading font-black text-base text-white">
+                    Confirm Remove Ticker Alert
+                  </h4>
+                  <p className="text-xs text-stone-300 leading-relaxed">
+                    Are you sure you want to delete{' '}
+                    <span className="font-bold text-white">&quot;{pendingDeleteTickerAlert.title}&quot;</span>{' '}
+                    from <span className="font-mono text-amber-300">{pendingDeleteTickerAlert.sourceCollection}</span>?
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteTickerAlert(null)}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={moderationLoadingId === pendingDeleteTickerAlert.id}
+                  onClick={handleConfirmDeleteTickerAlert}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {moderationLoadingId === pendingDeleteTickerAlert.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Confirm Delete</span>
+                </button>
+              </div>
+            </div>
+          </div>
         )}
     </>
   );

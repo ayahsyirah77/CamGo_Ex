@@ -373,42 +373,100 @@ export const PortalsSection: React.FC<PortalsSectionProps> = ({
 
       {/* 2. Official Portals */}
       {activeTab === 'official' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="portal-official">
-          {OFFICIAL_PORTALS.map((portal, idx) => (
-            <div
-              key={idx}
-              className="glass-card-hover rounded-3xl p-5 bg-stone-900/80 border border-white/5 flex flex-col justify-between"
-            >
-              <div>
-                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-wider block w-fit mb-2">
-                  {portal.type}
-                </span>
-
-                <h4 className="text-base font-bold text-stone-100">
-                  {language === 'bm' ? portal.nameBm : portal.name}
-                </h4>
-
-                <p className="text-xs text-stone-300 mt-2 leading-relaxed">
-                  {language === 'bm' ? portal.descriptionBm : portal.description}
-                </p>
-
-                <div className="mt-3 flex items-center gap-2 text-xs text-stone-400 font-mono">
-                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{portal.phone}</span>
-                </div>
-              </div>
-
+        <div className="space-y-4" id="portal-official">
+          <div className="glass-card-hover rounded-3xl p-5 bg-gradient-to-br from-emerald-950/85 via-stone-900/95 to-cyan-950/80 border border-emerald-500/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
+                Public Library · PPAP
+              </span>
+              <span className="text-[11px] font-mono text-stone-400">4.4718, 101.3755</span>
+            </div>
+            <h4 className="text-base font-bold text-stone-100">
+              Perpustakaan Awam Daerah Cameron Highlands (Perbadanan Perpustakaan Awam Pahang / PPAP)
+            </h4>
+            <p className="text-xs text-stone-300 leading-relaxed">
+              <strong>Location:</strong> Jalan Persiaran Camellia 3, Tanah Rata, 39000 Cameron Highlands, Pahang (near Masjid Abu Bakar / Tanah Rata town center)
+            </p>
+            <p className="text-xs text-stone-300 leading-relaxed">
+              <strong>Hours:</strong> Tuesday – Friday: 9:00 AM – 5:00 PM | Saturday: 9:00 AM – 4:00 PM | Closed on Sunday, Monday &amp; Public Holidays <span className="text-amber-300">(verify festive/school holiday hours via portal)</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <a
-                href={portal.url}
+                href="https://www.u-pustaka.gov.my"
                 target="_blank"
                 rel="noreferrer"
-                className="mt-4 w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
+                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-extrabold inline-flex items-center gap-1.5"
               >
-                <span>{language === 'bm' ? 'Layari Portal Rasmi' : 'Visit Official Portal'}</span>
+                <span>Search Catalog / Extend Loan (u-Pustaka)</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
+              <a
+                href="https://www.pahanglibrary.gov.my"
+                target="_blank"
+                rel="noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-cyan-300 border border-white/10 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <span>PPAP Pahang Portal</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://www.google.com/maps/search/?api=1&query=4.4718,101.3755"
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Google Maps</span>
+              </a>
+              <a
+                href="https://waze.com/ul?ll=4.4718,101.3755&navigate=yes"
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-300 text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Waze</span>
+              </a>
             </div>
-          ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {OFFICIAL_PORTALS.map((portal, idx) => (
+              <div
+                key={idx}
+                className="glass-card-hover rounded-3xl p-5 bg-stone-900/80 border border-white/5 flex flex-col justify-between"
+              >
+                <div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-wider block w-fit mb-2">
+                    {portal.type}
+                  </span>
+
+                  <h4 className="text-base font-bold text-stone-100">
+                    {language === 'bm' ? portal.nameBm : portal.name}
+                  </h4>
+
+                  <p className="text-xs text-stone-300 mt-2 leading-relaxed">
+                    {language === 'bm' ? portal.descriptionBm : portal.description}
+                  </p>
+
+                  <div className="mt-3 flex items-center gap-2 text-xs text-stone-400 font-mono">
+                    <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{portal.phone}</span>
+                  </div>
+                </div>
+
+                <a
+                  href={portal.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-4 w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <span>{language === 'bm' ? 'Layari Portal Rasmi' : 'Visit Official Portal'}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

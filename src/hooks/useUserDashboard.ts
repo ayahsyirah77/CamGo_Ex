@@ -66,16 +66,45 @@ export const HIGHLAND_ZONE_SOUTH_TO_NORTH: HighlandZone[] = [
 ];
 
 export const DEFAULT_PASSPORT_STAMPS: PassportStampItem[] = [
-  { id: 'mossy-forest', title: 'Mossy Forest', zone: 'Kea Farm', category: 'Cloud Forest', collectedAt: null },
-  { id: 'boh-sungei-palas', title: 'BOH Sungei Palas', zone: 'Brinchang', category: 'Tea Estate', collectedAt: null },
-  { id: 'gunung-irau', title: 'Gunung Irau', zone: 'Kea Farm', category: 'Summit Hike', collectedAt: null },
-  { id: 'gunung-jasar', title: 'Gunung Jasar', zone: 'Tanah Rata', category: 'Ridge Trail', collectedAt: null },
-  { id: 'kea-farm', title: 'Kea Farm', zone: 'Kea Farm', category: 'Market & Farms', collectedAt: null },
-  { id: 'brinchang-night-market', title: 'Brinchang Night Market', zone: 'Brinchang', category: 'Night Bazaar', collectedAt: null },
-  { id: 'lavender-garden', title: 'Lavender Garden', zone: 'Tringkap / Kampung Raja', category: 'Floral Park', collectedAt: null },
-  { id: 'time-tunnel', title: 'Time Tunnel', zone: 'Brinchang', category: 'Heritage Museum', collectedAt: null },
-  { id: 'robinson-falls', title: 'Robinson Falls', zone: 'Tanah Rata', category: 'Waterfall Trail', collectedAt: null },
+  // Ringlet / Habu / Bertam Valley
+  { id: 'cameron-valley-1', title: 'Cameron Valley Tea House 1', zone: 'Ringlet', category: 'Tea Valley', collectedAt: null },
+  { id: 'cameron-valley-2', title: 'Cameron Valley Tea House 2 & Waterfall', zone: 'Ringlet', category: 'Tea & Waterfall', collectedAt: null },
+  { id: 'sultan-abu-bakar-dam', title: 'Lakehouse & Sultan Abu Bakar Dam', zone: 'Ringlet', category: 'Scenic Landmark', collectedAt: null },
+  { id: 'bertam-valley-berry', title: 'Bertam Valley Berry & Agro Farm', zone: 'Ringlet', category: 'Agro Farm', collectedAt: null },
+
+  // Tanah Rata
   { id: 'bharat-tea', title: 'Cameron Bharat Tea', zone: 'Tanah Rata', category: 'Tea Valley', collectedAt: null },
+  { id: 'robinson-falls', title: 'Robinson Falls', zone: 'Tanah Rata', category: 'Waterfall Trail', collectedAt: null },
+  { id: 'parit-waterfall', title: 'Parit Waterfall & Trail 4', zone: 'Tanah Rata', category: 'Forest Waterfall', collectedAt: null },
+  { id: 'mardi-agro', title: 'Taman Agroteknologi MARDI', zone: 'Tanah Rata', category: 'Agro Park', collectedAt: null },
+  { id: 'gunung-jasar', title: 'Gunung Jasar', zone: 'Tanah Rata', category: 'Ridge Trail', collectedAt: null },
+  { id: 'gunung-berembun', title: 'Gunung Berembun', zone: 'Tanah Rata', category: 'Summit Hike', collectedAt: null },
+  { id: 'cameron-golf-club', title: 'Cameron Highlands Golf Club', zone: 'Tanah Rata', category: 'Heritage Greens', collectedAt: null },
+
+  // Brinchang
+  { id: 'boh-sungei-palas', title: 'BOH Sungei Palas Tea Centre', zone: 'Brinchang', category: 'Tea Estate', collectedAt: null },
+  { id: 'brinchang-night-market', title: 'Brinchang Night Market (Golden Hills)', zone: 'Brinchang', category: 'Night Bazaar', collectedAt: null },
+  { id: 'time-tunnel', title: 'Time Tunnel Museum', zone: 'Brinchang', category: 'Heritage Museum', collectedAt: null },
+  { id: 'cactus-valley', title: 'Cactus Valley Brinchang', zone: 'Brinchang', category: 'Botanical Park', collectedAt: null },
+  { id: 'big-red-strawberry', title: 'Big Red Strawberry Farm', zone: 'Brinchang', category: 'Agro Farm', collectedAt: null },
+  { id: 'sam-poh-temple', title: 'Sam Poh Temple Brinchang', zone: 'Brinchang', category: 'Cultural Temple', collectedAt: null },
+  { id: 'gunung-brinchang', title: 'Gunung Brinchang Summit & Tower', zone: 'Brinchang', category: 'Highland Peak', collectedAt: null },
+
+  // Kea Farm
+  { id: 'mossy-forest', title: 'Mossy Forest Boardwalk', zone: 'Kea Farm', category: 'Cloud Forest', collectedAt: null },
+  { id: 'gunung-irau', title: 'Gunung Irau', zone: 'Kea Farm', category: 'Summit Hike', collectedAt: null },
+  { id: 'cameron-flora-park', title: 'Cameron Flora Park', zone: 'Kea Farm', category: 'Floral Sanctuary', collectedAt: null },
+  { id: 'sheep-sanctuary', title: 'The Sheep Sanctuary Kea Farm', zone: 'Kea Farm', category: 'Animal Farm', collectedAt: null },
+  { id: 'kea-farm', title: 'Kea Farm Market & Agro Bazaar', zone: 'Kea Farm', category: 'Market & Farms', collectedAt: null },
+  { id: 'butterfly-garden', title: 'Butterfly Garden & Insectarium', zone: 'Kea Farm', category: 'Wildlife Park', collectedAt: null },
+  { id: 'ee-feng-gu', title: 'Ee Feng Gu Honey Bee Farm', zone: 'Kea Farm', category: 'Apiary Farm', collectedAt: null },
+  { id: 'rajus-hill', title: "Raju's Hill Strawberry Farm", zone: 'Kea Farm', category: 'Strawberry Farm', collectedAt: null },
+
+  // Tringkap / Kampung Raja
+  { id: 'lavender-garden', title: 'Cameron Lavender Garden', zone: 'Tringkap / Kampung Raja', category: 'Floral Park', collectedAt: null },
+  { id: 'rose-valley', title: 'Rose Valley Tringkap', zone: 'Tringkap / Kampung Raja', category: 'Floral Garden', collectedAt: null },
+  { id: 'ch-rose-centre', title: 'Cameron Highlands Rose Centre', zone: 'Tringkap / Kampung Raja', category: 'Floral Hill', collectedAt: null },
+  { id: 'blue-valley-farms', title: 'Blue Valley Highland Farms', zone: 'Tringkap / Kampung Raja', category: 'Highland Valley', collectedAt: null },
 ];
 
 export const DEFAULT_ITINERARY_STOPS: ItineraryChecklistItem[] = [
@@ -176,6 +205,13 @@ export function normalizeDashboardState(raw: unknown): UserDashboardState {
       }
     }
   }
+  if (obj.passportCollected && typeof obj.passportCollected === 'object') {
+    for (const [id, ts] of Object.entries(obj.passportCollected as Record<string, unknown>)) {
+      if (typeof ts === 'number' && Number.isFinite(ts)) {
+        remoteStampMap.set(id, ts);
+      }
+    }
+  }
   const passportStamps: PassportStampItem[] = DEFAULT_PASSPORT_STAMPS.map((base) => ({
     ...base,
     collectedAt: remoteStampMap.has(base.id) ? remoteStampMap.get(base.id)! : null,
@@ -216,15 +252,34 @@ export function normalizeDashboardState(raw: unknown): UserDashboardState {
 /**
  * Compacts payload so users/{uid}.preferences strictly stays well under 3 KB on Spark free tier.
  */
-function compactForFirestore(state: UserDashboardState): UserDashboardState {
+export function compactForFirestore(state: UserDashboardState): Record<string, unknown> {
   const clean = normalizeDashboardState(state);
-  // Ensure compact JSON under 2800 bytes
-  let candidate: UserDashboardState = { ...clean };
+  const passportCollected: Record<string, number> = {};
+  for (const s of clean.passportStamps) {
+    if (typeof s.collectedAt === 'number' && Number.isFinite(s.collectedAt)) {
+      passportCollected[s.id] = s.collectedAt;
+    }
+  }
+
+  let candidate: Record<string, unknown> = {
+    widgetOrder: clean.widgetOrder,
+    hiddenWidgets: clean.hiddenWidgets,
+    pinnedCorridors: clean.pinnedCorridors,
+    itinerary: clean.itinerary,
+    passportStamps: [],
+    passportCollected,
+    packingChecked: clean.packingChecked,
+    customPackingItems: clean.customPackingItems,
+    planningHike: Boolean(clean.planningHike),
+    themeMode: clean.themeMode,
+    updatedAt: clean.updatedAt,
+  };
+
   if (JSON.stringify({ preferences: candidate }).length > 2900) {
     candidate = {
       ...candidate,
-      itinerary: candidate.itinerary.slice(0, 18),
-      customPackingItems: candidate.customPackingItems.slice(0, 10),
+      itinerary: clean.itinerary.slice(0, 14),
+      customPackingItems: clean.customPackingItems.slice(0, 8),
     };
   }
   return candidate;

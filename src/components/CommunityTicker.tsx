@@ -147,6 +147,16 @@ export const CommunityTicker: React.FC<CommunityTickerProps> = ({
               ? item.locationLabel || item.landmark || item.location || item.corridor || 'Highlands'
               : item.location;
 
+            const normalizedCorridorTag = !item.isPlaceholder
+              ? (() => {
+                  const raw = String(item.corridor || '').toUpperCase();
+                  if (raw.includes('FT59') || raw.includes('TAPAH')) return 'FT59';
+                  if (raw.includes('FT185') || raw.includes('SIMPANG') || raw.includes('LOJING')) return 'FT185';
+                  if (raw.includes('FT102') || raw.includes('KOYAN')) return 'FT102';
+                  return raw === 'GENERAL' || raw === 'LOCAL' ? 'General' : null;
+                })()
+              : null;
+
             return (
               <button
                 key={`${item.id}-${index}`}
@@ -175,6 +185,11 @@ export const CommunityTicker: React.FC<CommunityTickerProps> = ({
                     item.isPlaceholder
                   )}`}
                 />
+                {normalizedCorridorTag && (
+                  <span className="px-1.5 py-0.5 rounded bg-stone-800 border border-white/15 text-[8.5px] font-mono font-black uppercase text-cyan-300 shrink-0">
+                    {normalizedCorridorTag}
+                  </span>
+                )}
                 {!item.isPlaceholder && item.verifiedBy === 'admin' && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-mono font-black uppercase text-emerald-300 shrink-0">
                     <ShieldCheck className="w-2.5 h-2.5" />

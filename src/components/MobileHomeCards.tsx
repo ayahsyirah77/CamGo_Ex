@@ -527,12 +527,12 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                   {getWeatherIcon(conditionDisplay, 'w-3.5 h-3.5')}
                 </span>
               </div>
-              <div className="absolute inset-x-1.5 bottom-1.5 px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
+              <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
                 <div className="min-w-0 flex-1">
-                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight whitespace-normal">
+                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
                     {language === 'bm' ? 'Cuaca' : 'Weather'}
                   </span>
-                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 whitespace-normal">
+                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
                     {currentWeather?.township || 'Tanah Rata'} · {conditionDisplay}
                   </span>
                 </div>
@@ -570,23 +570,17 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="absolute inset-x-1.5 bottom-1.5 px-2.5 py-2 rounded-2xl bg-stone-950/80 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
+                <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
                   <div className="min-w-0 flex-1">
-                    <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight whitespace-normal">
+                    <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
                       {!hazardCard.title ||
                       hazardCard.title === 'Live Traffic/Hazard' ||
                       hazardCard.title === 'Live Notice/Hazard'
                         ? (language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert')
                         : hazardCard.title}
                     </span>
-                    <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 whitespace-normal line-clamp-1">
-                      {hazards[0]
-                        ? language === 'bm'
-                          ? hazards[0].titleBm || hazards[0].title
-                          : hazards[0].title
-                        : language === 'bm'
-                        ? 'Info jalan & cuaca terkini'
-                        : 'Live road & weather updates'}
+                    <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
+                      {language === 'bm' ? 'Amaran jalan & cuaca' : 'Road & weather alerts'}
                     </span>
                   </div>
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#c9ef3d] shrink-0" />
@@ -613,19 +607,13 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                     <span>{hazards.length > 0 ? `${hazards.length} ${language === 'bm' ? 'Aktif' : 'Active'}` : 'LIVE'}</span>
                   </span>
                 </div>
-                <div className="absolute inset-x-1.5 bottom-1.5 px-2.5 py-2 rounded-2xl bg-stone-950/80 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
+                <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
                   <div className="min-w-0 flex-1">
-                    <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight whitespace-normal">
+                    <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
                       {language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
                     </span>
-                    <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 whitespace-normal line-clamp-1">
-                      {hazards[0]
-                        ? language === 'bm'
-                          ? hazards[0].titleBm || hazards[0].title
-                          : hazards[0].title
-                        : language === 'bm'
-                        ? 'Info jalan & cuaca terkini'
-                        : 'Live road & weather updates'}
+                    <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
+                      {language === 'bm' ? 'Amaran jalan & cuaca' : 'Road & weather alerts'}
                     </span>
                   </div>
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#c9ef3d] shrink-0" />
@@ -651,12 +639,12 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-stone-950/35" />
-              <div className="absolute inset-x-1.5 bottom-1.5 px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
+              <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
                 <div className="min-w-0 flex-1">
-                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight whitespace-normal">
+                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
                     {language === 'bm' ? 'Peta Tanah Tinggi' : 'Highland Maps'}
                   </span>
-                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 whitespace-normal">
+                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
                     {language === 'bm' ? 'GPS Langsung · 9 Pekan' : 'Live GPS & 9 Towns'}
                   </span>
                 </div>
@@ -687,12 +675,12 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-stone-950/35" />
-              <div className="absolute inset-x-1.5 bottom-1.5 px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
+              <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
                 <div className="min-w-0 flex-1">
-                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight whitespace-normal">
+                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
                     {language === 'bm' ? 'Itinerari' : 'Itinerary'}
                   </span>
-                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 whitespace-normal">
+                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
                     {language === 'bm' ? 'Perancang Percutian' : 'Smart Trip Planner'}
                   </span>
                 </div>
@@ -1319,7 +1307,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
 
               <div className="pt-3 mt-auto border-t border-white/10 flex items-center justify-between text-xs font-bold text-stone-200 z-10 gap-2">
                 <span className="truncate text-[11px] text-stone-300">
-                  {language === 'bm' ? 'Info jalan & cuaca terkini' : 'Live road & weather updates'}
+                  {language === 'bm' ? 'Amaran jalan & cuaca' : 'Road & weather alerts'}
                 </span>
                 <span className="text-[11px] text-emerald-400 font-mono font-bold shrink-0 tabular-nums">
                   {hazards.length > 0

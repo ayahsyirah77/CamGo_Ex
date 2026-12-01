@@ -25,6 +25,7 @@ import {
   Hospital,
   Siren,
   Filter,
+  BookOpen,
 } from 'lucide-react';
 import { Place, Township, MainCategory, SubCategory, Language } from '../types';
 import { TOWNSHIP_PORTALS, OFFICIAL_PORTALS } from '../data/initialData';
@@ -404,7 +405,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   onSelectPlaceForMap,
   onOpenAccommodation,
   onOpenMotorbike,
-  onOpenFarmMatrix,
+  onOpenFarmMatrix: _onOpenFarmMatrix,
   initialState,
 }) => {
   const isBm = language === 'bm';
@@ -734,26 +735,97 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         {/* OFFICIAL PORTALS TAB */}
         {topTab === 'official' && (
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-4">
-            <div className="rounded-2xl bg-gradient-to-r from-emerald-950 via-stone-900 to-teal-950 border border-emerald-500/30 text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
-              <div>
-                <h3 className="font-heading font-extrabold text-base">
-                  {isBm ? 'Pautan Agensi & Tiket Ladang Rasmi' : 'Official Government Portals & Farm Tickets'}
-                </h3>
-                <p className="text-xs text-emerald-200/90 mt-0.5">
-                  {isBm
-                    ? 'MDCH, JKR FT59/FT185, Hospital Tanah Rata, Polis Daerah & senarai harga tiket tarikan.'
-                    : 'MDCH, JKR FT59/FT185, Tanah Rata Hospital, District Police & attraction ticket matrix.'}
-                </p>
+            {/* Featured Public Library Card: Perpustakaan Awam Daerah Cameron Highlands (PPAP) */}
+            <div className="rounded-3xl bg-gradient-to-br from-emerald-950/90 via-stone-900/95 to-cyan-950/85 border border-emerald-500/35 p-5 sm:p-6 shadow-2xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300">
+                    <BookOpen className="w-3 h-3" />
+                    <span>{isBm ? 'Perpustakaan Awam · PPAP' : 'Public Library · PPAP'}</span>
+                  </span>
+                  <h3 className="no-mobile-clamp font-heading font-black text-base sm:text-lg text-white leading-snug">
+                    Perpustakaan Awam Daerah Cameron Highlands (Perbadanan Perpustakaan Awam Pahang / PPAP)
+                  </h3>
+                </div>
               </div>
-              {onOpenFarmMatrix && (
-                <button
-                  type="button"
-                  onClick={onOpenFarmMatrix}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-extrabold shrink-0 transition-colors cursor-pointer"
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-2xl bg-stone-950/75 border border-white/10 p-3.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-400 font-bold flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>{isBm ? 'Lokasi' : 'Location'}</span>
+                  </div>
+                  <p className="text-stone-100 font-semibold leading-relaxed">
+                    Jalan Persiaran Camellia 3, Tanah Rata, 39000 Cameron Highlands, Pahang
+                  </p>
+                  <p className="text-[11px] text-stone-400">
+                    {isBm
+                      ? 'Berhampiran Masjid Abu Bakar / pusat bandar Tanah Rata (4.4718, 101.3755)'
+                      : 'Near Masjid Abu Bakar / Tanah Rata town center (4.4718, 101.3755)'}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-stone-950/75 border border-white/10 p-3.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{isBm ? 'Waktu Operasi' : 'Operating Hours'}</span>
+                  </div>
+                  <p className="text-stone-100 font-semibold leading-relaxed">
+                    {isBm
+                      ? 'Selasa – Jumaat: 9:00 PG – 5:00 PTG | Sabtu: 9:00 PG – 4:00 PTG | Tutup pada Ahad, Isnin & Cuti Umum'
+                      : 'Tuesday – Friday: 9:00 AM – 5:00 PM | Saturday: 9:00 AM – 4:00 PM | Closed on Sunday, Monday & Public Holidays'}
+                  </p>
+                  <p className="text-[11px] text-amber-300/90 italic">
+                    {isBm
+                      ? 'Nota: Sila semak waktu perayaan atau cuti sekolah melalui portal rasmi.'
+                      : 'Note: verify festive/school holiday hours via portal.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <a
+                  href="https://www.u-pustaka.gov.my"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors shadow-lg"
                 >
-                  {isBm ? 'Lihat Harga Tiket Ladang' : 'View Farm Ticket Matrix'}
-                </button>
-              )}
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Search Catalog / Extend Loan (u-Pustaka)</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+
+                <a
+                  href="https://www.pahanglibrary.gov.my"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-cyan-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Landmark className="w-3.5 h-3.5" />
+                  <span>PPAP Pahang Portal</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+
+                <a
+                  href="https://www.google.com/maps/search/?api=1&query=4.4718,101.3755"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>Google Maps</span>
+                </a>
+
+                <a
+                  href="https://waze.com/ul?ll=4.4718,101.3755&navigate=yes"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-indigo-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>Waze</span>
+                </a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

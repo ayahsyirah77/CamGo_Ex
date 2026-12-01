@@ -25,6 +25,7 @@ interface UsePersistentGeolocationOptions {
   wakeLockEnabledWhenActive?: boolean;
   heartbeatIntervalMs?: number;
   staleThresholdMs?: number;
+  lowPowerPollingIntervalMs?: number | null;
   onPositionFix: (pos: PersistentGpsPosition) => void;
   onErrorFix?: (code: number, message: string) => void;
 }
@@ -46,6 +47,7 @@ export function usePersistentGeolocation({
   wakeLockEnabledWhenActive = false,
   heartbeatIntervalMs = 12000,
   staleThresholdMs = 12000,
+  lowPowerPollingIntervalMs = null,
   onPositionFix,
   onErrorFix,
 }: UsePersistentGeolocationOptions) {
@@ -205,7 +207,7 @@ export function usePersistentGeolocation({
     };
   }, [isActive, wakeLockEnabledWhenActive, keepAwakeEnabled, acquireWakeLock, releaseWakeLock]);
 
-  // Continuous watchPosition + 12s stalled heartbeat + visibilitychange recovery
+  // Continuous watchPosition + 12s stalled heartbeat (or 90s low-power Survival Mode polling)
   useEffect(() => {
     if (!isActive) {
       clearWatcher();
@@ -218,6 +220,17 @@ export function usePersistentGeolocation({
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       setGpsStatus('unsupported');
       return;
+    }
+
+    if (typeof lowPowerPollingIntervalMs === 'number' && lowPowerPollingIntervalMs > 0) {
+      clearWatcher();
+      forceRefreshFix();
+      const pollId = window.setInterval(() => {
+        forceRefreshFix();
+      }, lowPowerPollingIntervalMs);
+      return () => {
+        window.clearInterval(pollId);
+      };
     }
 
     bindWatcher();
@@ -253,6 +266,7 @@ export function usePersistentGeolocation({
     isActive,
     heartbeatIntervalMs,
     staleThresholdMs,
+    lowPowerPollingIntervalMs,
     wakeLockEnabledWhenActive,
     keepAwakeEnabled,
     bindWatcher,

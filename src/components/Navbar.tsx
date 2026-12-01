@@ -31,7 +31,6 @@ import {
   Menu,
   X,
   ExternalLink,
-  Briefcase,
   Building2,
   AlertTriangle,
   Layers,
@@ -150,7 +149,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateSection,
   onOpenDirectoriesModal = () => onNavigateSection('directories-section'),
   onOpenPortalsModal = () => onNavigateSection('portals-section'),
-  onOpenClassifiedsModal,
+  onOpenClassifiedsModal: _onOpenClassifiedsModal,
   onOpenItinerary,
   onOpenChat,
   hasNewChat,
@@ -250,18 +249,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       window.removeEventListener('new-live-event', handleNewEvent);
       window.removeEventListener('socket-broadcast', handleNewEvent);
     };
-  }, []);
-
-  // Live Classifieds Count State synced in real-time
-  const [jobsCount, setJobsCount] = useState<number>(() => firebaseService.getJobs().length);
-
-  useEffect(() => {
-    const handleJobsUpdated = (e: any) => {
-      const jobs = e?.detail || firebaseService.getJobs();
-      setJobsCount(jobs.length);
-    };
-    window.addEventListener('jobs-updated', handleJobsUpdated);
-    return () => window.removeEventListener('jobs-updated', handleJobsUpdated);
   }, []);
 
   // Close search dropdown, user menu and notifications on outside click
@@ -1780,86 +1767,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <ChevronRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-1 transition-all shrink-0" />
                     </button>
                   )}
-
-                  {/* Bus Schedules & Fares */}
-                  <button
-                    onClick={() => {
-                      setIsMobileMenuOpen(false);
-                      if (onOpenBusSchedule) {
-                        onOpenBusSchedule();
-                      } else {
-                        window.dispatchEvent(new CustomEvent('open-bus-schedule'));
-                      }
-                    }}
-                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/60 hover:bg-stone-800/90 text-stone-200 hover:text-white border border-white/5 hover:border-cyan-500/40 transition-all cursor-pointer text-left group shadow-md"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <Bus className="w-4 h-4 text-cyan-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold text-stone-100 block group-hover:text-cyan-300 transition-colors">
-                        {language === 'bm' ? 'Jadual & Tambang Bas' : 'Express & Local Bus Schedules'}
-                      </span>
-                      <span className="text-[10px] text-stone-400 block truncate">
-                        Terminal Freesia, Tanah Rata · MYT Live
-                      </span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-stone-500 group-hover:text-cyan-400 group-hover:translate-x-1 transition-all shrink-0" />
-                  </button>
-
-                  {/* Tanah Rata Taxi Fare Calculator */}
-                  <button
-                    onClick={() => {
-                      setIsMobileMenuOpen(false);
-                      if (onOpenTaxiCalculator) {
-                        onOpenTaxiCalculator();
-                      } else {
-                        window.dispatchEvent(new CustomEvent('open-taxi-calculator'));
-                      }
-                    }}
-                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/60 hover:bg-stone-800/90 text-stone-200 hover:text-white border border-white/5 hover:border-amber-500/40 transition-all cursor-pointer text-left group shadow-md"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <CarTaxiFront className="w-4 h-4 text-amber-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold text-stone-100 block group-hover:text-amber-300 transition-colors">
-                        {language === 'bm' ? 'Kalkulator Tambang Teksi' : 'Taxi Fare Calculator'}
-                      </span>
-                      <span className="text-[10px] text-stone-400 block truncate">
-                        Tanah Rata Taxi Stand · Offline MYR
-                      </span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-stone-500 group-hover:text-amber-400 group-hover:translate-x-1 transition-all shrink-0" />
-                  </button>
-
-                  {/* Classifieds & Job Postings */}
-                  <button
-                    onClick={() => {
-                      setIsMobileMenuOpen(false);
-                      if (onOpenClassifiedsModal) {
-                        onOpenClassifiedsModal();
-                      } else {
-                        onNavigateSection('portals-section');
-                      }
-                    }}
-                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/60 hover:bg-stone-800/90 text-stone-200 hover:text-white border border-white/5 hover:border-amber-500/40 transition-all cursor-pointer text-left group shadow-md"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <Briefcase className="w-4 h-4 text-amber-400" />
-                    </div>
-                    <div className="flex-1 min-w-0 flex items-center justify-between">
-                      <span className="text-xs font-bold text-stone-100 block group-hover:text-amber-300 transition-colors">
-                        {language === 'bm' ? 'Kerja & Iklan' : 'Classifieds & Job Postings'}
-                      </span>
-                      {jobsCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold border border-amber-500/30">
-                          {jobsCount}
-                        </span>
-                      )}
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-stone-500 group-hover:text-amber-400 group-hover:translate-x-1 transition-all shrink-0" />
-                  </button>
 
                   {/* Business Vendor Portal (Only visible to admin and registered vendors) */}
                   {(isUserAdmin || isRegisteredVendor) && (
