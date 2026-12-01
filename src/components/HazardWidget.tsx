@@ -161,6 +161,7 @@ function matchesGateway(item: HazardAlert, gateway: GatewayKey): boolean {
 function isActionableIncident(item: HazardAlert): boolean {
   const statusLower = `${item.status || ''} ${item.title || ''}`.toLowerCase();
   if (
+    item.corridorStatus === 'cleared' ||
     statusLower.includes('cleared') ||
     statusLower.includes('selesai') ||
     statusLower.includes('fully clear') ||
@@ -169,7 +170,16 @@ function isActionableIncident(item: HazardAlert): boolean {
   ) {
     return false;
   }
+  if (
+    item.corridorStatus === 'monitored' ||
+    item.corridorStatus === 'caution'
+  ) {
+    return false;
+  }
   return (
+    item.corridorStatus === 'closed' ||
+    item.corridorStatus === 'diversion' ||
+    item.corridorStatus === 'single_lane' ||
     item.severity === 'critical' ||
     item.severity === 'high' ||
     item.severity === 'moderate' ||
@@ -316,6 +326,8 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
           title: h.titleEn || h.title,
           titleBm: h.titleMs || h.titleBm || h.title,
           severity,
+          corridorStatus: h.corridorStatus || h.laneState,
+          laneState: h.laneState || h.corridorStatus,
           location: h.landmark || h.location || h.corridor || 'Cameron Highlands',
           roadRoute: h.corridor?.startsWith('FT185')
             ? 'FT185'
@@ -451,20 +463,45 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
       });
   }, [mergedHazards, selectedGateway, filterAgency]);
 
-  const getSeverityBadge = (sev: HazardAlert['severity']) => {
-    if (sev === 'critical' || sev === 'high') {
+  const getSeverityBadge = (hazard: HazardAlert) => {
+    const cs = hazard.corridorStatus || hazard.laneState;
+    if (cs === 'closed' || hazard.severity === 'critical' || hazard.severity === 'high') {
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-300">
           <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-          <span>{isBm ? 'Kritikal' : 'Critical'}</span>
+          <span>{cs === 'closed' ? (isBm ? 'Ditutup' : 'Closed') : isBm ? 'Kritikal' : 'Critical'}</span>
         </span>
       );
     }
-    if (sev === 'medium' || sev === 'moderate') {
+    if (cs === 'diversion') {
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
           <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span>{isBm ? 'Berwaspada' : 'Caution'}</span>
+          <span>{isBm ? 'Lencongan (Dibuka)' : 'Diversion (Passable)'}</span>
+        </span>
+      );
+    }
+    if (cs === 'single_lane') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+          <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>{isBm ? '1 Lorong Dibuka' : '1-Lane Open'}</span>
+        </span>
+      );
+    }
+    if (cs === 'monitored') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
+          <CheckCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span>{isBm ? 'Dipantau (Dibuka)' : 'Monitored (Open)'}</span>
+        </span>
+      );
+    }
+    if (cs === 'caution' || hazard.severity === 'medium' || hazard.severity === 'moderate') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+          <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>{isBm ? 'Waspada (Dibuka)' : 'Caution (Open)'}</span>
         </span>
       );
     }
@@ -839,7 +876,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
                     )}
                   </div>
 
-                  {getSeverityBadge(hazard.severity)}
+                  {getSeverityBadge(hazard)}
                 </div>
 
                 {/* Main Title & Location */}

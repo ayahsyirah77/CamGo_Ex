@@ -285,11 +285,21 @@ export interface TrafficAlert {
   reportedTime?: string;
 }
 
+export type CorridorLaneState =
+  | 'closed'
+  | 'diversion'
+  | 'single_lane'
+  | 'caution'
+  | 'monitored'
+  | 'cleared';
+
 export interface HazardAlert {
   id: string;
   title: string;
   titleBm?: string;
   severity: 'low' | 'medium' | 'high' | 'moderate' | 'critical';
+  corridorStatus?: CorridorLaneState;
+  laneState?: CorridorLaneState;
   location: string;
   description: string;
   descriptionBm?: string;
@@ -349,6 +359,8 @@ export interface CamGoHazard {
   corridorDetail?: CamGoCorridor;
   type: 'landslide' | 'accident' | 'road_closure' | 'flood_or_fallen_tree';
   hazardType?: NormalizedHazardCategory;
+  corridorStatus?: CorridorLaneState;
+  laneState?: CorridorLaneState;
   severity: 'critical' | 'moderate' | 'advisory' | 'high' | 'medium' | 'low';
   titleEn: string;
   titleBm?: string;
@@ -375,6 +387,8 @@ export interface CamgoHazard {
   corridorDetail?: CamGoCorridor | string;
   locationLabel?: string;
   hazardType?: NormalizedHazardCategory;
+  corridorStatus?: CorridorLaneState;
+  laneState?: CorridorLaneState;
   verified?: boolean;
   title: string;
   titleBm?: string;

@@ -39,8 +39,9 @@ import { MobileHomeCards } from './components/MobileHomeCards';
 import { AiChatModal } from './components/AiChatModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginPage } from './components/AdminLoginPage';
-import { UserDashboard } from './components/UserDashboard';
+import { UserDashboard, UserDashboardTab } from './components/UserDashboard';
 import { AuthModal } from './components/AuthModal';
+import { applyThemeMode, getStoredThemeMode } from './utils/themeMode';
 import { VisualSplitItinerary } from './components/VisualSplitItinerary';
 import { Footer } from './components/Footer';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -69,6 +70,8 @@ import { SmartParkingEvModal } from './components/SmartParkingEvModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ForeignerMedicalChargesModal } from './components/ForeignerMedicalChargesModal';
 import { MenuTranslatorModal } from './components/MenuTranslatorModal';
+import { BusScheduleModal } from './components/BusScheduleModal';
+import { TaxiFareCalculator } from './components/TaxiFareCalculator';
 import { VendorBookingAlertModal } from './components/VendorBookingAlertModal';
 import { WeatherWidget } from './components/WeatherWidget';
 import { TrafficWidget } from './components/TrafficWidget';
@@ -248,9 +251,8 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [isUserDashboardOpen, setIsUserDashboardOpen] = useState(false);
-  const [userDashboardInitialTab, setUserDashboardInitialTab] = useState<
-    'bookmarks' | 'itinerary' | 'classifieds' | 'profile' | 'emergency-card' | 'online-payment'
-  >('bookmarks');
+  const [userDashboardInitialTab, setUserDashboardInitialTab] =
+    useState<UserDashboardTab>('dashboard');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isStandaloneChatView, setIsStandaloneChatView] = useState<boolean>(checkIsStandaloneChat);
   const [isChatOpen, setIsChatOpen] = useState<boolean>(checkIsStandaloneChat);
@@ -288,6 +290,8 @@ export default function App() {
   const [isParkingEvOpen, setIsParkingEvOpen] = useState(false);
   const [isForeignerMedicalOpen, setIsForeignerMedicalOpen] = useState(false);
   const [isTranslatorOpen, setIsTranslatorOpen] = useState(false);
+  const [isBusScheduleOpen, setIsBusScheduleOpen] = useState(false);
+  const [isTaxiCalculatorOpen, setIsTaxiCalculatorOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<MainCategory>('food');
   const [selectedSubCategory, setSelectedSubCategory] = useState<SubCategory | undefined>(undefined);
 
@@ -319,7 +323,7 @@ export default function App() {
 
   // Lock body scroll when capsule modal is open
   useEffect(() => {
-    const isAnyModalOpen = activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen;
+    const isAnyModalOpen = activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -332,7 +336,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen]);
+  }, [activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -469,6 +473,7 @@ export default function App() {
   }, [getScopedVendorAlerts]);
 
   useEffect(() => {
+    applyThemeMode(getStoredThemeMode(), false);
     refreshStorageData();
     firebaseService.recordSiteVisit().catch(() => {});
     hazardFeedService.fetchLiveFeed(false).then((liveAlerts) => {
@@ -543,6 +548,16 @@ export default function App() {
 
     const handleOpenTranslator = () => setIsTranslatorOpen(true);
     window.addEventListener('open-menu-translator', handleOpenTranslator);
+
+    const handleOpenBusSchedule = () => setIsBusScheduleOpen(true);
+    window.addEventListener('open-bus-schedule', handleOpenBusSchedule);
+    window.addEventListener('open-bus-schedules', handleOpenBusSchedule);
+
+    const handleOpenTaxiCalculator = () => setIsTaxiCalculatorOpen(true);
+    window.addEventListener('open-taxi-calculator', handleOpenTaxiCalculator);
+
+    const handleOpenClassifieds = () => setIsClassifiedsModalOpen(true);
+    window.addEventListener('open-classifieds-modal', handleOpenClassifieds);
 
     const handleOpenTownshipDirectory = (e: Event) => {
       const town = (e as CustomEvent<Township | string>)?.detail as Township | undefined;
@@ -626,6 +641,10 @@ export default function App() {
       window.removeEventListener('open-community-report', handleOpenCommunityReport);
       window.removeEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
       window.removeEventListener('open-menu-translator', handleOpenTranslator);
+      window.removeEventListener('open-bus-schedule', handleOpenBusSchedule);
+      window.removeEventListener('open-bus-schedules', handleOpenBusSchedule);
+      window.removeEventListener('open-taxi-calculator', handleOpenTaxiCalculator);
+      window.removeEventListener('open-classifieds-modal', handleOpenClassifieds);
       window.removeEventListener('open-township-directory', handleOpenTownshipDirectory);
       window.removeEventListener('popstate', handleLocationChange);
       window.removeEventListener('hashchange', handleLocationChange);
@@ -768,6 +787,14 @@ export default function App() {
       setIsForeignerMedicalOpen(false);
       return true;
     }
+    if (isBusScheduleOpen) {
+      setIsBusScheduleOpen(false);
+      return true;
+    }
+    if (isTaxiCalculatorOpen) {
+      setIsTaxiCalculatorOpen(false);
+      return true;
+    }
     if (isUserDashboardOpen) {
       setIsUserDashboardOpen(false);
       return true;
@@ -807,6 +834,8 @@ export default function App() {
     isParkingEvOpen,
     isTranslatorOpen,
     isForeignerMedicalOpen,
+    isBusScheduleOpen,
+    isTaxiCalculatorOpen,
     isUserDashboardOpen,
     isAdminOpen,
     isAdminLoginOpen,
@@ -895,7 +924,10 @@ export default function App() {
           }
         }}
         onOpenAi={() => setIsAiOpen(true)}
-        onOpenUserDashboard={() => setIsUserDashboardOpen(true)}
+        onOpenUserDashboard={() => {
+          setUserDashboardInitialTab('dashboard');
+          setIsUserDashboardOpen(true);
+        }}
         onSelectCategory={handleSelectCategory}
         onNavigateSection={navigateToSection}
         onOpenDirectoriesModal={() => {
@@ -926,6 +958,8 @@ export default function App() {
         onOpenSos={() => window.dispatchEvent(new CustomEvent('open-emergency-sos'))}
         onOpenTraffic={() => setActiveCapsuleModal('traffic')}
         onOpenTranslator={() => setIsTranslatorOpen(true)}
+        onOpenBusSchedule={() => setIsBusScheduleOpen(true)}
+        onOpenTaxiCalculator={() => setIsTaxiCalculatorOpen(true)}
         places={places}
         events={events}
         trafficAlerts={trafficAlerts}
@@ -1145,7 +1179,6 @@ export default function App() {
           onOpenParkingEv={() => setIsParkingEvOpen(true)}
           onOpenCurrency={() => setIsCurrencyOpen(true)}
           onOpenHospitalFee={() => setIsForeignerMedicalOpen(true)}
-          onOpenClassifieds={() => setIsClassifiedsModalOpen(true)}
           onOpenDirectories={() => {
             setExploreInitialState({ mode: 'main' });
             setIsDirectoriesModalOpen(true);
@@ -1155,6 +1188,8 @@ export default function App() {
             setIsPortalsModalOpen(true);
           }}
           onOpenTranslator={() => setIsTranslatorOpen(true)}
+          onOpenBusSchedule={() => setIsBusScheduleOpen(true)}
+          onOpenTaxiCalculator={() => setIsTaxiCalculatorOpen(true)}
           onSelectTownshipOnMap={(town) => {
             const match = places.find((p) => p.township === town);
             if (match) setSelectedPlaceForMap(match);
@@ -1192,6 +1227,7 @@ export default function App() {
           if (currentUser?.role === 'admin') setIsAdminOpen(true);
           else setIsAdminLoginOpen(true);
         }}
+        onOpenClassifieds={() => setIsClassifiedsModalOpen(true)}
       />
 
       {/* Standalone Chat Lounge Modal */}
@@ -1336,9 +1372,23 @@ export default function App() {
           currentUser={currentUser}
           language={language}
           places={places}
+          weatherList={weatherList}
+          trafficAlerts={trafficAlerts}
+          hazards={hazards}
           onClose={() => setIsUserDashboardOpen(false)}
           onSelectPlaceForMap={handleSelectPlaceForMap}
-          onToggleBookmark={(id) => {}}
+          onToggleBookmark={(id) => {
+            firebaseService.toggleBookmark(id);
+            setCurrentUser(firebaseService.getCurrentUser());
+          }}
+          onOpenAuth={() => {
+            setIsUserDashboardOpen(false);
+            setIsAuthOpen(true);
+          }}
+          onOpenTrailEngine={() => {
+            setIsUserDashboardOpen(false);
+            setIsTrailEngineOpen(true);
+          }}
           initialTab={userDashboardInitialTab}
         />
       )}
@@ -1410,7 +1460,7 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, CamGo AI, SOS */}
+      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, Classified, CamGo AI, SOS */}
       <MobileStickyFooter
         language={language}
         activeModal={
@@ -1420,6 +1470,8 @@ export default function App() {
             ? 'chat'
             : isTranslatorOpen
             ? 'translator'
+            : isClassifiedsModalOpen
+            ? 'classifieds'
             : isAiOpen
             ? 'ai'
             : null
@@ -1433,6 +1485,7 @@ export default function App() {
           setIsDirectoriesModalOpen(false);
           setIsPortalsModalOpen(false);
           setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onOpenDirectories={() => {
@@ -1440,6 +1493,7 @@ export default function App() {
           setIsAiOpen(false);
           setIsTrailEngineOpen(false);
           setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
           setIsDirectoriesModalOpen(true);
         }}
         onOpenChat={() => {
@@ -1447,6 +1501,7 @@ export default function App() {
           setIsAiOpen(false);
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
           setIsChatOpen(true);
         }}
         onOpenTranslator={() => {
@@ -1454,13 +1509,23 @@ export default function App() {
           setIsChatOpen(false);
           setIsAiOpen(false);
           setIsDirectoriesModalOpen(false);
+          setIsClassifiedsModalOpen(false);
           setIsTranslatorOpen(true);
+        }}
+        onOpenClassifieds={() => {
+          setIsTrailEngineOpen(false);
+          setIsChatOpen(false);
+          setIsAiOpen(false);
+          setIsDirectoriesModalOpen(false);
+          setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(true);
         }}
         onOpenAi={() => {
           setIsTrailEngineOpen(false);
           setIsChatOpen(false);
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
           setIsAiOpen(true);
         }}
         onOpenSos={() => {
@@ -1535,10 +1600,7 @@ export default function App() {
           currentUser={currentUser}
           onOpenPostClassified={() => {
             setIsClassifiedsModalOpen(false);
-            setUserDashboardInitialTab('classifieds');
-            if (currentUser) {
-              setIsUserDashboardOpen(true);
-            } else {
+            if (!currentUser) {
               setIsAuthOpen(true);
             }
           }}
@@ -1576,6 +1638,32 @@ export default function App() {
         isOpen={isTranslatorOpen}
         onClose={() => setIsTranslatorOpen(false)}
         language={language}
+      />
+
+      <BusScheduleModal
+        isOpen={isBusScheduleOpen}
+        onClose={() => setIsBusScheduleOpen(false)}
+        language={language}
+        onViewTerminalOnMap={() => {
+          setIsBusScheduleOpen(false);
+          setIsMapModalOpen(true);
+          window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('camgo-focus-bus-terminal'));
+          }, 260);
+        }}
+      />
+
+      <TaxiFareCalculator
+        isOpen={isTaxiCalculatorOpen}
+        onClose={() => setIsTaxiCalculatorOpen(false)}
+        language={language}
+        onViewStandOnMap={() => {
+          setIsTaxiCalculatorOpen(false);
+          setIsMapModalOpen(true);
+          window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('camgo-focus-bus-terminal'));
+          }, 260);
+        }}
       />
 
       {/* Full-Page View: Microclimate (WeatherWidget) */}

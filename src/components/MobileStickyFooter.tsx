@@ -5,6 +5,7 @@ import {
   Home,
   MessageSquare,
   ScanText,
+  Briefcase,
   Sparkles,
   ShieldAlert,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ interface MobileStickyFooterProps {
   onOpenDirectories?: () => void;
   onOpenChat: () => void;
   onOpenTranslator: () => void;
+  onOpenClassifieds?: () => void;
   onOpenAi: () => void;
   onOpenSos: () => void;
   activeModal?: string | null;
@@ -26,6 +28,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
   onGoHome,
   onOpenChat,
   onOpenTranslator,
+  onOpenClassifieds,
   onOpenAi,
   onOpenSos,
   activeModal,
@@ -50,9 +53,9 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
       initial={prefersReducedMotion ? false : { y: 64, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-stone-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pb-safe"
+      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-stone-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-0.5 pb-safe"
     >
-      <div className="grid grid-cols-5 items-center h-full max-w-lg mx-auto">
+      <div className="grid grid-cols-6 items-center h-full max-w-lg mx-auto">
         {/* 1. Home */}
         <button
           type="button"
@@ -68,8 +71,8 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           {activeKey === 'home' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <Home className="w-[18px] h-[18px]" strokeWidth={activeKey === 'home' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[10px] font-bold leading-none tracking-tight">
+          <Home className="w-[17px] h-[17px]" strokeWidth={activeKey === 'home' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
             {isBm ? 'Utama' : 'Home'}
           </span>
         </button>
@@ -90,12 +93,12 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
           <div className="relative">
-            <MessageSquare className="w-[18px] h-[18px]" strokeWidth={activeKey === 'chat' ? 2.3 : 1.8} />
+            <MessageSquare className="w-[17px] h-[17px]" strokeWidth={activeKey === 'chat' ? 2.3 : 1.8} />
             {hasNewChat && (
               <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-400 border border-stone-950 animate-pulse" />
             )}
           </div>
-          <span className="no-mobile-clamp text-[10px] font-bold leading-none tracking-tight">
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
             {isBm ? 'Sembang' : 'Chat'}
           </span>
         </button>
@@ -115,13 +118,38 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           {activeKey === 'translator' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-teal-400" />
           )}
-          <ScanText className="w-[18px] h-[18px]" strokeWidth={activeKey === 'translator' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[10px] font-bold leading-none tracking-tight">
+          <ScanText className="w-[17px] h-[17px]" strokeWidth={activeKey === 'translator' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
             Translator
           </span>
         </button>
 
-        {/* 4. CamGo AI */}
+        {/* 4. Classified (immediately after Translator) */}
+        <button
+          type="button"
+          onClick={() => {
+            setSosActive(false);
+            if (onOpenClassifieds) {
+              onOpenClassifieds();
+            } else {
+              window.dispatchEvent(new CustomEvent('open-classifieds-modal'));
+            }
+          }}
+          aria-label="Classifieds"
+          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'classifieds' ? 'text-amber-400' : 'text-stone-300 hover:text-amber-300'
+          }`}
+        >
+          {activeKey === 'classifieds' && (
+            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-amber-400" />
+          )}
+          <Briefcase className="w-[17px] h-[17px]" strokeWidth={activeKey === 'classifieds' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
+            {isBm ? 'Iklan' : 'Classified'}
+          </span>
+        </button>
+
+        {/* 5. CamGo AI */}
         <button
           type="button"
           onClick={() => {
@@ -136,13 +164,13 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           {activeKey === 'ai' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-sky-400" />
           )}
-          <Sparkles className="w-[18px] h-[18px]" strokeWidth={activeKey === 'ai' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[10px] font-bold leading-none tracking-tight">
+          <Sparkles className="w-[17px] h-[17px]" strokeWidth={activeKey === 'ai' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
             CamGo AI
           </span>
         </button>
 
-        {/* 5. SOS */}
+        {/* 6. SOS */}
         <button
           type="button"
           onClick={() => {
@@ -161,12 +189,12 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-rose-500" />
           )}
           <div className="relative">
-            <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2.2} />
+            <ShieldAlert className="w-[17px] h-[17px]" strokeWidth={2.2} />
             {activeKey !== 'sos' && (
               <span className="absolute -top-0.5 -right-1 w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
             )}
           </div>
-          <span className="no-mobile-clamp text-[10px] font-extrabold leading-none tracking-tight">
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-extrabold leading-none tracking-tight whitespace-nowrap">
             SOS
           </span>
         </button>

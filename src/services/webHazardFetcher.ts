@@ -4,10 +4,15 @@ import {
   CamGoCorridor,
   CamGoHazard,
   CamgoHazard,
+  CorridorLaneState,
   NormalizedCorridorCode,
   NormalizedHazardCategory,
 } from '../types';
-import { camgoHazardsService, CAMGO_HAZARDS_COLLECTION } from './camgoHazardsService';
+import {
+  camgoHazardsService,
+  CAMGO_HAZARDS_COLLECTION,
+  isStaleBatu22FullClosure,
+} from './camgoHazardsService';
 
 export type { CamGoHazard, CamGoCorridor };
 
@@ -114,12 +119,12 @@ const CORRIDOR_LANDMARK_RULES: LandmarkGeoRule[] = [
     lng: 101.348,
   },
   {
-    keywords: ['84.15', 'seksyen 84', 'sec 84', 'yayasan albarakah', 'albarakah'],
+    keywords: ['84.15', 'seksyen 84', 'section 84', 'sec 84', 'yayasan albarakah', 'albarakah'],
     corridorCode: 'FT185',
     corridor: 'FT185_GUA_MUSANG_LOJING',
-    landmark: 'Seksyen 84.15, Jalan Lojing–Gua Musang (FT185)',
-    lat: 4.6185,
-    lng: 101.482,
+    landmark: 'Seksyen 84.15 (Yayasan Albarakah), Jalan Lojing–Gua Musang (FT185)',
+    lat: 4.6215,
+    lng: 101.4882,
   },
   {
     keywords: ['pos blau', 'blau'],
@@ -134,8 +139,16 @@ const CORRIDOR_LANDMARK_RULES: LandmarkGeoRule[] = [
     corridorCode: 'FT185',
     corridor: 'FT185_GUA_MUSANG_LOJING',
     landmark: 'Jalan Lojing–Gua Musang (FT185)',
-    lat: 4.636,
-    lng: 101.464,
+    lat: 4.6215,
+    lng: 101.4882,
+  },
+  {
+    keywords: ['seksyen 42', 'section 42', 'sec 42'],
+    corridorCode: 'FT185',
+    corridor: 'FT185_SIMPANG_PULAI',
+    landmark: 'Seksyen 42, Jalan Simpang Pulai–Cameron Highlands (FT185)',
+    lat: 4.5608,
+    lng: 101.3412,
   },
   {
     keywords: ['blue valley', 'kampung raja', 'kg raja'],
@@ -186,8 +199,8 @@ const CORRIDOR_DEFAULTS: Record<
   FT185_GUA_MUSANG_LOJING: {
     code: 'FT185',
     label: 'Jalan Lojing–Gua Musang (FT185)',
-    lat: 4.6185,
-    lng: 101.482,
+    lat: 4.6215,
+    lng: 101.4882,
     altEn: 'Use FT102 Sungai Koyan – Ringlet if heading from Kelantan / East Coast, or FT59 Tapah from the south.',
     altMs: 'Gunakan FT102 Sungai Koyan – Ringlet jika dari Kelantan / Pantai Timur, atau FT59 Tapah dari selatan.',
   },
@@ -308,11 +321,99 @@ function toNormalizedCorridorCode(detail: CamGoCorridor | 'LOCAL'): NormalizedCo
   return CORRIDOR_DEFAULTS[detail].code;
 }
 
-function normalizeHazardCategory(rawType: unknown, combinedText: string): {
+function inferCorridorStatus(
+  rawCorridorStatus: unknown,
+  rawLaneStatus: unknown,
+  combinedText: string
+): CorridorLaneState {
+  const direct = String(rawCorridorStatus || '').toLowerCase().trim();
+  if (
+    direct === 'closed' ||
+    direct === 'diversion' ||
+    direct === 'single_lane' ||
+    direct === 'caution' ||
+    direct === 'monitored' ||
+    direct === 'cleared'
+  ) {
+    return direct;
+  }
+
+  const lower = `${rawLaneStatus || ''} ${combinedText}`.toLowerCase();
+  if (lower.includes('laluan lencongan') || lower.includes('lencongan') || lower.includes('diversion')) {
+    return 'diversion';
+  }
+  if (
+    lower.includes('satu lorong dibuka') ||
+    lower.includes('satu lorong') ||
+    lower.includes('1 lorong') ||
+    lower.includes('single_lane') ||
+    lower.includes('single lane') ||
+    lower.includes('contraflow') ||
+    lower.includes('1 lane')
+  ) {
+    return 'single_lane';
+  }
+  if (
+    lower.includes('pemantauan cerun') ||
+    lower.includes('slope monitoring') ||
+    lower.includes('water runoff') ||
+    lower.includes('aliran air') ||
+    lower.includes('monitored')
+  ) {
+    return 'monitored';
+  }
+  if (
+    lower.includes('selamat untuk dilalui') ||
+    lower.includes('dibuka semula') ||
+    lower.includes('tiada halangan') ||
+    lower.includes('kerja pembersihan selesai') ||
+    lower.includes('boleh dilalui sepenuhnya') ||
+    lower.includes('all lanes open') ||
+    lower.includes('safe for travel')
+  ) {
+    if (lower.includes('berhati-hati') || lower.includes('waspada') || lower.includes('caution') || lower.includes('monsoon')) {
+      return 'caution';
+    }
+    return 'cleared';
+  }
+  if (
+    lower.includes('monsoon') ||
+    lower.includes('passable with caution') ||
+    lower.includes('berhati-hati') ||
+    lower.includes('caution')
+  ) {
+    return 'caution';
+  }
+  if (
+    lower.includes('ditutup sepenuhnya') ||
+    lower.includes('ditutup kepada semua') ||
+    lower.includes('closed to all') ||
+    lower.includes('full closure') ||
+    lower.includes('full_closure') ||
+    lower.includes('jalan ditutup') ||
+    lower.includes('road closure')
+  ) {
+    return 'closed';
+  }
+  return 'caution';
+}
+
+function normalizeHazardCategory(
+  rawType: unknown,
+  combinedText: string,
+  corridorStatus?: CorridorLaneState
+): {
   hazardType: NormalizedHazardCategory;
   legacyType: CamGoHazard['type'];
   firestoreType: CamgoHazard['type'];
 } {
+  if (corridorStatus === 'monitored' || corridorStatus === 'caution') {
+    return { hazardType: 'traffic_delay', legacyType: 'landslide', firestoreType: 'weather' };
+  }
+  if (corridorStatus === 'diversion') {
+    return { hazardType: 'road_closure', legacyType: 'road_closure', firestoreType: 'roadblock' };
+  }
+
   const raw = String(rawType || '').toLowerCase().trim();
   const lower = `${raw} ${combinedText}`.toLowerCase();
 
@@ -334,7 +435,16 @@ function normalizeHazardCategory(rawType: unknown, combinedText: string): {
   return { hazardType: 'road_closure', legacyType: 'road_closure', firestoreType: 'road_closure' };
 }
 
-function normalizeSeverity(rawSev: unknown, hazardType: NormalizedHazardCategory, passableStatus: string): 'high' | 'medium' | 'low' {
+function normalizeSeverity(
+  rawSev: unknown,
+  hazardType: NormalizedHazardCategory,
+  passableStatus: string,
+  corridorStatus?: CorridorLaneState
+): 'high' | 'medium' | 'low' {
+  if (corridorStatus === 'closed') return 'high';
+  if (corridorStatus === 'diversion' || corridorStatus === 'single_lane') return 'medium';
+  if (corridorStatus === 'monitored' || corridorStatus === 'caution' || corridorStatus === 'cleared') return 'low';
+
   const raw = String(rawSev || '').toLowerCase().trim();
   if (raw === 'high' || raw === 'critical') return 'high';
   if (raw === 'medium' || raw === 'moderate') return 'medium';
@@ -482,6 +592,7 @@ function isDocActiveAndNonExpired(data: Record<string, any> | undefined, nowMs: 
   if (!data) return false;
   if (data.status === 'cleared' || data.active === false) return false;
   if (data.status !== 'active' && data.active !== true) return false;
+  if (isStaleBatu22FullClosure(data, nowMs)) return false;
   if (data.expiresAt !== undefined && data.expiresAt !== null) {
     const expMs = parseHazardExpiryMs(data.expiresAt);
     if (expMs !== null && expMs <= nowMs) return false;
@@ -604,6 +715,8 @@ interface RawGeminiHazardItem {
   id?: string;
   corridor?: string;
   corridorDetail?: string;
+  corridorStatus?: CorridorLaneState;
+  laneState?: CorridorLaneState;
   locationLabel?: string;
   hazardType?: string;
   type?: string;
@@ -671,6 +784,7 @@ async function safeFetchJson<T = any>(
 async function fetchUnifiedServerHazardFeed(): Promise<{
   items: RawGeminiHazardItem[];
   resolvedSlugs: string[];
+  supersededCorridors: string[];
   sourceUsed: 'gemini_search_grounding' | 'google_news_rss_fallback';
   available: boolean;
   reason?: string;
@@ -679,6 +793,7 @@ async function fetchUnifiedServerHazardFeed(): Promise<{
     return {
       items: [],
       resolvedSlugs: [],
+      supersededCorridors: [],
       sourceUsed: 'google_news_rss_fallback',
       available: false,
       reason: 'Server hazard API skipped (circuit breaker open)',
@@ -694,6 +809,7 @@ async function fetchUnifiedServerHazardFeed(): Promise<{
     return {
       items: [],
       resolvedSlugs: [],
+      supersededCorridors: [],
       sourceUsed: 'google_news_rss_fallback',
       available: false,
       reason: result.reason,
@@ -722,12 +838,19 @@ async function fetchUnifiedServerHazardFeed(): Promise<{
   const resolvedSlugs: string[] = Array.isArray(responseData?.resolvedSlugs)
     ? responseData.resolvedSlugs.filter((s: unknown): s is string => typeof s === 'string')
     : [];
+  const supersededCorridors: string[] = Array.isArray(responseData?.supersededCorridors)
+    ? responseData.supersededCorridors.filter((s: unknown): s is string => typeof s === 'string')
+    : [];
 
   for (const item of arrayItems) {
     if (!item) continue;
-    const textBlob = `${item.titleEn || ''} ${item.titleMs || ''} ${item.title || ''} ${item.summaryEn || ''} ${item.summaryMs || ''} ${item.summary || ''}`;
+    const textBlob = `${item.titleEn || ''} ${item.titleMs || ''} ${item.title || ''} ${item.summaryEn || ''} ${item.summaryMs || ''} ${item.summary || ''} ${item.passableStatus || ''}`;
+    const cStatus = inferCorridorStatus(item.corridorStatus || item.laneState, item.laneStatus, textBlob);
     const isResolved =
-      String(item.status || '').toLowerCase() === 'resolved' || containsDebunkedSignal(textBlob);
+      String(item.status || '').toLowerCase() === 'resolved' ||
+      String(item.status || '').toLowerCase() === 'cleared' ||
+      cStatus === 'cleared' ||
+      containsDebunkedSignal(textBlob);
 
     if (isResolved) {
       if (item.id && typeof item.id === 'string') {
@@ -738,6 +861,8 @@ async function fetchUnifiedServerHazardFeed(): Promise<{
 
     activeItems.push({
       ...item,
+      corridorStatus: cStatus,
+      laneState: cStatus,
       sourceUrl: sanitizeHttpUrl(item.sourceUrl) || firstGroundingUrl,
     });
   }
@@ -750,6 +875,7 @@ async function fetchUnifiedServerHazardFeed(): Promise<{
   return {
     items: activeItems,
     resolvedSlugs,
+    supersededCorridors,
     sourceUsed: serverSource,
     available: true,
   };
@@ -803,19 +929,22 @@ function toCamgoHazardRecord(
     return null;
   }
 
-  const combinedText = `${titleEn} ${titleBm} ${raw.summaryEn || ''} ${raw.summaryBm || ''} ${raw.summaryMs || ''} ${raw.locationLabel || ''} ${raw.landmark || ''} ${raw.section || ''}`;
+  const combinedText = `${titleEn} ${titleBm} ${raw.summaryEn || ''} ${raw.summaryBm || ''} ${raw.summaryMs || ''} ${raw.locationLabel || ''} ${raw.landmark || ''} ${raw.section || ''} ${raw.passableStatus || ''}`;
   const inferredGeo = inferGeoFromText(combinedText);
   const corridorDetail = normalizeCorridorDetail(raw.corridorDetail || raw.corridor, combinedText) || inferredGeo.corridor;
   const corridor = toNormalizedCorridorCode(corridorDetail);
   const corridorDef = CORRIDOR_DEFAULTS[corridorDetail];
-  const { hazardType, firestoreType } = normalizeHazardCategory(raw.hazardType || raw.type, combinedText);
+  const corridorStatus = inferCorridorStatus(raw.corridorStatus || raw.laneState, raw.laneStatus, combinedText);
+  if (corridorStatus === 'cleared') return null;
+
+  const { hazardType, firestoreType } = normalizeHazardCategory(raw.hazardType || raw.type, combinedText, corridorStatus);
   const locationLabel = String(
     raw.locationLabel || raw.landmark || raw.section || inferredGeo.landmark || corridorDef.label
   )
     .trim()
     .slice(0, 140);
   const passableStatus = formatPassableStatus(raw.laneStatus || raw.passableStatus, combinedText);
-  const severity = normalizeSeverity(raw.severity, hazardType, passableStatus);
+  const severity = normalizeSeverity(raw.severity, hazardType, passableStatus, corridorStatus);
 
   const summaryEn = String(
     raw.summaryEn || raw.summary || `${titleEn} (${passableStatus})`
@@ -853,6 +982,8 @@ function toCamgoHazardRecord(
     id: slug,
     corridor,
     corridorDetail,
+    corridorStatus,
+    laneState: corridorStatus,
     locationLabel,
     hazardType,
     type: firestoreType,
@@ -938,6 +1069,7 @@ async function runLiveHazardSync(options: WebHazardSyncOptions = {}): Promise<Fe
   const sourceUsed = feedResult.sourceUsed;
   const rawItems = feedResult.items;
   const resolvedSlugs = feedResult.resolvedSlugs;
+  const supersededCorridors = new Set<string>(feedResult.supersededCorridors || []);
   let fallbackWarning: string | undefined;
 
   const nowMs = Date.now();
@@ -946,11 +1078,15 @@ async function runLiveHazardSync(options: WebHazardSyncOptions = {}): Promise<Fe
   for (const item of rawItems) {
     const mapped = toCamgoHazardRecord(item, nowMs, sourceUsed);
     if (!mapped) continue;
+    if (mapped.corridorStatus && mapped.corridorStatus !== 'closed' && mapped.corridorDetail) {
+      supersededCorridors.add(mapped.corridorDetail);
+    }
     dedupMap.set(mapped.id, mapped);
   }
 
-  // Mark any explicitly debunked/resolved deterministic slugs as cleared in Firestore
+  // Mark any explicitly debunked/resolved deterministic slugs or superseded corridor closures as cleared
   let resolvedCount = 0;
+  resolvedCount += await camgoHazardsService.clearStaleCorridorClosures(Array.from(supersededCorridors));
   if (db && resolvedSlugs.length > 0) {
     for (const slug of resolvedSlugs) {
       try {

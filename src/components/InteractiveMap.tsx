@@ -19,6 +19,13 @@ import {
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { voiceLocalizationService } from '../services/voiceLocalizationService';
 import { normalizeNavigationText, navigationTtsService } from '../services/navigationTtsService';
+import { BUS_SCHEDULES, TANAH_RATA_BUS_TERMINAL } from '../data/busSchedules';
+import {
+  getDefaultBusScheduleWindow,
+  getMalaysiaTimeParts,
+  getNextDepartingBus,
+  getRoutesForScheduleWindow,
+} from '../utils/mytBusEngine';
 import {
   Layers,
   MapPin,
@@ -652,6 +659,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const townshipLayerRef = useRef<L.LayerGroup | null>(null);
   const hazardLayerRef = useRef<L.LayerGroup | null>(null);
   const itineraryPinsLayerRef = useRef<L.LayerGroup | null>(null);
+  const busTerminalLayerRef = useRef<L.LayerGroup | null>(null);
+  const busTerminalMarkerRef = useRef<L.Marker | null>(null);
   const activeTileLayerRef = useRef<L.TileLayer | null>(null);
 
   interface PinnedItineraryStop {
@@ -847,6 +856,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const [activeTownship, setActiveTownship] = useState<Township | 'all'>(filterTownship);
   const [activeSubCategory, setActiveSubCategory] = useState<string | 'all'>('all');
   const [proximityRadius, setProximityRadius] = useState<'all' | '5' | '10' | '25'>('all');
+  const [showBusTerminalPin, setShowBusTerminalPin] = useState<boolean>(true);
+  const [busTickNow, setBusTickNow] = useState<number>(() => Date.now());
   const [isRadiusMenuOpen, setIsRadiusMenuOpen] = useState<boolean>(false);
   const [newReviewRating, setNewReviewRating] = useState<number>(5);
   const [newReviewComment, setNewReviewComment] = useState<string>('');
@@ -3696,6 +3707,181 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     }
   }, [pinnedItineraryStops, selectedPlace, focusedHazard]);
 
+  // 30s MYT tick for Tanah Rata Bus Terminal (Terminal Freesia) live badge
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setBusTickNow(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Render dedicated Tanah Rata Bus Terminal (Terminal Freesia) pin & popup
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (!busTerminalLayerRef.current) {
+      busTerminalLayerRef.current = L.layerGroup().addTo(map);
+    } else {
+      busTerminalLayerRef.current.clearLayers();
+    }
+    busTerminalMarkerRef.current = null;
+
+    if (!showBusTerminalPin) return;
+
+    const nowObj = new Date(busTickNow);
+    const myt = getMalaysiaTimeParts(nowObj);
+    const nextBus = getNextDepartingBus(BUS_SCHEDULES, 'from_cameron', nowObj);
+    const activeWindowId = getDefaultBusScheduleWindow(nowObj);
+    const outboundRoutes = getRoutesForScheduleWindow(activeWindowId).filter(
+      (r) => r.origin === 'Cameron Highlands'
+    );
+    const isBm = language === 'bm';
+
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const allTripsRowsHtml = outboundRoutes
+      .map(
+        (route) => `
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:4px 0; border-bottom:1px dashed #cbd5e1;">
+            <div style="font-size:10.5px; font-weight:700; color:#0f172a; line-height:1.3;">
+              → ${esc(route.destination)}
+              <div style="font-size:9.5px; font-weight:600; color:#059669; font-family:ui-monospace,monospace;">${esc(route.departureTimes.join(' · '))}</div>
+            </div>
+            <span style="font-size:10px; font-weight:800; color:#b45309; white-space:nowrap;">${esc(route.priceDisplay)}</span>
+          </div>`
+      )
+      .join('');
+
+    const nextBadgeHtml = `
+      ${
+        nextBus
+          ? `<div style="background: ${nextBus.isBoardingSoon ? '#fef3c7' : '#ecfdf5'}; border: 1px solid ${nextBus.isBoardingSoon ? '#f59e0b' : '#10b981'}; border-radius: 10px; padding: 7px 9px; margin: 7px 0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:10px; font-weight:800; color:${nextBus.isBoardingSoon ? '#b45309' : '#047857'}; text-transform:uppercase;">
+                <span>🚌 ${isBm ? 'Bas Seterusnya (MYT ' + esc(myt.clock24h) + ')' : 'Next Bus (MYT ' + esc(myt.clock24h) + ')'}</span>
+                <span>${esc(isBm ? nextBus.countdownBm : nextBus.countdownEn)}</span>
+              </div>
+              <div style="font-size:12px; font-weight:800; color:#0f172a; margin-top:2px;">
+                ${esc(nextBus.time24h)} (${esc(nextBus.time12h)}) → ${esc(isBm ? nextBus.destinationBm : nextBus.destinationEn)}
+              </div>
+            </div>`
+          : ''
+      }
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:6px 8px; margin:6px 0; max-height:135px; overflow-y:auto;">
+        <div style="font-size:9.5px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:2px;">
+          ${isBm ? 'Semua Waktu Berlepas Harian' : 'All Daily Departures (MYT)'}
+        </div>
+        ${allTripsRowsHtml}
+      </div>`;
+
+    const busIcon = L.divIcon({
+      className: 'camgo-bus-terminal-marker',
+      html: `
+        <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer;">
+          <div style="background: rgba(12, 10, 9, 0.92); color: #34d399; border: 1.5px solid rgba(52, 211, 153, 0.75); border-radius: 9999px; padding: 2px 7px; font-size: 9px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,0.45); margin-bottom: 3px; backdrop-filter: blur(8px);">
+            🚌 Terminal Freesia
+          </div>
+          <div style="width: 32px; height: 32px; border-radius: 9999px; background: linear-gradient(135deg, #059669, #0d9488); border: 2.5px solid #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.5);">
+            <span style="font-size: 15px; line-height: 1;">🚌</span>
+          </div>
+        </div>
+      `,
+      iconSize: [110, 52],
+      iconAnchor: [55, 44],
+      popupAnchor: [0, -38],
+    });
+
+    const marker = L.marker([TANAH_RATA_BUS_TERMINAL.lat, TANAH_RATA_BUS_TERMINAL.lng], {
+      icon: busIcon,
+      zIndexOffset: 1050,
+    });
+
+    const popupHtml = `
+      <div style="font-family: 'Plus Jakarta Sans', system-ui, sans-serif; width: 275px; max-width: 82vw; padding: 4px; color: #0f172a;">
+        <div style="font-size: 9.5px; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.04em;">
+          ${isBm ? 'Hab Bas Utama Tanah Tinggi' : 'Primary Highland Bus Terminal'}
+        </div>
+        <h4 style="font-size: 14px; font-weight: 900; color: #0f172a; margin: 2px 0 2px 0; line-height: 1.25;">
+          ${esc(isBm ? TANAH_RATA_BUS_TERMINAL.nameBm : TANAH_RATA_BUS_TERMINAL.name)}
+        </h4>
+        <div style="font-size: 10.5px; color: #475569; margin-bottom: 5px;">
+          📍 ${esc(TANAH_RATA_BUS_TERMINAL.address)}
+        </div>
+        ${nextBadgeHtml}
+        <p style="font-size: 10.5px; color: #334155; line-height: 1.35; margin: 0 0 8px 0;">
+          ${esc(isBm ? TANAH_RATA_BUS_TERMINAL.facilitiesNoteBm : TANAH_RATA_BUS_TERMINAL.facilitiesNoteEn)}
+        </p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
+          <button
+            type="button"
+            onclick="window.dispatchEvent(new CustomEvent('open-bus-schedule'))"
+            style="background: #059669; color: #ffffff; border: none; padding: 8px 8px; border-radius: 9px; font-size: 11px; font-weight: 800; cursor: pointer;"
+          >
+            ${isBm ? 'Jadual Bas' : 'Bus Schedules'}
+          </button>
+          <button
+            type="button"
+            onclick="window.dispatchEvent(new CustomEvent('open-taxi-calculator'))"
+            style="background: #d97706; color: #ffffff; border: none; padding: 8px 8px; border-radius: 9px; font-size: 11px; font-weight: 800; cursor: pointer;"
+          >
+            ${isBm ? 'Kira Tambang Teksi' : 'Taxi Calculator'}
+          </button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+          <a
+            href="${esc(TANAH_RATA_BUS_TERMINAL.googleMapsUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            style="text-align:center; background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; padding:6px 8px; border-radius:8px; font-size:10.5px; font-weight:700; text-decoration:none;"
+          >
+            Google Maps ↗
+          </a>
+          <a
+            href="${esc(TANAH_RATA_BUS_TERMINAL.wazeUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            style="text-align:center; background:#ecfeff; color:#0e7490; border:1px solid #a5f3fc; padding:6px 8px; border-radius:8px; font-size:10.5px; font-weight:700; text-decoration:none;"
+          >
+            Waze ↗
+          </a>
+        </div>
+      </div>
+    `;
+
+    marker.bindPopup(popupHtml, { maxWidth: 300 });
+    marker.on('click', () => {
+      if (is3dDriverModeRef.current) {
+        marker.closePopup();
+      }
+    });
+
+    marker.addTo(busTerminalLayerRef.current);
+    busTerminalMarkerRef.current = marker;
+  }, [showBusTerminalPin, busTickNow, language]);
+
+  // Listen for direct jump to Terminal Freesia Bus Hub from BusScheduleModal
+  useEffect(() => {
+    const handleFocusTerminal = () => {
+      setShowBusTerminalPin(true);
+      const map = mapInstanceRef.current;
+      if (map) {
+        map.flyTo([TANAH_RATA_BUS_TERMINAL.lat, TANAH_RATA_BUS_TERMINAL.lng], 16, { duration: 0.9 });
+        window.setTimeout(() => {
+          if (!is3dDriverModeRef.current) {
+            busTerminalMarkerRef.current?.openPopup();
+          }
+        }, 450);
+      }
+    };
+    window.addEventListener('camgo-focus-bus-terminal', handleFocusTerminal);
+    return () => window.removeEventListener('camgo-focus-bus-terminal', handleFocusTerminal);
+  }, []);
+
   // Sync Smart Traffic / Predictive Flow overlay whenever segments, profile, hazards, or toggle change
   useEffect(() => {
     if (mapInstanceRef.current) {
@@ -5266,6 +5452,23 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                               {language === 'bm' ? 'Membeli-belah & Pasar' : 'Shopping & Markets'}
                             </span>
                           </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowBusTerminalPin((prev) => !prev)}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                            showBusTerminalPin
+                              ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
+                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm">🚌</span>
+                            <span className="text-xs font-semibold">
+                              {language === 'bm' ? 'Terminal Bas (Terminal Freesia)' : 'Bus Terminal (Terminal Freesia)'}
+                            </span>
+                          </div>
+                          {showBusTerminalPin && <span className="text-[10px] text-emerald-300">✓</span>}
                         </button>
                       </div>
                     </div>

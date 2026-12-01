@@ -53,7 +53,17 @@ import {
   BellRing,
   FileText,
   ScanText,
+  Bus,
+  CarTaxiFront,
+  Moon,
+  Sun,
 } from 'lucide-react';
+import {
+  AppThemeMode,
+  applyThemeMode,
+  getStoredThemeMode,
+  subscribeThemeMode,
+} from '../utils/themeMode';
 
 // Dedicated Masjid / Mosque silhouette icon with central dome, crescent & minarets
 export const MasjidIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
@@ -116,6 +126,8 @@ interface NavbarProps {
   onOpenSos?: () => void;
   onOpenTraffic?: () => void;
   onOpenTranslator?: () => void;
+  onOpenBusSchedule?: () => void;
+  onOpenTaxiCalculator?: () => void;
   places?: Place[];
   events?: EventNotification[];
   trafficAlerts?: TrafficAlert[];
@@ -156,6 +168,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSos,
   onOpenTraffic,
   onOpenTranslator,
+  onOpenBusSchedule,
+  onOpenTaxiCalculator,
   places = [],
   events = [],
   trafficAlerts = [],
@@ -171,6 +185,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [directoriesOpen, setDirectoriesOpen] = useState(false);
   const [portalsOpen, setPortalsOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [themeMode, setThemeModeState] = useState<AppThemeMode>(() => getStoredThemeMode());
+
+  useEffect(() => {
+    return subscribeThemeMode((next) => setThemeModeState(next));
+  }, []);
+
+  const handleToggleThemeMode = () => {
+    const next: AppThemeMode = themeMode === 'night' ? 'dark' : 'night';
+    applyThemeMode(next);
+    setThemeModeState(next);
+  };
 
   const isUserAdmin =
     currentUser?.role === 'admin' ||
@@ -899,6 +924,40 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>{language === 'bm' ? 'Penterjemah' : 'Translator'}</span>
             </motion.button>
 
+            {/* Bus Schedules & Fares (PC View) */}
+            <motion.button
+              variants={itemVariants}
+              onClick={() => {
+                if (onOpenBusSchedule) {
+                  onOpenBusSchedule();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-bus-schedule'));
+                }
+              }}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              title={language === 'bm' ? 'Jadual & Tambang Bas Terminal Freesia' : 'Express & Local Bus Schedules (Terminal Freesia)'}
+            >
+              <Bus className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span>{language === 'bm' ? 'Bas' : 'Bus'}</span>
+            </motion.button>
+
+            {/* Taxi Fare Calculator (PC View) */}
+            <motion.button
+              variants={itemVariants}
+              onClick={() => {
+                if (onOpenTaxiCalculator) {
+                  onOpenTaxiCalculator();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-taxi-calculator'));
+                }
+              }}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              title={language === 'bm' ? 'Kalkulator Tambang Teksi Tanah Rata' : 'Tanah Rata Taxi Fare Calculator'}
+            >
+              <CarTaxiFront className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{language === 'bm' ? 'Teksi' : 'Taxi'}</span>
+            </motion.button>
+
             {/* Non-Citizen Hospital Fee */}
             <motion.button
               variants={itemVariants}
@@ -958,6 +1017,39 @@ export const Navbar: React.FC<NavbarProps> = ({
                 BM
               </button>
             </div>
+
+            {/* Desktop Dark Mode / Night Mode Switcher */}
+            <button
+              type="button"
+              onClick={handleToggleThemeMode}
+              className={`hidden md:flex items-center gap-1 h-9 px-2.5 rounded-full border text-[11px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                themeMode === 'night'
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
+                  : 'bg-stone-900/90 border-white/10 text-stone-300 hover:text-white hover:border-emerald-500/40'
+              }`}
+              title={
+                themeMode === 'night'
+                  ? language === 'bm'
+                    ? 'Mod Malam Aktif — Klik untuk Mod Gelap'
+                    : 'Night Mode Active — Click for Dark Mode'
+                  : language === 'bm'
+                  ? 'Mod Gelap Aktif — Klik untuk Mod Malam'
+                  : 'Dark Mode Active — Click for Night Mode'
+              }
+              aria-label="Toggle Dark or Night Mode"
+            >
+              {themeMode === 'night' ? (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{language === 'bm' ? 'Malam' : 'Night'}</span>
+                </>
+              ) : (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>{language === 'bm' ? 'Gelap' : 'Dark'}</span>
+                </>
+              )}
+            </button>
 
             {/* Notification Bell (Shared across PC & Mobile View) */}
             <div className="relative" ref={notificationRef}>
@@ -1172,6 +1264,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <div className="flex items-center gap-1.5">
                   <button
+                    onClick={onOpenUserDashboard}
+                    className="flex items-center gap-1.5 h-9 px-3 rounded-full bg-stone-900/90 hover:bg-stone-800 border border-white/10 text-xs font-bold text-stone-200 hover:text-white transition-colors cursor-pointer shadow-sm shrink-0"
+                    title="Open Highland Hub Dashboard"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="leading-none whitespace-nowrap">
+                      {language === 'bm' ? 'Hab Saya' : 'My Hub'}
+                    </span>
+                  </button>
+                  <button
                     onClick={onOpenAuth}
                     className="flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-bold text-emerald-300 hover:text-white transition-colors cursor-pointer shadow-sm shrink-0"
                     title="Sign In"
@@ -1382,9 +1484,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Mobile View Row 3: 5 Transparent Glassmorphism Cards */}
-        <div className="block sm:hidden px-4 pt-1.5 pb-2 max-w-7xl mx-auto">
-          <div className="grid grid-cols-5 gap-1.5 w-full">
+        {/* Mobile View Row 3: 6 Transparent Glassmorphism Cards */}
+        <div className="block sm:hidden px-3 pt-1.5 pb-2 max-w-7xl mx-auto">
+          <div className="grid grid-cols-6 gap-1 w-full">
             {/* 1. Traffic (Active emerald glow as in image) */}
             <button
               onClick={() => {
@@ -1394,12 +1496,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   window.dispatchEvent(new CustomEvent('open-traffic-modal'));
                 }
               }}
-              className="flex flex-col items-center justify-center p-1.5 rounded-2xl bg-emerald-500/15 border-2 border-emerald-400/80 shadow-[0_0_15px_rgba(52,211,153,0.3)] active:scale-95 transition-all text-emerald-400 cursor-pointer min-h-[62px]"
+              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-emerald-500/15 border-2 border-emerald-400/80 shadow-[0_0_15px_rgba(52,211,153,0.3)] active:scale-95 transition-all text-emerald-400 cursor-pointer min-h-[60px]"
             >
               <div className="p-0.5">
-                <Car className="w-5 h-5 text-emerald-400" />
+                <Car className="w-4 h-4 text-emerald-400" />
               </div>
-              <span className="text-[8.5px] font-bold text-center leading-none mt-1 text-emerald-300 tracking-tight truncate w-full px-0.5">
+              <span className="text-[7.5px] font-bold text-center leading-none mt-1 text-emerald-300 tracking-tight truncate w-full px-0.5">
                 Traffic
               </span>
             </button>
@@ -1413,12 +1515,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   window.dispatchEvent(new CustomEvent('open-masjid-modal'));
                 }
               }}
-              className="flex flex-col items-center justify-center p-1.5 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[62px]"
+              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
             >
               <div className="p-0.5">
-                <MasjidIcon className="w-5 h-5 text-teal-400" />
+                <MasjidIcon className="w-4 h-4 text-teal-400" />
               </div>
-              <span className="text-[8.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tight truncate w-full px-0.5">
+              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tight truncate w-full px-0.5">
                 Masjid
               </span>
             </button>
@@ -1432,45 +1534,66 @@ export const Navbar: React.FC<NavbarProps> = ({
                   window.dispatchEvent(new CustomEvent('open-currency-converter'));
                 }
               }}
-              className="flex flex-col items-center justify-center p-1.5 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[62px]"
+              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
             >
               <div className="p-0.5">
-                <ArrowRightLeft className="w-5 h-5 text-amber-400" />
+                <ArrowRightLeft className="w-4 h-4 text-amber-400" />
               </div>
-              <span className="text-[8.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tight truncate w-full px-0.5">
+              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tight truncate w-full px-0.5">
                 Currency
               </span>
             </button>
 
-            {/* 4. Non-Citizen Hospital Fee (before Classifieds) */}
+            {/* 4. Bus Schedules & Fares */}
+            <button
+              onClick={() => {
+                if (onOpenBusSchedule) {
+                  onOpenBusSchedule();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-bus-schedule'));
+                }
+              }}
+              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-cyan-500/25 hover:border-cyan-400/60 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
+            >
+              <div className="p-0.5">
+                <Bus className="w-4 h-4 text-cyan-400" />
+              </div>
+              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-cyan-200 tracking-tight truncate w-full px-0.5">
+                {language === 'bm' ? 'Bas' : 'Bus'}
+              </span>
+            </button>
+
+            {/* 5. Taxi Calculator (immediately after Bus) */}
+            <button
+              onClick={() => {
+                if (onOpenTaxiCalculator) {
+                  onOpenTaxiCalculator();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-taxi-calculator'));
+                }
+              }}
+              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-amber-500/25 hover:border-amber-400/60 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
+            >
+              <div className="p-0.5">
+                <CarTaxiFront className="w-4 h-4 text-amber-400" />
+              </div>
+              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-amber-200 tracking-tight truncate w-full px-0.5">
+                {language === 'bm' ? 'Teksi' : 'Taxi'}
+              </span>
+            </button>
+
+            {/* 6. Non-Citizen Hospital Fee */}
             <button
               onClick={() => {
                 window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges'));
               }}
-              className="flex flex-col items-center justify-center p-1.5 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-rose-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[62px]"
+              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-rose-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
             >
               <div className="p-0.5">
-                <FileText className="w-5 h-5 text-rose-400" />
+                <FileText className="w-4 h-4 text-rose-400" />
               </div>
-              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tighter truncate w-full px-0">
-                {language === 'bm' ? 'Fi Hospital' : 'Hospital Fee'}
-              </span>
-            </button>
-
-            {/* 5. Classifieds & Job Postings */}
-            <button
-              onClick={() => {
-                if (onOpenClassifiedsModal) {
-                  onOpenClassifiedsModal();
-                }
-              }}
-              className="flex flex-col items-center justify-center p-1.5 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[62px]"
-            >
-              <div className="p-0.5">
-                <Briefcase className="w-5 h-5 text-rose-400" />
-              </div>
-              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tighter truncate w-full px-0">
-                Classifieds
+              <span className="text-[7px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tighter truncate w-full px-0">
+                {language === 'bm' ? 'Fi Hosp.' : 'Hospital'}
               </span>
             </button>
           </div>
@@ -1594,16 +1717,52 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Vertical Graphic Card Links */}
                 <nav className="space-y-2">
-                  {/* Traveler Profile Link (Only for non-vendors and non-admins) */}
+                  {/* Mobile Dark / Night Mode Toggle */}
+                  <button
+                    type="button"
+                    onClick={handleToggleThemeMode}
+                    className={`w-full p-2.5 rounded-2xl flex items-center justify-between gap-3 border transition-all cursor-pointer text-left ${
+                      themeMode === 'night'
+                        ? 'bg-amber-950/30 border-amber-500/40 text-amber-100'
+                        : 'bg-stone-900/70 border-white/10 text-stone-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-stone-950 border border-white/10 flex items-center justify-center shrink-0">
+                        {themeMode === 'night' ? (
+                          <Moon className="w-4 h-4 text-amber-300" />
+                        ) : (
+                          <Sun className="w-4 h-4 text-emerald-400" />
+                        )}
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold block">
+                          {themeMode === 'night'
+                            ? language === 'bm'
+                              ? 'Mod Malam Aktif'
+                              : 'Night Mode Active'
+                            : language === 'bm'
+                            ? 'Mod Gelap Aktif'
+                            : 'Dark Mode Active'}
+                        </span>
+                        <span className="text-[10px] text-stone-400 block">
+                          {language === 'bm'
+                            ? 'Ketik untuk tukar Mod Gelap / Malam'
+                            : 'Tap to switch Dark / Night Mode'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md bg-stone-800 border border-white/10 text-[10px] font-mono font-bold">
+                      {themeMode === 'night' ? 'NIGHT' : 'DARK'}
+                    </span>
+                  </button>
+
+                  {/* Traveler Profile Link (Only for non-vendors and non-admins — works for both signed-in users & local guests) */}
                   {!isRegisteredVendor && !isUserAdmin && (
                     <button
                       onClick={() => {
                         setIsMobileMenuOpen(false);
-                        if (currentUser) {
-                          onOpenUserDashboard();
-                        } else {
-                          onOpenAuth();
-                        }
+                        onOpenUserDashboard();
                       }}
                       className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-gradient-to-r from-emerald-600/30 via-emerald-500/20 to-teal-500/20 hover:from-emerald-600/40 hover:to-teal-500/30 text-white border border-emerald-400/50 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer text-left group"
                     >
@@ -1615,12 +1774,64 @@ export const Navbar: React.FC<NavbarProps> = ({
                           {language === 'bm' ? 'Profil Pelawat & Papan Pemuka' : 'Traveler Profile & Dedicated Dashboard'}
                         </span>
                         <span className="text-[10px] text-emerald-300/80 block truncate">
-                          {currentUser ? currentUser.displayName : (language === 'bm' ? 'Akses akaun & tempahan' : 'Access bookings, saves & settings')}
+                          {currentUser ? currentUser.displayName : (language === 'bm' ? 'Buka Hab Tanah Tinggi (Luar Talian)' : 'Open Highland Hub, Stamps & Planner')}
                         </span>
                       </div>
                       <ChevronRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-1 transition-all shrink-0" />
                     </button>
                   )}
+
+                  {/* Bus Schedules & Fares */}
+                  <button
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      if (onOpenBusSchedule) {
+                        onOpenBusSchedule();
+                      } else {
+                        window.dispatchEvent(new CustomEvent('open-bus-schedule'));
+                      }
+                    }}
+                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/60 hover:bg-stone-800/90 text-stone-200 hover:text-white border border-white/5 hover:border-cyan-500/40 transition-all cursor-pointer text-left group shadow-md"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Bus className="w-4 h-4 text-cyan-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <span className="text-xs font-bold text-stone-100 block group-hover:text-cyan-300 transition-colors">
+                        {language === 'bm' ? 'Jadual & Tambang Bas' : 'Express & Local Bus Schedules'}
+                      </span>
+                      <span className="text-[10px] text-stone-400 block truncate">
+                        Terminal Freesia, Tanah Rata · MYT Live
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-stone-500 group-hover:text-cyan-400 group-hover:translate-x-1 transition-all shrink-0" />
+                  </button>
+
+                  {/* Tanah Rata Taxi Fare Calculator */}
+                  <button
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      if (onOpenTaxiCalculator) {
+                        onOpenTaxiCalculator();
+                      } else {
+                        window.dispatchEvent(new CustomEvent('open-taxi-calculator'));
+                      }
+                    }}
+                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/60 hover:bg-stone-800/90 text-stone-200 hover:text-white border border-white/5 hover:border-amber-500/40 transition-all cursor-pointer text-left group shadow-md"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <CarTaxiFront className="w-4 h-4 text-amber-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <span className="text-xs font-bold text-stone-100 block group-hover:text-amber-300 transition-colors">
+                        {language === 'bm' ? 'Kalkulator Tambang Teksi' : 'Taxi Fare Calculator'}
+                      </span>
+                      <span className="text-[10px] text-stone-400 block truncate">
+                        Tanah Rata Taxi Stand · Offline MYR
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-stone-500 group-hover:text-amber-400 group-hover:translate-x-1 transition-all shrink-0" />
+                  </button>
 
                   {/* Classifieds & Job Postings */}
                   <button

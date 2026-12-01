@@ -62,6 +62,29 @@
   box-shadow: 0 14px 30px -10px rgba(16, 185, 129, 0.18);
 }
 
+/* CamGo Night Mode: Ultra-low-glare OLED midnight surfaces for night highland driving & stargazing */
+html[data-theme="night"] body,
+html.camgo-night-mode body {
+  background-color: #030507 !important;
+  color: #efe9dc !important;
+}
+
+html[data-theme="night"] .glass-panel,
+html.camgo-night-mode .glass-panel {
+  background: rgba(5, 8, 12, 0.88) !important;
+  border-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+html[data-theme="night"] .night-mode-shell {
+  background-color: #030508 !important;
+  color: #f2ece1 !important;
+}
+
+html[data-theme="night"] .night-mode-card {
+  background: rgba(8, 11, 17, 0.92) !important;
+  border-color: rgba(245, 158, 11, 0.18) !important;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

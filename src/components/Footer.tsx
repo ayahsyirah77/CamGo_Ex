@@ -1,13 +1,14 @@
 import React from 'react';
 import { CamLogo } from './CamLogo';
 import { Language, Township } from '../types';
-import { MapPin, ExternalLink, Share2, FileText } from 'lucide-react';
+import { MapPin, ExternalLink, Share2, FileText, Briefcase } from 'lucide-react';
 
 interface FooterProps {
   language: Language;
   onLanguageChange: (lang: Language) => void;
   onSelectTown: (town: Township) => void;
   onOpenAdmin: () => void;
+  onOpenClassifieds?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -15,6 +16,7 @@ export const Footer: React.FC<FooterProps> = ({
   onLanguageChange,
   onSelectTown,
   onOpenAdmin,
+  onOpenClassifieds,
 }) => {
   const towns: Township[] = [
     'Tanah Rata',
@@ -198,7 +200,7 @@ export const Footer: React.FC<FooterProps> = ({
 
         {/* Bottom Bar */}
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone-500">
-          {/* User Manual Ready Badge */}
+          {/* User Manual & Classifieds Quick Links */}
           <div className="flex flex-wrap items-center gap-2">
             <a
               href="/camgo_user_manual.pdf"
@@ -211,6 +213,18 @@ export const Footer: React.FC<FooterProps> = ({
               <FileText className="w-3 h-3 text-emerald-400" />
               <span>{language === 'bm' ? 'Manual Pengguna (PDF)' : 'User Manual (PDF)'}</span>
             </a>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenClassifieds
+                  ? onOpenClassifieds()
+                  : window.dispatchEvent(new CustomEvent('open-classifieds-modal'))
+              }
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-900 hover:bg-stone-800 border border-white/10 hover:border-amber-400/50 text-[11px] font-bold text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
+            >
+              <Briefcase className="w-3 h-3 text-amber-400" />
+              <span>{language === 'bm' ? 'Iklan & Kerja' : 'Classified'}</span>
+            </button>
           </div>
 
           {/* Language Switcher */}

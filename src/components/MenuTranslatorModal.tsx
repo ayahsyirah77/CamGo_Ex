@@ -1421,27 +1421,31 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           const fontSize = Math.max(10, Math.min(16, Math.round(height * 0.52)));
           const isSelected = selectedRegion === region;
 
+          const badgeMinW = Math.min(viewportDims.width - 20, Math.max(width, 96));
+          const badgeMaxW = Math.min(viewportDims.width - 16, Math.max(width + 110, 240));
+          const clampedLeft = Math.max(8, Math.min(viewportDims.width - badgeMinW - 8, left));
+
           return (
             <button
               key={`${region.xmin}-${region.ymin}-${idx}`}
               type="button"
               onClick={() => setSelectedRegion(isSelected ? null : region)}
               style={{
-                left: `${Math.max(4, Math.min(viewportDims.width - width - 4, left))}px`,
-                top: `${Math.max(4, Math.min(viewportDims.height - height - 4, top))}px`,
-                minWidth: `${Math.min(width, viewportDims.width - 12)}px`,
-                maxWidth: `${Math.max(width + 48, viewportDims.width * 0.85)}px`,
+                left: `${clampedLeft}px`,
+                top: `${Math.max(4, Math.min(viewportDims.height - height - 8, top))}px`,
+                minWidth: `${badgeMinW}px`,
+                maxWidth: `${badgeMaxW}px`,
                 minHeight: `${height}px`,
                 fontSize: `${fontSize}px`,
               }}
-              className={`pointer-events-auto absolute px-2 py-0.5 rounded-md backdrop-blur-md text-left font-semibold leading-snug shadow-[0_4px_16px_rgba(0,0,0,0.75)] transition-all duration-200 cursor-pointer flex items-center ${
+              className={`pointer-events-auto absolute px-2.5 py-1 rounded-md backdrop-blur-md text-left font-semibold leading-snug shadow-[0_4px_16px_rgba(0,0,0,0.75)] transition-all duration-200 cursor-pointer flex items-center ${
                 isSelected
                   ? 'bg-teal-600/95 border-2 border-white text-white z-30 scale-[1.02]'
-                  : 'bg-stone-950/85 hover:bg-stone-900/95 border border-teal-400/75 text-white z-20'
+                  : 'bg-stone-950/88 hover:bg-stone-900/95 border border-teal-400/75 text-white z-20'
               }`}
               title={region.original || undefined}
             >
-              <span className="line-clamp-3 break-words">{region.translated}</span>
+              <span className="whitespace-normal break-words">{region.translated}</span>
             </button>
           );
         })}
@@ -1474,9 +1478,9 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       />
 
       {/* Compact Top Header */}
-      <header className="shrink-0 z-30 border-b border-white/10 bg-stone-950/95 backdrop-blur-md px-3.5 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0">
+      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-stone-950/95 backdrop-blur-md px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
@@ -1488,11 +1492,11 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             <div className="p-1.5 sm:p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
               <ScanText className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div className="min-w-0">
-              <h2 className="no-mobile-clamp text-sm sm:text-base font-heading font-black text-white truncate leading-tight">
+            <div className="min-w-0 flex-1">
+              <h2 className="no-mobile-clamp text-sm sm:text-base font-heading font-black text-white whitespace-normal break-words leading-snug">
                 {isBm ? 'Penterjemah Kamera & Menu' : 'Menu & Signboard Translator'}
               </h2>
-              <p className="text-[11px] text-stone-400 truncate hidden sm:block">
+              <p className="no-mobile-clamp text-[11px] text-stone-400 hidden sm:block">
                 {isBm
                   ? 'Halakan kamera untuk imbasan automatik atau muat naik foto'
                   : 'Point camera at menus or signs for live auto-scan, or upload a photo'}
@@ -1680,14 +1684,14 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                           : 'bg-stone-900/90 border-white/10'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
                         <button
                           type="button"
                           onClick={() => handleLoadHistoryItem(item)}
-                          className="flex-1 min-w-0 text-left cursor-pointer space-y-1"
+                          className="w-full sm:flex-1 min-w-0 text-left cursor-pointer space-y-1.5"
                         >
-                          <div className="flex items-center gap-2 text-[11px] text-stone-400">
-                            <span className="font-semibold text-teal-300">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-stone-400">
+                            <span className="font-semibold text-teal-300 break-words">
                               {item.detectedLanguage} → {item.targetLanguage}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -1701,11 +1705,11 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                               </>
                             )}
                           </div>
-                          <p className="text-sm font-semibold text-white line-clamp-2 break-words">
+                          <p className="no-mobile-clamp text-sm font-semibold text-white whitespace-pre-wrap break-words leading-relaxed">
                             {item.translatedText}
                           </p>
                           {item.originalText && (
-                            <p className="text-xs text-stone-400 line-clamp-1 break-words">
+                            <p className="no-mobile-clamp text-xs text-stone-400 whitespace-pre-wrap break-words leading-relaxed">
                               {item.originalText}
                             </p>
                           )}
@@ -1848,7 +1852,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             {/* Top Viewfinder HUD: Live Status Badge & Action Controls */}
             <div className="absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
               <div
-                className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold shadow-lg ${
+                className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold shadow-lg max-w-full ${
                   liveBadge.tone === 'blocked'
                     ? 'bg-rose-950/90 border-rose-400/60 text-rose-200'
                     : liveBadge.tone === 'cooling'
@@ -1873,7 +1877,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 ) : (
                   <ScanText className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                 )}
-                <span>{liveBadge.label}</span>
+                <span className="whitespace-normal break-words leading-snug">{liveBadge.label}</span>
               </div>
 
               {cameraStatus === 'ready' && (
@@ -1951,13 +1955,13 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
             {/* Selected Region Popover */}
             {selectedRegion && (
-              <div className="absolute top-16 left-3 right-3 z-30 flex justify-center pointer-events-none">
-                <div className="pointer-events-auto max-w-md rounded-2xl bg-stone-950/95 border border-teal-400/50 px-3.5 py-2.5 shadow-2xl flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <span className="text-[11px] font-mono text-amber-300 block">
+              <div className="absolute top-20 sm:top-16 left-3 right-3 z-30 flex justify-center pointer-events-none">
+                <div className="pointer-events-auto w-full sm:w-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md rounded-2xl bg-stone-950/95 border border-teal-400/50 px-3.5 py-2.5 shadow-2xl flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="text-[11px] font-mono text-amber-300 block whitespace-pre-wrap break-words">
                       {selectedRegion.original || (isBm ? 'Teks Asal' : 'Original')}
                     </span>
-                    <p className="text-xs sm:text-sm font-bold text-white">
+                    <p className="no-mobile-clamp text-xs sm:text-sm font-bold text-white whitespace-pre-wrap break-words leading-relaxed">
                       {selectedRegion.translated}
                     </p>
                   </div>
@@ -2030,15 +2034,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           </div>
 
           {/* Floating Bottom Sheet Over Live Camera Preview */}
-          <div className="shrink-0 z-30 bg-stone-950/92 backdrop-blur-xl border-t border-white/15 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.7)] max-h-[55vh] flex flex-col">
+          <div className="no-mobile-clamp shrink-0 z-30 bg-stone-950/94 backdrop-blur-xl border-t border-white/15 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.7)] max-h-[68vh] sm:max-h-[58vh] flex flex-col">
             <button
               type="button"
               onClick={() => setIsSheetExpanded((v) => !v)}
               className="w-full min-h-[44px] px-4 pt-2.5 pb-2 flex items-center justify-between gap-2 cursor-pointer text-left shrink-0"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
-                <span className="text-xs font-extrabold text-white truncate">
+              <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+                <Sparkles className="w-4 h-4 text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-xs font-extrabold text-white whitespace-normal break-words leading-snug">
                   {result?.hasText
                     ? `${result.detectedLanguage} → ${result.targetLanguage}`
                     : isBm
@@ -2053,7 +2057,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               </div>
               <div className="flex items-center gap-1.5 shrink-0 text-stone-400 text-[11px] font-bold">
                 <span>
-                  {isSheetExpanded ? (isBm ? 'Tutup' : 'Minimize') : isBm ? 'Penuh' : 'Details'}
+                  {isSheetExpanded ? (isBm ? 'Ringkas' : 'Minimize') : isBm ? 'Teks Asal & Nota' : 'Original & Notes'}
                 </span>
                 {isSheetExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
               </div>
@@ -2061,14 +2065,14 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
             {/* Error inline inside live sheet */}
             {errorState && (
-              <div className="mx-4 mb-2 rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-rose-200">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="mx-3.5 sm:mx-4 mb-2 rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
                   {errorState.isOffline ? (
-                    <WifiOff className="w-4 h-4 shrink-0" />
+                    <WifiOff className="w-4 h-4 shrink-0 mt-0.5" />
                   ) : (
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   )}
-                  <span className="truncate">{errorState.message}</span>
+                  <span className="whitespace-normal break-words leading-relaxed">{errorState.message}</span>
                 </div>
                 <button
                   type="button"
@@ -2080,28 +2084,31 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               </div>
             )}
 
-            <div className="overflow-y-auto px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] space-y-3">
+            <div
+              className="overflow-y-auto mobile-fluid-scroll touch-pan-y px-3.5 sm:px-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3"
+              style={{ WebkitOverflowScrolling: 'touch' }}
+            >
               {result?.hasText ? (
                 <>
                   {!isSheetExpanded ? (
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="min-w-0 w-full sm:flex-1 space-y-1.5">
                         {result.summary && (
-                          <p className="text-[11px] text-emerald-300 font-medium truncate">
+                          <p className="no-mobile-clamp text-xs text-emerald-300 font-semibold whitespace-pre-wrap break-words leading-relaxed">
                             {result.summary}
                           </p>
                         )}
-                        <p className="text-xs sm:text-sm text-white font-medium line-clamp-2 leading-relaxed">
+                        <p className="no-mobile-clamp text-[13.5px] sm:text-sm text-white font-medium whitespace-pre-wrap break-words leading-relaxed">
                           {result.translatedText}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 pt-0.5">
                         <button
                           type="button"
                           onClick={() =>
                             speakTranslation(result.translatedText, result.targetLanguage, 'current')
                           }
-                          className={`min-w-[40px] min-h-[40px] p-2 rounded-xl border cursor-pointer flex items-center justify-center ${
+                          className={`min-w-[40px] min-h-[40px] px-3 py-2 rounded-xl border cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${
                             speakingId === 'current'
                               ? 'bg-rose-600 border-rose-400 text-white'
                               : 'bg-teal-500/20 border-teal-400/40 text-teal-200'
@@ -2113,12 +2120,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                           ) : (
                             <Volume2 className="w-3.5 h-3.5" />
                           )}
+                          <span className="sm:hidden">
+                            {speakingId === 'current' ? (isBm ? 'Henti' : 'Stop') : isBm ? 'Sebut' : 'Speak'}
+                          </span>
                         </button>
                         {currentHistoryMatch && (
                           <button
                             type="button"
                             onClick={() => togglePinItem(currentHistoryMatch.id)}
-                            className={`min-w-[40px] min-h-[40px] p-2 rounded-xl border cursor-pointer flex items-center justify-center ${
+                            className={`min-w-[40px] min-h-[40px] px-3 py-2 rounded-xl border cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${
                               isCurrentResultPinned
                                 ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                                 : 'bg-stone-800 border-white/10 text-stone-300'
@@ -2128,12 +2138,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                             <Pin
                               className={`w-3.5 h-3.5 ${isCurrentResultPinned ? 'fill-current' : ''}`}
                             />
+                            <span className="sm:hidden">
+                              {isCurrentResultPinned ? (isBm ? 'Dipin' : 'Pinned') : 'Pin'}
+                            </span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => handleCopy(result.translatedText, 'translated')}
-                          className="min-w-[40px] min-h-[40px] p-2 rounded-xl bg-stone-800 border border-white/10 text-stone-200 cursor-pointer flex items-center justify-center"
+                          className="min-w-[40px] min-h-[40px] px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-200 cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold"
                           aria-label="Copy translation"
                         >
                           {copiedField === 'translated' ? (
@@ -2141,27 +2154,36 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
+                          <span className="sm:hidden">
+                            {copiedField === 'translated'
+                              ? isBm
+                                ? 'Disalin'
+                                : 'Copied'
+                              : isBm
+                                ? 'Salin'
+                                : 'Copy'}
+                          </span>
                         </button>
                       </div>
                     </div>
                   ) : (
                     <div className="space-y-3 pt-1">
                       {result.summary && (
-                        <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">
+                        <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200 whitespace-pre-wrap break-words leading-relaxed">
                           {result.summary}
                         </div>
                       )}
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div className="rounded-xl bg-stone-900 border border-white/10 p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-                            <span className="text-[11px] font-mono font-bold text-amber-300">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                            <span className="text-[11px] font-mono font-bold text-amber-300 break-words">
                               {isBm ? 'Teks Asal' : 'Original'} ({result.detectedLanguage})
                             </span>
                             <button
                               type="button"
                               onClick={() => handleCopy(result.originalText, 'original')}
-                              className="px-2.5 py-1 rounded-lg bg-stone-800 text-[11px] font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-stone-800 text-[11px] font-bold text-stone-200 flex items-center gap-1 cursor-pointer shrink-0"
                             >
                               {copiedField === 'original' ? (
                                 <Check className="w-3 h-3 text-emerald-400" />
@@ -2179,17 +2201,17 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                               </span>
                             </button>
                           </div>
-                          <p className="text-xs text-stone-200 whitespace-pre-line leading-relaxed">
+                          <p className="no-mobile-clamp text-xs sm:text-sm text-stone-200 whitespace-pre-wrap break-words leading-relaxed">
                             {result.originalText}
                           </p>
                         </div>
 
                         <div className="rounded-xl bg-teal-950/40 border border-teal-400/40 p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-                            <span className="text-[11px] font-mono font-bold text-teal-300">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                            <span className="text-[11px] font-mono font-bold text-teal-300 break-words">
                               {result.targetLanguage}
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2260,7 +2282,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                               </button>
                             </div>
                           </div>
-                          <p className="text-xs sm:text-sm text-white font-medium whitespace-pre-line leading-relaxed">
+                          <p className="no-mobile-clamp text-[13.5px] sm:text-sm text-white font-medium whitespace-pre-wrap break-words leading-relaxed">
                             {result.translatedText}
                           </p>
                         </div>
@@ -2278,10 +2300,10 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                                 key={`${item.term}-${idx}`}
                                 className="rounded-lg bg-stone-950/80 border border-white/10 p-2.5"
                               >
-                                <span className="text-xs font-bold text-amber-200 block">
+                                <span className="text-xs font-bold text-amber-200 block break-words">
                                   {item.term}
                                 </span>
-                                <p className="text-[11px] text-stone-300 mt-0.5 leading-relaxed">
+                                <p className="no-mobile-clamp text-xs text-stone-300 mt-0.5 leading-relaxed whitespace-pre-wrap break-words">
                                   {item.note}
                                 </p>
                               </div>
@@ -2293,7 +2315,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   )}
                 </>
               ) : (
-                <p className="text-xs text-stone-400 pb-1">
+                <p className="no-mobile-clamp text-xs text-stone-400 pb-1 whitespace-normal break-words leading-relaxed">
                   {isBm
                     ? 'Terjemahan akan muncul secara langsung di atas teks asal apabila kamera berada dalam keadaan stabil.'
                     : 'Hold steady over menus or road signs—translated labels will appear directly over the viewfinder.'}
@@ -2512,11 +2534,11 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
             {/* Bilingual Results Display */}
             {result && !isTranslating && (
-              <section className="space-y-4 animate-in fade-in duration-200">
+              <section className="no-mobile-clamp space-y-4 animate-in fade-in duration-200">
                 {result.summary && (
-                  <div className="rounded-2xl bg-emerald-950/35 border border-emerald-500/30 px-4 py-3 flex items-center gap-2.5 text-xs text-emerald-200">
-                    <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>{result.summary}</span>
+                  <div className="rounded-2xl bg-emerald-950/35 border border-emerald-500/30 px-4 py-3 flex items-start gap-2.5 text-xs text-emerald-200">
+                    <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <span className="whitespace-pre-wrap break-words leading-relaxed">{result.summary}</span>
                   </div>
                 )}
 
@@ -2524,12 +2546,12 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   {/* Detected Original Text Card */}
                   <div className="rounded-2xl bg-stone-900/95 border border-white/10 p-4 flex flex-col justify-between gap-3">
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
-                        <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                        <div className="min-w-0 flex-1">
                           <span className="text-[11px] font-mono font-bold text-stone-400 block">
                             {isBm ? 'Teks Asal Dikesan' : 'Detected Original Text'}
                           </span>
-                          <span className="text-xs font-bold text-amber-300 truncate block">
+                          <span className="text-xs font-bold text-amber-300 break-words block">
                             {result.detectedLanguage}
                           </span>
                         </div>
@@ -2552,7 +2574,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                         </button>
                       </div>
 
-                      <p className="text-xs sm:text-sm text-stone-200 whitespace-pre-line leading-relaxed break-words">
+                      <p className="no-mobile-clamp text-sm text-stone-200 whitespace-pre-wrap leading-relaxed break-words">
                         {result.originalText ||
                           (isBm ? 'Tiada teks jelas dikesan.' : 'No clear text detected.')}
                       </p>
@@ -2562,16 +2584,16 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   {/* Translated Text Card */}
                   <div className="rounded-2xl bg-gradient-to-b from-teal-950/50 to-stone-900/95 border border-teal-400/40 p-4 flex flex-col justify-between gap-3 shadow-lg">
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
-                        <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                        <div className="min-w-0 flex-1">
                           <span className="text-[11px] font-mono font-bold text-teal-300 block">
                             {isBm ? 'Teks Terjemahan' : 'Translated Text'}
                           </span>
-                          <span className="text-xs font-bold text-white truncate block">
+                          <span className="text-xs font-bold text-white break-words block">
                             {result.targetLanguage}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() =>
@@ -2635,7 +2657,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                         </div>
                       </div>
 
-                      <p className="text-sm sm:text-[15px] text-white font-medium whitespace-pre-line leading-relaxed break-words">
+                      <p className="no-mobile-clamp text-sm sm:text-[15px] text-white font-medium whitespace-pre-wrap leading-relaxed break-words">
                         {result.translatedText ||
                           (isBm ? 'Tiada terjemahan dijana.' : 'No translation generated.')}
                       </p>
@@ -2660,8 +2682,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                           key={`${item.term}-${idx}`}
                           className="rounded-xl bg-stone-950/80 border border-white/10 p-3 space-y-1"
                         >
-                          <span className="text-xs font-bold text-amber-200 block">{item.term}</span>
-                          <p className="text-xs text-stone-300 leading-relaxed">{item.note}</p>
+                          <span className="text-xs font-bold text-amber-200 block break-words">{item.term}</span>
+                          <p className="no-mobile-clamp text-xs text-stone-300 leading-relaxed whitespace-pre-wrap break-words">{item.note}</p>
                         </div>
                       ))}
                     </div>

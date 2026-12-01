@@ -1,7 +1,7 @@
 import { HazardAlert } from '../types';
 import { db } from '../lib/firebase';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
-import { CAMGO_HAZARDS_COLLECTION } from './camgoHazardsService';
+import { CAMGO_HAZARDS_COLLECTION, isStaleBatu22FullClosure } from './camgoHazardsService';
 import { isServerHazardApiSkipped, markServerHazardApiSkipped } from './webHazardFetcher';
 
 export interface AgencyInfo {
@@ -122,6 +122,8 @@ function mapRawHazardToAlert(item: any): HazardAlert {
     titleBm: String(item?.titleMs || item?.titleBm || item?.title || 'Makluman Laluan'),
     location: String(item?.landmark || item?.location || 'Cameron Highlands'),
     roadRoute: String(item?.routeCode || item?.roadRoute || item?.corridor || 'FT185 / FT059'),
+    corridorStatus: item?.corridorStatus || item?.laneState,
+    laneState: item?.laneState || item?.corridorStatus,
     severity,
     type,
     status: String(item?.passableStatus || item?.status || 'Active Advisory'),
@@ -175,7 +177,12 @@ class HazardFeedService {
           query(collection(db, CAMGO_HAZARDS_COLLECTION), where('status', '==', 'active'))
         ).catch(() => null);
         if (snap && !snap.empty) {
-          return snap.docs.map((d) => mapRawHazardToAlert({ id: d.id, ...d.data() }));
+          const validDocs = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as any) }))
+            .filter((item) => !isStaleBatu22FullClosure(item));
+          if (validDocs.length > 0) {
+            return validDocs.map((item) => mapRawHazardToAlert(item));
+          }
         }
       } catch {
         // silent fallback to verified defaults below

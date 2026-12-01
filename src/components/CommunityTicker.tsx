@@ -187,6 +187,31 @@ export const CommunityTicker: React.FC<CommunityTickerProps> = ({
                     <span className="max-w-[96px] truncate">{item.sourceName || item.source || 'WEB'}</span>
                   </span>
                 )}
+                {!item.isPlaceholder && item.corridorStatus && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-black uppercase shrink-0 border ${
+                      item.corridorStatus === 'closed'
+                        ? 'bg-rose-500/20 border-rose-400/40 text-rose-300'
+                        : item.corridorStatus === 'diversion' || item.corridorStatus === 'single_lane'
+                        ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                        : item.corridorStatus === 'monitored'
+                        ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+                        : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                    }`}
+                  >
+                    {item.corridorStatus === 'diversion'
+                      ? language === 'bm' ? 'LENCONGAN' : 'DIVERSION'
+                      : item.corridorStatus === 'single_lane'
+                      ? language === 'bm' ? '1 LORONG' : '1-LANE'
+                      : item.corridorStatus === 'monitored'
+                      ? language === 'bm' ? 'DIPANTAU' : 'MONITORED'
+                      : item.corridorStatus === 'caution'
+                      ? language === 'bm' ? 'WASPADA' : 'CAUTION'
+                      : item.corridorStatus === 'closed'
+                      ? language === 'bm' ? 'DITUTUP' : 'CLOSED'
+                      : 'OPEN'}
+                  </span>
+                )}
                 {!hasFormattedAlertPrefix && (
                   <span className="font-bold text-white group-hover:text-emerald-300 transition-colors shrink-0 max-w-[140px] sm:max-w-none truncate">
                     [{locationBadge}]

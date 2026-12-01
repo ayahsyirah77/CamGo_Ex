@@ -284,6 +284,44 @@ export const CORRIDOR_GATEWAYS: CorridorGatewayInfo[] = [
     ],
     coords: [4.351, 101.528] as [number, number],
   },
+  {
+    id: 'ft185-lojing',
+    code: 'FT 185 (Lojing)',
+    name: 'Lojing – Gua Musang – Blue Valley',
+    badgeColor: 'violet',
+    recommendedTagEn: 'East Coast / Kelantan (Diversion Active)',
+    recommendedTagBm: 'Pantai Timur / Kelantan (Lencongan Aktif)',
+    ascentSpeed: '~45-60 km/h',
+    roadConditionEn: 'Open via Diversion (Sec 84.15)',
+    roadConditionBm: 'Dibuka Melalui Lencongan (Sek 84.15)',
+    distanceKm: 92,
+    estMinutes: 95,
+    delayMins: 15,
+    status: 'moderate' as const,
+    descEn: 'Primary Kelantan & East Coast mountain highway into Blue Valley. Following the Nov 21 landslide at Section 84.15 near Yayasan Albarakah, Kelantan JKR confirmed traffic remains passable via diversion.',
+    descBm: 'Lebuh raya utama dari Kelantan & Pantai Timur ke Blue Valley. Susulan tanah runtuh 21 Nov di Seksyen 84.15 berhampiran Yayasan Albarakah, JKR Kelantan mengesahkan laluan masih boleh dilalui melalui lencongan.',
+    elevationGainM: 1450,
+    flatlandKm: 32,
+    mountainKm: 60,
+    gradientCurve: 'Sweeping (4-6%)',
+    landslideRiskEn: 'Moderate (Sec 84.15 diversion & monsoon watch)',
+    landslideRiskBm: 'Sederhana (Lencongan Sek 84.15 & pantauan monsun)',
+    fogRiskEn: 'Dense morning mist across Titiwangsa ridge (Lojing)',
+    fogRiskBm: 'Kabus pagi tebal di permatang Titiwangsa (Lojing)',
+    tollMyr: 0,
+    fuelMyr: 34.0,
+    highlightsEn: [
+      'Direct East Coast access from Gua Musang to Blue Valley & Kampung Raja',
+      'Section 84.15 remains accessible via official JKR diversion',
+      'Wide carriageways — slow down near diversion cones & hillside works',
+    ],
+    highlightsBm: [
+      'Akses terus Pantai Timur dari Gua Musang ke Blue Valley & Kampung Raja',
+      'Seksyen 84.15 kekal boleh dilalui melalui lencongan rasmi JKR',
+      'Jalan lebar — perlahankan kenderaan di kawasan lencongan & kerja cerun',
+    ],
+    coords: [4.6215, 101.4882] as [number, number],
+  },
 ];
 
 export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
@@ -562,19 +600,19 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
         </div>
       </div>
 
-      {/* 3. 3-Corridor Gateway Comparison */}
+      {/* 3. 4-Corridor Gateway Comparison */}
       <div id="corridors-comparison-anchor" className="space-y-3 scroll-mt-20">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
             <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-stone-200">
-              {isBm ? 'Perbandingan 3 Koridor Pintu Masuk' : '3 Gateway Corridors Comparison'}
+              {isBm ? 'Perbandingan 4 Koridor Pintu Masuk' : '4 Gateway Corridors Comparison'}
             </h3>
           </div>
         </div>
 
-        {/* Mobile View: Ultra-Compact Minimalist Cards (Identical to Directory Search Result Cards) */}
-        <div className="grid sm:hidden no-mobile-clamp grid-cols-2 min-[480px]:grid-cols-3 gap-2">
+        {/* Mobile View: Clean 2x2 Grid for 4 Gateways */}
+        <div className="grid sm:hidden no-mobile-clamp grid-cols-2 gap-2">
           {CORRIDOR_GATEWAYS.map((corridor) => (
             <div
               key={corridor.id}
@@ -628,7 +666,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
         </div>
 
         {/* Desktop View: Full Corridor Comparison Cards */}
-        <div className="hidden sm:grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <div className="hidden sm:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {CORRIDOR_GATEWAYS.map((corridor) => (
             <div
               key={corridor.id}
@@ -637,6 +675,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                   ? 'border-emerald-500/30 hover:border-emerald-500/60'
                   : corridor.id === 'ft59'
                   ? 'border-amber-500/30 hover:border-amber-500/60'
+                  : corridor.id === 'ft185-lojing'
+                  ? 'border-violet-500/30 hover:border-violet-500/60'
                   : 'border-cyan-500/30 hover:border-cyan-500/60'
               }`}
             >
@@ -648,6 +688,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                         ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                         : corridor.id === 'ft59'
                         ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        : corridor.id === 'ft185-lojing'
+                        ? 'bg-violet-500/20 text-violet-300 border-violet-500/30'
                         : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
                     }`}
                   >
@@ -659,6 +701,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                         ? 'text-emerald-400'
                         : corridor.id === 'ft59'
                         ? 'text-amber-400'
+                        : corridor.id === 'ft185-lojing'
+                        ? 'text-violet-400'
                         : 'text-cyan-400'
                     }`}
                   >
@@ -687,6 +731,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                           ? 'text-emerald-400'
                           : corridor.id === 'ft59'
                           ? 'text-amber-300'
+                          : corridor.id === 'ft185-lojing'
+                          ? 'text-violet-300'
                           : 'text-cyan-300'
                       }`}
                     >
@@ -706,6 +752,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                     ? 'hover:bg-emerald-600/30 hover:text-emerald-300'
                     : corridor.id === 'ft59'
                     ? 'hover:bg-amber-600/30 hover:text-amber-300'
+                    : corridor.id === 'ft185-lojing'
+                    ? 'hover:bg-violet-600/30 hover:text-violet-300'
                     : 'hover:bg-cyan-600/30 hover:text-cyan-300'
                 }`}
               >
@@ -715,6 +763,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                       ? 'text-emerald-400'
                       : corridor.id === 'ft59'
                       ? 'text-amber-400'
+                      : corridor.id === 'ft185-lojing'
+                      ? 'text-violet-400'
                       : 'text-cyan-400'
                   }`}
                 />
@@ -1212,6 +1262,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                         ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                         : selectedCorridorGatewayPopup.id === 'ft59'
                         ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        : selectedCorridorGatewayPopup.id === 'ft185-lojing'
+                        ? 'bg-violet-500/20 text-violet-300 border-violet-500/30'
                         : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
                     }`}
                   >
@@ -1223,6 +1275,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                         ? 'text-emerald-400'
                         : selectedCorridorGatewayPopup.id === 'ft59'
                         ? 'text-amber-400'
+                        : selectedCorridorGatewayPopup.id === 'ft185-lojing'
+                        ? 'text-violet-400'
                         : 'text-cyan-400'
                     }`}
                   >
@@ -1295,6 +1349,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                           ? 'text-emerald-400'
                           : selectedCorridorGatewayPopup.id === 'ft59'
                           ? 'text-amber-400'
+                          : selectedCorridorGatewayPopup.id === 'ft185-lojing'
+                          ? 'text-violet-400'
                           : 'text-cyan-400'
                       }`}
                     >

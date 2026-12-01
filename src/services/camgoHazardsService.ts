@@ -10,7 +10,7 @@ import {
   deleteDoc,
   increment,
 } from 'firebase/firestore';
-import { CamgoHazard } from '../types';
+import { CamgoHazard, CorridorLaneState } from '../types';
 import {
   CLEARED_VOTE_EXPIRY_THRESHOLD,
   applyHazardConsensusVote,
@@ -21,6 +21,8 @@ export { CLEARED_VOTE_EXPIRY_THRESHOLD, applyHazardConsensusVote };
 export const CAMGO_HAZARDS_COLLECTION = 'camgo_hazards';
 const LOCAL_STORAGE_HAZARDS_KEY = 'camgo_hazards_geo_v1';
 const LOCAL_USER_VOTES_KEY = 'camgo_hazard_user_votes_v1';
+const LOCAL_CLEARED_BASELINES_KEY = 'camgo_cleared_baseline_hazards_v1';
+const BASELINE_TTL_MS = 36 * 60 * 60 * 1000;
 
 enum OperationType {
   CREATE = 'create',
@@ -55,15 +57,58 @@ function parseExpiryMs(expiresAt: unknown): number | null {
   return null;
 }
 
+export function isStaleBatu22FullClosure(h: any, nowMs = Date.now()): boolean {
+  if (!h || h.id === 'ft59-tapah-monsoon-watch') return false;
+  const blob = `${h.id || ''} ${h.title || ''} ${h.titleEn || ''} ${h.titleBm || ''} ${h.location || ''} ${h.locationLabel || ''} ${h.passableStatus || ''}`.toLowerCase();
+  const mentionsBatu22 = /\bbatu[\s-]*22\b/.test(blob);
+  if (!mentionsBatu22) return false;
+  const looksLikeClosure =
+    h.corridorStatus === 'closed' ||
+    h.type === 'road_closure' ||
+    h.type === 'closure' ||
+    blob.includes('closed') ||
+    blob.includes('ditutup') ||
+    blob.includes('full_closure');
+  if (!looksLikeClosure) return false;
+  const ts = Date.parse(String(h.reportedAt || h.timestamp || h.updatedAt || ''));
+  // Any Batu 22 closure older than 72h (including earlier November 2026 incidents) is stale and superseded
+  if (!Number.isFinite(ts) || nowMs - ts > 72 * 60 * 60 * 1000 || new Date(ts).getMonth() === 10) {
+    return true;
+  }
+  return false;
+}
+
 function isHazardActive(h: any, nowMs = Date.now()): boolean {
   if (!h) return false;
   if (h.status === 'cleared' || h.active === false) return false;
   if (h.status !== 'active' && h.active !== true) return false;
+  if (isStaleBatu22FullClosure(h, nowMs)) return false;
   if (h.expiresAt !== undefined && h.expiresAt !== null) {
     const expMs = parseExpiryMs(h.expiresAt);
     if (expMs !== null && expMs <= nowMs) return false;
   }
   return true;
+}
+
+function inferNormalizedCorridorStatus(raw: any): CorridorLaneState | undefined {
+  const direct = String(raw?.corridorStatus || raw?.laneState || '').toLowerCase().trim();
+  if (
+    direct === 'closed' ||
+    direct === 'diversion' ||
+    direct === 'single_lane' ||
+    direct === 'caution' ||
+    direct === 'monitored' ||
+    direct === 'cleared'
+  ) {
+    return direct as CorridorLaneState;
+  }
+  const blob = `${raw?.passableStatus || ''} ${raw?.title || ''} ${raw?.description || ''}`.toLowerCase();
+  if (blob.includes('lencongan') || blob.includes('diversion')) return 'diversion';
+  if (blob.includes('satu lorong') || blob.includes('1 lane') || blob.includes('contraflow')) return 'single_lane';
+  if (blob.includes('pemantauan cerun') || blob.includes('slope monitoring') || blob.includes('water runoff')) return 'monitored';
+  if (blob.includes('monsoon') || blob.includes('caution') || blob.includes('berhati-hati')) return 'caution';
+  if (blob.includes('closed to all') || blob.includes('ditutup sepenuhnya') || raw?.type === 'road_closure') return 'closed';
+  return undefined;
 }
 
 function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
@@ -73,6 +118,7 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
   const titleMs = raw.titleMs || raw.titleBm || raw.title || raw.titleEn || '';
   const summaryEn = raw.summaryEn || raw.summary || raw.description || titleEn;
   const summaryMs = raw.summaryMs || raw.descriptionBm || raw.description || raw.summary || titleMs;
+  const corridorStatus = inferNormalizedCorridorStatus(raw);
 
   return {
     ...raw,
@@ -92,6 +138,8 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
     landmark: raw.landmark || raw.locationLabel || raw.location || '',
     source: raw.source || raw.sourceName || 'CamGo Live',
     sourceName: raw.sourceName || raw.source || 'CamGo Live',
+    corridorStatus,
+    laneState: corridorStatus,
     verified: typeof raw.verified === 'boolean' ? raw.verified : Boolean(raw.verifiedBy === 'admin' || raw.verifiedBy === 'web_search'),
     status,
     active: raw.active !== undefined ? Boolean(raw.active) : status === 'active',
@@ -99,6 +147,170 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
     clearedVotes: typeof raw.clearedVotes === 'number' ? raw.clearedVotes : 0,
     timestamp: raw.timestamp || raw.reportedAt || raw.updatedAt || new Date().toISOString(),
   } as CamgoHazard;
+}
+
+export function buildAuthoritativeCorridorNotices(nowMs = Date.now()): CamgoHazard[] {
+  const isoNow = new Date(nowMs).toISOString();
+  const exp = nowMs + BASELINE_TTL_MS;
+  return [
+    {
+      id: 'ft185-sec84-15-lojing-diversion',
+      title: 'FT185 Lojing–Gua Musang Open via Diversion at Section 84.15',
+      titleEn: 'FT185 Lojing–Gua Musang Open via Diversion at Section 84.15',
+      titleBm: 'FT185 Lojing–Gua Musang Dibuka Melalui Lencongan di Seksyen 84.15',
+      titleMs: 'FT185 Lojing–Gua Musang Dibuka Melalui Lencongan di Seksyen 84.15',
+      summary:
+        'Following the Nov 21 landslide that closed lanes toward Cameron Highlands near Yayasan Albarakah (Section 84.15), Kelantan JKR confirmed the route remains accessible via a diversion.',
+      summaryEn:
+        'Following the Nov 21 landslide that closed lanes toward Cameron Highlands near Yayasan Albarakah (Section 84.15), Kelantan JKR confirmed the route remains accessible via a diversion.',
+      summaryBm:
+        'Susulan tanah runtuh 21 Nov yang menutup laluan ke arah Cameron Highlands berhampiran Yayasan Albarakah (Seksyen 84.15), JKR Kelantan mengesahkan laluan kekal boleh dilalui melalui lencongan.',
+      summaryMs:
+        'Susulan tanah runtuh 21 Nov yang menutup laluan ke arah Cameron Highlands berhampiran Yayasan Albarakah (Seksyen 84.15), JKR Kelantan mengesahkan laluan kekal boleh dilalui melalui lencongan.',
+      description:
+        'Following the Nov 21 landslide that closed lanes toward Cameron Highlands near Yayasan Albarakah (Section 84.15), Kelantan JKR confirmed the route remains accessible via a diversion.',
+      descriptionBm:
+        'Susulan tanah runtuh 21 Nov yang menutup laluan ke arah Cameron Highlands berhampiran Yayasan Albarakah (Seksyen 84.15), JKR Kelantan mengesahkan laluan kekal boleh dilalui melalui lencongan.',
+      type: 'roadblock',
+      corridor: 'FT185_GUA_MUSANG_LOJING',
+      corridorDetail: 'FT185_GUA_MUSANG_LOJING',
+      corridorStatus: 'diversion',
+      laneState: 'diversion',
+      severity: 'moderate',
+      location: 'Section 84.15 (near Yayasan Albarakah), FT185 Lojing–Gua Musang',
+      locationLabel: 'Section 84.15 (near Yayasan Albarakah), FT185 Lojing–Gua Musang',
+      landmark: 'Section 84.15 (near Yayasan Albarakah)',
+      passableStatus: 'Accessible via diversion / Boleh dilalui melalui lencongan',
+      alternativeRoute: 'Follow on-site JKR diversion at Section 84.15 or use FT102 Sungai Koyan–Ringlet',
+      lat: 4.6215,
+      lng: 101.4882,
+      source: 'JKR Kelantan',
+      sourceName: 'JKR Kelantan',
+      sourceUrl: 'https://bencanaalam.jkr.gov.my',
+      verified: true,
+      verifiedBy: 'admin',
+      status: 'active',
+      active: true,
+      stillThereVotes: 0,
+      clearedVotes: 0,
+      reportedAt: isoNow,
+      timestamp: isoNow,
+      updatedAt: isoNow,
+      expiresAt: exp,
+    },
+    {
+      id: 'ft59-tapah-monsoon-watch',
+      title: 'FT59 Tapah–Cameron Highlands Passable (Monsoon & Slope Watch)',
+      titleEn: 'FT59 Tapah–Cameron Highlands Passable (Monsoon & Slope Watch)',
+      titleBm: 'FT59 Tapah–Cameron Highlands Boleh Dilalui (Pemantauan Monsun & Cerun)',
+      titleMs: 'FT59 Tapah–Cameron Highlands Boleh Dilalui (Pemantauan Monsun & Cerun)',
+      summary:
+        'Earlier Nov 2026 Batu 22 landslide/fallen tree closures are cleared. Route is passable with single-lane & monsoon caution advisories during heavy rain and slope clearing.',
+      summaryEn:
+        'Earlier Nov 2026 Batu 22 landslide/fallen tree closures are cleared. Route is passable with single-lane & monsoon caution advisories during heavy rain and slope clearing.',
+      summaryBm:
+        'Penutupan terdahulu Nov 2026 di Batu 22 telah dibuka semula. Laluan boleh dilalui dengan amaran berhati-hati dan kawalan satu lorong semasa hujan lebat atau pembersihan cerun.',
+      summaryMs:
+        'Penutupan terdahulu Nov 2026 di Batu 22 telah dibuka semula. Laluan boleh dilalui dengan amaran berhati-hati dan kawalan satu lorong semasa hujan lebat atau pembersihan cerun.',
+      description:
+        'Earlier Nov 2026 Batu 22 landslide/fallen tree closures are cleared. Route is passable with single-lane & monsoon caution advisories during heavy rain and slope clearing.',
+      descriptionBm:
+        'Penutupan terdahulu Nov 2026 di Batu 22 telah dibuka semula. Laluan boleh dilalui dengan amaran berhati-hati dan kawalan satu lorong semasa hujan lebat atau pembersihan cerun.',
+      type: 'weather',
+      corridor: 'FT59_TAPAH',
+      corridorDetail: 'FT59_TAPAH',
+      corridorStatus: 'caution',
+      laneState: 'caution',
+      severity: 'low',
+      location: 'Jalan Tapah–Cameron Highlands (FT59, Batu 14–26 incl. Batu 22)',
+      locationLabel: 'Jalan Tapah–Cameron Highlands (FT59)',
+      landmark: 'Batu 22 / Lata Iskandar Corridor (FT59)',
+      passableStatus: 'Passable with caution / Monsoon watch (Not closed)',
+      alternativeRoute: 'Use FT185 Simpang Pulai for wider dual-lane climbing during heavy afternoon rain',
+      lat: 4.355,
+      lng: 101.334,
+      source: 'JKR Batang Padang',
+      sourceName: 'JKR Batang Padang',
+      sourceUrl: 'https://bencanaalam.jkr.gov.my',
+      verified: true,
+      verifiedBy: 'admin',
+      status: 'active',
+      active: true,
+      stillThereVotes: 0,
+      clearedVotes: 0,
+      reportedAt: isoNow,
+      timestamp: isoNow,
+      updatedAt: isoNow,
+      expiresAt: exp,
+    },
+    {
+      id: 'ft185-sp-sec42-slope-watch',
+      title: 'FT185 Simpang Pulai Passable — Active Slope & Runoff Monitoring (Sec 42)',
+      titleEn: 'FT185 Simpang Pulai Passable — Active Slope & Runoff Monitoring (Sec 42)',
+      titleBm: 'FT185 Simpang Pulai Selamat Dilalui — Pemantauan Cerun Aktif (Seksyen 42)',
+      titleMs: 'FT185 Simpang Pulai Selamat Dilalui — Pemantauan Cerun Aktif (Seksyen 42)',
+      summary:
+        'Authorities confirmed FT185 Simpang Pulai–Cameron Highlands remains open and passable following hillside water runoff checks near Section 42; active slope/monsoon monitoring is ongoing.',
+      summaryEn:
+        'Authorities confirmed FT185 Simpang Pulai–Cameron Highlands remains open and passable following hillside water runoff checks near Section 42; active slope/monsoon monitoring is ongoing.',
+      summaryBm:
+        'Pihak berkuasa mengesahkan FT185 Simpang Pulai–Cameron Highlands kekal dibuka dan selamat dilalui susulan semakan aliran air bukit di Seksyen 42; pemantauan cerun & monsun diteruskan.',
+      summaryMs:
+        'Pihak berkuasa mengesahkan FT185 Simpang Pulai–Cameron Highlands kekal dibuka dan selamat dilalui susulan semakan aliran air bukit di Seksyen 42; pemantauan cerun & monsun diteruskan.',
+      description:
+        'Authorities confirmed FT185 Simpang Pulai–Cameron Highlands remains open and passable following hillside water runoff checks near Section 42; active slope/monsoon monitoring is ongoing.',
+      descriptionBm:
+        'Pihak berkuasa mengesahkan FT185 Simpang Pulai–Cameron Highlands kekal dibuka dan selamat dilalui susulan semakan aliran air bukit di Seksyen 42; pemantauan cerun & monsun diteruskan.',
+      type: 'weather',
+      corridor: 'FT185_SIMPANG_PULAI',
+      corridorDetail: 'FT185_SIMPANG_PULAI',
+      corridorStatus: 'monitored',
+      laneState: 'monitored',
+      severity: 'low',
+      location: 'Section 42, Jalan Simpang Pulai–Cameron Highlands (FT185)',
+      locationLabel: 'Section 42, FT185 Simpang Pulai–Cameron Highlands',
+      landmark: 'Section 42 Slope & Runoff Watch (FT185)',
+      passableStatus: 'Passable — Active JKR slope & monsoon monitoring',
+      alternativeRoute: 'Open to all vehicles; drive carefully during heavy rain',
+      lat: 4.5608,
+      lng: 101.3412,
+      source: 'JKR Perak / Cameron Highlands',
+      sourceName: 'JKR Perak / Cameron Highlands',
+      sourceUrl: 'https://bencanaalam.jkr.gov.my',
+      verified: true,
+      verifiedBy: 'admin',
+      status: 'active',
+      active: true,
+      stillThereVotes: 0,
+      clearedVotes: 0,
+      reportedAt: isoNow,
+      timestamp: isoNow,
+      updatedAt: isoNow,
+      expiresAt: exp,
+    },
+  ];
+}
+
+function getClearedBaselineIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(LOCAL_CLEARED_BASELINES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markBaselineCleared(id: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const set = getClearedBaselineIds();
+    set.add(id);
+    localStorage.setItem(LOCAL_CLEARED_BASELINES_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
 }
 
 function readLocalHazards(): CamgoHazard[] {
@@ -151,15 +363,49 @@ class CamgoHazardsService {
   private memoryCache: CamgoHazard[] = [];
 
   constructor() {
-    this.memoryCache = readLocalHazards();
+    this.memoryCache = this.withAuthoritativeBaselines(readLocalHazards());
+  }
+
+  private withAuthoritativeBaselines(list: CamgoHazard[]): CamgoHazard[] {
+    const nowMs = Date.now();
+    const clearedBaselines = getClearedBaselineIds();
+    const cleaned = list.filter((h) => isHazardActive(h, nowMs));
+    const byId = new Map<string, CamgoHazard>(cleaned.map((h) => [h.id, h]));
+
+    // Track corridors that already have a live non-baseline active alert
+    const liveCorridors = new Set<string>();
+    for (const h of cleaned) {
+      if (
+        h.id !== 'ft185-sec84-15-lojing-diversion' &&
+        h.id !== 'ft59-tapah-monsoon-watch' &&
+        h.id !== 'ft185-sp-sec42-slope-watch' &&
+        h.corridor
+      ) {
+        liveCorridors.add(String(h.corridor));
+      }
+    }
+
+    for (const baseline of buildAuthoritativeCorridorNotices(nowMs)) {
+      if (clearedBaselines.has(baseline.id)) continue;
+      if (byId.has(baseline.id)) continue;
+      // Do not re-add baseline caution if a live alert for the exact corridor already exists
+      if (baseline.corridor && liveCorridors.has(String(baseline.corridor))) continue;
+      byId.set(baseline.id, baseline);
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) =>
+        new Date(b.updatedAt || b.timestamp).getTime() -
+        new Date(a.updatedAt || a.timestamp).getTime()
+    );
   }
 
   public getCachedActiveHazards(): CamgoHazard[] {
     const nowMs = Date.now();
     if (this.memoryCache.length > 0) {
-      return this.memoryCache.filter((h) => isHazardActive(h, nowMs));
+      return this.withAuthoritativeBaselines(this.memoryCache.filter((h) => isHazardActive(h, nowMs)));
     }
-    return readLocalHazards();
+    return this.withAuthoritativeBaselines(readLocalHazards());
   }
 
   public subscribeActiveHazards(onUpdate: (hazards: CamgoHazard[]) => void): () => void {
@@ -190,11 +436,7 @@ class CamgoHazardsService {
       );
       localPending.forEach((l) => mergedById.set(l.id, l));
 
-      const merged = Array.from(mergedById.values()).sort(
-        (a, b) =>
-          new Date(b.updatedAt || b.timestamp).getTime() -
-          new Date(a.updatedAt || a.timestamp).getTime()
-      );
+      const merged = this.withAuthoritativeBaselines(Array.from(mergedById.values()));
 
       this.memoryCache = merged;
       writeLocalHazards(merged);
@@ -427,6 +669,27 @@ class CamgoHazardsService {
     };
   }
 
+  public async clearStaleCorridorClosures(supersededCorridors: string[]): Promise<number> {
+    const nowMs = Date.now();
+    const corridorSet = new Set(supersededCorridors.map((c) => c.toUpperCase()));
+    const current = this.getCachedActiveHazards();
+    const toClear = current.filter((h) => {
+      if (isStaleBatu22FullClosure(h, nowMs)) return true;
+      const corr = String(h.corridorDetail || h.corridor || '').toUpperCase();
+      if (!corr || !corridorSet.has(corr)) return false;
+      const isClosedDoc =
+        h.corridorStatus === 'closed' ||
+        h.type === 'road_closure' ||
+        String(h.passableStatus || '').toLowerCase().includes('closed to all');
+      return isClosedDoc;
+    });
+
+    for (const stale of toClear) {
+      await this.updateHazardStatus(stale.id, 'cleared');
+    }
+    return toClear.length;
+  }
+
   /**
    * Administrative Moderation: Update status ('active' | 'cleared' | 'pending').
    */
@@ -441,6 +704,10 @@ class CamgoHazardsService {
       updatedAt,
       ...(status === 'cleared' ? { clearedAt: updatedAt } : {}),
     };
+
+    if (status === 'cleared') {
+      markBaselineCleared(hazardId);
+    }
 
     if (db) {
       try {
@@ -469,6 +736,7 @@ class CamgoHazardsService {
    * Administrative Moderation: Delete hazard document completely from Firestore (with cleared fallback).
    */
   public async deleteHazard(hazardId: string): Promise<void> {
+    markBaselineCleared(hazardId);
     if (db) {
       const ref = doc(db, CAMGO_HAZARDS_COLLECTION, hazardId);
       try {

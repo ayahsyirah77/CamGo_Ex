@@ -1901,8 +1901,8 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 <Route className="w-6 h-6" />
               </div>
               <div>
-                <div className="text-lg font-bold text-stone-100">3 Gateway Corridors Comparison</div>
-                <div className="text-sm text-stone-400">Compare Tapah, Simpang Pulai & CSR</div>
+                <div className="text-lg font-bold text-stone-100">4 Gateway Corridors Comparison</div>
+                <div className="text-sm text-stone-400">Compare Tapah, Simpang Pulai, Lojing & CSR</div>
               </div>
             </button>
           </div>

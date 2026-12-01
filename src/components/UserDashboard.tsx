@@ -1,52 +1,92 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Place, Language, JobClassified, Township, ItineraryPlan } from '../types';
-import { INITIAL_JOBS } from '../data/initialData';
-import { UserProfile, firebaseService } from '../services/firebase';
-import { db } from '../lib/firebase';
-import { doc, setDoc } from 'firebase/firestore';
-import { CamLogo } from './CamLogo';
-import { safeSrc, DEFAULT_PLACE_IMAGE, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Award,
+  Backpack,
   Bookmark,
   Calendar,
-  Heart,
-  LogOut,
-  CheckCircle,
-  X,
-  Plus,
-  Briefcase,
-  Trash2,
-  Edit3,
-  User,
   Camera,
-  Save,
-  Upload,
-  RotateCcw,
-  Sparkles,
-  ShieldAlert,
-  ExternalLink,
-  MapPin,
-  Lock,
-  Unlock,
   Check,
+  CheckCircle,
+  Clock,
+  CloudRain,
   Compass,
+  CreditCard,
+  Eye,
+  EyeOff,
+  Footprints,
+  Heart,
   Loader2,
-  AlertCircle,
+  Lock,
+  LogIn,
+  LogOut,
+  Moon,
+  Mountain,
+  Navigation,
+  Pin,
+  Plus,
+  RotateCcw,
+  Route,
+  Save,
+  Share2,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Thermometer,
+  Trash2,
+  Upload,
+  User,
+  X,
 } from 'lucide-react';
+import {
+  CamgoHazard,
+  HazardAlert,
+  Language,
+  Place,
+  Township,
+  TrafficAlert,
+  WeatherData,
+} from '../types';
+import { UserProfile, firebaseService } from '../services/firebase';
+import { camgoHazardsService } from '../services/camgoHazardsService';
+import { evaluateSpatialTemporalNetwork } from '../services/cameronTrafficModel';
+import {
+  CorridorId,
+  DashboardWidgetId,
+  HIGHLAND_ZONE_SOUTH_TO_NORTH,
+  HighlandZone,
+  useUserDashboard,
+} from '../hooks/useUserDashboard';
+import { getMalaysiaTimeParts } from '../utils/mytBusEngine';
+import { AppThemeMode } from '../utils/themeMode';
+import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { EmergencyCardSection } from './EmergencyCardSection';
 import { SyncStatusIndicator } from './SyncStatusIndicator';
-import { CurrencyConverterWidget } from './CurrencyConverterWidget';
 
-
+export type UserDashboardTab =
+  | 'dashboard'
+  | 'bookmarks'
+  | 'profile'
+  | 'emergency-card'
+  | 'online-payment';
 
 interface UserDashboardProps {
   currentUser: UserProfile | null;
   language: Language;
   places?: Place[];
+  weatherList?: WeatherData[];
+  trafficAlerts?: TrafficAlert[];
+  hazards?: HazardAlert[];
   onClose: () => void;
   onSelectPlaceForMap: (place: Place) => void;
   onToggleBookmark: (placeId: string) => void;
-  initialTab?: 'bookmarks' | 'itinerary' | 'classifieds' | 'profile' | 'emergency-card' | 'online-payment';
+  onOpenAuth?: () => void;
+  onOpenTrailEngine?: () => void;
+  initialTab?: UserDashboardTab;
 }
 
 interface AvatarProcessResult {
@@ -55,6 +95,142 @@ interface AvatarProcessResult {
   originalHeight: number;
   aspectRatioLabel: string;
 }
+
+const PRESET_ITINERARY_STOPS: { name: string; zone: HighlandZone }[] = [
+  { name: 'Ringlet Lake & Habu Valley', zone: 'Ringlet' },
+  { name: 'Cameron Bharat Tea Valley', zone: 'Tanah Rata' },
+  { name: 'Robinson Falls Jungle Trail', zone: 'Tanah Rata' },
+  { name: 'Tanah Rata Town & Cafe Walk', zone: 'Tanah Rata' },
+  { name: 'Time Tunnel Museum', zone: 'Brinchang' },
+  { name: 'Brinchang Night Market (Golden Hills)', zone: 'Brinchang' },
+  { name: 'BOH Sungei Palas Tea Centre', zone: 'Brinchang' },
+  { name: 'Kea Farm Morning Market', zone: 'Kea Farm' },
+  { name: 'Mossy Forest Boardwalk', zone: 'Kea Farm' },
+  { name: 'Cameron Flora Park', zone: 'Kea Farm' },
+  { name: 'Lavender Garden', zone: 'Tringkap / Kampung Raja' },
+  { name: 'Tringkap Honey Bee Farm', zone: 'Tringkap / Kampung Raja' },
+];
+
+const PACKING_CORE_ITEMS: {
+  key: string;
+  labelEn: string;
+  labelBm: string;
+  category: 'warm' | 'rain' | 'hike' | 'essential';
+}[] = [
+  {
+    key: 'fleece_hoodie',
+    labelEn: 'Fleece Hoodie / Thermal Jacket',
+    labelBm: 'Jaket Fleece / Baju Sejuk',
+    category: 'warm',
+  },
+  {
+    key: 'raincoat_umbrella',
+    labelEn: 'Raincoat / Compact Umbrella',
+    labelBm: 'Baju Hujan / Payung Lipat',
+    category: 'rain',
+  },
+  {
+    key: 'dry_bag',
+    labelEn: 'Waterproof Dry Bag / Phone Pouch',
+    labelBm: 'Beg Kalis Air / Sarung Telefon',
+    category: 'rain',
+  },
+  {
+    key: 'powerbank',
+    labelEn: 'Charged Powerbank (Cold drains battery)',
+    labelBm: 'Powerbank Penuh (Cuaca sejuk cepat habiskan bateri)',
+    category: 'essential',
+  },
+  {
+    key: 'cash_tng',
+    labelEn: 'Small Cash & Touch ’n Go Card',
+    labelBm: 'Wang Tunai Kecil & Kad Touch ’n Go',
+    category: 'essential',
+  },
+  {
+    key: 'trail_shoes',
+    labelEn: 'Grippy Trail / Mud Hiking Shoes',
+    labelBm: 'Kasut Mendaki Anti-Licin',
+    category: 'hike',
+  },
+  {
+    key: 'trail_passport',
+    labelEn: 'Offline Trail Passport & Headtorch',
+    labelBm: 'Pasport Laluan Luar Talian & Lampu Kepala',
+    category: 'hike',
+  },
+  {
+    key: 'hike_water',
+    labelEn: '2L Water, Electrolytes & Whistle',
+    labelBm: 'Air 2L, Elektrolit & Wisel Kecemasan',
+    category: 'hike',
+  },
+];
+
+const CORRIDOR_META: Record<
+  CorridorId,
+  {
+    code: CorridorId;
+    titleEn: string;
+    titleBm: string;
+    routeLabel: string;
+  }
+> = {
+  FT59: {
+    code: 'FT59',
+    titleEn: 'FT59 Tapah – Ringlet – Tanah Rata',
+    titleBm: 'FT59 Tapah – Ringlet – Tanah Rata',
+    routeLabel: 'FT59 Tapah',
+  },
+  FT185: {
+    code: 'FT185',
+    titleEn: 'FT185 Simpang Pulai & Lojing – Gua Musang',
+    titleBm: 'FT185 Simpang Pulai & Lojing – Gua Musang',
+    routeLabel: 'FT185 Simpang Pulai / Lojing',
+  },
+  FT102: {
+    code: 'FT102',
+    titleEn: 'FT102 Sungai Koyan – Ringlet – Bertam Valley',
+    titleBm: 'FT102 Sungai Koyan – Ringlet – Lembah Bertam',
+    routeLabel: 'FT102 Sungai Koyan',
+  },
+};
+
+const WIDGET_META: Record<
+  DashboardWidgetId,
+  { titleEn: string; titleBm: string; subtitleEn: string; subtitleBm: string }
+> = {
+  highwayWatch: {
+    titleEn: 'Pinned Highway Watch',
+    titleBm: 'Pantauan Lebuh Raya Tersemat',
+    subtitleEn: 'Live JKR & community corridor readiness',
+    subtitleBm: 'Status langsung JKR & komuniti laluan utama',
+  },
+  goOutAdvisor: {
+    titleEn: 'Best Time to Go Out & Crowd Meter',
+    titleBm: 'Masa Terbaik Keluar & Meter Sesak',
+    subtitleEn: 'MYT peak traffic + live Open-Meteo weather',
+    subtitleBm: 'Puncak trafik MYT + cuaca langsung Open-Meteo',
+  },
+  itinerary: {
+    titleEn: 'Saved Cameron Itinerary Checklist',
+    titleBm: 'Senarai Semak Jadual Cameron',
+    subtitleEn: 'Day 1–3 stops with South → North route sort',
+    subtitleBm: 'Hentian Hari 1–3 dengan susunan Selatan → Utara',
+  },
+  passport: {
+    titleEn: 'Explorer Stamp Passport',
+    titleBm: 'Pasport Cop Penjelajah',
+    subtitleEn: 'Collect highland landmarks & unlock ranks',
+    subtitleBm: 'Kumpul mercu tanda & buka pangkat penjelajah',
+  },
+  packing: {
+    titleEn: 'Weather-Aware Packing Checklist',
+    titleBm: 'Senarai Kelengkapan Ikut Cuaca',
+    subtitleEn: 'Smart gear alerts from Tanah Rata & Brinchang telemetry',
+    subtitleBm: 'Saranan kelengkapan daripada telemetri Tanah Rata & Brinchang',
+  },
+};
 
 const compressAndAdaptAvatar = (
   file: File,
@@ -79,11 +255,8 @@ const compressAndAdaptAvatar = (
           const w = img.naturalWidth || img.width;
           const h = img.naturalHeight || img.height;
           let aspectLabel = 'Square (1:1)';
-          if (w > h) {
-            aspectLabel = `Landscape (${w}:${h}) → Auto-Fit`;
-          } else if (h > w) {
-            aspectLabel = `Portrait (${w}:${h}) → Auto-Fit`;
-          }
+          if (w > h) aspectLabel = `Landscape (${w}:${h}) → Auto-Fit`;
+          else if (h > w) aspectLabel = `Portrait (${w}:${h}) → Auto-Fit`;
 
           const canvas = document.createElement('canvas');
           canvas.width = size;
@@ -100,12 +273,9 @@ const compressAndAdaptAvatar = (
 
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = 'high';
-
-          // Mathematical center-crop into 300x300 square canvas
           const minDim = Math.min(w, h);
           const sx = (w - minDim) / 2;
           const sy = (h - minDim) / 2;
-
           ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
           resolve({
             dataUrl: canvas.toDataURL('image/jpeg', quality),
@@ -127,91 +297,153 @@ const compressAndAdaptAvatar = (
     reader.readAsDataURL(file);
   });
 
-interface MobileModalHeaderProps {
-  title: string;
-  language: Language;
-  onClose: () => void;
+function getTravelerRankTitle(count: number, isBm: boolean): string {
+  if (count >= 10) return isBm ? 'Penjelajah Agung Cameron' : 'Grand Cameron Explorer';
+  if (count >= 8) return isBm ? 'Veteran Puncak Tanah Tinggi' : 'Highland Summit Veteran';
+  if (count >= 5) return isBm ? 'Perintis Hutan Berlumut' : 'Cloud Forest Pathfinder';
+  if (count >= 2) return isBm ? 'Pengembara Lembah Kabus' : 'Mist Valley Wanderer';
+  return isBm ? 'Pelawat Sehari Tanah Tinggi' : 'Highland Day-Tripper';
 }
 
-const MobileModalHeader: React.FC<MobileModalHeaderProps> = ({ title, language, onClose }) => (
-  <div className="md:hidden sticky top-0 z-40 flex items-center justify-between p-3 mb-4 rounded-2xl bg-stone-900/95 border border-emerald-500/40 shadow-2xl backdrop-blur-md">
-    <button
-      type="button"
-      onClick={onClose}
-      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-white/10 active:scale-95 transition-all cursor-pointer"
-      title="Return to Main Dashboard"
-    >
-      <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
-      <span className="text-[11px] font-medium">{language === 'bm' ? 'Papan Pemuka' : 'Dashboard'}</span>
-    </button>
-    <span className="text-xs font-bold text-white truncate px-2">{title}</span>
-    <button
-      type="button"
-      onClick={onClose}
-      className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-      aria-label="Close"
-    >
-      <X className="w-5 h-5" />
-    </button>
-  </div>
-);
+function getMalaysiaDatePartsForOffset(baseDate: Date, offsetHours: number) {
+  const target = new Date(baseDate.getTime() + offsetHours * 3600_000);
+  const myt = getMalaysiaTimeParts(target);
+  const weekdayFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kuala_Lumpur',
+    weekday: 'short',
+  }).format(target);
+  return { ...myt, weekday: weekdayFmt };
+}
 
 export const UserDashboard: React.FC<UserDashboardProps> = ({
   currentUser,
   language,
-  places,
+  places = [],
+  weatherList = [],
+  trafficAlerts = [],
+  hazards = [],
   onClose,
   onSelectPlaceForMap,
   onToggleBookmark,
-  initialTab = 'bookmarks',
+  onOpenAuth,
+  onOpenTrailEngine,
+  initialTab = 'dashboard',
 }) => {
-  const isLocalUser = Boolean(currentUser?.isLocal) || currentUser?.email === 'ayahsyirah77@gmail.com';
-  const [activeTab, setActiveTab] = useState<'bookmarks' | 'itinerary' | 'classifieds' | 'profile' | 'emergency-card' | 'online-payment'>(
-    initialTab === 'itinerary' && isLocalUser ? 'profile' : initialTab
-  );
-  const [mobileActiveModal, setMobileActiveModal] = useState<
-    'bookmarks' | 'itinerary' | 'classifieds' | 'profile' | 'emergency-card' | 'online-payment' | null
-  >(() => (initialTab === 'emergency-card' ? 'emergency-card' : null));
+  const isBm = language === 'bm';
+  const isLocalUser =
+    Boolean(currentUser?.isLocal) || currentUser?.email === 'ayahsyirah77@gmail.com';
+
+  const [activeTab, setActiveTab] = useState<UserDashboardTab>(initialTab || 'dashboard');
   const dashboardContainerRef = useRef<HTMLDivElement>(null);
 
   // Sync tab if initialTab prop changes
   useEffect(() => {
     if (initialTab) {
-      const tab = initialTab === 'itinerary' && isLocalUser ? 'profile' : initialTab;
-      setActiveTab(tab);
-      if (initialTab === 'emergency-card') {
-        setMobileActiveModal('emergency-card');
-      }
+      setActiveTab(initialTab);
     }
-  }, [initialTab, isLocalUser]);
+  }, [initialTab]);
 
-  // Global listener to immediately switch to emergency card when requested
+  // Listen for open-emergency-card
   useEffect(() => {
-    const handleSwitchEmergency = () => {
-      setActiveTab('emergency-card');
-      setMobileActiveModal('emergency-card');
-    };
+    const handleSwitchEmergency = () => setActiveTab('emergency-card');
     window.addEventListener('open-emergency-card', handleSwitchEmergency);
     return () => window.removeEventListener('open-emergency-card', handleSwitchEmergency);
   }, []);
 
-  // Smooth scroll to top of dashboard whenever tab switches
   useEffect(() => {
     if (dashboardContainerRef.current) {
       dashboardContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [activeTab]);
 
-  // Profile & Address State (New Security Measure: Visitor vs Local)
+  // Single-Document Spark-Safe Customizable Dashboard Hook
+  const {
+    state: dashState,
+    isGuest,
+    syncStatus,
+    saveLayoutNow,
+    resetDefaultLayout,
+    setThemeMode,
+    addItineraryStop,
+    toggleItineraryStop,
+    removeItineraryStop,
+    smartSortItinerarySouthToNorth,
+    togglePassportStamp,
+    togglePackingItem,
+    addCustomPackingItem,
+    removeCustomPackingItem,
+    togglePlanningHike,
+  } = useUserDashboard(currentUser?.uid);
+
+  const themeMode: AppThemeMode = dashState.themeMode === 'night' ? 'night' : 'dark';
+  const isNight = themeMode === 'night';
+
+  // Customize Mode state (draft layout before Save Layout)
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [draftOrder, setDraftOrder] = useState<DashboardWidgetId[]>(dashState.widgetOrder);
+  const [draftHidden, setDraftHidden] = useState<DashboardWidgetId[]>(dashState.hiddenWidgets);
+  const [draftCorridors, setDraftCorridors] = useState<CorridorId[]>(dashState.pinnedCorridors);
+  const [isSavingLayout, setIsSavingLayout] = useState(false);
+  const [layoutToast, setLayoutToast] = useState<string>('');
+
+  useEffect(() => {
+    if (!isCustomizing) {
+      setDraftOrder(dashState.widgetOrder);
+      setDraftHidden(dashState.hiddenWidgets);
+      setDraftCorridors(dashState.pinnedCorridors);
+    }
+  }, [dashState.widgetOrder, dashState.hiddenWidgets, dashState.pinnedCorridors, isCustomizing]);
+
+  // Live MYT Clock + Existing CamGo Hazards Subscription (zero extra external API calls)
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
+  const [camgoHazards, setCamgoHazards] = useState<CamgoHazard[]>(() =>
+    camgoHazardsService.getCachedActiveHazards()
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowDate(new Date()), 30_000);
+    const unsub = camgoHazardsService.subscribeActiveHazards((list) => {
+      if (Array.isArray(list)) setCamgoHazards(list);
+    });
+    return () => {
+      window.clearInterval(timer);
+      unsub();
+    };
+  }, []);
+
+  // Itinerary widget form state
+  const [dayFilter, setDayFilter] = useState<'all' | 1 | 2 | 3>('all');
+  const [newStopName, setNewStopName] = useState('');
+  const [newStopZone, setNewStopZone] = useState<HighlandZone>('Tanah Rata');
+  const [newStopDay, setNewStopDay] = useState<1 | 2 | 3>(1);
+  const [showPresetDropdown, setShowPresetDropdown] = useState(false);
+
+  // Packing widget custom item input
+  const [newPackingInput, setNewPackingInput] = useState('');
+
+  // Passport share feedback
+  const [shareToast, setShareToast] = useState('');
+
+  // Profile & Address Edit State
   const [editName, setEditName] = useState(currentUser?.displayName || 'Traveler');
-  const [editFullName, setEditFullName] = useState(currentUser?.fullName || currentUser?.displayName || 'Traveler');
+  const [editFullName, setEditFullName] = useState(
+    currentUser?.fullName || currentUser?.displayName || 'Traveler'
+  );
   const [editEmail, setEditEmail] = useState(currentUser?.email || '');
   const [editContact, setEditContact] = useState(currentUser?.contactNumber || '');
   const [editIsLocal, setEditIsLocal] = useState<boolean>(currentUser?.isLocal ?? false);
-  const [editStreet, setEditStreet] = useState<string>((currentUser as any)?.street || currentUser?.address || '');
-  const [editPostcode, setEditPostcode] = useState<string>((currentUser as any)?.postcode || '39000');
-  const [editTown, setEditTown] = useState<Township>((currentUser as any)?.town || 'Tanah Rata');
-  const [editDistrict, setEditDistrict] = useState<string>((currentUser as any)?.district || '');
+  const [editStreet, setEditStreet] = useState<string>(
+    (currentUser as any)?.street || currentUser?.address || ''
+  );
+  const [editPostcode, setEditPostcode] = useState<string>(
+    (currentUser as any)?.postcode || '39000'
+  );
+  const [editTown, setEditTown] = useState<Township>(
+    (currentUser as any)?.town || 'Tanah Rata'
+  );
+  const [editDistrict, setEditDistrict] = useState<string>(
+    (currentUser as any)?.district || ''
+  );
   const [editState, setEditState] = useState<string>((currentUser as any)?.state || 'Perak');
   const [editPhotoUrl, setEditPhotoUrl] = useState(currentUser?.photoURL || '');
   const [profileSuccessMessage, setProfileSuccessMessage] = useState('');
@@ -221,24 +453,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Itinerary Saved Data State
-  const [savedItinerary, setSavedItinerary] = useState<ItineraryPlan | null>(() => firebaseService.getItinerary());
-  const [showClearItineraryModal, setShowClearItineraryModal] = useState(false);
-  const [itineraryNoticeMessage, setItineraryNoticeMessage] = useState('');
-
-  const handleClearItinerary = () => {
-    firebaseService.clearItinerary();
-    setSavedItinerary(null);
-    setShowClearItineraryModal(false);
-    setItineraryNoticeMessage(
-      language === 'bm'
-        ? 'Semua data jadual perjalanan yang disimpan telah dipadamkan dengan jayanya!'
-        : 'All saved trip itinerary data cleared successfully!'
-    );
-    setTimeout(() => setItineraryNoticeMessage(''), 4000);
-  };
-
-  // Sync profile form states whenever currentUser updates
   useEffect(() => {
     if (currentUser) {
       if (currentUser.displayName) setEditName(currentUser.displayName);
@@ -255,31 +469,391 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     }
   }, [currentUser]);
 
+  // Derived Telemetry: Reuse Tanah Rata & Brinchang from existing weatherList
+  const highlandWeather = useMemo(() => {
+    const tanahRata = weatherList.find((w) => w.township === 'Tanah Rata');
+    const brinchang = weatherList.find((w) => w.township === 'Brinchang');
+    const primary = tanahRata || brinchang || weatherList[0];
+    const temp = primary?.temp ?? 18;
+    const rainProb = Math.max(
+      tanahRata?.rainfallProbability ?? 0,
+      brinchang?.rainfallProbability ?? 0,
+      primary?.rainfallProbability ?? 30
+    );
+    const conditionEn = primary?.condition || 'Cool Highland Mist';
+    const conditionBm = primary?.conditionBm || 'Kabus Sejuk Tanah Tinggi';
+    const windSpeed = primary?.windSpeed ?? 12;
+    const humidity = primary?.humidity ?? 84;
+    return {
+      township: primary?.township || 'Tanah Rata',
+      temp,
+      rainProb,
+      conditionEn,
+      conditionBm,
+      windSpeed,
+      humidity,
+    };
+  }, [weatherList]);
+
+  // Derived Network & Corridor Watch Status
+  const trafficNetwork = useMemo(
+    () =>
+      evaluateSpatialTemporalNetwork({
+        targetDate: nowDate,
+        hazards: camgoHazards,
+      }),
+    [camgoHazards, nowDate]
+  );
+
+  const corridorCardsData = useMemo(() => {
+    const activeCorridors = isCustomizing ? draftCorridors : dashState.pinnedCorridors;
+    const orderedIds: CorridorId[] = [
+      ...activeCorridors,
+      ...(['FT59', 'FT185', 'FT102'] as CorridorId[]).filter((c) => !activeCorridors.includes(c)),
+    ];
+
+    return orderedIds.map((id) => {
+      const isPinned = activeCorridors.includes(id);
+      const matchingHazards = camgoHazards.filter((h) => {
+        if (!h || h.status === 'cleared' || h.active === false) return false;
+        const blob = `${h.corridor || ''} ${h.corridorDetail || ''} ${h.title || ''} ${h.location || ''}`.toUpperCase();
+        if (id === 'FT59') return blob.includes('FT59') || blob.includes('TAPAH');
+        if (id === 'FT185')
+          return blob.includes('FT185') || blob.includes('SIMPANG PULAI') || blob.includes('LOJING');
+        return blob.includes('FT102') || blob.includes('SUNGAI KOYAN') || blob.includes('KOYAN');
+      });
+
+      const matchingLegacyTraffic = trafficAlerts.find((t) => {
+        const loc = (t.location || '').toUpperCase();
+        if (id === 'FT59') return loc.includes('TAPAH') || loc.includes('RINGLET');
+        if (id === 'FT185') return loc.includes('SIMPANG PULAI') || loc.includes('LOJING');
+        return loc.includes('SUNGAI KOYAN') || loc.includes('KOYAN');
+      });
+
+      const matchingLegacyHazard = hazards.find((h) => {
+        const loc = `${h.location || ''} ${h.title || ''}`.toUpperCase();
+        if (id === 'FT59') return loc.includes('TAPAH') || loc.includes('FT59');
+        if (id === 'FT185') return loc.includes('SIMPANG PULAI') || loc.includes('LOJING') || loc.includes('FT185');
+        return loc.includes('KOYAN') || loc.includes('FT102');
+      });
+
+      let status: 'open' | 'diversion' | 'caution' | 'closed' = 'open';
+      for (const h of matchingHazards) {
+        const cs = h.corridorStatus || h.laneState;
+        if (cs === 'closed' || h.type === 'road_closure' || h.type === 'closure') {
+          status = 'closed';
+          break;
+        }
+        if (cs === 'diversion') {
+          status = 'diversion';
+        } else if (status === 'open' && (cs === 'caution' || cs === 'monitored' || cs === 'single_lane' || h.severity === 'moderate' || h.severity === 'high')) {
+          status = 'caution';
+        }
+      }
+      if (status === 'open' && matchingLegacyTraffic?.status === 'closed') status = 'closed';
+      if (status === 'open' && (matchingLegacyTraffic?.status === 'heavy' || matchingLegacyTraffic?.status === 'congested')) {
+        status = 'caution';
+      }
+
+      const primaryHazard = matchingHazards[0];
+      const summaryEn = primaryHazard
+        ? primaryHazard.summaryEn || primaryHazard.description || primaryHazard.titleEn || primaryHazard.title
+        : matchingLegacyHazard?.description ||
+          matchingLegacyTraffic?.description ||
+          'Normal hillside traffic flow; no active roadblocks reported.';
+      const summaryBm = primaryHazard
+        ? primaryHazard.summaryBm || primaryHazard.descriptionBm || primaryHazard.titleBm || primaryHazard.title
+        : matchingLegacyHazard?.descriptionBm ||
+          matchingLegacyTraffic?.messageBm ||
+          matchingLegacyTraffic?.advisoryBm ||
+          matchingLegacyTraffic?.statusBm ||
+          'Aliran trafik biasa; tiada sekatan jalan aktif dilaporkan.';
+
+      const feeder = trafficNetwork.feeders.find((f) =>
+        id === 'FT59'
+          ? f.id === 'tapah_ft59'
+          : id === 'FT185'
+          ? f.id === 'simpang_pulai_ft185'
+          : f.id === 'sungai_koyan_ft102'
+      );
+
+      return {
+        ...CORRIDOR_META[id],
+        isPinned,
+        status,
+        summaryEn,
+        summaryBm,
+        sourceName: primaryHazard?.sourceName || primaryHazard?.source || 'CamGo Live',
+        climbLagMins: feeder?.climbLagMins || 50,
+      };
+    });
+  }, [camgoHazards, trafficAlerts, hazards, trafficNetwork.feeders, isCustomizing, draftCorridors]);
+
+  // Derived 4-Hour Go-Out & Crowd Meter Forecast (Now, +1h, +2h, +3h MYT)
+  const goOutTimeline = useMemo(() => {
+    const slots = ([0, 1, 2, 3] as const).map((offset) => {
+      const mytSlot = getMalaysiaDatePartsForOffset(nowDate, offset);
+      const hr = mytSlot.hour + mytSlot.minute / 60;
+      const isFriToSun =
+        mytSlot.weekday === 'Fri' || mytSlot.weekday === 'Sat' || mytSlot.weekday === 'Sun';
+
+      // Peak Brinchang-Kea Farm daytime bottleneck: 10:30 AM - 03:30 PM
+      const isDayPeak = hr >= 10.5 && hr <= 15.5;
+      // Fri-Sun Golden Hills Night Market surge: 04:30 PM - 10:30 PM
+      const isNightMarketPeak = isFriToSun && hr >= 16.5 && hr <= 22.5;
+      const isShoulder =
+        (!isDayPeak && hr >= 9.0 && hr < 10.5) ||
+        (!isDayPeak && hr > 15.5 && hr <= 17.5);
+
+      const rainShift =
+        offset === 0
+          ? 0
+          : mytSlot.hour >= 14 && mytSlot.hour <= 18
+          ? 12
+          : mytSlot.hour >= 19 || mytSlot.hour <= 9
+          ? -10
+          : 0;
+      const slotRain = Math.max(5, Math.min(95, highlandWeather.rainProb + rainShift));
+      const slotTemp = Math.round(
+        highlandWeather.temp + (mytSlot.hour >= 12 && mytSlot.hour <= 15 ? 1 : mytSlot.hour >= 20 || mytSlot.hour <= 6 ? -2 : 0)
+      );
+
+      let tone: 'green' | 'amber' | 'red' = 'green';
+      let crowdEn = 'Light Crowd';
+      let crowdBm = 'Kurang Sesak';
+
+      if ((isDayPeak && isFriToSun) || (isNightMarketPeak && slotRain >= 55) || slotRain >= 75) {
+        tone = 'red';
+        crowdEn = isNightMarketPeak
+          ? 'Night Market Surge'
+          : isDayPeak
+          ? 'Kea Farm Gridlock'
+          : 'Heavy Rain Risk';
+        crowdBm = isNightMarketPeak
+          ? 'Sesak Pasar Malam'
+          : isDayPeak
+          ? 'Sesak Kea Farm'
+          : 'Risiko Hujan Lebat';
+      } else if (isDayPeak || isNightMarketPeak || isShoulder || slotRain >= 45) {
+        tone = 'amber';
+        crowdEn = isNightMarketPeak
+          ? 'Pasar Malam Busy'
+          : isDayPeak
+          ? 'Peak Town Traffic'
+          : slotRain >= 45
+          ? 'Shower Watch'
+          : 'Moderate Flow';
+        crowdBm = isNightMarketPeak
+          ? 'Pasar Malam Sibuk'
+          : isDayPeak
+          ? 'Trafik Puncak Pekan'
+          : slotRain >= 45
+          ? 'Waspada Hujan'
+          : 'Aliran Sederhana';
+      }
+
+      return {
+        offset,
+        label: offset === 0 ? (isBm ? 'Kini' : 'Now') : `+${offset}h`,
+        clock: `${String(mytSlot.hour).padStart(2, '0')}:00`,
+        tone,
+        crowdEn,
+        crowdBm,
+        rainProb: slotRain,
+        temp: slotTemp,
+      };
+    });
+
+    const current = slots[0];
+    const bestSlot =
+      slots.find((s) => s.tone === 'green') || slots.find((s) => s.tone === 'amber') || slots[0];
+    return { current, bestSlot, slots };
+  }, [nowDate, highlandWeather.rainProb, highlandWeather.temp, isBm]);
+
+  // Bookmarked places
+  const bookmarkedPlaces = useMemo(
+    () => places.filter((p) => currentUser?.bookmarks?.includes(p.id)),
+    [places, currentUser?.bookmarks]
+  );
+
+  // Itinerary stats
+  const itineraryStats = useMemo(() => {
+    const total = dashState.itinerary.length;
+    const done = dashState.itinerary.filter((i) => i.completed).length;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    return { total, done, pct };
+  }, [dashState.itinerary]);
+
+  const filteredItinerary = useMemo(() => {
+    if (dayFilter === 'all') return dashState.itinerary;
+    return dashState.itinerary.filter((item) => item.day === dayFilter);
+  }, [dashState.itinerary, dayFilter]);
+
+  // Passport stats
+  const passportStats = useMemo(() => {
+    const total = dashState.passportStamps.length;
+    const collected = dashState.passportStamps.filter((s) => Boolean(s.collectedAt)).length;
+    const rankTitle = getTravelerRankTitle(collected, isBm);
+    return { total, collected, rankTitle };
+  }, [dashState.passportStamps, isBm]);
+
+  // Packing checklist items
+  const packingDisplayItems = useMemo(() => {
+    const tempLow = highlandWeather.temp <= 18;
+    const rainLikely = highlandWeather.rainProb >= 40;
+    const hikeActive = Boolean(dashState.planningHike);
+
+    const core = PACKING_CORE_ITEMS.filter(
+      (item) => item.category !== 'hike' || hikeActive
+    ).map((item) => {
+      const highlighted =
+        (item.key === 'fleece_hoodie' && tempLow) ||
+        ((item.key === 'raincoat_umbrella' || item.key === 'dry_bag') && rainLikely) ||
+        (item.category === 'hike' && hikeActive);
+      const badgeText =
+        item.key === 'fleece_hoodie' && tempLow
+          ? `${highlandWeather.temp}°C`
+          : (item.key === 'raincoat_umbrella' || item.key === 'dry_bag') && rainLikely
+          ? `${highlandWeather.rainProb}% Rain`
+          : item.category === 'hike' && hikeActive
+          ? isBm
+            ? 'Mendaki'
+            : 'Hike'
+          : null;
+      return {
+        key: item.key,
+        label: isBm ? item.labelBm : item.labelEn,
+        highlighted,
+        badgeText,
+        isCustom: false,
+      };
+    });
+
+    const custom = dashState.customPackingItems.map((label) => ({
+      key: `custom:${label}`,
+      label,
+      highlighted: false,
+      badgeText: isBm ? 'Peribadi' : 'Custom',
+      isCustom: true,
+    }));
+
+    return [...core, ...custom];
+  }, [highlandWeather.temp, highlandWeather.rainProb, dashState.planningHike, dashState.customPackingItems, isBm]);
+
+  const packingCheckedCount = useMemo(
+    () => packingDisplayItems.filter((item) => Boolean(dashState.packingChecked[item.key])).length,
+    [packingDisplayItems, dashState.packingChecked]
+  );
+
+  // Customize Mode Handlers
+  const moveWidget = (id: DashboardWidgetId, delta: -1 | 1) => {
+    setDraftOrder((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx === -1) return prev;
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const toggleWidgetVisibility = (id: DashboardWidgetId) => {
+    setDraftHidden((prev) =>
+      prev.includes(id) ? prev.filter((w) => w !== id) : [...prev, id]
+    );
+  };
+
+  const toggleDraftCorridor = (corridor: CorridorId) => {
+    setDraftCorridors((prev) =>
+      prev.includes(corridor) ? prev.filter((c) => c !== corridor) : [...prev, corridor]
+    );
+  };
+
+  const handleSaveLayout = async () => {
+    setIsSavingLayout(true);
+    try {
+      await saveLayoutNow({
+        widgetOrder: draftOrder,
+        hiddenWidgets: draftHidden,
+        pinnedCorridors: draftCorridors,
+      });
+      setIsCustomizing(false);
+      setLayoutToast(
+        isBm ? 'Susun atur papan pemuka disimpan!' : 'Dashboard layout saved!'
+      );
+      setTimeout(() => setLayoutToast(''), 3000);
+    } finally {
+      setIsSavingLayout(false);
+    }
+  };
+
+  const handleResetLayout = async () => {
+    setIsSavingLayout(true);
+    try {
+      await resetDefaultLayout();
+      setIsCustomizing(false);
+      setLayoutToast(
+        isBm ? 'Susun atur dipulihkan ke asal.' : 'Layout reset to default.'
+      );
+      setTimeout(() => setLayoutToast(''), 3000);
+    } finally {
+      setIsSavingLayout(false);
+    }
+  };
+
+  const handleSharePassport = async () => {
+    const collectedTitles = dashState.passportStamps
+      .filter((s) => s.collectedAt)
+      .map((s) => `✓ ${s.title}`);
+    const summaryText = [
+      `CamGo Highland Explorer Passport`,
+      `Rank: ${passportStats.rankTitle} (${passportStats.collected}/${passportStats.total} Stamps)`,
+      collectedTitles.length > 0
+        ? `Collected:\n${collectedTitles.join('\n')}`
+        : 'Ready to explore Cameron Highlands on camgo.my!',
+    ].join('\n\n');
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: 'CamGo Explorer Passport',
+          text: summaryText,
+        });
+        setShareToast(isBm ? 'Pasport dikongsi!' : 'Passport shared!');
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(summaryText);
+        setShareToast(isBm ? 'Ringkasan disalin ke papan keratan!' : 'Passport summary copied!');
+      }
+    } catch {
+      try {
+        await navigator.clipboard.writeText(summaryText);
+        setShareToast(isBm ? 'Ringkasan disalin ke papan keratan!' : 'Passport summary copied!');
+      } catch {
+        setShareToast(isBm ? 'Tidak dapat berkongsi sekarang' : 'Share unavailable here');
+      }
+    }
+    setTimeout(() => setShareToast(''), 3200);
+  };
+
+  // Profile image & save handlers
   const processFile = async (file: File) => {
     setProfileErrorMessage('');
     if (!file.type.startsWith('image/')) {
-      setProfileErrorMessage('Please select a valid image file (JPG, PNG, WEBP, GIF, etc.).');
+      setProfileErrorMessage('Please select a valid image file (JPG, PNG, WEBP, GIF).');
       setTimeout(() => setProfileErrorMessage(''), 4000);
       return;
     }
     try {
-      // 1. Process via HTML5 Canvas & FileReader for instant 1:1 auto-fit compressed base64 avatar
       const result = await compressAndAdaptAvatar(file, 300, 0.88);
-      const photoUrl = result.dataUrl;
-
-      setEditPhotoUrl(photoUrl);
+      setEditPhotoUrl(result.dataUrl);
       setUploadMeta(`Auto-fitted • ${result.aspectRatioLabel}`);
-
-      // 2. Immediately persist updated photoURL so avatar everywhere updates live & syncs to Firestore
-      firebaseService.updateUserProfile({
-        photoURL: photoUrl,
-      });
-
-      setProfileSuccessMessage('Profile photo uploaded and saved successfully!');
+      firebaseService.updateUserProfile({ photoURL: result.dataUrl });
+      setProfileSuccessMessage('Profile photo uploaded and saved!');
       setTimeout(() => setProfileSuccessMessage(''), 3500);
-    } catch (e) {
-      console.error('Failed to process image file:', e);
-      setProfileErrorMessage('Could not process image file. Please try another image.');
+    } catch {
+      setProfileErrorMessage('Could not process image file. Please try another.');
       setTimeout(() => setProfileErrorMessage(''), 4000);
     }
   };
@@ -287,39 +861,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const handleProfileImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-    await processFile(file);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      await processFile(file);
-    }
+    if (file) await processFile(file);
   };
 
   const handleResetAvatar = () => {
     const defaultAvatar = `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80`;
     setEditPhotoUrl(defaultAvatar);
-    setUploadMeta('Default avatar loaded • 300×300 px container fit');
-    firebaseService.updateUserProfile({
-      photoURL: defaultAvatar,
-    });
+    setUploadMeta('Default avatar loaded • 300×300 px');
+    firebaseService.updateUserProfile({ photoURL: defaultAvatar });
     setProfileSuccessMessage('Profile photo reset to default!');
     setTimeout(() => setProfileSuccessMessage(''), 3000);
   };
@@ -328,10 +877,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     e.preventDefault();
     setProfileErrorMessage('');
     setIsSavingProfile(true);
-
     try {
       const combinedAddress = editIsLocal
-        ? [editStreet.trim(), editPostcode.trim(), editTown, 'Cameron Highlands, Pahang'].filter(Boolean).join(', ')
+        ? [editStreet.trim(), editPostcode.trim(), editTown, 'Cameron Highlands, Pahang']
+            .filter(Boolean)
+            .join(', ')
         : [editDistrict.trim(), editState].filter(Boolean).join(', ');
 
       firebaseService.updateUserProfile({
@@ -350,13 +900,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       });
 
       setProfileSuccessMessage(
-        editIsLocal
-          ? 'Profile photo, Highland local resident address, and settings saved successfully!'
-          : 'Profile photo and account settings saved successfully!'
+        isBm ? 'Tetapan profil berjaya disimpan!' : 'Profile settings saved successfully!'
       );
-      setTimeout(() => setProfileSuccessMessage(''), 4000);
-    } catch (err: any) {
-      console.error('Error saving profile:', err);
+      setTimeout(() => setProfileSuccessMessage(''), 3800);
+    } catch {
       setProfileErrorMessage('Could not save changes. Please try again.');
       setTimeout(() => setProfileErrorMessage(''), 4000);
     } finally {
@@ -364,1351 +911,1395 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     }
   };
 
-  // Bookmarked places
-  const bookmarkedPlaces = (places || []).filter((p) =>
-    currentUser?.bookmarks?.includes(p.id)
+  // Theme surface classes (Dark Mode vs Night Mode)
+  const shellBgClass = isNight
+    ? 'bg-[#030508] text-[#f2ece1] night-mode-shell'
+    : 'bg-stone-950 text-stone-100';
+  const cardSurfaceClass = isNight
+    ? 'bg-[#080c12]/95 border-amber-500/20 night-mode-card'
+    : 'bg-stone-900/85 border-white/10';
+  const innerTileClass = isNight
+    ? 'bg-[#05080d] border-amber-500/15'
+    : 'bg-stone-950/80 border-white/10';
+  const mutedTextClass = isNight ? 'text-[#a8a092]' : 'text-stone-400';
+
+  const activeWidgetOrder = isCustomizing ? draftOrder : dashState.widgetOrder;
+  const activeHiddenSet = new Set(isCustomizing ? draftHidden : dashState.hiddenWidgets);
+  const visibleWidgets = activeWidgetOrder.filter(
+    (id) => isCustomizing || !activeHiddenSet.has(id)
   );
 
-  // User Classifieds state
-  const [userJobs, setUserJobs] = useState<JobClassified[]>(() => firebaseService.getJobs());
-  const [showJobModal, setShowJobModal] = useState(false);
-  const [editingJobId, setEditingJobId] = useState<string | null>(null);
+  // Render helper for each of the 5 Customizable Dashboard Widgets
+  const renderWidgetBody = (widgetId: DashboardWidgetId) => {
+    if (widgetId === 'highwayWatch') {
+      return (
+        <div className="space-y-2.5">
+          {corridorCardsData.map((c) => {
+            const statusStyle =
+              c.status === 'closed'
+                ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+                : c.status === 'diversion'
+                ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                : c.status === 'caution'
+                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
+            const statusLabel =
+              c.status === 'closed'
+                ? isBm
+                  ? 'Ditutup'
+                  : 'Closed'
+                : c.status === 'diversion'
+                ? isBm
+                  ? 'Lencongan'
+                  : 'Diversion'
+                : c.status === 'caution'
+                ? isBm
+                  ? 'Waspada'
+                  : 'Caution'
+                : isBm
+                ? 'Dibuka'
+                : 'Open';
 
-  // Sync real-time when new classifieds are posted
-  useEffect(() => {
-    const handleJobsUpdated = (e: any) => {
-      const updated = e?.detail || firebaseService.getJobs();
-      setUserJobs(updated);
-    };
-    window.addEventListener('jobs-updated', handleJobsUpdated);
-    return () => window.removeEventListener('jobs-updated', handleJobsUpdated);
-  }, []);
-
-  // Filter out all mock classifieds from user account view so only the user's authentic postings appear
-  const isMockClassified = (job: JobClassified): boolean => {
-    return (
-      job.id === 'job-1' ||
-      job.id === 'job-2' ||
-      job.id === 'job-3' ||
-      job.id === 'job-4' ||
-      job.id === 'job-5' ||
-      job.id === 'job-6' ||
-      INITIAL_JOBS.some((mock) => mock.id === job.id) ||
-      job.company === 'Highland Eco Adventures' ||
-      job.company === 'Boh Sungei Palas Tea House' ||
-      job.company === 'Independent Driver (Ahmad)' ||
-      job.company === 'Kea Farm Greenhouse' ||
-      job.company === 'Highland Sparkle Cleaners' ||
-      job.company === 'Golden Valley Restaurant'
-    );
-  };
-
-  const myAccountClassifieds = userJobs.filter((job) => {
-    if (isMockClassified(job)) return false;
-    if (job.isUserCreated) return true;
-    if (job.authorEmail && currentUser?.email && job.authorEmail.toLowerCase() === currentUser.email.toLowerCase()) return true;
-    if (currentUser?.email && job.contact && job.contact.toLowerCase().includes(currentUser.email.toLowerCase())) return true;
-    if (currentUser?.displayName && job.company && job.company.toLowerCase() === currentUser.displayName.toLowerCase()) return true;
-    return true;
-  });
-
-  const [jobTitle, setJobTitle] = useState('');
-  const [jobCompany, setJobCompany] = useState('');
-  const [jobTownship, setJobTownship] = useState<Township>('Tanah Rata');
-  const [jobType, setJobType] = useState<string>('Job Offer');
-  const [jobSalary, setJobSalary] = useState('');
-  const [jobDescription, setJobDescription] = useState('');
-  const [jobContact, setJobContact] = useState('');
-
-  const handleOpenAddJob = () => {
-    setEditingJobId(null);
-    setJobTitle('');
-    setJobCompany(currentUser?.displayName || 'Highland Community Member');
-    setJobTownship('Tanah Rata');
-    setJobType('Job Offer');
-    setJobSalary('RM 2,000 / month');
-    setJobDescription('');
-    setJobContact(currentUser?.email || '');
-    setShowJobModal(true);
-  };
-
-  const handleOpenEditJob = (job: JobClassified) => {
-    setEditingJobId(job.id);
-    setJobTitle(job.title);
-    setJobCompany(job.company);
-    setJobTownship(job.township);
-    setJobType(job.type);
-    setJobSalary(job.salary);
-    setJobDescription(job.description);
-    setJobContact(job.contact);
-    setShowJobModal(true);
-  };
-
-  const handleSaveJob = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newJob: JobClassified = {
-      id: editingJobId || ('job-usr-' + Date.now().toString(36)),
-      title: jobTitle,
-      company: jobCompany,
-      township: jobTownship,
-      type: jobType,
-      category: jobType,
-      salary: jobSalary,
-      description: jobDescription,
-      contact: jobContact,
-      postedDate: new Date().toISOString().split('T')[0],
-      isUserCreated: true,
-      authorEmail: currentUser?.email || 'guest@camgo.my',
-      authorName: currentUser?.displayName || 'Highland Explorer',
-    };
-
-    const updated = firebaseService.saveJob(newJob);
-    setUserJobs(updated);
-    setShowJobModal(false);
-    setEditingJobId(null);
-
-    // Broadcast real-time posting alert over Firestore Grid to all connected visitors
-    try {
-      const notifId = 'bc-job-' + Date.now();
-      const notifPayload = {
-        title: `New ${newJob.type}: ${newJob.title}`,
-        message: `${newJob.company || 'Community Listing'} (${newJob.township}) • ${newJob.salary || 'Terms negotiable'}`,
-        sender: newJob.authorName || 'Highland Explorer',
-      };
-      setDoc(doc(db, 'broadcast_notifications', notifId), {
-        event: 'job_posted',
-        priority: 'low',
-        payload: notifPayload,
-        createdAt: new Date().toISOString(),
-        timestamp: new Date().toISOString(),
-      }).catch(() => {});
-
-      fetch('/api/notifications/broadcast', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event: 'job_posted',
-          priority: 'low',
-          payload: notifPayload,
-        }),
-      }).catch(() => {});
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleDeleteJob = (id: string) => {
-    const updated = firebaseService.deleteJob(id);
-    setUserJobs(updated);
-  };
-
-  const itineraryDays = [
-    {
-      day: 'Day 1',
-      items: [] as { time: string; title: string; note: string }[],
-    },
-    {
-      day: 'Day 2',
-      items: [] as { time: string; title: string; note: string }[],
-    },
-  ];
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain touch-pan-y bg-stone-950 animate-in fade-in duration-300" style={{ WebkitOverflowScrolling: 'touch' }}>
-      <div
-        ref={dashboardContainerRef}
-        className="min-h-full w-full flex flex-col items-center justify-start p-3 sm:p-6 pb-20"
-      >
-        <div className="w-full max-w-5xl space-y-4 sm:space-y-6 pb-12 relative shrink-0">
-
-        {/* Top Navbar */}
-        {/* Desktop Header (PC View Only - no hamburger link) */}
-        <div className="hidden md:flex items-center justify-between gap-4 p-4 rounded-3xl glass-panel bg-stone-900/90 border border-emerald-500/30 relative">
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Mountain SVG + CamGo Wordmark */}
-            <div className="flex items-center gap-2 shrink-0 select-none">
-              <svg
-                viewBox="0 0 160 110"
-                className="h-7 w-auto drop-shadow-sm shrink-0"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
+            return (
+              <div
+                key={c.code}
+                className={`rounded-2xl p-3 border transition-colors ${innerTileClass} ${
+                  c.isPinned ? 'ring-1 ring-emerald-500/30' : 'opacity-80'
+                }`}
               >
-                <path d="M52 10 L84 75 L18 75 Z" fill="#1F5C25" />
-                <path d="M52 10 L18 75 L38 75 Z" fill="#17451C" />
-                <path d="M52 10 L84 75 L56 75 Z" fill="#2D8235" />
-                <path d="M96 22 L132 88 L62 88 Z" fill="#262626" />
-                <path d="M96 22 L62 88 L85 88 Z" fill="#1C1C1C" />
-                <path d="M96 22 L132 88 L105 88 Z" fill="#3B3B3B" />
-                <path d="M26 45 L5 88 L52 88 Z" fill="#246A2B" />
-                <path d="M26 45 L5 88 L22 88 Z" fill="#15421A" />
-                <path d="M102 38 L142 88 L82 88 Z" fill="#1F5C25" />
-                <path d="M102 38 L142 88 L116 88 Z" fill="#2D8235" />
-                <path
-                  d="M18 70 L34 46 L46 62 L64 26 L80 58 L98 32 L116 68 L130 52 L142 78"
-                  stroke="#FFFFFF"
-                  strokeWidth="5.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="miter"
-                  fill="none"
-                />
-                <polygon points="64,28 72,48 58,48" fill="#FFFFFF" opacity="0.95" />
-                <polygon points="98,34 104,50 92,50" fill="#FFFFFF" opacity="0.95" />
-              </svg>
-              <div className="flex items-baseline font-black tracking-tight leading-none shrink-0 whitespace-nowrap">
-                <span className="text-2xl font-heading font-extrabold text-white">Cam</span>
-                <span className="text-2xl font-heading font-extrabold text-emerald-400">Go</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {c.isPinned && <Pin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                    <span className="text-xs font-extrabold text-white">{c.titleEn}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-extrabold uppercase tracking-wider shrink-0 ${statusStyle}`}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+                <p className={`text-xs leading-relaxed ${mutedTextClass}`}>
+                  {isBm ? c.summaryBm : c.summaryEn}
+                </p>
+                <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-stone-500 tabular-nums">
+                  <span>{c.sourceName}</span>
+                  <span>~{c.climbLagMins}m climb wave</span>
+                </div>
               </div>
-            </div>
+            );
+          })}
+        </div>
+      );
+    }
 
-            {/* Vertical divider */}
-            <div className="h-6 w-px bg-white/20 mx-2 shrink-0" />
+    if (widgetId === 'goOutAdvisor') {
+      const toneBadge =
+        goOutTimeline.current.tone === 'red'
+          ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+          : goOutTimeline.current.tone === 'amber'
+          ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+          : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
+      const toneTitle =
+        goOutTimeline.current.tone === 'red'
+          ? isBm
+            ? 'Merah · Elak Kawasan Sesak'
+            : 'Red · Heavy Crowd / Rain'
+          : goOutTimeline.current.tone === 'amber'
+          ? isBm
+            ? 'Amber · Sederhana Sibuk'
+            : 'Amber · Moderate Bottleneck'
+          : isBm
+          ? 'Hijau · Masa Ideal Keluar'
+          : 'Green · Ideal Window to Go';
 
-            {/* Dashboard Title & Sub-label */}
-            <div className="flex flex-col justify-center min-w-0">
-              <h3 className="font-heading font-bold text-white text-base leading-tight tracking-tight whitespace-nowrap truncate">
-                CamGo Dashboard
-              </h3>
-              <p className="text-[11px] text-stone-400 font-medium leading-tight whitespace-nowrap truncate">
-                {language === 'bm'
-                  ? 'Simpanan destinasi, jadual & profil'
-                  : 'Traveler Profile & Dedicated Dashboard'}
+      return (
+        <div className="space-y-3">
+          <div className={`rounded-2xl p-3 border ${innerTileClass} flex flex-col sm:flex-row sm:items-center justify-between gap-2`}>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-mono font-extrabold ${toneBadge}`}>
+                  {toneTitle}
+                </span>
+                <span className="text-[11px] font-mono text-stone-400 tabular-nums">
+                  {highlandWeather.township} · {highlandWeather.temp}°C · {highlandWeather.rainProb}% rain
+                </span>
+              </div>
+              <p className={`text-xs ${mutedTextClass}`}>
+                {goOutTimeline.current.tone === 'green'
+                  ? isBm
+                    ? 'Laluan Brinchang–Kea Farm lancar sekarang. Sesuai untuk aktiviti luar.'
+                    : 'Brinchang–Kea Farm corridor is flowing well now. Great time to head out.'
+                  : isBm
+                  ? `Waktu paling lancar seterusnya: ${goOutTimeline.bestSlot.clock} (${goOutTimeline.bestSlot.crowdBm}).`
+                  : `Best upcoming slot: ${goOutTimeline.bestSlot.clock} (${goOutTimeline.bestSlot.crowdEn}).`}
               </p>
             </div>
           </div>
 
-          {/* Right Action buttons (PC View) */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => {
-                firebaseService.signOut();
-                onClose();
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs transition-colors cursor-pointer"
-              title="Sign Out"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer transition-colors"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          {/* 4-Hour Timeline Strip (Now, +1h, +2h, +3h) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {goOutTimeline.slots.map((slot) => {
+              const dotClass =
+                slot.tone === 'red'
+                  ? 'bg-rose-400'
+                  : slot.tone === 'amber'
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400';
+              const borderClass =
+                slot.tone === 'red'
+                  ? 'border-rose-500/35'
+                  : slot.tone === 'amber'
+                  ? 'border-amber-500/35'
+                  : 'border-emerald-500/35';
+
+              return (
+                <div
+                  key={slot.label}
+                  className={`rounded-xl p-2.5 border ${innerTileClass} ${borderClass} space-y-1`}
+                >
+                  <div className="flex items-center justify-between text-[11px] font-mono font-bold">
+                    <span className="text-white">{slot.label}</span>
+                    <span className="flex items-center gap-1 text-stone-400 tabular-nums">
+                      <span>{slot.clock}</span>
+                      <span className={`w-2 h-2 rounded-full ${dotClass}`} />
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-stone-200 leading-tight">
+                    {isBm ? slot.crowdBm : slot.crowdEn}
+                  </div>
+                  <div className="text-[10px] font-mono text-stone-400 tabular-nums">
+                    {slot.temp}°C · {slot.rainProb}% {isBm ? 'hujan' : 'rain'}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
+      );
+    }
 
-        {/* Mobile Header (Mobile View Only - Hamburger Menu Removed) */}
-        <div className="md:hidden flex items-center justify-between p-3 rounded-2xl glass-panel bg-stone-900/90 border border-emerald-500/30 relative z-20">
-          {/* Left Column: CamGo Logo */}
-          <div className="flex items-center gap-2 shrink-0 select-none">
-            <svg
-              viewBox="0 0 160 110"
-              className="h-6 w-auto drop-shadow-sm shrink-0"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path d="M52 10 L84 75 L18 75 Z" fill="#1F5C25" />
-              <path d="M52 10 L18 75 L38 75 Z" fill="#17451C" />
-              <path d="M52 10 L84 75 L56 75 Z" fill="#2D8235" />
-              <path d="M96 22 L132 88 L62 88 Z" fill="#262626" />
-              <path d="M96 22 L62 88 L85 88 Z" fill="#1C1C1C" />
-              <path d="M96 22 L132 88 L105 88 Z" fill="#3B3B3B" />
-              <path d="M26 45 L5 88 L52 88 Z" fill="#246A2B" />
-              <path d="M26 45 L5 88 L22 88 Z" fill="#15421A" />
-              <path d="M102 38 L142 88 L82 88 Z" fill="#1F5C25" />
-              <path d="M102 38 L142 88 L116 88 Z" fill="#2D8235" />
-              <path
-                d="M18 70 L34 46 L46 62 L64 26 L80 58 L98 32 L116 68 L130 52 L142 78"
-                stroke="#FFFFFF"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-                strokeLinejoin="miter"
-                fill="none"
-              />
-              <polygon points="64,28 72,48 58,48" fill="#FFFFFF" opacity="0.95" />
-              <polygon points="98,34 104,50 92,50" fill="#FFFFFF" opacity="0.95" />
-            </svg>
-            <div className="flex items-baseline font-black tracking-tight leading-none shrink-0 whitespace-nowrap">
-              <span className="text-lg font-heading font-extrabold text-white">Cam</span>
-              <span className="text-lg font-heading font-extrabold text-emerald-400">Go</span>
+    if (widgetId === 'itinerary') {
+      return (
+        <div className="space-y-3">
+          {/* Progress & Smart Sort Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {(['all', 1, 2, 3] as const).map((d) => (
+                <button
+                  key={String(d)}
+                  type="button"
+                  onClick={() => setDayFilter(d)}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                    dayFilter === d
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-stone-800/80 text-stone-300 hover:text-white'
+                  }`}
+                >
+                  {d === 'all' ? (isBm ? 'Semua' : 'All') : `${isBm ? 'Hari' : 'Day'} ${d}`}
+                </button>
+              ))}
             </div>
-            <div className="pl-1.5 border-l border-white/10 flex flex-col">
-              <span className="text-xs font-heading font-bold text-stone-200 leading-none">
-                {language === 'bm' ? 'Papan Pemuka' : 'Dashboard'}
+
+            <button
+              type="button"
+              onClick={smartSortItinerarySouthToNorth}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Sort Ringlet → Tanah Rata → Brinchang → Kea Farm → Tringkap / Kampung Raja"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+              <span>{isBm ? 'Susun Selatan → Utara' : 'Smart Sort South → North'}</span>
+            </button>
+          </div>
+
+          {/* Completion Progress Bar */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] font-mono text-stone-400 tabular-nums">
+              <span>{isBm ? 'Kemajuan Hentian' : 'Stop Progress'}</span>
+              <span className="text-emerald-300 font-bold">
+                {itineraryStats.done}/{itineraryStats.total} ({itineraryStats.pct}%)
               </span>
-              <span className="text-[9px] text-stone-400 font-medium leading-tight mt-0.5">
-                {language === 'bm' ? 'Profil Pelawat' : 'Traveler Portal'}
-              </span>
+            </div>
+            <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-white/10">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
+                style={{ width: `${itineraryStats.pct}%` }}
+              />
             </div>
           </div>
 
-          {/* Right Column: Sign Out & X Close Button */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={() => {
-                firebaseService.signOut();
-                onClose();
-              }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-rose-950/40 text-stone-300 hover:text-rose-400 border border-white/5 hover:border-rose-500/30 text-xs transition-colors cursor-pointer"
-              title="Sign Out"
-            >
-              <LogOut className="w-3.5 h-3.5 text-rose-400" />
-              <span className="text-[11px] font-semibold">{language === 'bm' ? 'Keluar' : 'Sign Out'}</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* User Profile Card - Circular Avatar & Auto-Fit for Mobile */}
-        <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl glass-panel bg-stone-900/80 border border-white/5 flex flex-row items-center gap-3 sm:gap-4">
-          <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-emerald-400 shadow-md shrink-0 aspect-square bg-emerald-950/80 flex items-center justify-center">
-            {safeSrc(currentUser?.photoURL) ? (
-              <img
-                src={safeSrc(currentUser?.photoURL)}
-                alt={currentUser?.displayName || 'User'}
-                className="w-full h-full object-cover object-center rounded-full"
-              />
+          {/* Checklist Items */}
+          <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1 mobile-fluid-scroll">
+            {filteredItinerary.length === 0 ? (
+              <div className={`rounded-xl p-4 text-center text-xs border ${innerTileClass} ${mutedTextClass}`}>
+                {isBm ? 'Tiada hentian dalam penapis ini. Tambah di bawah.' : 'No stops in this filter yet. Add one below.'}
+              </div>
             ) : (
-              <span className="text-lg sm:text-xl font-black text-emerald-300 uppercase">
-                {currentUser?.displayName ? currentUser.displayName.charAt(0) : 'U'}
-              </span>
+              filteredItinerary.map((item) => (
+                <div
+                  key={item.id}
+                  className={`rounded-xl px-3 py-2 border ${innerTileClass} flex items-center justify-between gap-2`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleItineraryStop(item.id)}
+                    className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                        item.completed
+                          ? 'bg-emerald-500 border-emerald-400 text-stone-950'
+                          : 'border-white/25 bg-stone-900'
+                      }`}
+                    >
+                      {item.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-xs font-bold leading-snug ${
+                          item.completed ? 'line-through text-stone-500' : 'text-stone-100'
+                        }`}
+                      >
+                        {item.name}
+                      </p>
+                      <span className="text-[10px] font-mono text-emerald-400">
+                        {isBm ? 'Hari' : 'Day'} {item.day} · {item.zone}
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeItineraryStop(item.id)}
+                    aria-label="Remove stop"
+                    className="p-2 rounded-lg text-stone-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
             )}
           </div>
-          <div className="text-left flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <h4 className="text-sm sm:text-lg font-bold text-stone-100 truncate">{currentUser?.displayName || 'Traveler'}</h4>
-              {currentUser?.email === 'ayahsyirah77@gmail.com' || currentUser?.email === 'asuypower7984@gmail.com' || currentUser?.role === 'admin' ? (
-                <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30 text-[9px] sm:text-xs font-bold uppercase tracking-wider">
-                  MASTER ADMIN
-                </span>
-              ) : currentUser?.role === 'vendor' ? (
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] sm:text-xs font-bold uppercase tracking-wider">
-                  VERIFIED VENDOR
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] sm:text-xs font-bold uppercase tracking-wider">
-                  TRAVELER
-                </span>
-              )}
-              <span className="px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 border border-white/10 text-[9px] sm:text-xs font-semibold">
-                {currentUser?.role === 'vendor' ? 'Business Operator Access' : currentUser?.role === 'admin' ? 'System Privileges' : 'Explorer Permissions'}
+
+          {/* Add Preset or Custom Stop */}
+          <div className={`rounded-2xl p-3 border ${innerTileClass} space-y-2`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-stone-300">
+                {isBm ? 'Tambah Hentian Baru' : 'Add Stop'}
               </span>
-            </div>
-            <p className="text-[10px] sm:text-xs text-stone-400 mt-0.5 font-mono truncate">
-              {currentUser?.email || 'guest@camgo.my'} • {
-                currentUser?.email === 'ayahsyirah77@gmail.com' || currentUser?.email === 'asuypower7984@gmail.com' || currentUser?.role === 'admin'
-                  ? 'Master Admin Credentials'
-                  : currentUser?.role === 'vendor'
-                  ? 'Verified Business Vendor Credentials'
-                  : 'Standard Traveler Account (Public Access Only)'
-              }
-            </p>
-            <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[10px] sm:text-xs text-stone-300">
-              <span className="flex items-center gap-1">
-                <Bookmark className="w-3 h-3 text-emerald-400" />
-                <span>{currentUser?.bookmarks?.length || 0} Bookmarked</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <CheckCircle className="w-3 h-3 text-teal-400" />
-                <span>Verified Profile</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Sync Status Indicator */}
-        <SyncStatusIndicator className="w-full" />
-
-        {/* Mobile View: Dedicated Hub Cards to Access Sections (Tapping opens scrollable modal with X close button) */}
-        {!mobileActiveModal && (
-          <div className="md:hidden grid grid-cols-2 gap-2.5 pt-1">
-            {/* 1. Profile & Photo */}
-            <button
-              onClick={() => {
-                setActiveTab('profile');
-                setMobileActiveModal('profile');
-              }}
-              className="p-3 rounded-2xl bg-stone-900/90 border border-emerald-500/30 hover:border-emerald-400/50 flex flex-col justify-between text-left transition-all active:scale-95 shadow-md group cursor-pointer"
-            >
-              <div className="flex items-center justify-between w-full mb-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                  <User className="w-4 h-4" />
-                </div>
-                <span className="text-[10px] text-emerald-400 font-mono">Open</span>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white leading-tight">Profile &amp; Photo</p>
-                <p className="text-[10px] text-stone-400 mt-0.5 leading-snug">Edit photo &amp; address</p>
-              </div>
-            </button>
-
-            {/* 2. My Job & Classifieds */}
-            <button
-              onClick={() => {
-                setActiveTab('classifieds');
-                setMobileActiveModal('classifieds');
-              }}
-              className="p-3 rounded-2xl bg-stone-900/90 border border-amber-500/30 hover:border-amber-400/50 flex flex-col justify-between text-left transition-all active:scale-95 shadow-md group cursor-pointer"
-            >
-              <div className="flex items-center justify-between w-full mb-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                  <Briefcase className="w-4 h-4" />
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[9px] font-mono font-bold">
-                  {myAccountClassifieds.length}
-                </span>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white leading-tight">Job &amp; Classifieds</p>
-                <p className="text-[10px] text-stone-400 mt-0.5 leading-snug">
-                  {myAccountClassifieds.length === 0
-                    ? '0 postings'
-                    : `${myAccountClassifieds.length} active ${myAccountClassifieds.length === 1 ? 'posting' : 'postings'}`}
-                </p>
-              </div>
-            </button>
-
-            {/* 3. My Saved Places */}
-            <button
-              onClick={() => {
-                setActiveTab('bookmarks');
-                setMobileActiveModal('bookmarks');
-              }}
-              className="p-3 rounded-2xl bg-stone-900/90 border border-teal-500/30 hover:border-teal-400/50 flex flex-col justify-between text-left transition-all active:scale-95 shadow-md group cursor-pointer"
-            >
-              <div className="flex items-center justify-between w-full mb-2">
-                <div className="w-8 h-8 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-400">
-                  <Bookmark className="w-4 h-4" />
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full bg-teal-500/20 text-teal-300 text-[9px] font-mono font-bold">
-                  {bookmarkedPlaces.length}
-                </span>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white leading-tight">My Saved Places</p>
-                <p className="text-[10px] text-stone-400 mt-0.5 leading-snug">Saved destinations</p>
-              </div>
-            </button>
-
-            {/* 4. Trip Itinerary Planner */}
-            <button
-              onClick={() => {
-                setActiveTab('itinerary');
-                setMobileActiveModal('itinerary');
-              }}
-              className="p-3 rounded-2xl bg-stone-900/90 border border-emerald-500/30 hover:border-emerald-400/50 flex flex-col justify-between text-left transition-all active:scale-95 shadow-md group cursor-pointer"
-            >
-              <div className="flex items-center justify-between w-full mb-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                  <Calendar className="w-4 h-4" />
-                </div>
-                <span className="text-[10px] text-emerald-400 font-mono">Plan</span>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white leading-tight">Trip Itinerary</p>
-                <p className="text-[10px] text-stone-400 mt-0.5 leading-snug">Highland travel schedule</p>
-              </div>
-            </button>
-
-            {/* 5. Online Payment Portals */}
-            <button
-              onClick={() => {
-                setActiveTab('online-payment');
-                setMobileActiveModal('online-payment');
-              }}
-              className="p-3 rounded-2xl bg-stone-900/90 border border-cyan-500/30 hover:border-cyan-400/50 flex flex-col justify-between text-left transition-all active:scale-95 shadow-md group cursor-pointer"
-            >
-              <div className="flex items-center justify-between w-full mb-2">
-                <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
-                  <ExternalLink className="w-4 h-4" />
-                </div>
-                <span className="text-[10px] text-cyan-400 font-mono">Pay</span>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white leading-tight">Payment Portals</p>
-                <p className="text-[10px] text-stone-400 mt-0.5 leading-snug">TNB, PAIP, Council tax</p>
-              </div>
-            </button>
-
-            {/* 6. Emergency Card (ICE) */}
-            <button
-              onClick={() => {
-                setActiveTab('emergency-card');
-                setMobileActiveModal('emergency-card');
-              }}
-              className="p-3 rounded-2xl bg-gradient-to-br from-red-950/40 to-stone-900/90 border border-red-500/40 hover:border-red-400/60 flex flex-col justify-between text-left transition-all active:scale-95 shadow-md group cursor-pointer"
-            >
-              <div className="flex items-center justify-between w-full mb-2">
-                <div className="w-8 h-8 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400">
-                  <ShieldAlert className="w-4 h-4" />
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[9px] font-mono font-bold animate-pulse">
-                  ICE
-                </span>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white leading-tight">Emergency Card</p>
-                <p className="text-[10px] text-stone-400 mt-0.5 leading-snug">Medical &amp; SOS ICE</p>
-              </div>
-            </button>
-
-            {/* 7. Mobile Sign Out Action */}
-            <div className="col-span-2 pt-1">
               <button
-                onClick={() => {
-                  firebaseService.signOut();
-                  onClose();
-                }}
-                className="w-full py-2.5 px-3 rounded-2xl bg-stone-900/80 hover:bg-rose-950/40 text-stone-300 hover:text-rose-400 border border-white/5 hover:border-rose-500/30 flex items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer shadow-sm"
+                type="button"
+                onClick={() => setShowPresetDropdown((v) => !v)}
+                className="text-[11px] font-bold text-emerald-400 hover:underline cursor-pointer"
               >
-                <LogOut className="w-4 h-4 text-rose-400" />
-                <span>{language === 'bm' ? 'Log Keluar dari Akaun' : 'Sign Out of Account'}</span>
+                {showPresetDropdown
+                  ? isBm
+                    ? 'Tutup Senarai Cadangan'
+                    : 'Hide Presets'
+                  : isBm
+                  ? '+ Pilih Cadangan Popular'
+                  : '+ Quick Presets'}
               </button>
             </div>
+
+            {showPresetDropdown && (
+              <div className="flex flex-wrap gap-1.5 pt-1 pb-1">
+                {PRESET_ITINERARY_STOPS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => {
+                      addItineraryStop(preset.name, preset.zone, newStopDay);
+                      setShowPresetDropdown(false);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-emerald-600/30 border border-white/10 hover:border-emerald-500/40 text-[11px] text-stone-200 cursor-pointer transition-colors"
+                  >
+                    + {preset.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newStopName.trim()) return;
+                addItineraryStop(newStopName, newStopZone, newStopDay);
+                setNewStopName('');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2"
+            >
+              <input
+                type="text"
+                value={newStopName}
+                onChange={(e) => setNewStopName(e.target.value)}
+                placeholder={isBm ? 'Nama tempat atau kafe...' : 'Custom stop name...'}
+                className="px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-emerald-500"
+              />
+              <select
+                value={newStopZone}
+                onChange={(e) => setNewStopZone(e.target.value as HighlandZone)}
+                className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-200 outline-none"
+              >
+                {HIGHLAND_ZONE_SOUTH_TO_NORTH.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={newStopDay}
+                onChange={(e) => setNewStopDay(Number(e.target.value) as 1 | 2 | 3)}
+                className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-200 outline-none"
+              >
+                <option value={1}>Day 1</option>
+                <option value={2}>Day 2</option>
+                <option value={3}>Day 3</option>
+              </select>
+              <button
+                type="submit"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isBm ? 'Tambah' : 'Add'}</span>
+              </button>
+            </form>
           </div>
-        )}
+        </div>
+      );
+    }
 
-        {/* Tab Switcher with Role-Based State Matrix */}
-        {/* PC VIEW ONLY: Hidden on mobile so duplicate menu below sync status is removed */}
-        <div className="hidden md:flex flex-row md:flex-wrap gap-1.5 p-1 rounded-2xl bg-stone-900/90 border border-white/10 text-xs font-bold w-fit [scrollbar-width:none] shrink-0">
-          <button
-            onClick={() => setActiveTab('profile')}
-            className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
-              activeTab === 'profile'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'text-stone-400 hover:text-white'
-            }`}
-          >
-            Edit Profile & Photo
-          </button>
-
-          {/* My Job & Classifieds: Fully active for account management */}
-          <button
-            onClick={() => setActiveTab('classifieds')}
-            className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
-              activeTab === 'classifieds'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'text-stone-400 hover:text-white'
-            }`}
-          >
-            My Job &amp; Classifieds ({myAccountClassifieds.length})
-          </button>
-
-          {/* My Saved Places: Active for visitor, Greyed out (Disabled) for local */}
-          {!isLocalUser ? (
+    if (widgetId === 'passport') {
+      return (
+        <div className="space-y-3">
+          <div className={`rounded-2xl p-3 border ${innerTileClass} flex flex-wrap items-center justify-between gap-2`}>
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                <Award className="w-4 h-4 shrink-0" />
+                <span>{passportStats.rankTitle}</span>
+              </div>
+              <p className="text-[11px] font-mono text-stone-400 tabular-nums mt-0.5">
+                {passportStats.collected} / {passportStats.total}{' '}
+                {isBm ? 'Cop Dikumpul' : 'Stamps Collected'}
+              </p>
+            </div>
             <button
-              onClick={() => setActiveTab('bookmarks')}
-              className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
-                activeTab === 'bookmarks'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'text-stone-400 hover:text-white'
-              }`}
+              type="button"
+              onClick={handleSharePassport}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              My Saved Places ({bookmarkedPlaces.length})
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{isBm ? 'Kongsi Pasport' : 'Share Passport'}</span>
             </button>
-          ) : (
-            <div
-              className="px-4 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 flex items-center gap-1.5 opacity-60 cursor-not-allowed select-none"
-              title="Visitor mode only"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-500/80" />
-              <span>My Saved Places 🔒 (Disabled)</span>
+          </div>
+
+          {shareToast && (
+            <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-2 rounded-xl">
+              {shareToast}
             </div>
           )}
 
-          {/* Trip Itinerary Planner: Active for visitor, Greyed out (Disabled) for local */}
-          {!isLocalUser ? (
-            <button
-              onClick={() => setActiveTab('itinerary')}
-              className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
-                activeTab === 'itinerary'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'text-stone-400 hover:text-white'
-              }`}
-            >
-              Trip Itinerary Planner
-            </button>
-          ) : (
-            <div
-              className="px-4 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 flex items-center gap-1.5 opacity-60 cursor-not-allowed select-none"
-              title="Visitor mode only"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-500/80" />
-              <span>Trip Itinerary 🔒 (Disabled)</span>
-            </div>
-          )}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {dashState.passportStamps.map((stamp) => {
+              const stamped = Boolean(stamp.collectedAt);
+              return (
+                <button
+                  key={stamp.id}
+                  type="button"
+                  onClick={() => togglePassportStamp(stamp.id)}
+                  className={`rounded-2xl p-2.5 border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[82px] ${
+                    stamped
+                      ? 'bg-gradient-to-br from-emerald-950/80 to-teal-950/60 border-emerald-400/60 shadow-md shadow-emerald-950/40'
+                      : `${innerTileClass} opacity-75 hover:opacity-100`
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-stone-400 truncate">
+                      {stamp.category}
+                    </span>
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                        stamped
+                          ? 'bg-emerald-500 border-emerald-300 text-stone-950'
+                          : 'border-white/20 text-stone-500'
+                      }`}
+                    >
+                      {stamped ? <Check className="w-3 h-3 stroke-[3]" /> : <Mountain className="w-2.5 h-2.5" />}
+                    </span>
+                  </div>
+                  <div className="mt-1.5">
+                    <div className="text-xs font-extrabold text-white leading-tight">
+                      {stamp.title}
+                    </div>
+                    <div className="text-[10px] text-emerald-300/90 mt-0.5 truncate">
+                      {stamp.zone}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
 
-          {/* Online Payment Portals: Active for local, Greyed out (Disabled) for visitor */}
-          {isLocalUser ? (
-            <button
-              onClick={() => setActiveTab('online-payment')}
-              className={`px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'online-payment'
-                  ? 'bg-cyan-600 text-white shadow-md shadow-cyan-950/50'
-                  : 'text-cyan-300/80 hover:text-white hover:bg-cyan-500/10'
+    // widgetId === 'packing'
+    return (
+      <div className="space-y-3">
+        {/* Live Weather Triggers & Hike Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+            <span
+              className={`px-2 py-0.5 rounded-md border ${
+                highlandWeather.temp <= 18
+                  ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 font-bold'
+                  : 'bg-stone-800 border-white/10 text-stone-300'
               }`}
             >
-              <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Online Payment Portals</span>
-            </button>
-          ) : (
-            <div
-              className="px-4 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 flex items-center gap-1.5 opacity-60 cursor-not-allowed select-none"
-              title="Requires Local Resident role"
+              <Thermometer className="w-3 h-3 inline mr-1" />
+              {highlandWeather.temp}°C
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-md border ${
+                highlandWeather.rainProb >= 40
+                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200 font-bold'
+                  : 'bg-stone-800 border-white/10 text-stone-300'
+              }`}
             >
-              <Lock className="w-3.5 h-3.5 text-amber-500/80" />
-              <span>Online Payment 🔒 (Disabled)</span>
-            </div>
-          )}
+              <CloudRain className="w-3 h-3 inline mr-1" />
+              {highlandWeather.rainProb}% {isBm ? 'Hujan' : 'Rain'}
+            </span>
+            <span className="text-stone-400">
+              {packingCheckedCount}/{packingDisplayItems.length}
+            </span>
+          </div>
 
           <button
-            onClick={() => setActiveTab('emergency-card')}
-            className={`px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === 'emergency-card'
-                ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-md shadow-red-950/50'
-                : 'text-rose-300/80 hover:text-white hover:bg-red-500/10'
+            type="button"
+            onClick={togglePlanningHike}
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              dashState.planningHike
+                ? 'bg-emerald-600 border-emerald-400 text-white'
+                : 'bg-stone-800/80 border-white/10 text-stone-300 hover:text-white'
             }`}
           >
-            <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
-            <span>Emergency Card (ICE)</span>
+            <Footprints className="w-3.5 h-3.5" />
+            <span>{isBm ? 'Rancang Mendaki' : 'Planning a Hike'}</span>
           </button>
         </div>
 
-        {/* Tab: Online Payment Portals & Billing Gateways */}
-        {((activeTab === 'online-payment' && !mobileActiveModal) || mobileActiveModal === 'online-payment') && (
-          <div className={mobileActiveModal === 'online-payment' ? "fixed inset-0 z-[60] overflow-y-auto bg-stone-950/95 backdrop-blur-2xl p-3 sm:p-5 flex flex-col md:relative md:inset-auto md:z-auto md:p-0 md:bg-transparent md:backdrop-blur-none" : "hidden md:block"}>
-            <MobileModalHeader
-              title={language === 'bm' ? 'Portal Bayaran & Bil' : 'Online Payment Portals'}
-              language={language}
-              onClose={() => setMobileActiveModal(null)}
-            />
-            <div className="p-5 sm:p-7 rounded-3xl glass-panel bg-stone-900/90 border border-cyan-500/30 space-y-6 shadow-2xl animate-in fade-in duration-200">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-cyan-500/20 text-cyan-400">
-                  <ExternalLink className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-base font-bold text-stone-100">
-                    Online Payment Portals &amp; Billing Gateways
-                  </h4>
-                  <p className="text-xs text-stone-400">
-                    Secure official portals for municipal assessment tax, utilities (TNB &amp; PAIP), land revenue (e-Tanah), and LHDN tax.
-                  </p>
-                </div>
-              </div>
-
-              <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-[11px] font-bold">
-                Official Government &amp; Utility Gateways
-              </span>
-            </div>
-
-            {/* Real-Time Traveler Currency Conversion Tool */}
-            <CurrencyConverterWidget language={language} />
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* PBTPay KPKT */}
-              <a
-                href="https://pbtpay.kpkt.gov.my"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 hover:border-cyan-500/50 transition-all group flex flex-col justify-between"
+        {/* Checklist Items */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {packingDisplayItems.map((item) => {
+            const checked = Boolean(dashState.packingChecked[item.key]);
+            return (
+              <div
+                key={item.key}
+                className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 ${
+                  item.highlighted && !checked
+                    ? 'bg-amber-950/30 border-amber-500/40'
+                    : innerTileClass
+                }`}
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-cyan-400 font-mono">KPKT Portal</span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-cyan-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-cyan-300 transition-colors">
-                    PBTPay KPKT (Local Authority Payment)
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Official portal for local council (PBT) assessment rates, license renewals, and municipal fines.
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-cyan-400 font-semibold">
-                  <span>https://pbtpay.kpkt.gov.my</span>
-                  <span>Access Portal →</span>
-                </div>
-              </a>
-
-              {/* PahangGo & JomPAY */}
-              <div className="p-4 rounded-2xl bg-stone-950/80 border border-amber-500/30 hover:border-amber-500/60 transition-all group flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-                      JomPAY Biller Code: 66647
-                    </span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-amber-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-amber-300 transition-colors">
-                    PahangGo &amp; MDCH Assessment Tax
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Pay Cameron Highlands assessment tax (Cukai Taksiran) online via PahangGo or online banking JomPAY (Biller Code: 66647).
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <a
-                    href="https://pahanggo.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-amber-400 font-semibold hover:underline flex items-center gap-1"
+                <button
+                  type="button"
+                  onClick={() => togglePackingItem(item.key)}
+                  className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                >
+                  <span
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                      checked
+                        ? 'bg-emerald-500 border-emerald-400 text-stone-950'
+                        : 'border-white/25 bg-stone-900'
+                    }`}
                   >
-                    <span>pahanggo.com</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                  <span className="text-stone-400 font-mono text-[10px]">JomPAY: 66647</span>
+                    {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold leading-snug ${
+                      checked ? 'line-through text-stone-500' : 'text-stone-100'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {item.badgeText && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-mono font-bold">
+                      {item.badgeText}
+                    </span>
+                  )}
+                  {item.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => removeCustomPackingItem(item.label)}
+                      aria-label="Remove item"
+                      className="p-1.5 rounded-lg text-stone-500 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
+            );
+          })}
+        </div>
 
-              {/* myTNB Official Portal */}
-              <a
-                href="https://www.mytnb.com.my"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 hover:border-cyan-500/50 transition-all group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-amber-400 font-mono">Tenaga Nasional</span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-cyan-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-cyan-300 transition-colors">
-                    myTNB Official Payment Portal
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Manage highland electricity accounts, view monthly consumption statements, and settle electricity bills.
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-cyan-400 font-semibold">
-                  <span>https://www.mytnb.com.my</span>
-                  <span>Access Portal →</span>
-                </div>
-              </a>
-
-              {/* myTNB Express Payment Link */}
-              <a
-                href="https://www.mytnb.com.my/payment/express-payment"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 hover:border-cyan-500/50 transition-all group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-emerald-400 font-mono">Quick Pay</span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-cyan-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-cyan-300 transition-colors">
-                    myTNB Express Payment Link
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Fast quick-pay link to settle TNB utility bills instantly using your account contract number without logging in.
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-emerald-400 font-semibold">
-                  <span>Express Payment Link</span>
-                  <span>Pay Now →</span>
-                </div>
-              </a>
-
-              {/* PAIP e-Services */}
-              <a
-                href="https://e-services.paip.com.my"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 hover:border-cyan-500/50 transition-all group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-blue-400 font-mono">Pengurusan Air Pahang</span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-cyan-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-cyan-300 transition-colors">
-                    PAIP e-Services Portal
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Water supply bill inquiries, payment gateway, and highland water service announcements for Cameron Highlands.
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-blue-400 font-semibold">
-                  <span>https://e-services.paip.com.my</span>
-                  <span>Access Portal →</span>
-                </div>
-              </a>
-
-              {/* e-Tanah Pahang */}
-              <a
-                href="https://etanah.pahang.gov.my"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 hover:border-cyan-500/50 transition-all group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-amber-500 font-mono">PTG Pahang</span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-cyan-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-cyan-300 transition-colors">
-                    e-Tanah Pahang Portal
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Pahang land office portal for quit rent (cukai tanah), parcel rent, and land title search.
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-amber-400 font-semibold">
-                  <span>https://etanah.pahang.gov.my</span>
-                  <span>Access Portal →</span>
-                </div>
-              </a>
-
-              {/* LHDN MyTax */}
-              <a
-                href="https://mytax.hasil.gov.my"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 hover:border-cyan-500/50 transition-all group flex flex-col justify-between md:col-span-2"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-emerald-400 font-mono">Hasil / LHDN</span>
-                    <ExternalLink className="w-4 h-4 text-stone-400 group-hover:text-cyan-400 transition-colors" />
-                  </div>
-                  <h5 className="text-sm font-bold text-stone-100 group-hover:text-cyan-300 transition-colors">
-                    LHDN MyTax Portal
-                  </h5>
-                  <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                    Official Inland Revenue Board (LHDN) MyTax portal for filing tax returns, e-Filing, and income tax payments.
-                  </p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-emerald-400 font-semibold">
-                  <span>https://mytax.hasil.gov.my</span>
-                  <span>Access Portal →</span>
-                </div>
-              </a>
-            </div>
-          </div>
-          </div>
+        {dashState.planningHike && onOpenTrailEngine && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenTrailEngine();
+            }}
+            className="w-full py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>{isBm ? 'Buka Pasport Laluan Mendaki Luar Talian' : 'Open Offline Trail Safety Passport'}</span>
+          </button>
         )}
 
-        {/* Tab: Edit Profile */}
-        {((activeTab === 'profile' && !mobileActiveModal) || mobileActiveModal === 'profile') && (
-          <div className={mobileActiveModal === 'profile' ? "fixed inset-0 z-[60] overflow-y-auto bg-stone-950/95 backdrop-blur-2xl p-3 sm:p-5 flex flex-col md:relative md:inset-auto md:z-auto md:p-0 md:bg-transparent md:backdrop-blur-none" : "hidden md:block"}>
-            <MobileModalHeader
-              title={language === 'bm' ? 'Profil & Gambar' : 'Profile & Photo'}
-              language={language}
-              onClose={() => setMobileActiveModal(null)}
-            />
-            <div className="p-5 sm:p-7 rounded-3xl glass-panel bg-stone-900/80 border border-white/5 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400">
-                  <User className="w-5 h-5" />
+        {/* Custom Packing Item Form */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newPackingInput.trim()) return;
+            addCustomPackingItem(newPackingInput);
+            setNewPackingInput('');
+          }}
+          className="flex items-center gap-2"
+        >
+          <input
+            type="text"
+            value={newPackingInput}
+            onChange={(e) => setNewPackingInput(e.target.value)}
+            placeholder={isBm ? 'Tambah barang peribadi...' : 'Add custom item (e.g., camera tripod)...'}
+            className="flex-1 px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-emerald-500"
+          />
+          <button
+            type="submit"
+            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 border border-white/10 cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{isBm ? 'Tambah' : 'Add'}</span>
+          </button>
+        </form>
+      </div>
+    );
+  };
+
+  const renderWidgetIcon = (widgetId: DashboardWidgetId) => {
+    if (widgetId === 'highwayWatch') return <Route className="w-4 h-4 text-emerald-400" />;
+    if (widgetId === 'goOutAdvisor') return <Clock className="w-4 h-4 text-amber-400" />;
+    if (widgetId === 'itinerary') return <Calendar className="w-4 h-4 text-teal-400" />;
+    if (widgetId === 'passport') return <Award className="w-4 h-4 text-amber-300" />;
+    return <Backpack className="w-4 h-4 text-sky-400" />;
+  };
+
+  return (
+    <div
+      className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain touch-pan-y no-mobile-clamp animate-in fade-in duration-200 ${shellBgClass}`}
+      style={{ WebkitOverflowScrolling: 'touch' }}
+    >
+      <div
+        ref={dashboardContainerRef}
+        className="min-h-full w-full flex flex-col items-center justify-start p-3 sm:p-6 pb-20"
+      >
+        <div className="w-full max-w-6xl space-y-4 sm:space-y-5 pb-10 relative shrink-0">
+          {/* Unified Header (Desktop & Mobile) with Dark / Night Mode Toggle */}
+          <header
+            className={`no-mobile-clamp flex flex-wrap items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl glass-panel border ${
+              isNight ? 'border-amber-500/25' : 'border-emerald-500/30'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="flex items-baseline font-black tracking-tight leading-none shrink-0">
+                <span className="text-xl sm:text-2xl font-heading font-extrabold text-white">
+                  Cam
+                </span>
+                <span className="text-xl sm:text-2xl font-heading font-extrabold text-emerald-400">
+                  Go
+                </span>
+              </div>
+              <div className="h-5 w-px bg-white/15 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="no-mobile-clamp font-heading font-extrabold text-white text-sm sm:text-base leading-tight">
+                  {isBm ? 'Hab Penjelajah & Profil' : 'Traveler Profile & Highland Hub'}
+                </h2>
+                <p className={`text-[11px] leading-tight ${mutedTextClass}`}>
+                  {isNight
+                    ? isBm
+                      ? 'Mod Malam (Silau Rendah)'
+                      : 'Night Mode (Low-Glare)'
+                    : isBm
+                    ? 'Mod Gelap (Standard)'
+                    : 'Dark Mode (Obsidian Glass)'}
+                </p>
+              </div>
+            </div>
+
+            {/* Right Controls: Dark / Night Mode Switch + Sign Out + Close */}
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Dark Mode vs Night Mode Segmented Toggle */}
+              <div
+                role="group"
+                aria-label={isBm ? 'Tukar Mod Gelap / Malam' : 'Switch Dark or Night Mode'}
+                className="flex items-center p-1 rounded-xl bg-stone-950/90 border border-white/10"
+              >
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('dark')}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                    themeMode === 'dark'
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'text-stone-400 hover:text-white'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5" />
+                  <span>{isBm ? 'Gelap' : 'Dark'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('night')}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                    themeMode === 'night'
+                      ? 'bg-amber-600 text-white shadow'
+                      : 'text-stone-400 hover:text-amber-200'
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5" />
+                  <span>{isBm ? 'Malam' : 'Night'}</span>
+                </button>
+              </div>
+
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    firebaseService.signOut();
+                    onClose();
+                  }}
+                  className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-rose-950/60 text-stone-300 hover:text-rose-300 border border-white/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                  <span className="hidden sm:inline">{isBm ? 'Keluar' : 'Sign Out'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close Dashboard"
+                className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </header>
+
+          {/* Lively Traveler Hero Card + Live Telemetry Pills */}
+          <div
+            className={`no-mobile-clamp rounded-3xl p-4 sm:p-5 border shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+              isNight
+                ? 'bg-gradient-to-br from-[#0a0f18] via-[#070a10] to-[#120d06] border-amber-500/25'
+                : 'bg-gradient-to-br from-emerald-950/45 via-stone-900/95 to-stone-900 border-emerald-500/25'
+            }`}
+          >
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-emerald-400 shadow-lg shrink-0 aspect-square bg-emerald-950/80 flex items-center justify-center">
+                {safeSrc(currentUser?.photoURL) ? (
+                  <img
+                    src={safeSrc(currentUser?.photoURL)}
+                    alt={currentUser?.displayName || 'Traveler'}
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                ) : (
+                  <span className="text-xl font-black text-emerald-300 uppercase">
+                    {currentUser?.displayName ? currentUser.displayName.charAt(0) : 'C'}
+                  </span>
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-extrabold text-white leading-tight">
+                    {currentUser?.displayName || (isBm ? 'Tetamu CamGo' : 'CamGo Guest')}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-extrabold">
+                    {passportStats.rankTitle}
+                  </span>
+                  {currentUser?.role === 'admin' && (
+                    <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-mono font-bold">
+                      ADMIN
+                    </span>
+                  )}
                 </div>
+
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ${mutedTextClass}`}>
+                  <span className="font-mono">{currentUser?.email || 'guest@camgo.my'}</span>
+                  {isGuest ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth && onOpenAuth()}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-800/90 hover:bg-emerald-600/30 border border-white/10 text-emerald-300 text-[11px] font-semibold cursor-pointer transition-colors"
+                    >
+                      <LogIn className="w-3 h-3" />
+                      <span>
+                        {isBm
+                          ? 'Log masuk untuk segerak merentas peranti'
+                          : 'Sign in to sync across devices'}
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-mono text-emerald-300">
+                      {syncStatus === 'syncing'
+                        ? isBm
+                          ? 'Menyegerak...'
+                          : 'Syncing...'
+                        : syncStatus === 'offline_queued'
+                        ? isBm
+                          ? 'Simpanan luar talian aktif'
+                          : 'Offline local cache active'
+                        : isBm
+                        ? 'Disegerak ke awan'
+                        : 'Cloud synced'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Live Highland Stat Pills */}
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 shrink-0">
+              <div className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center`}>
+                <div className="text-[10px] font-mono uppercase text-stone-400">
+                  {highlandWeather.township}
+                </div>
+                <div className="text-sm sm:text-base font-heading font-extrabold text-sky-300 tabular-nums">
+                  {highlandWeather.temp}°C
+                </div>
+              </div>
+              <div className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center`}>
+                <div className="text-[10px] font-mono uppercase text-stone-400">
+                  {isBm ? 'Cop' : 'Stamps'}
+                </div>
+                <div className="text-sm sm:text-base font-heading font-extrabold text-amber-300 tabular-nums">
+                  {passportStats.collected}/{passportStats.total}
+                </div>
+              </div>
+              <div className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center`}>
+                <div className="text-[10px] font-mono uppercase text-stone-400">
+                  {isBm ? 'Jadual' : 'Stops'}
+                </div>
+                <div className="text-sm sm:text-base font-heading font-extrabold text-emerald-300 tabular-nums">
+                  {itineraryStats.done}/{itineraryStats.total}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <SyncStatusIndicator className="w-full" />
+
+          {/* Unified Navigation Tabs (Scrollable on Mobile, Flex Row on Desktop — No My Job & Classifieds) */}
+          <nav
+            aria-label={isBm ? 'Bahagian Papan Pemuka' : 'Dashboard Sections'}
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'dashboard'
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                  : `${cardSurfaceClass} text-stone-300 hover:text-white`
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>{isBm ? 'Hab Saya' : 'My Highland Hub'}</span>
+            </button>
+
+            {!isLocalUser ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('bookmarks')}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                  activeTab === 'bookmarks'
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                    : `${cardSurfaceClass} text-stone-300 hover:text-white`
+                }`}
+              >
+                <Bookmark className="w-4 h-4 shrink-0" />
+                <span>
+                  {isBm ? 'Simpanan' : 'Saved Places'} ({bookmarkedPlaces.length})
+                </span>
+              </button>
+            ) : (
+              <div
+                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-bold flex items-center gap-1.5 opacity-60 whitespace-nowrap shrink-0 cursor-not-allowed"
+                title="Visitor mode only"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+                <span>{isBm ? 'Simpanan' : 'Saved Places'}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('emergency-card')}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'emergency-card'
+                  ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-red-500 shadow'
+                  : `${cardSurfaceClass} text-rose-300 hover:text-white`
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>{isBm ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'profile'
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                  : `${cardSurfaceClass} text-stone-300 hover:text-white`
+              }`}
+            >
+              <User className="w-4 h-4 shrink-0" />
+              <span>{isBm ? 'Profil & Mod' : 'Edit Profile & Photo'}</span>
+            </button>
+
+            {isLocalUser && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('online-payment')}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                  activeTab === 'online-payment'
+                    ? 'bg-cyan-600 text-white border-cyan-500 shadow'
+                    : `${cardSurfaceClass} text-cyan-300 hover:text-white`
+                }`}
+              >
+                <CreditCard className="w-4 h-4 shrink-0" />
+                <span>{isBm ? 'Portal Bayaran' : 'Payment Portals'}</span>
+              </button>
+            )}
+          </nav>
+
+          {/* TAB 1: HIGHLAND HUB (5-WIDGET CUSTOMIZABLE SPARK-SAFE DASHBOARD) */}
+          {activeTab === 'dashboard' && (
+            <div className="space-y-4">
+              {/* Customize Header Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h4 className="text-base font-bold text-stone-100">
-                    Profile Photo &amp; Account Settings
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white">
+                    {isBm ? 'Widget Pintar Cameron Highlands' : 'Customizable Highland Hub'}
+                  </h3>
+                  <p className={`text-xs ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Susun semula kad, semat lebuh raya & pantau cuaca luar talian.'
+                      : 'Reorder widgets, pin highways & track highland plans offline.'}
+                  </p>
+                </div>
+
+                {!isCustomizing ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomizing(true)}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${cardSurfaceClass} text-emerald-300 hover:border-emerald-400/50`}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    <span>{isBm ? 'Ubah Suai' : 'Customize'}</span>
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSavingLayout}
+                      onClick={handleSaveLayout}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg"
+                    >
+                      {isSavingLayout ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Save className="w-4 h-4" />
+                      )}
+                      <span>{isBm ? 'Simpan Susun Atur' : 'Save Layout'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingLayout}
+                      onClick={handleResetLayout}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Pulih Asal' : 'Reset Default'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCustomizing(false)}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-300 text-xs font-bold cursor-pointer"
+                    >
+                      {isBm ? 'Batal' : 'Cancel'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {layoutToast && (
+                <div className="rounded-xl bg-emerald-950/80 border border-emerald-500/40 px-3.5 py-2 text-xs font-bold text-emerald-300 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 shrink-0" />
+                  <span>{layoutToast}</span>
+                </div>
+              )}
+
+              {/* Customize Mode: Pinned Corridor Chips */}
+              {isCustomizing && (
+                <div className={`rounded-2xl p-4 border ${cardSurfaceClass} space-y-2.5`}>
+                  <div className="text-xs font-bold text-white flex items-center gap-2">
+                    <Pin className="w-4 h-4 text-emerald-400" />
+                    <span>
+                      {isBm
+                        ? 'Semat Koridor Lebuh Raya Utama'
+                        : 'Pinned Corridor Chips (Highway Watch)'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(['FT59', 'FT185', 'FT102'] as CorridorId[]).map((cid) => {
+                      const active = draftCorridors.includes(cid);
+                      return (
+                        <button
+                          key={cid}
+                          type="button"
+                          onClick={() => toggleDraftCorridor(cid)}
+                          className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                              : 'bg-stone-950/70 border-white/10 text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                          <span>{CORRIDOR_META[cid].routeLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Responsive Widget Grid */}
+              <div className="no-mobile-clamp grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {visibleWidgets.map((widgetId, idx) => {
+                  const isHidden = activeHiddenSet.has(widgetId);
+                  const meta = WIDGET_META[widgetId];
+                  const isWide = widgetId === 'passport' || widgetId === 'itinerary';
+
+                  return (
+                    <article
+                      key={widgetId}
+                      className={`no-mobile-clamp rounded-3xl p-4 sm:p-5 border shadow-xl transition-all flex flex-col gap-3.5 ${cardSurfaceClass} ${
+                        isWide ? 'lg:col-span-2' : ''
+                      } ${isHidden ? 'opacity-50 ring-1 ring-amber-500/30' : ''}`}
+                    >
+                      {/* Widget Header + Customize Controls */}
+                      <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-white/10">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-stone-950/90 border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                            {renderWidgetIcon(widgetId)}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-tight flex flex-wrap items-center gap-2">
+                              <span>{isBm ? meta.titleBm : meta.titleEn}</span>
+                              {isHidden && (
+                                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono">
+                                  {isBm ? 'Disembunyi' : 'Hidden'}
+                                </span>
+                              )}
+                            </h4>
+                            <p className={`text-[11px] mt-0.5 ${mutedTextClass}`}>
+                              {isBm ? meta.subtitleBm : meta.subtitleEn}
+                            </p>
+                          </div>
+                        </div>
+
+                        {isCustomizing && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveWidget(widgetId, -1)}
+                              aria-label="Move widget up"
+                              className="min-h-[44px] min-w-[44px] rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-35 text-stone-200 flex items-center justify-center cursor-pointer border border-white/10"
+                            >
+                              <ArrowUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === visibleWidgets.length - 1}
+                              onClick={() => moveWidget(widgetId, 1)}
+                              aria-label="Move widget down"
+                              className="min-h-[44px] min-w-[44px] rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-35 text-stone-200 flex items-center justify-center cursor-pointer border border-white/10"
+                            >
+                              <ArrowDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleWidgetVisibility(widgetId)}
+                              aria-label={isHidden ? 'Show widget' : 'Hide widget'}
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                                isHidden
+                                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                                  : 'bg-stone-800 hover:bg-stone-700 border-white/10 text-stone-200'
+                              }`}
+                            >
+                              {isHidden ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4 text-emerald-400" />
+                              )}
+                              <span>{isHidden ? (isBm ? 'Tunjuk' : 'Show') : isBm ? 'Sorok' : 'Hide'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {renderWidgetBody(widgetId)}
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: SAVED PLACES */}
+          {activeTab === 'bookmarks' && (
+            <div>
+              {bookmarkedPlaces.length === 0 ? (
+                <div className={`p-10 text-center rounded-3xl border ${cardSurfaceClass}`}>
+                  <Heart className="w-10 h-10 text-stone-600 mx-auto mb-2" />
+                  <p className={`text-sm ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Anda belum mempunyai tempat kegemaran yang disimpan.'
+                      : 'You haven’t saved any places yet. Tap the bookmark icon on any directory card!'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {bookmarkedPlaces.map((place) => (
+                    <div
+                      key={place.id}
+                      className={`rounded-3xl p-4 border flex flex-col justify-between ${cardSurfaceClass}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <img
+                          src={safeSrc(place.imageUrl, DEFAULT_PLACE_IMAGE)}
+                          alt={place.name}
+                          className="w-16 h-16 rounded-2xl object-cover shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <span className="text-[10px] text-emerald-400 font-bold block">
+                            {place.township} · {place.elevation}
+                          </span>
+                          <h5 className="text-sm font-bold text-white mt-0.5">{place.name}</h5>
+                          <p className={`text-xs line-clamp-2 mt-1 ${mutedTextClass}`}>
+                            {place.description}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onToggleBookmark(place.id)}
+                          className="text-xs text-rose-400 hover:underline cursor-pointer"
+                        >
+                          {isBm ? 'Buang' : 'Remove'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectPlaceForMap(place);
+                            onClose();
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {isBm ? 'Lihat di Peta' : 'Show on Map'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: EMERGENCY CARD (ICE) */}
+          {activeTab === 'emergency-card' && <EmergencyCardSection language={language} />}
+
+          {/* TAB 4: PROFILE & THEME */}
+          {activeTab === 'profile' && (
+            <form
+              onSubmit={handleSaveProfile}
+              className={`rounded-3xl p-4 sm:p-6 border space-y-5 shadow-xl ${cardSurfaceClass}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <div>
+                  <h4 className="no-mobile-clamp text-base font-heading font-extrabold text-white flex items-center gap-2">
+                    <User className="w-4 h-4 text-emerald-400" />
+                    <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
                   </h4>
-                  <p className="text-xs text-stone-400">
-                    Auto-fit profile photo container with instant preview and aspect-ratio preservation.
+                  <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
+                      : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
                   </p>
                 </div>
               </div>
 
-              {/* Status Badge */}
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono text-[11px] font-bold">
-                  Responsive Auto-Fitting Photo Container
-                </span>
-              </div>
-            </div>
-
-            {profileSuccessMessage && (
-              <div className="p-3.5 rounded-2xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2.5 shadow-lg shadow-emerald-950/60 animate-in fade-in duration-200">
-                <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span className="font-semibold">{profileSuccessMessage}</span>
-              </div>
-            )}
-
-            {profileErrorMessage && (
-              <div className="p-3.5 rounded-2xl bg-red-950/70 border border-red-500/40 text-red-300 text-xs flex items-center gap-2.5 shadow-lg shadow-red-950/60 animate-in fade-in duration-200">
-                <ShieldAlert className="w-4 h-4 shrink-0 text-red-400" />
-                <span className="font-semibold">{profileErrorMessage}</span>
-              </div>
-            )}
-
-            {/* Hidden native file input */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleProfileImageUpload}
-              className="hidden"
-            />
-
-            <form onSubmit={handleSaveProfile} className="space-y-6">
-              {/* Responsive 2-Column Layout: Left (Responsive Photo Container), Right (Profile Fields) */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-                {/* Column 1: Responsive Auto-Fit Photo Container & Instant Preview */}
-                <div className="lg:col-span-5 flex flex-col items-center">
-                  <div className="w-full flex items-center justify-between mb-2">
-                    <label className="text-xs font-bold text-stone-200 uppercase tracking-wider flex items-center gap-1.5">
-                      <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Profile Photo</span>
-                    </label>
-                    <span className="text-[10px] text-stone-400 font-mono">Auto-Fit • Overflow Hidden</span>
+              {/* Theme Mode Selection Inside Profile */}
+              <div className={`rounded-2xl p-4 border ${innerTileClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {isBm ? 'Tema Paparan CamGo' : 'Display Appearance'}
                   </div>
-
-                  {/* 1. CONTAINER: Circular auto-fit on mobile (rounded-full) */}
-                  <div
-                    onDragOver={handleDragOver}
-                    onDragLeave={handleDragLeave}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`relative w-32 h-32 sm:w-44 sm:h-44 aspect-square overflow-hidden rounded-full border-2 transition-all duration-300 cursor-pointer shadow-2xl bg-stone-950 flex items-center justify-center group shrink-0 ${
-                      isDragging
-                        ? 'border-emerald-400 scale-[1.02] shadow-[0_0_35px_rgba(16,185,129,0.4)] ring-4 ring-emerald-500/30'
-                        : 'border-emerald-500/40 hover:border-emerald-400 hover:shadow-[0_0_30px_rgba(16,185,129,0.25)]'
+                  <div className={`text-[11px] ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Mod Gelap standard atau Mod Malam mesra mata untuk pemanduan malam.'
+                      : 'Switch between crisp Dark Mode and ultra-low-glare Night Mode for mountain night driving.'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setThemeMode('dark')}
+                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      themeMode === 'dark'
+                        ? 'bg-emerald-600 border-emerald-400 text-white'
+                        : 'bg-stone-900 border-white/10 text-stone-300'
                     }`}
-                    title="Click or drop an image to upload"
                   >
-                    {/* 2. AUTO-FIT & ASPECT RATIO: object-fit: cover inside circular container */}
-                    <img
-                      src={safeSrc(editPhotoUrl, DEFAULT_AVATAR_IMAGE)}
-                      alt="Profile Avatar Preview"
-                      className="w-full h-full object-cover object-center rounded-full select-none transition-transform duration-500 group-hover:scale-105"
-                    />
+                    <Sun className="w-4 h-4" />
+                    <span>{isBm ? 'Mod Gelap' : 'Dark Mode'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThemeMode('night')}
+                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      themeMode === 'night'
+                        ? 'bg-amber-600 border-amber-400 text-white'
+                        : 'bg-stone-900 border-white/10 text-stone-300'
+                    }`}
+                  >
+                    <Moon className="w-4 h-4" />
+                    <span>{isBm ? 'Mod Malam' : 'Night Mode'}</span>
+                  </button>
+                </div>
+              </div>
 
-                    {/* Instant Preview Hover / Touch Overlay */}
-                    <div className="absolute inset-0 rounded-full bg-gradient-to-t from-stone-950/85 via-stone-950/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-2 sm:p-4 text-center">
-                      <div className="mx-auto p-1.5 sm:p-2 rounded-full bg-emerald-600/90 text-white mb-1 shadow-lg">
-                        <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      </div>
-                      <p className="font-bold text-[9px] sm:text-xs text-white">Tap to Upload</p>
-                    </div>
-
-                    {/* Auto-Fit badge */}
-                    <div className="absolute bottom-2 inset-x-0 mx-auto w-fit px-2 py-0.5 rounded-full bg-stone-900/90 backdrop-blur-md border border-white/10 text-[8px] font-mono text-emerald-400 font-bold shadow-md">
-                      Auto-Fit
-                    </div>
-
-                    {isDragging && (
-                      <div className="absolute inset-0 rounded-full bg-emerald-950/85 backdrop-blur-sm flex flex-col items-center justify-center text-emerald-300 p-2 border-2 border-dashed border-emerald-400">
-                        <Upload className="w-6 h-6 sm:w-8 sm:h-8 animate-bounce mb-1" />
-                        <span className="font-bold text-xs">Drop to Auto-Fit</span>
-                      </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* Avatar Upload */}
+                <div className={`flex flex-col items-center justify-start space-y-4 p-4 rounded-2xl border ${innerTileClass}`}>
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                    }}
+                    onDrop={async (e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) await processFile(file);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`relative w-32 h-32 rounded-full overflow-hidden border-2 flex items-center justify-center cursor-pointer transition-all ${
+                      isDragging
+                        ? 'border-emerald-400 ring-4 ring-emerald-500/30 scale-105'
+                        : 'border-emerald-500/60 hover:border-emerald-400'
+                    }`}
+                  >
+                    {safeSrc(editPhotoUrl) ? (
+                      <img
+                        src={safeSrc(editPhotoUrl)}
+                        alt="Avatar Preview"
+                        className="w-full h-full object-cover rounded-full"
+                      />
+                    ) : (
+                      <User className="w-12 h-12 text-stone-500" />
                     )}
+                    <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 flex flex-col items-center justify-center transition-opacity text-white text-[11px] font-bold gap-1">
+                      <Upload className="w-4 h-4 text-emerald-400" />
+                      <span>Upload</span>
+                    </div>
                   </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleProfileImageUpload}
+                    className="hidden"
+                  />
+                  <div className="flex flex-col w-full gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>{isBm ? 'Pilih Foto' : 'Choose Photo'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetAvatar}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Pulih Foto Asal' : 'Reset Default'}</span>
+                    </button>
+                  </div>
+                  {uploadMeta && (
+                    <span className="text-[10px] font-mono text-emerald-300 text-center">
+                      {uploadMeta}
+                    </span>
+                  )}
+                </div>
 
-                  {/* 3. PREVIEW FUNCTIONALITY: Upload Feedback, Buttons & Metadata */}
-                  <div className="w-full max-w-[240px] sm:max-w-[280px] mt-2.5 sm:mt-3 space-y-2">
-                    {uploadMeta && (
-                      <div className="p-2 rounded-xl bg-stone-950/90 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 text-center flex items-center justify-center gap-1.5">
-                        <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span className="truncate">{uploadMeta}</span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition-colors"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Upload Photo</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleResetAvatar}
-                        className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white text-xs cursor-pointer transition-colors"
-                        title="Reset to default avatar"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="text-center text-[10px] text-stone-400">
-                      Supports JPG, PNG, WEBP, GIF. Auto-centers and scales.
-                    </div>
-
-                    {/* Direct Image URL input option */}
-                    <div className="pt-1">
-                      <label className="text-[10px] font-bold text-stone-300 block mb-1">
-                        Or Paste Image URL:
-                      </label>
+                {/* Account Form Fields */}
+                <div className="md:col-span-2 space-y-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-stone-300 font-bold block mb-1">Display Name</label>
                       <input
-                        type="url"
-                        value={editPhotoUrl}
-                        onChange={(e) => {
-                          setEditPhotoUrl(e.target.value);
-                          setUploadMeta('Custom URL Loaded • Auto-fitting');
-                        }}
-                        placeholder="https://images.unsplash.com/..."
-                        className="w-full px-3 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-stone-100 placeholder-stone-500 outline-none focus:border-emerald-500 transition-colors font-mono text-[10px]"
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-stone-300 font-bold block mb-1">Full Name</label>
+                      <input
+                        type="text"
+                        value={editFullName}
+                        onChange={(e) => setEditFullName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
-                </div>
 
-                {/* Column 2: Account Details & Visitor/Local Resident Fields */}
-                <div className="lg:col-span-7 space-y-4 text-xs">
-                  {/* 1. Display Name */}
-                  <div>
-                    <label className="text-stone-300 font-bold block mb-1.5">
-                      Display Name
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      placeholder="e.g. Sarah Jenkins"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-stone-100 placeholder-stone-500 outline-none focus:border-emerald-500 transition-colors"
-                    />
-                  </div>
-
-                  {/* 2. Full legal name */}
-                  <div>
-                    <label className="text-stone-300 font-bold block mb-1.5">
-                      Full Legal Name
-                    </label>
-                    <input
-                      type="text"
-                      value={editFullName}
-                      onChange={(e) => setEditFullName(e.target.value)}
-                      placeholder="e.g. Sarah Binti Jenkins"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-stone-100 placeholder-stone-500 outline-none focus:border-emerald-500 transition-colors"
-                    />
-                  </div>
-
-                  {/* 3. Email Address & 4. Contact Number */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="text-stone-300 font-bold block mb-1.5">
-                        Email Address
-                      </label>
+                      <label className="text-stone-300 font-bold block mb-1">Email</label>
                       <input
-                        required
                         type="email"
                         value={editEmail}
                         onChange={(e) => setEditEmail(e.target.value)}
-                        placeholder="e.g. explorer@highlands.my"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-stone-100 placeholder-stone-500 outline-none focus:border-emerald-500 transition-colors"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
-
                     <div>
-                      <label className="text-stone-300 font-bold block mb-1.5">
-                        Contact Number
-                      </label>
+                      <label className="text-stone-300 font-bold block mb-1">Contact Number</label>
                       <input
                         type="tel"
                         value={editContact}
                         onChange={(e) => setEditContact(e.target.value)}
-                        placeholder="e.g. +60 12-345 6789"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-stone-100 placeholder-stone-500 outline-none focus:border-emerald-500 transition-colors font-mono"
+                        placeholder="e.g. 012-345 6789"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
 
-                  {/* 5. Toggle: Resident Status: Visitor / Local */}
-                  <div className="p-4 rounded-2xl bg-stone-950/80 border border-white/10 flex items-center justify-between gap-4 shadow-inner">
+                  {/* Visitor vs Local Resident Toggle */}
+                  <div className={`rounded-2xl p-3.5 border ${innerTileClass} flex items-center justify-between gap-3`}>
                     <div>
-                      <div className="text-stone-200 font-bold flex items-center gap-2">
-                        <span>Resident Status:</span>
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold ${
-                          editIsLocal
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                        }`}>
-                          {editIsLocal ? 'Local / Resident' : 'Visitor / Tourist'}
-                        </span>
+                      <div className="font-bold text-white">
+                        {isBm ? 'Status Pengguna' : 'Account Residence Mode'}
                       </div>
-                      <p className="text-[11px] text-stone-400 mt-1">
+                      <div className={`text-[11px] ${mutedTextClass}`}>
                         {editIsLocal
-                          ? 'Local resident mode enabled: Highland residential address fields are unlocked below.'
-                          : 'Visitor mode enabled: District and state origin fields are unlocked below.'}
-                      </p>
+                          ? 'Local Resident (Cameron Highlands)'
+                          : 'Visitor / Highland Traveler'}
+                      </div>
                     </div>
-
                     <button
                       type="button"
-                      onClick={() => setEditIsLocal(!editIsLocal)}
-                      className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        editIsLocal ? 'bg-emerald-600' : 'bg-cyan-600'
+                      onClick={() => setEditIsLocal((v) => !v)}
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer border ${
+                        editIsLocal
+                          ? 'bg-cyan-600 border-cyan-400 text-white'
+                          : 'bg-emerald-600 border-emerald-400 text-white'
                       }`}
-                      role="switch"
-                      aria-checked={editIsLocal}
-                      title="Toggle resident status between Visitor and Local"
                     >
-                      <span
-                        className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                          editIsLocal ? 'translate-x-7' : 'translate-x-0'
-                        }`}
-                      />
+                      {editIsLocal ? 'Local Resident' : 'Visitor Mode'}
                     </button>
                   </div>
 
-                  {/* 1. Highland Residential Address Field (Enabled for Local, Greyed Out for Visitor) */}
-                  <div
-                    className={`p-4 rounded-2xl border transition-all ${
-                      editIsLocal
-                        ? 'bg-stone-900/90 border-emerald-500/40 shadow-lg shadow-emerald-950/30'
-                        : 'bg-stone-950/40 border-white/5 opacity-40 select-none'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
-                      <div className="flex items-center gap-2">
-                        <MapPin className={`w-4 h-4 ${editIsLocal ? 'text-emerald-400' : 'text-stone-500'}`} />
-                        <span className="font-bold text-stone-200">
-                          1. Highland Residential Address
-                        </span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
-                          editIsLocal
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold'
-                            : 'bg-stone-800 text-stone-500 border border-white/5'
-                        }`}
-                      >
-                        {editIsLocal ? 'Enabled (Local Resident)' : 'Greyed Out (Visitor Mode)'}
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {/* Street Name field */}
-                      <div>
-                        <label className={`block mb-1 font-bold text-[11px] ${editIsLocal ? 'text-stone-300' : 'text-stone-500'}`}>
-                          Street Name
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!editIsLocal}
-                          value={editStreet}
-                          onChange={(e) => setEditStreet(e.target.value)}
-                          placeholder={editIsLocal ? "e.g. No. 12, Persiaran Camelia 3" : "Greyed out (toggle Local to enable)"}
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
-                            editIsLocal
-                              ? 'bg-stone-800/90 border-white/10 text-stone-100 placeholder-stone-500 focus:border-emerald-500'
-                              : 'bg-stone-900/40 border-white/5 text-stone-500 placeholder-stone-600 cursor-not-allowed'
-                          }`}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {/* Postcode field */}
-                        <div>
-                          <label className={`block mb-1 font-bold text-[11px] ${editIsLocal ? 'text-stone-300' : 'text-stone-500'}`}>
-                            Postcode
-                          </label>
-                          <input
-                            type="text"
-                            disabled={!editIsLocal}
-                            value={editPostcode}
-                            onChange={(e) => setEditPostcode(e.target.value)}
-                            placeholder={editIsLocal ? "e.g. 39000" : "Greyed out"}
-                            className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors font-mono ${
-                              editIsLocal
-                                ? 'bg-stone-800/90 border-white/10 text-stone-100 placeholder-stone-500 focus:border-emerald-500'
-                                : 'bg-stone-900/40 border-white/5 text-stone-500 placeholder-stone-600 cursor-not-allowed'
-                            }`}
-                          />
-                        </div>
-
-                        {/* Town field */}
-                        <div>
-                          <label className={`block mb-1 font-bold text-[11px] ${editIsLocal ? 'text-stone-300' : 'text-stone-500'}`}>
-                            Town
-                          </label>
-                          <select
-                            disabled={!editIsLocal}
-                            value={editTown}
-                            onChange={(e) => setEditTown(e.target.value as Township)}
-                            className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
-                              editIsLocal
-                                ? 'bg-stone-800/90 border-white/10 text-stone-100 focus:border-emerald-500'
-                                : 'bg-stone-900/40 border-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <option value="Tanah Rata">Tanah Rata</option>
-                            <option value="Brinchang">Brinchang</option>
-                            <option value="Kea Farm">Kea Farm</option>
-                            <option value="Ringlet">Ringlet</option>
-                            <option value="Kampung Raja">Kampung Raja</option>
-                            <option value="Tringkap">Tringkap</option>
-                            <option value="Kuala Terla">Kuala Terla</option>
-                            <option value="Bertam Valley">Bertam Valley</option>
-                            <option value="Blue Valley">Blue Valley</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 2. District and State (Visitor) (Enabled for Visitor, Greyed Out for Local) */}
-                  <div
-                    className={`p-4 rounded-2xl border transition-all ${
-                      !editIsLocal
-                        ? 'bg-stone-900/90 border-cyan-500/40 shadow-lg shadow-cyan-950/30'
-                        : 'bg-stone-950/40 border-white/5 opacity-40 select-none'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
-                      <div className="flex items-center gap-2">
-                        <Compass className={`w-4 h-4 ${!editIsLocal ? 'text-cyan-400' : 'text-stone-500'}`} />
-                        <span className="font-bold text-stone-200">
-                          2. District &amp; State (Visitor Origin)
-                        </span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
-                          !editIsLocal
-                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold'
-                            : 'bg-stone-800 text-stone-500 border border-white/5'
-                        }`}
-                      >
-                        {!editIsLocal ? 'Enabled (Visitor Mode)' : 'Greyed Out (Local Resident)'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {/* District field */}
-                      <div>
-                        <label className={`block mb-1 font-bold text-[11px] ${!editIsLocal ? 'text-stone-300' : 'text-stone-500'}`}>
-                          District (Where you came from)
-                        </label>
-                        <input
-                          type="text"
-                          disabled={editIsLocal}
-                          value={editDistrict}
-                          onChange={(e) => setEditDistrict(e.target.value)}
-                          placeholder={!editIsLocal ? "e.g. Kinta / Ipoh, Petaling, George Town" : "Greyed out (toggle Visitor to enable)"}
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
-                            !editIsLocal
-                              ? 'bg-stone-800/90 border-white/10 text-stone-100 placeholder-stone-500 focus:border-cyan-500'
-                              : 'bg-stone-900/40 border-white/5 text-stone-500 placeholder-stone-600 cursor-not-allowed'
-                          }`}
-                        />
-                      </div>
-
-                      {/* State field */}
-                      <div>
-                        <label className={`block mb-1 font-bold text-[11px] ${!editIsLocal ? 'text-stone-300' : 'text-stone-500'}`}>
-                          State (Where you came from)
-                        </label>
-                        <select
-                          disabled={editIsLocal}
-                          value={editState}
-                          onChange={(e) => setEditState(e.target.value)}
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
-                            !editIsLocal
-                              ? 'bg-stone-800/90 border-white/10 text-stone-100 focus:border-cyan-500'
-                              : 'bg-stone-900/40 border-white/5 text-stone-500 cursor-not-allowed'
-                          }`}
-                        >
-                          <option value="Perak">Perak</option>
-                          <option value="Selangor">Selangor</option>
-                          <option value="Kuala Lumpur">Kuala Lumpur</option>
-                          <option value="Pulau Pinang">Pulau Pinang</option>
-                          <option value="Johor">Johor</option>
-                          <option value="Kedah">Kedah</option>
-                          <option value="Pahang">Pahang</option>
-                          <option value="Melaka">Melaka</option>
-                          <option value="Negeri Sembilan">Negeri Sembilan</option>
-                          <option value="Kelantan">Kelantan</option>
-                          <option value="Terengganu">Terengganu</option>
-                          <option value="Perlis">Perlis</option>
-                          <option value="Sabah">Sabah</option>
-                          <option value="Sarawak">Sarawak</option>
-                          <option value="Putrajaya">Putrajaya</option>
-                          <option value="Labuan">Labuan</option>
-                          <option value="International / Overseas">International / Overseas</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-stone-300 font-bold block mb-1.5">
-                      Photo URL (Alternative or Web Hosted)
-                    </label>
-                    <div className="relative">
+                  {editIsLocal ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <input
-                        type="url"
-                        value={editPhotoUrl}
-                        onChange={(e) => {
-                          setEditPhotoUrl(e.target.value);
-                          setUploadMeta('Custom URL Loaded • Auto-fitting inside container');
-                        }}
-                        placeholder="https://images.unsplash.com/..."
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-stone-100 placeholder-stone-500 outline-none focus:border-emerald-500 transition-colors font-mono text-[11px]"
+                        type="text"
+                        value={editStreet}
+                        onChange={(e) => setEditStreet(e.target.value)}
+                        placeholder="Street Address"
+                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      />
+                      <select
+                        value={editTown}
+                        onChange={(e) => setEditTown(e.target.value as Township)}
+                        className="px-3 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      >
+                        {(['Tanah Rata', 'Brinchang', 'Ringlet', 'Kea Farm', 'Tringkap', 'Kampung Raja', 'Habu', 'Bertam Valley', 'Kuala Terla', 'Blue Valley'] as Township[]).map(
+                          (t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        value={editDistrict}
+                        onChange={(e) => setEditDistrict(e.target.value)}
+                        placeholder="Home District (e.g. Petaling, Ipoh)"
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={editState}
+                        onChange={(e) => setEditState(e.target.value)}
+                        placeholder="Home State (e.g. Selangor, Perak)"
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
                       />
                     </div>
-                    <p className="text-[10px] text-stone-400 mt-1">
-                      Any external image URL instantly previews in the auto-fitting container with object-fit: cover.
-                    </p>
-                  </div>
+                  )}
 
-                  {/* Highlights Card */}
-                  <div className="p-3.5 rounded-2xl bg-stone-950/70 border border-white/5 space-y-2 text-[11px] text-stone-300">
-                    <div className="font-bold text-emerald-400 uppercase tracking-wider text-[10px]">
-                      Container &amp; Upload Specifications
-                    </div>
-                    <ul className="space-y-1 text-stone-400">
-                      <li className="flex items-center gap-1.5">
-                        <CheckCircle className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span>Responsive auto-fit dimension with overflow: hidden</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <CheckCircle className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span>Auto-fit CSS object-cover eliminates stretching &amp; distortion</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <CheckCircle className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span>Instant real-time preview &amp; HTML5 canvas center-crop compression</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <CheckCircle className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span>Responsive scaling on mobile viewports down to small screens</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="submit"
                       disabled={isSavingProfile}
-                      className="w-full sm:w-auto px-7 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/70 transition-all active:scale-95"
+                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg"
                     >
                       {isSavingProfile ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Save className="w-4 h-4" />
                       )}
-                      <span>{isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+                      <span>{isBm ? 'Simpan Profil' : 'Save Profile Changes'}</span>
                     </button>
 
                     {profileSuccessMessage && (
-                      <div className="flex items-center gap-2 text-emerald-400 bg-emerald-950/70 border border-emerald-500/40 px-3.5 py-2 rounded-xl text-xs font-semibold animate-in fade-in duration-200">
-                        <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <div className="flex items-center gap-1.5 text-emerald-300 text-xs font-bold">
+                        <CheckCircle className="w-4 h-4" />
                         <span>{profileSuccessMessage}</span>
                       </div>
                     )}
-
                     {profileErrorMessage && (
-                      <div className="flex items-center gap-2 text-rose-300 bg-rose-950/70 border border-rose-500/40 px-3.5 py-2 rounded-xl text-xs font-semibold animate-in fade-in duration-200">
-                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                      <div className="flex items-center gap-1.5 text-rose-300 text-xs font-bold">
+                        <AlertCircle className="w-4 h-4" />
                         <span>{profileErrorMessage}</span>
                       </div>
                     )}
@@ -1716,570 +2307,45 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 </div>
               </div>
             </form>
-          </div>
-          </div>
-        )}
+          )}
 
-        {/* Tab 1: Bookmarks */}
-        {((activeTab === 'bookmarks' && !mobileActiveModal) || mobileActiveModal === 'bookmarks') && (
-          <div className={mobileActiveModal === 'bookmarks' ? "fixed inset-0 z-[60] overflow-y-auto bg-stone-950/95 backdrop-blur-2xl p-3 sm:p-5 flex flex-col md:relative md:inset-auto md:z-auto md:p-0 md:bg-transparent md:backdrop-blur-none" : "hidden md:block"}>
-            <MobileModalHeader
-              title={language === 'bm' ? 'Tempat Disimpan Saya' : 'My Saved Places'}
-              language={language}
-              onClose={() => setMobileActiveModal(null)}
-            />
-            <div>
-            {bookmarkedPlaces.length === 0 ? (
-              <div className="p-12 text-center rounded-3xl bg-stone-900/40 border border-white/5">
-                <Heart className="w-10 h-10 text-stone-600 mx-auto mb-2" />
-                <p className="text-stone-400 text-sm">
-                  {language === 'bm'
-                    ? 'Anda belum mempunyai tempat kegemaran yang disimpan.'
-                    : 'You haven’t saved any places yet. Click the bookmark icon on any directory card!'}
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {bookmarkedPlaces.map((place) => (
-                  <div
-                    key={place.id}
-                    className="glass-card-hover rounded-3xl p-4 bg-stone-900/80 border border-white/5 flex flex-col justify-between"
+          {/* TAB 5: LOCAL RESIDENT PAYMENT PORTALS */}
+          {activeTab === 'online-payment' && isLocalUser && (
+            <div className={`rounded-3xl p-5 border space-y-4 ${cardSurfaceClass}`}>
+              <h4 className="no-mobile-clamp text-base font-heading font-extrabold text-white">
+                {isBm ? 'Portal Pembayaran Penduduk Tempatan' : 'Local Resident Payment Portals'}
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {[
+                  {
+                    name: 'MDCH Council Tax & Compound',
+                    url: 'https://www.mdcameron.gov.my',
+                  },
+                  {
+                    name: 'myTNB Electricity Billing',
+                    url: 'https://www.mytnb.com.my',
+                  },
+                  {
+                    name: 'PAIP Pahang Water Portal',
+                    url: 'https://www.paip.com.my',
+                  },
+                ].map((portal) => (
+                  <a
+                    key={portal.name}
+                    href={portal.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`rounded-2xl p-4 border ${innerTileClass} hover:border-cyan-400/50 flex items-center justify-between gap-2 text-stone-100 font-bold transition-colors`}
                   >
-                    <div className="flex items-start gap-3">
-                      <img
-                        src={safeSrc(place.imageUrl, DEFAULT_PLACE_IMAGE)}
-                        alt={place.name}
-                        className="w-16 h-16 rounded-2xl object-cover shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <span className="text-[10px] text-emerald-400 font-bold block truncate">
-                          {place.township} • {place.elevation}
-                        </span>
-                        <h5 className="text-sm font-bold text-stone-100 truncate mt-0.5">
-                          {place.name}
-                        </h5>
-                        <p className="text-xs text-stone-400 line-clamp-1 mt-1">
-                          {place.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between gap-2">
-                      <button
-                        onClick={() => onToggleBookmark(place.id)}
-                        className="text-xs text-rose-400 hover:underline cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                      <button
-                        onClick={() => {
-                          onSelectPlaceForMap(place);
-                          onClose();
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                      >
-                        Show on Map
-                      </button>
-                    </div>
-                  </div>
+                    <span>{portal.name}</span>
+                    <Navigation className="w-4 h-4 text-cyan-400 shrink-0" />
+                  </a>
                 ))}
               </div>
-            )}
-          </div>
-          </div>
-        )}
-
-        {/* Tab 2: Trip Itinerary Planner */}
-        {((activeTab === 'itinerary' && !mobileActiveModal) || mobileActiveModal === 'itinerary') && (
-          <div className={mobileActiveModal === 'itinerary' ? "fixed inset-0 z-[60] overflow-y-auto bg-stone-950/95 backdrop-blur-2xl p-3 sm:p-5 flex flex-col md:relative md:inset-auto md:z-auto md:p-0 md:bg-transparent md:backdrop-blur-none" : "hidden md:block"}>
-            <MobileModalHeader
-              title={language === 'bm' ? 'Perancang Jadual Perjalanan' : 'Trip Itinerary Planner'}
-              language={language}
-              onClose={() => setMobileActiveModal(null)}
-            />
-            <div className="space-y-5 animate-in fade-in duration-200">
-            {/* Header Toolbar */}
-            <div className="p-5 sm:p-6 rounded-3xl glass-panel bg-stone-900/90 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-4 shadow-xl">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-base font-bold text-stone-100 flex items-center gap-2">
-                    <span>Trip Itinerary Planner</span>
-                    {savedItinerary ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold">
-                        Custom Saved Plan Active
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-stone-800 text-stone-400 border border-white/10 text-[10px] font-mono font-bold">
-                        Empty Plan
-                      </span>
-                    )}
-                  </h4>
-                  <p className="text-xs text-stone-400">
-                    {language === 'bm'
-                      ? 'Urus dan padam data jadual perjalanan percutian Cameron Highlands anda'
-                      : 'Manage, view or clear your saved custom trip itinerary data.'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Clear/Delete Itinerary Data Button */}
-              <button
-                onClick={() => setShowClearItineraryModal(true)}
-                className="px-4 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
-                title="Clear or delete saved itinerary data"
-              >
-                <Trash2 className="w-4 h-4 text-red-400 group-hover:text-white" />
-                <span>Clear / Delete Saved Data</span>
-              </button>
             </div>
-
-            {/* Notification Banner */}
-            {itineraryNoticeMessage && (
-              <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs flex items-center justify-between gap-3 shadow-lg animate-in fade-in duration-200">
-                <div className="flex items-center gap-2.5 font-semibold">
-                  <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
-                  <span>{itineraryNoticeMessage}</span>
-                </div>
-                <button
-                  onClick={() => setItineraryNoticeMessage('')}
-                  className="p-1 rounded-lg hover:bg-emerald-800/50 text-emerald-300"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-
-            {/* Itinerary Contents: Saved vs Sample */}
-            {savedItinerary && savedItinerary.days && savedItinerary.days.length > 0 ? (
-              <div className="space-y-4">
-                <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/20 text-xs text-emerald-300 flex items-center justify-between">
-                  <span className="font-semibold">
-                    Saved Plan: {savedItinerary.title || 'Highland Gateway Exploration'} ({savedItinerary.days.length} Days)
-                  </span>
-                  <span className="font-mono text-[11px] text-stone-400">
-                    {savedItinerary.days.reduce((acc, d) => acc + (d.activities?.length || 0), 0)} Saved Activities
-                  </span>
-                </div>
-
-                {savedItinerary.days.map((dayPlan, dayIdx) => (
-                  <div
-                    key={dayIdx}
-                    className="p-5 rounded-3xl glass-panel bg-stone-900/80 border border-white/5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between text-emerald-400 font-bold text-sm">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4" />
-                        <span>Day {dayPlan.dayNumber || dayIdx + 1}: {dayPlan.title || dayPlan.date || 'Highland Schedule'}</span>
-                      </div>
-                      <span className="text-xs text-stone-400 font-normal">
-                        {dayPlan.activities?.length || 0} activities scheduled
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {dayPlan.activities && dayPlan.activities.length > 0 ? (
-                        dayPlan.activities.map((act, actIdx) => (
-                          <div
-                            key={act.id || actIdx}
-                            className="p-3.5 rounded-2xl bg-stone-950/70 border border-white/5 flex items-start justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-start gap-3">
-                              <span className="font-mono text-emerald-400 font-bold shrink-0 mt-0.5 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
-                                {act.timeSlot || '09:00 AM'}
-                              </span>
-                              <div>
-                                <div className="font-bold text-stone-100">{act.title}</div>
-                                {act.township && (
-                                  <div className="text-[11px] text-emerald-400 font-semibold mt-0.5">
-                                    {act.township}
-                                  </div>
-                                )}
-                                {act.notes && (
-                                  <div className="text-stone-400 text-[11px] mt-1 italic">
-                                    "{act.notes}"
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            {act.estimatedCost !== undefined ? (
-                              <span className="text-[11px] font-mono text-amber-400 font-bold shrink-0 bg-amber-500/10 px-2 py-0.5 rounded-lg border border-amber-500/20">
-                                RM {act.estimatedCost}
-                              </span>
-                            ) : null}
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-3 rounded-2xl bg-stone-950/40 text-stone-500 text-xs text-center">
-                          No activities added for this day.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="p-4 rounded-2xl bg-stone-950/60 border border-white/5 text-xs text-stone-400 flex items-center justify-between">
-                  <span>No stops added yet. Open Plan Your Trip and click "Add Stop to Day 1" to choose places.</span>
-                  <span className="font-mono text-[10px] text-stone-500">2 Days • 0 Stops</span>
-                </div>
-
-                {itineraryDays.map((plan, idx) => (
-                  <div
-                    key={idx}
-                    className="p-5 rounded-3xl glass-panel bg-stone-900/80 border border-white/5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between text-emerald-400 font-bold text-sm">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4" />
-                        <span>{plan.day}</span>
-                      </div>
-                      <span className="text-xs text-stone-400 font-normal">
-                        {plan.items.length} stops
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {plan.items.length > 0 ? (
-                        plan.items.map((item, itemIdx) => (
-                          <div
-                            key={itemIdx}
-                            className="p-3 rounded-2xl bg-stone-950/70 border border-white/5 flex items-start gap-3 text-xs"
-                          >
-                            <span className="font-mono text-emerald-400 font-bold shrink-0 mt-0.5">
-                              {item.time}
-                            </span>
-                            <div>
-                              <div className="font-bold text-stone-100">{item.title}</div>
-                              <div className="text-stone-400 text-[11px] mt-0.5">{item.note}</div>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-3 rounded-2xl bg-stone-950/40 text-stone-500 text-xs text-center">
-                          No stops added for {plan.day}.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Clear / Delete Confirmation Modal */}
-            {showClearItineraryModal && (
-              <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-                <div className="glass-panel w-full max-w-md rounded-3xl p-6 bg-stone-900 border border-red-500/40 shadow-2xl relative space-y-4">
-                  <button
-                    onClick={() => setShowClearItineraryModal(false)}
-                    className="absolute top-4 right-4 p-2 rounded-xl bg-stone-800 text-stone-400 hover:text-white cursor-pointer transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex items-center gap-3 text-red-400">
-                    <div className="p-3 rounded-2xl bg-red-500/20 text-red-400">
-                      <Trash2 className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-bold text-stone-100">
-                        {language === 'bm' ? 'Padam Data Jadual Perjalanan?' : 'Clear Saved Itinerary Data?'}
-                      </h3>
-                      <p className="text-xs text-stone-400">This action cannot be undone</p>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-stone-300 leading-relaxed bg-stone-950/80 p-3.5 rounded-2xl border border-white/5">
-                    {language === 'bm'
-                      ? 'Adakah anda pasti mahu memadamkan semua data jadual perjalanan yang disimpan daripada storan akaun anda?'
-                      : 'Are you sure you want to delete and clear all saved itinerary days, custom activities, and schedule data from your account storage?'}
-                  </p>
-
-                  <div className="flex items-center gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowClearItineraryModal(false)}
-                      className="flex-1 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-bold cursor-pointer transition-colors"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearItinerary}
-                      className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-red-950/60 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>Yes, Clear Data</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-          </div>
-        )}
-
-        {/* Tab 3: My Job & Classifieds Dashboard */}
-        {((activeTab === 'classifieds' && !mobileActiveModal) || mobileActiveModal === 'classifieds') && (
-          <div className={mobileActiveModal === 'classifieds' ? "fixed inset-0 z-[60] overflow-y-auto bg-stone-950/95 backdrop-blur-2xl p-3 sm:p-5 flex flex-col md:relative md:inset-auto md:z-auto md:p-0 md:bg-transparent md:backdrop-blur-none" : "hidden md:block"}>
-            <MobileModalHeader
-              title={language === 'bm' ? 'Jawatan & Iklan' : 'My Job & Classifieds'}
-              language={language}
-              onClose={() => setMobileActiveModal(null)}
-            />
-            <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-base font-bold text-stone-100 flex items-center gap-2">
-                  <Briefcase className="w-4 h-4 text-emerald-400" />
-                  <span>Manage Your Classifieds & Job Postings</span>
-                </h4>
-                <p className="text-xs text-stone-400">
-                  Post job offers, jobs wanted, services offered/wanted, and items for sale/wanted.
-                </p>
-              </div>
-
-              <button
-                onClick={handleOpenAddJob}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Post New Classified</span>
-              </button>
-            </div>
-
-            {myAccountClassifieds.length === 0 ? (
-              <div className="p-8 sm:p-12 text-center rounded-3xl bg-stone-900/60 border border-white/5 space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 mx-auto flex items-center justify-center">
-                  <Briefcase className="w-7 h-7" />
-                </div>
-                <div className="space-y-1.5">
-                  <h5 className="text-base font-bold text-stone-100">
-                    {language === 'bm' ? 'Tiada Iklan Diterbitkan Lagi' : 'No Active Classified Postings'}
-                  </h5>
-                  <p className="text-xs text-stone-400 max-w-md mx-auto leading-relaxed">
-                    {language === 'bm'
-                      ? 'Akaun anda belum mempunyai sebarang iklan aktif. Tekan "Post New Classified" untuk memuat naik tawaran kerja, mencari kerja, servis atau barangan jualan.'
-                      : 'You do not have any active classified postings in your account. Click "Post New Classified" above to submit job offers, jobs wanted, services, or items for sale.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleOpenAddJob}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/60 transition-transform active:scale-95"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{language === 'bm' ? 'Terbitkan Iklan Pertama' : 'Post Your First Classified'}</span>
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {myAccountClassifieds.map((job) => (
-                  <div
-                    key={job.id}
-                    className="glass-card-hover rounded-3xl p-5 bg-stone-900/80 border border-white/5 flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold">
-                          {job.type}
-                        </span>
-                        <span className="text-xs font-mono font-bold text-amber-400">
-                          {job.salary}
-                        </span>
-                      </div>
-
-                      <h4 className="text-base font-bold text-stone-100">{job.title}</h4>
-                      <div className="text-xs text-stone-400 mt-0.5 flex items-center gap-1.5">
-                        <span>{job.company}</span>
-                        <span>•</span>
-                        <span className="text-emerald-400">{job.township}</span>
-                      </div>
-
-                      <p className="text-xs text-stone-300 mt-2.5 leading-relaxed">
-                        {job.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between gap-3 text-xs">
-                      <span className="text-stone-500 font-mono text-[11px] truncate max-w-[180px]">{job.contact}</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleOpenEditJob(job)}
-                          className="p-1.5 rounded-lg text-emerald-400 hover:bg-emerald-500/20 cursor-pointer"
-                          title="Edit Posting"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteJob(job.id)}
-                          className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                          title="Delete Posting"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Modal: Add/Edit Classified */}
-            {showJobModal && (
-              <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 overflow-y-auto">
-                <div className="glass-panel w-full max-w-lg rounded-3xl p-6 bg-stone-900 border border-emerald-500/30 shadow-2xl relative">
-                  <button
-                    onClick={() => setShowJobModal(false)}
-                    className="absolute top-5 right-5 p-1.5 rounded-full bg-stone-800 text-stone-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-
-                  <h3 className="text-lg font-bold text-stone-100 mb-4">
-                    {editingJobId ? 'Edit Classified Listing' : 'Post New Classified Listing'}
-                  </h3>
-
-                  <form onSubmit={handleSaveJob} className="space-y-3 text-xs">
-                    <div>
-                      <label className="text-stone-300 block mb-1 font-bold">Listing Title</label>
-                      <input
-                        required
-                        type="text"
-                        placeholder="e.g. Tour Guide & Nature Expert"
-                        value={jobTitle}
-                        onChange={(e) => setJobTitle(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-stone-300 block mb-1 font-bold">Category / Type</label>
-                        <select
-                          value={jobType}
-                          onChange={(e) => setJobType(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                        >
-                          <option value="Job Offer">Job Offer</option>
-                          <option value="Job Wanted">Job Wanted</option>
-                          <option value="Interview">Interview</option>
-                          <option value="Service Offered">Service Offered</option>
-                          <option value="Service Wanted">Service Wanted</option>
-                          <option value="Item For Sale">Item For Sale</option>
-                          <option value="Item Wanted">Item Wanted</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-stone-300 block mb-1 font-bold">Township Hub</label>
-                        <select
-                          value={jobTownship}
-                          onChange={(e) => setJobTownship(e.target.value as Township)}
-                          className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                        >
-                          <option value="Tanah Rata">Tanah Rata</option>
-                          <option value="Brinchang">Brinchang</option>
-                          <option value="Kea Farm">Kea Farm</option>
-                          <option value="Ringlet">Ringlet</option>
-                          <option value="Kampung Raja">Kampung Raja</option>
-                          <option value="Tringkap">Tringkap</option>
-                          <option value="Kuala Terla">Kuala Terla</option>
-                          <option value="Bertam Valley">Bertam Valley</option>
-                          <option value="Blue Valley">Blue Valley</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-stone-300 block mb-1 font-bold">Company / Poster Name</label>
-                        <input
-                          required
-                          type="text"
-                          value={jobCompany}
-                          onChange={(e) => setJobCompany(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-stone-300 block mb-1 font-bold">Salary / Price Tag</label>
-                        <input
-                          required
-                          type="text"
-                          placeholder="e.g. RM 2,500 / month"
-                          value={jobSalary}
-                          onChange={(e) => setJobSalary(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-stone-300 block mb-1 font-bold">Description</label>
-                      <textarea
-                        required
-                        rows={3}
-                        value={jobDescription}
-                        onChange={(e) => setJobDescription(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-stone-300 block mb-1 font-bold">Contact Info (WhatsApp / Email / Phone)</label>
-                      <input
-                        required
-                        type="text"
-                        placeholder="WhatsApp: +60 12-345 6789"
-                        value={jobContact}
-                        onChange={(e) => setJobContact(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-stone-100 outline-none"
-                      />
-                    </div>
-
-                    <div className="flex gap-3 pt-3 border-t border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => setShowJobModal(false)}
-                        className="flex-1 py-2.5 rounded-xl bg-stone-800 text-stone-300 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-                      >
-                        {editingJobId ? 'Update Listing' : 'Publish Listing'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
-          </div>
-          </div>
-        )}
-
-        {/* Tab: Emergency Card (ICE) */}
-        {((activeTab === 'emergency-card' && !mobileActiveModal) || mobileActiveModal === 'emergency-card') && (
-          <div className={mobileActiveModal === 'emergency-card' ? "fixed inset-0 z-[60] overflow-y-auto bg-stone-950/95 backdrop-blur-2xl p-3 sm:p-5 flex flex-col md:relative md:inset-auto md:z-auto md:p-0 md:bg-transparent md:backdrop-blur-none" : "hidden md:block"}>
-            <MobileModalHeader
-              title={language === 'bm' ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}
-              language={language}
-              onClose={() => setMobileActiveModal(null)}
-            />
-            <div className="animate-in fade-in duration-200">
-              <EmergencyCardSection language={language} />
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
 };

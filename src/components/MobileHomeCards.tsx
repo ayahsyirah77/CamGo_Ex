@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   Car,
   ArrowRightLeft,
-  Briefcase,
   Compass,
   Zap,
   Sparkles,
@@ -28,6 +27,8 @@ import {
   Layers,
   Hospital,
   ScanText,
+  Bus,
+  CarTaxiFront,
 } from 'lucide-react';
 import {
   MobileHomeCard,
@@ -62,10 +63,11 @@ interface MobileHomeCardsProps {
   onOpenParkingEv?: () => void;
   onOpenCurrency?: () => void;
   onOpenHospitalFee?: () => void;
-  onOpenClassifieds?: () => void;
   onOpenDirectories?: () => void;
   onOpenPortals?: () => void;
   onOpenTranslator?: () => void;
+  onOpenBusSchedule?: () => void;
+  onOpenTaxiCalculator?: () => void;
   onSelectTownshipOnMap?: (town: Township) => void;
   weatherList?: WeatherData[];
   trafficAlerts?: TrafficAlert[];
@@ -90,10 +92,11 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   onOpenParkingEv,
   onOpenCurrency,
   onOpenHospitalFee,
-  onOpenClassifieds,
   onOpenDirectories,
   onOpenPortals,
   onOpenTranslator,
+  onOpenBusSchedule,
+  onOpenTaxiCalculator,
   onSelectTownshipOnMap,
   weatherList = [],
   hazards = [],
@@ -287,6 +290,24 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
       onClick: () => onOpenCurrency && onOpenCurrency(),
     },
     {
+      id: 'bus',
+      label: language === 'bm' ? 'Bas' : 'Bus',
+      icon: <Bus className="w-5 h-5 text-cyan-400" />,
+      onClick: () =>
+        onOpenBusSchedule
+          ? onOpenBusSchedule()
+          : window.dispatchEvent(new CustomEvent('open-bus-schedule')),
+    },
+    {
+      id: 'taxi',
+      label: language === 'bm' ? 'Teksi' : 'Taxi Calc',
+      icon: <CarTaxiFront className="w-5 h-5 text-amber-400" />,
+      onClick: () =>
+        onOpenTaxiCalculator
+          ? onOpenTaxiCalculator()
+          : window.dispatchEvent(new CustomEvent('open-taxi-calculator')),
+    },
+    {
       id: 'hospital-fee',
       label: language === 'bm' ? 'Fi Hospital' : 'Hospital Fee',
       icon: <Hospital className="w-5 h-5 text-rose-400" />,
@@ -294,12 +315,6 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
         onOpenHospitalFee
           ? onOpenHospitalFee()
           : window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges')),
-    },
-    {
-      id: 'jobs',
-      label: language === 'bm' ? 'Kerja' : 'Classifieds',
-      icon: <Briefcase className="w-5 h-5 text-rose-400" />,
-      onClick: () => onOpenClassifieds && onOpenClassifieds(),
     },
     {
       id: 'trail',
@@ -365,8 +380,8 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           MOBILE VIEW (< 640px): Redesigned Image-2 Layout on Dark Theme
          ===================================================================== */}
       <div className="block sm:hidden mt-3.5 mb-8 space-y-5">
-        {/* 1. 5-Capsule Strip Fitting Cleanly Inside Mobile Viewport: Traffic, Masjid, Currency, Hospital Fee, Classifieds */}
-        <div className="grid grid-cols-5 gap-1.5 w-full no-mobile-clamp">
+        {/* 1. 6-Capsule Strip Fitting Cleanly Inside Mobile Viewport: Traffic, Masjid, Currency, Bus, Taxi, Hospital Fee */}
+        <div className="grid grid-cols-6 gap-1 w-full no-mobile-clamp">
           {/* 1. Traffic */}
           <button
             type="button"
@@ -376,7 +391,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             <span className="w-6 h-6 rounded-full bg-emerald-500/25 border border-emerald-400/40 flex items-center justify-center shrink-0">
               <Car className="w-3.5 h-3.5 text-emerald-300" />
             </span>
-            <span className="no-mobile-clamp text-[8.5px] min-[375px]:text-[9.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
+            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
               Traffic
             </span>
           </button>
@@ -394,7 +409,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             <span className="w-6 h-6 rounded-full bg-stone-800 border border-white/10 flex items-center justify-center shrink-0">
               <MasjidIcon className="w-3.5 h-3.5 text-teal-400" />
             </span>
-            <span className="no-mobile-clamp text-[8.5px] min-[375px]:text-[9.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
+            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
               Masjid
             </span>
           </button>
@@ -412,12 +427,48 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             <span className="w-6 h-6 rounded-full bg-stone-800 border border-white/10 flex items-center justify-center shrink-0">
               <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
             </span>
-            <span className="no-mobile-clamp text-[8px] min-[375px]:text-[9px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
+            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
               {language === 'bm' ? 'Mata Wang' : 'Currency'}
             </span>
           </button>
 
-          {/* 4. Non-Citizen Hospital Fee (before Classifieds) */}
+          {/* 4. Bus Schedules & Fares */}
+          <button
+            type="button"
+            onClick={() =>
+              onOpenBusSchedule
+                ? onOpenBusSchedule()
+                : window.dispatchEvent(new CustomEvent('open-bus-schedule'))
+            }
+            className="min-h-[54px] px-0.5 py-1.5 rounded-2xl bg-stone-900/95 border border-cyan-500/25 hover:border-cyan-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer overflow-hidden"
+          >
+            <span className="w-6 h-6 rounded-full bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
+              <Bus className="w-3.5 h-3.5 text-cyan-400" />
+            </span>
+            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
+              {language === 'bm' ? 'Bas' : 'Bus'}
+            </span>
+          </button>
+
+          {/* 5. Taxi Calculator (immediately after Bus) */}
+          <button
+            type="button"
+            onClick={() =>
+              onOpenTaxiCalculator
+                ? onOpenTaxiCalculator()
+                : window.dispatchEvent(new CustomEvent('open-taxi-calculator'))
+            }
+            className="min-h-[54px] px-0.5 py-1.5 rounded-2xl bg-stone-900/95 border border-amber-500/25 hover:border-amber-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer overflow-hidden"
+          >
+            <span className="w-6 h-6 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+              <CarTaxiFront className="w-3.5 h-3.5 text-amber-400" />
+            </span>
+            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
+              {language === 'bm' ? 'Teksi' : 'Taxi'}
+            </span>
+          </button>
+
+          {/* 6. Non-Citizen Hospital Fee */}
           <button
             type="button"
             onClick={() =>
@@ -430,22 +481,8 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             <span className="w-6 h-6 rounded-full bg-rose-500/15 border border-rose-400/35 flex items-center justify-center shrink-0">
               <Hospital className="w-3.5 h-3.5 text-rose-400" />
             </span>
-            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
-              {language === 'bm' ? 'Fi Hospital' : 'Hospital Fee'}
-            </span>
-          </button>
-
-          {/* 5. Classifieds */}
-          <button
-            type="button"
-            onClick={() => onOpenClassifieds && onOpenClassifieds()}
-            className="min-h-[54px] px-0.5 py-1.5 rounded-2xl bg-stone-900/95 border border-white/15 hover:border-rose-400/50 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-6 h-6 rounded-full bg-stone-800 border border-white/10 flex items-center justify-center shrink-0">
-              <Briefcase className="w-3.5 h-3.5 text-rose-400" />
-            </span>
-            <span className="no-mobile-clamp text-[7.5px] min-[375px]:text-[8.5px] font-bold tracking-tight leading-none whitespace-nowrap text-center">
-              {language === 'bm' ? 'Iklan' : 'Classifieds'}
+            <span className="no-mobile-clamp text-[7px] min-[390px]:text-[8px] font-bold tracking-tighter leading-none whitespace-nowrap text-center">
+              {language === 'bm' ? 'Fi Hosp.' : 'Hospital'}
             </span>
           </button>
         </div>
@@ -948,7 +985,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
          ===================================================================== */}
       <div className="hidden sm:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-10 space-y-6">
         {/* PC Quick-Launch Utility Bar */}
-        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
+        <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-11 gap-2">
           {quickDockItems.map((item) => (
             <button
               key={item.id}
