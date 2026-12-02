@@ -59,25 +59,36 @@ export interface DeviceTelemetrySnapshot {
   updatedAt: string;
 }
 
+export interface TrailCurrentLocation {
+  lat: number;
+  lng: number;
+  altitude: number;
+  accuracy: number | null;
+  batteryLevel: number | null;
+}
+
 export interface TrailSafetySession {
   id: string;
   uid: string;
   trackingToken: string;
   hikerName: string;
+  hikerPhone?: string;
   userEmail: string;
   trailId: string;
   trailName: string;
   groupSize: number;
   emergencyContactName: string;
   emergencyContact: string;
+  emergencyContactPhone?: string;
   expectedHours: number;
-  status: 'active' | 'overdue' | 'completed';
+  status: 'active' | 'completed' | 'overdue' | 'sos';
   startedAt: string;
   recordingStartedAt?: string;
   expectedReturnAt: string;
   checkedOutAt?: string;
   overdueTriggeredAt?: string;
   overdueAlertSent?: boolean;
+  sosTriggeredAt?: string;
   initialContactNotified?: boolean;
   manualStartAlertSent?: boolean;
   autoStartAlertSent?: boolean;
@@ -93,11 +104,13 @@ export interface TrailSafetySession {
   lastKnownLat: number;
   lastKnownLng: number;
   currentAltitude?: number;
+  currentLocation?: TrailCurrentLocation;
   coordSource: GpsCoordSource;
   lastQuickPingAt?: string;
   breadcrumbs: TrailBreadcrumbPoint[];
   telemetry: DeviceTelemetrySnapshot;
   updatedAt: string;
+  lastUpdatedAt?: string;
 }
 
 export interface TrailContactNotificationResult {
@@ -193,14 +206,12 @@ export function generateTrackingToken(): string {
   ).toUpperCase();
 }
 
-export function buildTrailTrackingUrl(sessionId: string, trackingToken?: string): string {
+export function buildTrailTrackingUrl(sessionId: string, _trackingToken?: string): string {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://camgo.my';
-  const params = new URLSearchParams({ trailTrack: sessionId });
-  if (trackingToken) params.set('token', trackingToken);
-  return `${origin}/?${params.toString()}`;
+  return `${origin}/?track=${encodeURIComponent(sessionId)}`;
 }
 
 export function haversineDistanceMeters(
@@ -635,6 +646,33 @@ async function queueSessionForOfflineSync(session: TrailSafetySession): Promise<
   }
 }
 
+export function syncTrailSessionDerivedFields(
+  session: TrailSafetySession,
+  nowIso = new Date().toISOString()
+): TrailSafetySession {
+  const emergencyPhone = session.emergencyContactPhone || session.emergencyContact || '';
+  return {
+    ...session,
+    emergencyContact: emergencyPhone,
+    emergencyContactPhone: emergencyPhone,
+    lastUpdatedAt: session.lastUpdatedAt || nowIso,
+    updatedAt: session.updatedAt || nowIso,
+    currentLocation: {
+      lat: session.lastKnownLat,
+      lng: session.lastKnownLng,
+      altitude: Math.round(session.currentAltitude ?? session.currentLocation?.altitude ?? 1450),
+      accuracy:
+        session.telemetry?.gpsAccuracy ??
+        session.currentLocation?.accuracy ??
+        null,
+      batteryLevel:
+        session.telemetry?.batteryPercent ??
+        session.currentLocation?.batteryLevel ??
+        null,
+    },
+  };
+}
+
 /**
  * Persists trail safety session + breadcrumbs + live telemetry silently to Firestore (`safety_sessions`),
  * transparently queueing in IndexedDB whenever offline or signal drops.
@@ -643,27 +681,40 @@ export async function syncTrailSessionToCloudOrQueue(
   session: TrailSafetySession,
   isNew = false
 ): Promise<{ synced: boolean; queuedOffline: boolean }> {
-  saveCachedActiveTrailSession(session.status === 'completed' ? null : session);
+  const nowIso = new Date().toISOString();
+  const normalizedSession = syncTrailSessionDerivedFields(
+    {
+      ...session,
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
+    },
+    nowIso
+  );
+
+  saveCachedActiveTrailSession(
+    normalizedSession.status === 'completed' ? null : normalizedSession
+  );
 
   const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
   if (!db || !isOnline) {
-    await queueSessionForOfflineSync(session);
+    await queueSessionForOfflineSync(normalizedSession);
     return { synced: false, queuedOffline: true };
   }
 
-  const docPath = `safety_sessions/${session.id}`;
+  const docPath = `safety_sessions/${normalizedSession.id}`;
   try {
     const payload = {
-      ...session,
-      breadcrumbs: session.breadcrumbs.slice(-250),
-      updatedAt: new Date().toISOString(),
+      ...normalizedSession,
+      breadcrumbs: normalizedSession.breadcrumbs.slice(-250),
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
     };
 
-    await setDoc(doc(db, 'safety_sessions', session.id), payload, { merge: true });
+    await setDoc(doc(db, 'safety_sessions', normalizedSession.id), payload, { merge: true });
 
     try {
       const idb = await getTelemetryDb();
-      await idb.delete(STORE_SESSION_OUTBOX, session.id);
+      await idb.delete(STORE_SESSION_OUTBOX, normalizedSession.id);
     } catch {
       // ignore idb cleanup error
     }
@@ -675,7 +726,7 @@ export async function syncTrailSessionToCloudOrQueue(
       isNew ? OperationType.CREATE : OperationType.WRITE,
       docPath
     );
-    await queueSessionForOfflineSync(session);
+    await queueSessionForOfflineSync(normalizedSession);
     return { synced: false, queuedOffline: true };
   }
 }
@@ -781,6 +832,16 @@ export async function recordQuickPingLocation(
   };
 }
 
+export function normalizeMalaysianWhatsAppPhone(phone: string): string {
+  // Strip whitespace, dashes, parentheses, plus sign, and any non-digit characters
+  let clean = (phone || '').trim().replace(/[^0-9]/g, '');
+  if (!clean) return '';
+  if (clean.startsWith('0')) {
+    clean = '60' + clean.substring(1);
+  }
+  return clean;
+}
+
 export function buildSmsLink(phone: string, message: string): string {
   const clean = (phone || '').replace(/[^0-9+]/g, '');
   const isIOS =
@@ -789,11 +850,34 @@ export function buildSmsLink(phone: string, message: string): string {
 }
 
 export function buildWhatsAppLink(phone: string, message: string): string {
-  let clean = (phone || '').replace(/[^0-9]/g, '');
-  if (clean.startsWith('0')) {
-    clean = '60' + clean.substring(1);
+  const normalized = normalizeMalaysianWhatsAppPhone(phone);
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
+
+export function formatExpectedReturnTimeLabel(expectedReturnAt: string): string {
+  try {
+    return new Date(expectedReturnAt).toLocaleTimeString('en-MY', {
+      timeZone: 'Asia/Kuala_Lumpur',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return expectedReturnAt;
   }
-  return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildSafeCheckInWhatsAppMessage(session: TrailSafetySession): string {
+  const etaStr = formatExpectedReturnTimeLabel(session.expectedReturnAt);
+  const trackingUrl = buildTrailTrackingUrl(session.id, session.trackingToken);
+  const contactName = session.emergencyContactName?.trim() || 'Emergency Contact';
+  return `Hi ${contactName}, I have just started hiking ${session.trailName} in Cameron Highlands via CamGo Safe Check-In. Expected return: ${etaStr}. Track my live GPS location & safety status here: ${trackingUrl}`;
+}
+
+export function buildSafeCheckoutWhatsAppUrl(session: TrailSafetySession): string {
+  const contactName = session.emergencyContactName?.trim() || 'Emergency Contact';
+  const phone = session.emergencyContactPhone || session.emergencyContact || '';
+  const msg = `Hi ${contactName}, I have safely exited ${session.trailName} in Cameron Highlands and ended my CamGo Safe Check-In. Thank you!`;
+  return buildWhatsAppLink(phone, msg);
 }
 
 /**
@@ -802,18 +886,14 @@ export function buildWhatsAppLink(phone: string, message: string): string {
 export async function sendInitialTrailCheckInAlert(
   session: TrailSafetySession
 ): Promise<TrailContactNotificationResult> {
-  const etaStr = new Date(session.expectedReturnAt).toLocaleTimeString('en-MY', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
   const trackingUrl = buildTrailTrackingUrl(session.id, session.trackingToken);
-  const mapsUrl = `https://www.google.com/maps?q=${session.lastKnownLat},${session.lastKnownLng}`;
-  const msg = `CAMGO TRAIL CHECK-IN: ${session.hikerName} (Group: ${session.groupSize}) has started ${session.trailName}. Expected return: ${session.expectedHours}h (~${etaStr}). Live Footprint Tracker: ${trackingUrl} | Pin: ${mapsUrl}`;
+  const msg = buildSafeCheckInWhatsAppMessage(session);
+  const contactPhone = session.emergencyContactPhone || session.emergencyContact;
 
-  const smsUrl = buildSmsLink(session.emergencyContact, msg);
-  const whatsappUrl = buildWhatsAppLink(session.emergencyContact, msg);
+  const smsUrl = buildSmsLink(contactPhone, msg);
+  const whatsappUrl = buildWhatsAppLink(contactPhone, msg);
 
-  let channel = 'Ready SMS/WhatsApp + Live Footprint Link';
+  let channel = 'Ready SMS/WhatsApp + Live Tracking Link';
   let realSmsDelivered = false;
 
   if (typeof navigator === 'undefined' || navigator.onLine !== false) {
@@ -1267,13 +1347,48 @@ export async function triggerOverdueTrailAlert(
   };
 }
 
+export async function markTrailSessionSos(
+  session: TrailSafetySession,
+  coords?: { lat: number; lng: number; altitude?: number; accuracy?: number | null },
+  telemetry?: DeviceTelemetrySnapshot
+): Promise<TrailSafetySession> {
+  const nowIso = new Date().toISOString();
+  const lat = coords?.lat ?? session.lastKnownLat;
+  const lng = coords?.lng ?? session.lastKnownLng;
+  const alt = Math.round(coords?.altitude ?? session.currentAltitude ?? 1450);
+
+  const sosSession: TrailSafetySession = syncTrailSessionDerivedFields(
+    {
+      ...session,
+      status: 'sos',
+      sosTriggeredAt: nowIso,
+      lastKnownLat: lat,
+      lastKnownLng: lng,
+      lastKnownCoords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      currentAltitude: alt,
+      telemetry: telemetry || session.telemetry,
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
+    },
+    nowIso
+  );
+
+  await syncTrailSessionToCloudOrQueue(sosSession, false);
+  return sosSession;
+}
+
 export async function markTrailSessionCheckedOut(session: TrailSafetySession): Promise<void> {
-  const completed: TrailSafetySession = {
-    ...session,
-    status: 'completed',
-    checkedOutAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+  const nowIso = new Date().toISOString();
+  const completed: TrailSafetySession = syncTrailSessionDerivedFields(
+    {
+      ...session,
+      status: 'completed',
+      checkedOutAt: nowIso,
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
+    },
+    nowIso
+  );
   saveCachedActiveTrailSession(null);
 
   if (db && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
@@ -1282,6 +1397,7 @@ export async function markTrailSessionCheckedOut(session: TrailSafetySession): P
         status: 'completed',
         checkedOutAt: completed.checkedOutAt,
         updatedAt: completed.updatedAt,
+        lastUpdatedAt: completed.lastUpdatedAt,
       });
       return;
     } catch (err) {

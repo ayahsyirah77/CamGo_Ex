@@ -59,6 +59,8 @@ import {
   TrailBreadcrumbPoint,
   TrailContactNotificationResult,
   TrailSafetySession,
+  buildSafeCheckInWhatsAppMessage,
+  buildSafeCheckoutWhatsAppUrl,
   buildSmsLink,
   buildTrailTrackingUrl,
   buildWhatsAppLink,
@@ -69,6 +71,7 @@ import {
   getQueuedTrailSessionCount,
   haversineDistanceMeters,
   markTrailSessionCheckedOut,
+  markTrailSessionSos,
   readLiveDeviceTelemetry,
   recordQuickPingLocation,
   resolveBestSosCoordinates,
@@ -247,6 +250,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
   // Safety Passport Form & Active Session State (Strict manual entry: all blank by default)
   const [hikerName, setHikerName] = useState('');
+  const [hikerPhone, setHikerPhone] = useState(() => currentUser?.phone || '');
   const [groupSize, setGroupSize] = useState('');
   const [emergencyContactName, setEmergencyContactName] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
@@ -257,6 +261,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [activeSession, setActiveSession] = useState<TrailSafetySession | null>(null);
   const [timeRemainingSeconds, setTimeRemainingSeconds] = useState<number>(0);
   const [isOverdue, setIsOverdue] = useState(false);
+  const [safeCheckoutConfirm, setSafeCheckoutConfirm] = useState<{
+    trailName: string;
+    contactName: string;
+    whatsappUrl: string;
+  } | null>(null);
 
   // Record Trail 5-Minute Start Alert Failsafe Prompt State
   const [showStartPromptModal, setShowStartPromptModal] = useState(false);
@@ -492,12 +501,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     }
   }, [isSurvivalMode]);
 
-  // Silent Firestore + IndexedDB sync helper
+  // Silent Firestore + IndexedDB sync helper (throttled every 30-60s or on >25m displacement / forced events)
   const persistSessionProgress = useCallback(
     async (updatedSession: TrailSafetySession, forceCloudSync = false) => {
       setActiveSession(updatedSession);
       const now = Date.now();
-      if (!forceCloudSync && now - lastCloudSyncTsRef.current < 8000) {
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isOnline && !forceCloudSync && now - lastCloudSyncTsRef.current < 30000) {
         return;
       }
       lastCloudSyncTsRef.current = now;
@@ -620,13 +630,18 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         const distMoved = last
           ? haversineDistanceMeters(last.lat, last.lng, loc.lat, loc.lng)
           : 50;
+        const elapsedSinceLastCrumbMs = last?.timestamp
+          ? Date.now() - new Date(last.timestamp).getTime()
+          : 999999;
         const minStepMeters = isRecordingRef.current ? 8 : 25;
         const shouldAppendBreadcrumb =
           isUpgradingFromFallback ||
           shouldAutoPingOnOpen ||
           distMoved >= minStepMeters ||
+          elapsedSinceLastCrumbMs >= 40000 ||
           prevList.length === 0;
 
+        const nowIso = new Date().toISOString();
         const newPt: TrailBreadcrumbPoint = {
           lat: loc.lat,
           lng: loc.lng,
@@ -636,7 +651,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             minute: '2-digit',
             second: '2-digit',
           }),
-          timestamp: new Date().toISOString(),
+          timestamp: nowIso,
           accuracy,
           isQuickPing: shouldAutoPingOnOpen || isUpgradingFromFallback,
           note: isUpgradingFromFallback
@@ -670,7 +685,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
         if (sess && sess.status !== 'completed') {
           const forceCloudSync =
-            isUpgradingFromFallback || shouldAutoPingOnOpen || distMoved >= 50;
+            isUpgradingFromFallback || shouldAutoPingOnOpen || distMoved >= 25;
           await persistSessionProgress(
             {
               ...sess,
@@ -678,14 +693,22 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               lastKnownLat: loc.lat,
               lastKnownLng: loc.lng,
               currentAltitude: loc.altitude,
+              currentLocation: {
+                lat: loc.lat,
+                lng: loc.lng,
+                altitude: loc.altitude,
+                accuracy,
+                batteryLevel: liveTelemetry.batteryPercent,
+              },
               coordSource: 'map_watch',
               lastQuickPingAt:
                 shouldAutoPingOnOpen || isUpgradingFromFallback
-                  ? new Date().toISOString()
+                  ? nowIso
                   : sess.lastQuickPingAt,
               breadcrumbs: nextList,
               telemetry: liveTelemetry,
-              updatedAt: new Date().toISOString(),
+              updatedAt: nowIso,
+              lastUpdatedAt: nowIso,
             },
             forceCloudSync
           );
@@ -1457,12 +1480,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         uid,
         trackingToken,
         hikerName: trimmedName,
+        ...(hikerPhone.trim() ? { hikerPhone: hikerPhone.trim() } : {}),
         userEmail: currentUser?.email || 'guest-hiker@camgo.my',
         trailId: selectedTrail.id,
         trailName: selectedTrail.name,
         groupSize: parsedGroup,
         emergencyContactName: trimmedContactName,
         emergencyContact: trimmedPhone,
+        emergencyContactPhone: trimmedPhone,
         expectedHours: parsedHours,
         status: 'active',
         startedAt,
@@ -1475,6 +1500,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         lastKnownLat: startCoords.lat,
         lastKnownLng: startCoords.lng,
         currentAltitude: startCoords.altitude,
+        currentLocation: {
+          lat: startCoords.lat,
+          lng: startCoords.lng,
+          altitude: startCoords.altitude,
+          accuracy: startCoords.accuracy,
+          batteryLevel: liveTelemetry.batteryPercent,
+        },
         coordSource: startCoords.source,
         lastQuickPingAt: startedAt,
         breadcrumbs: [
@@ -1495,14 +1527,17 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         ],
         telemetry: liveTelemetry,
         updatedAt: startedAt,
+        lastUpdatedAt: startedAt,
       };
 
       const syncRes = await syncTrailSessionToCloudOrQueue(newSession, true);
+      lastCloudSyncTsRef.current = Date.now();
       setPendingSyncCount(await getQueuedTrailSessionCount());
 
       overdueFiredRef.current = false;
       autoStartFiredRef.current = false;
       autoPingedOnOpenRef.current = true;
+      setSafeCheckoutConfirm(null);
       setIsOverdue(false);
       setOverdueAlertReceipt(null);
       setAutoStartTriggeredBanner(null);
@@ -1526,6 +1561,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
       const alertRes = await sendInitialTrailCheckInAlert(newSession);
       setInitialAlertResult(alertRes);
+      setIsIceCardExpandedMobile(true);
+      triggerProgrammaticDeepLink(alertRes.whatsappUrl, true);
     } finally {
       setIsSubmittingPassport(false);
     }
@@ -1802,8 +1839,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   };
 
   const handleCheckOutSafely = async () => {
-    if (activeSession) {
-      await markTrailSessionCheckedOut(activeSession);
+    const endingSession = activeSession;
+    if (endingSession) {
+      await markTrailSessionCheckedOut(endingSession);
+      setSafeCheckoutConfirm({
+        trailName: endingSession.trailName,
+        contactName: endingSession.emergencyContactName || 'Emergency Contact',
+        whatsappUrl: buildSafeCheckoutWhatsAppUrl(endingSession),
+      });
     }
     resetTrailUiSessionState();
   };
@@ -1916,6 +1959,24 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         window.setTimeout(() => {
           triggerProgrammaticDeepLink(immediateSmsUrl, false);
         }, 250);
+      }
+
+      if (activeSession) {
+        markTrailSessionSos(
+          activeSession,
+          {
+            lat: syncGps.lat,
+            lng: syncGps.lng,
+            accuracy: syncGps.accuracy,
+          },
+          telemetryRef.current
+        )
+          .then((updatedSosSess) => {
+            if (sosCancelTokenRef.current === mySosToken) {
+              setActiveSession(updatedSosSess);
+            }
+          })
+          .catch(() => {});
       }
 
       const bestGps = await resolveBestSosCoordinates(3500);
@@ -2217,6 +2278,47 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
         {/* Single Clean Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-5 py-3.5 sm:py-5 pb-8 sm:pb-6 space-y-4">
+          {!passportUnlocked && safeCheckoutConfirm && (
+            <div className="p-4 rounded-2xl bg-emerald-950/85 border-2 border-emerald-400 text-emerald-100 shadow-xl space-y-2.5 animate-in fade-in duration-200">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 font-black text-xs sm:text-sm text-white">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span>
+                    {language === 'bm'
+                      ? `Daftar Keluar Selamat Disahkan — ${safeCheckoutConfirm.trailName}`
+                      : `Safe Check-Out Recorded — ${safeCheckoutConfirm.trailName}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSafeCheckoutConfirm(null)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-emerald-200 cursor-pointer shrink-0"
+                  aria-label="Dismiss safe checkout banner"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-emerald-200/90 leading-snug">
+                {language === 'bm'
+                  ? `Hantar pengesahan WhatsApp bahawa anda telah keluar dengan selamat kepada ${safeCheckoutConfirm.contactName}.`
+                  : `Send a quick WhatsApp confirmation to ${safeCheckoutConfirm.contactName} letting them know you have safely exited the trail.`}
+              </p>
+              <a
+                href={safeCheckoutConfirm.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs shadow-lg"
+              >
+                <ExternalLink className="w-4 h-4 shrink-0" />
+                <span>
+                  {language === 'bm'
+                    ? 'Hantar WhatsApp Saya Selamat Keluar'
+                    : 'Send "I Safely Exited" via WhatsApp'}
+                </span>
+              </a>
+            </div>
+          )}
+
           {/* ==================== SAFETY PASSPORT & TRAIL UNLOCK FORM ==================== */}
           {!passportUnlocked && (
             <form
@@ -2538,7 +2640,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-[11px] font-bold uppercase text-stone-300 mb-1">
                     {language === 'bm' ? 'Anggaran Tempoh Pulang (Jam) *' : 'Expected Return Duration (Hours) *'}
                   </label>
@@ -2557,6 +2659,24 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     {language === 'bm'
                       ? 'Diisi automatik dengan penimbal +1 jam apabila laluan dipilih (boleh diubah).'
                       : 'Auto-filled with trail duration + 1 hr safety buffer when you select a trail (editable).'}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-stone-300 mb-1">
+                    {language === 'bm' ? 'No. Telefon Pendaki (Pilihan)' : 'Your Phone Number (Optional)'}
+                  </label>
+                  <input
+                    type="tel"
+                    value={hikerPhone}
+                    onChange={(e) => setHikerPhone(e.target.value)}
+                    placeholder={language === 'bm' ? 'Untuk butang Panggil Pendaki' : 'For 1-tap Call Hiker on Watch Page'}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white font-semibold text-sm focus:outline-none focus:border-emerald-400"
+                  />
+                  <p className="mt-1 text-[11px] text-stone-400">
+                    {language === 'bm'
+                      ? 'Membolehkan waris menghubungi anda terus dari pautan jejak langsung.'
+                      : 'Allows your emergency contact to call you directly from the live watch page.'}
                   </p>
                 </div>
               </div>
@@ -2609,154 +2729,91 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   onRetryGps={forceRefreshTrailGps}
                 />
               )}
-              {/* Trail Check-In Notification & Emergency Contact Card (Mobile Capsule -> Full-Page Modal | Desktop Inline) */}
-              {initialAlertResult && (
-                <>
-                  {/* Mobile Direct Share Safety Link Card */}
-                  <div className="sm:hidden p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950 via-stone-900 to-stone-950 border-2 border-emerald-400 text-stone-100 shadow-xl space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shrink-0">
-                          <Send className="w-4 h-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] font-mono font-black uppercase text-emerald-400 tracking-wider">
-                              {language === 'bm' ? 'Pautan Lokasi Langsung Sedia' : 'Live Safety Link Ready'}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-bold">
-                              {pendingSyncCount > 0 ? 'Offline Queue' : 'Cloud Synced'}
-                            </span>
-                          </div>
-                          <h4 className="text-xs font-bold text-white truncate">
-                            {activeSession?.emergencyContactName || emergencyContactName || 'Contact'} ({activeSession?.emergencyContact || emergencyContact})
-                          </h4>
-                          <div className="text-[10px] font-mono text-sky-300 tabular-nums">
-                            GPS: {currentGps.lat.toFixed(5)}, {currentGps.lng.toFixed(5)}
-                            {currentGps.hasRealFix ? ` (±${currentGps.accuracy}m)` : ' (Trailhead)'}
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setInitialAlertResult(null)}
-                        className="p-1 rounded-lg hover:bg-white/10 text-stone-400 hover:text-white cursor-pointer shrink-0"
-                        title="Dismiss notification card"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <a
-                        href={initialAlertResult.whatsappUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={handleMarkManualStartAlertSent}
-                        className="min-h-[42px] px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow active:scale-95 transition-all"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        <span>WhatsApp</span>
-                      </a>
-                      <a
-                        href={initialAlertResult.smsUrl}
-                        onClick={handleMarkManualStartAlertSent}
-                        className="min-h-[42px] px-2 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow active:scale-95 transition-all"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                        <span>SMS</span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyTrackingLink(initialAlertResult.trackingUrl)}
-                        className="min-h-[42px] px-2 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/40 font-bold text-[11px] flex items-center justify-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
-                      >
-                        <Share2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {copiedTrackLink
-                            ? language === 'bm'
-                              ? 'Disalin!'
-                              : 'Copied!'
-                            : language === 'bm'
-                            ? 'Salin'
-                            : 'Copy Link'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Desktop Inline Card */}
-                  <div className="hidden sm:block p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-stone-900 to-stone-950 border-2 border-emerald-400 text-stone-100 shadow-2xl space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-200">
-                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                          <Send className="w-4 h-4" />
-                        </span>
-                        <div>
-                          <span className="text-[10px] font-mono font-black uppercase text-emerald-400 tracking-wider">
-                            {language === 'bm' ? 'Pemberitahuan Kenalan Kecemasan' : 'Emergency Notification'}
+              {/* Compact "Share Live Tracking Link" Card inside Active Hike HUD */}
+              {activeSession && (
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/90 via-stone-900 to-stone-950 border border-emerald-500/45 text-stone-100 shadow-lg space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shrink-0">
+                        <Share2 className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-mono font-black uppercase text-emerald-300 tracking-wider">
+                            {language === 'bm' ? 'Kongsi Pautan Jejak Langsung' : 'Share Live Tracking Link'}
                           </span>
-                          <h4 className="text-xs font-bold text-white">
-                            {language === 'bm'
-                              ? `Daftar Jejak Sedia Untuk: ${activeSession?.emergencyContactName || emergencyContactName} (${activeSession?.emergencyContact || emergencyContact})`
-                              : `Check-In Safety Link Ready For: ${activeSession?.emergencyContactName || emergencyContactName} (${activeSession?.emergencyContact || emergencyContact})`}
-                          </h4>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[9px] font-mono font-bold">
+                            {pendingSyncCount > 0 || !telemetry.isOnline ? 'Offline Queue' : 'Live Sync'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-stone-300 truncate">
+                          {liveTrackingUrl}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setInitialAlertResult(null)}
-                        className="p-1 rounded-lg hover:bg-white/10 text-stone-400 hover:text-white cursor-pointer"
-                        title="Dismiss notification card"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
                     </div>
 
-                    <p className="text-[11px] text-stone-300 leading-snug">
-                      {language === 'bm'
-                        ? 'Pautan jejak langsung dan koordinat mula telah dijana. Tekan WhatsApp atau SMS di bawah untuk menghantar kepada kenalan kecemasan anda:'
-                        : 'Live tracking link and trailhead coordinates generated. Tap WhatsApp or SMS below to notify your Emergency Contact:'}
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <a
-                        href={initialAlertResult.whatsappUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={handleMarkManualStartAlertSent}
-                        className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        <span>{language === 'bm' ? 'WhatsApp Kenalan' : 'WhatsApp Contact'}</span>
-                      </a>
-                      <a
-                        href={initialAlertResult.smsUrl}
-                        onClick={handleMarkManualStartAlertSent}
-                        className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                        <span>{language === 'bm' ? 'SMS Kenalan' : 'SMS Contact'}</span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyTrackingLink(initialAlertResult.trackingUrl)}
-                        className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-1.5 shadow cursor-pointer active:scale-95 transition-all shrink-0"
-                      >
-                        <Share2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {copiedTrackLink
-                            ? language === 'bm'
-                              ? 'Disalin!'
-                              : 'Copied!'
-                            : language === 'bm'
-                            ? 'Salin Pautan'
-                            : 'Copy Tracking Link'}
-                        </span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsIceCardExpandedMobile(true)}
+                      className="text-[10px] font-bold text-sky-300 hover:underline cursor-pointer shrink-0"
+                    >
+                      {language === 'bm' ? 'Mesej Penuh' : 'Notification Details'}
+                    </button>
                   </div>
-                </>
+
+                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                    <a
+                      href={
+                        initialAlertResult?.whatsappUrl ||
+                        buildWhatsAppLink(
+                          activeSession.emergencyContactPhone || activeSession.emergencyContact,
+                          buildSafeCheckInWhatsAppMessage(activeSession)
+                        )
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={handleMarkManualStartAlertSent}
+                      className="min-h-[40px] px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition-all"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {language === 'bm' ? 'WhatsApp' : 'Send via WhatsApp'}
+                      </span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTrackingLink(liveTrackingUrl)}
+                      className="min-h-[40px] px-2 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/40 font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow cursor-pointer active:scale-95 transition-all"
+                    >
+                      {copiedTrackLink ? (
+                        <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {copiedTrackLink
+                          ? language === 'bm'
+                            ? 'Disalin!'
+                            : 'Copied!'
+                          : language === 'bm'
+                          ? 'Salin Pautan'
+                          : 'Copy Tracking Link'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCheckOutSafely}
+                      className="min-h-[40px] px-2 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {language === 'bm' ? 'Tamat (Selamat)' : "End Check-In (I'm Safe)"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
               )}
 
               {/* 5-Minute Record Trail Start Alert Card / Failsafe */}
@@ -4613,12 +4670,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               href={
                 initialAlertResult?.whatsappUrl ||
                 buildWhatsAppLink(
-                  activeSession?.emergencyContact || emergencyContact,
-                  `CAMGO TRAIL CHECK-IN: ${activeSession?.hikerName || hikerName} on ${selectedTrail.name}. Live Tracking Link: ${
-                    activeSession
-                      ? buildTrailTrackingUrl(activeSession.id, activeSession.trackingToken)
-                      : ''
-                  } | GPS: https://www.google.com/maps?q=${currentGps.lat},${currentGps.lng}`
+                  activeSession?.emergencyContactPhone || activeSession?.emergencyContact || emergencyContact,
+                  activeSession
+                    ? buildSafeCheckInWhatsAppMessage(activeSession)
+                    : `Hi ${emergencyContactName || 'Emergency Contact'}, I have just started hiking ${selectedTrail.name} in Cameron Highlands via CamGo Safe Check-In. Track my live GPS location & safety status here: ${liveTrackingUrl}`
                 )
               }
               target="_blank"

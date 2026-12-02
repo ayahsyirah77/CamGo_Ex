@@ -350,9 +350,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           .map((d) => ({ ...(d.data() as TrailSafetySession), id: d.id }))
           .filter((s) => s && s.status !== 'completed')
           .sort((a, b) => {
-            if (a.status === 'overdue' && b.status !== 'overdue') return -1;
-            if (b.status === 'overdue' && a.status !== 'overdue') return 1;
-            return new Date(b.updatedAt || b.startedAt || 0).getTime() - new Date(a.updatedAt || a.startedAt || 0).getTime();
+            const rank = (status?: string) => (status === 'sos' ? 0 : status === 'overdue' ? 1 : 2);
+            const rankDiff = rank(a.status) - rank(b.status);
+            if (rankDiff !== 0) return rankDiff;
+            return (
+              new Date(b.lastUpdatedAt || b.updatedAt || b.startedAt || 0).getTime() -
+              new Date(a.lastUpdatedAt || a.updatedAt || a.startedAt || 0).getTime()
+            );
           });
         setTrailSafetySessions(items);
       },
@@ -4969,17 +4973,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {trailSafetySessions.map((sess) => {
+                  const isSosSess = sess.status === 'sos';
                   const isOverdueSess = sess.status === 'overdue';
-                  const mapsUrl = `https://www.google.com/maps?q=${sess.lastKnownLat},${sess.lastKnownLng}`;
-                  const footprintUrl = `/?trailTrack=${encodeURIComponent(sess.id)}${
-                    sess.trackingToken ? `&token=${encodeURIComponent(sess.trackingToken)}` : ''
-                  }`;
+                  const isAlertSess = isSosSess || isOverdueSess;
+                  const liveLat = sess.currentLocation?.lat ?? sess.lastKnownLat;
+                  const liveLng = sess.currentLocation?.lng ?? sess.lastKnownLng;
+                  const mapsUrl = `https://www.google.com/maps?q=${liveLat},${liveLng}`;
+                  const footprintUrl = `/?track=${encodeURIComponent(sess.id)}`;
                   const absoluteFootprintUrl =
                     typeof window !== 'undefined' && window.location?.origin
                       ? `${window.location.origin}${footprintUrl}`
                       : `https://camgo.my${footprintUrl}`;
-                  const lastPingSec = sess.updatedAt
-                    ? Math.max(0, Math.floor((Date.now() - new Date(sess.updatedAt).getTime()) / 1000))
+                  const lastTs = sess.lastUpdatedAt || sess.updatedAt;
+                  const lastPingSec = lastTs
+                    ? Math.max(0, Math.floor((Date.now() - new Date(lastTs).getTime()) / 1000))
                     : null;
                   const lastPingLabel =
                     lastPingSec === null
@@ -4993,11 +5000,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       : `${Math.floor(lastPingSec / 3600)}h ago`;
                   const isLiveGpsCoord =
                     sess.coordSource === 'live_gps' || sess.coordSource === 'map_watch';
+                  const displayBattery =
+                    sess.telemetry?.batteryPercent ?? sess.currentLocation?.batteryLevel ?? 'N/A';
                   return (
                     <div
                       key={sess.id}
                       className={`p-3.5 rounded-2xl border space-y-2 ${
-                        isOverdueSess
+                        isAlertSess
                           ? 'bg-rose-950/60 border-rose-500 text-rose-100'
                           : 'bg-stone-950/80 border-white/10 text-stone-200'
                       }`}
@@ -5020,12 +5029,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
-                              isOverdueSess
+                              isAlertSess
                                 ? 'bg-rose-600 text-white'
                                 : 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
                             }`}
                           >
-                            {isOverdueSess ? 'OVERDUE CHECK-OUT' : sess.status}
+                            {isSosSess
+                              ? 'EMERGENCY SOS'
+                              : isOverdueSess
+                              ? 'OVERDUE CHECK-OUT'
+                              : sess.status}
                           </span>
                         </div>
                       </div>
@@ -5039,11 +5052,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           GPS: {sess.lastKnownCoords} ({sess.breadcrumbs?.length || 0} pts) • Last ping: {lastPingLabel}
                         </div>
                         <div>
-                          Bat: {sess.telemetry?.batteryPercent ?? 'N/A'}% • Signal:{' '}
+                          Bat: {displayBattery}% • Signal:{' '}
                           {sess.telemetry?.signalLabel || 'Unknown'}
                         </div>
                         <div>
-                          Emergency Contact: {sess.emergencyContactName ? `${sess.emergencyContactName} (${sess.emergencyContact})` : sess.emergencyContact}
+                          Emergency Contact: {sess.emergencyContactName ? `${sess.emergencyContactName} (${sess.emergencyContactPhone || sess.emergencyContact})` : (sess.emergencyContactPhone || sess.emergencyContact)}
                         </div>
                       </div>
 

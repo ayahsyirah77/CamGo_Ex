@@ -207,10 +207,17 @@ function checkIsMapRoute(): boolean {
 function getInitialTrailTrackParams(): { sessionId: string; token: string | null } | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
-  const sessionId = params.get('trailTrack')?.trim();
-  if (!sessionId) return null;
+  const trackSessionId = params.get('track')?.trim();
+  if (trackSessionId) {
+    return {
+      sessionId: trackSessionId,
+      token: null,
+    };
+  }
+  const legacySessionId = params.get('trailTrack')?.trim();
+  if (!legacySessionId) return null;
   return {
-    sessionId,
+    sessionId: legacySessionId,
     token: params.get('token')?.trim() || null,
   };
 }
@@ -875,7 +882,7 @@ export default function App() {
       handleModalClose: handleModalCloseOnBack,
     });
 
-  // Dedicated Emergency Contact Live Footprint Map view (?trailTrack=<sessionId>&token=<token>)
+  // Dedicated Emergency Contact Live Trail Watch view (?track=<sessionId> or ?trailTrack=<sessionId>&token=<token>)
   if (trailTrackParams?.sessionId) {
     return (
       <EmergencyContactTrackerView
@@ -886,6 +893,7 @@ export default function App() {
           setTrailTrackParams(null);
           if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
+            url.searchParams.delete('track');
             url.searchParams.delete('trailTrack');
             url.searchParams.delete('token');
             window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
