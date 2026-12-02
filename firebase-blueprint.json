@@ -285,6 +285,19 @@
         "updatedBy": { "type": "string" }
       },
       "required": ["globalBgUrl", "modalOverrides"]
+    },
+    "SplashConfig": {
+      "title": "SplashConfig",
+      "description": "Entry splash screen background image and ambient highland audio configuration managed by admin",
+      "type": "object",
+      "properties": {
+        "bgImageUrl": { "type": "string", "maxLength": 900000 },
+        "audioUrl": { "type": "string", "maxLength": 2048 },
+        "audioEnabledByDefault": { "type": "boolean" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["bgImageUrl", "audioUrl", "audioEnabledByDefault"]
     }
   },
   "firestore": {

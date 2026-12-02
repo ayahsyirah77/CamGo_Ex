@@ -37,6 +37,18 @@ service cloud.firestore {
         && (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy is string);
     }
 
+    function isValidSplashConfigPayload() {
+      return request.resource.data.keys().hasAll(['bgImageUrl', 'audioUrl', 'audioEnabledByDefault'])
+        && request.resource.data.keys().hasOnly(['bgImageUrl', 'audioUrl', 'audioEnabledByDefault', 'updatedAt', 'updatedBy'])
+        && request.resource.data.bgImageUrl is string
+        && request.resource.data.bgImageUrl.size() <= 900000
+        && request.resource.data.audioUrl is string
+        && request.resource.data.audioUrl.size() <= 2048
+        && request.resource.data.audioEnabledByDefault is bool
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp || request.resource.data.updatedAt is string)
+        && (!('updatedBy' in request.resource.data) || (request.resource.data.updatedBy is string && request.resource.data.updatedBy.size() <= 200));
+    }
+
     // 1. User Profile & Customizable Dashboard Preferences
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
@@ -141,7 +153,8 @@ service cloud.firestore {
     match /app_settings/{settingId} {
       allow read: if true;
       allow create, update: if isAdmin()
-        && (settingId != 'modal_themes' || isValidModalThemesPayload());
+        && (settingId != 'modal_themes' || isValidModalThemesPayload())
+        && (settingId != 'splash_config' || isValidSplashConfigPayload());
       allow delete: if isAdmin();
     }
 

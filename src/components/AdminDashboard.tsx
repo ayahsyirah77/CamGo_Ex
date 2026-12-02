@@ -56,6 +56,7 @@ import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
 import { TrailSafetySession } from '../services/trailSafetyService';
 import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
 import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
+import { AdminSplashAudioManager } from './AdminSplashAudioManager';
 import {
   FullPageModalBackdrop,
   useResolvedModalAnimation,
@@ -2923,6 +2924,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'townships'
     | 'gallery'
     | 'appearance'
+    | 'splash'
     | 'payments'
     | 'tickets';
 
@@ -2983,6 +2985,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           iconClass: 'text-purple-400',
           onClick: () => openAdminSection('appearance'),
           isActive: activeAdminSection === 'appearance',
+        },
+        {
+          id: 'splash',
+          label: 'Splash Screen & Ambient Audio',
+          subtitle: 'Entry wallpaper, sound loop & preview',
+          icon: Smartphone,
+          iconClass: 'text-emerald-400',
+          onClick: () => openAdminSection('splash'),
+          isActive: activeAdminSection === 'splash',
         },
         {
           id: 'payments',
@@ -3798,8 +3809,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           )}
 
+          {activeAdminSection === 'splash' && (
+            <div className="space-y-6">
+              <AdminSplashAudioManager language={language} onActivityLog={addActivity} />
+            </div>
+          )}
+
           {activeAdminSection === 'appearance' && (
           <div className="space-y-6">
+            {/* Quick Shortcut to Splash Screen & Ambient Audio */}
+            <div className="p-4 rounded-2xl bg-emerald-950/35 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs sm:text-sm font-bold text-white">
+                    Looking for Splash Screen &amp; Ambient Audio?
+                  </p>
+                  <p className="text-[11px] text-stone-400">
+                    Manage entry wallpaper, ambient .mp3/.ogg loop, and live mobile preview.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openAdminSection('splash')}
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <span>Open Splash &amp; Audio</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
             {/* Full-Page Pop-Up Background Manager (Global + Per-Modal Firestore Sync) */}
             <AdminModalBackgroundManager onActivityLog={addActivity} />
 

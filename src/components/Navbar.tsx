@@ -16,48 +16,37 @@ import {
 import { getTranslation } from '../services/i18n';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
-import { safeSrc, DEFAULT_PLACE_IMAGE, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
-import { WebSearchResultsBlock, useWebSearch } from './WebSearchResultsBlock';
+import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import {
   ChevronDown,
   Compass,
-  MapPin,
   CloudSun,
-  Camera,
-  MessageSquare,
   Sparkles,
   User,
   ShieldCheck,
   Menu,
   X,
-  ExternalLink,
   Building2,
-  AlertTriangle,
   Layers,
-  Route,
-  LogIn,
   ChevronRight,
   Globe,
-  Search,
-  Calendar,
   Store,
   LogOut,
-  Bike,
-  ArrowRightLeft,
-  Car,
-  Zap,
   ShieldAlert,
-  Users,
   Bell,
   BellRing,
   FileText,
-  ScanText,
-  Bus,
-  CarTaxiFront,
   Moon,
   Sun,
   Briefcase,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
+import {
+  ambientAudio,
+  getCachedSplashConfig,
+  subscribeSplashConfig,
+} from '../services/splashService';
 import {
   AppThemeMode,
   applyThemeMode,
@@ -106,6 +95,7 @@ interface NavbarProps {
   onOpenUserDashboard: () => void;
   onSelectCategory: (category: MainCategory, sub?: SubCategory) => void;
   onNavigateSection: (sectionId: string) => void;
+  onGoHome?: () => void;
   onOpenDirectoriesModal?: () => void;
   onOpenPortalsModal?: () => void;
   onOpenClassifiedsModal?: () => void;
@@ -144,48 +134,46 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   onOpenAuth,
   onOpenAdmin,
-  onOpenAi,
   onOpenUserDashboard,
   onSelectCategory,
   onNavigateSection,
+  onGoHome,
   onOpenDirectoriesModal = () => onNavigateSection('directories-section'),
   onOpenPortalsModal = () => onNavigateSection('portals-section'),
   onOpenClassifiedsModal: _onOpenClassifiedsModal,
-  onOpenItinerary,
   onOpenChat,
-  hasNewChat,
-  onOpenMap,
-  onOpenGalleryModal,
-  onOpenCurrencyConverter,
   onOpenVendorPortal,
   onOpenVendorAlerts,
   vendorAlertCount = 0,
-  onOpenFarmMatrix,
-  onOpenParkingEvModal,
-  onOpenMasjidModal,
-  onOpenTrailEngine,
-  onOpenFindMyParty,
   onOpenSos,
   onOpenTraffic,
-  onOpenTranslator,
-  onOpenBusSchedule,
-  onOpenTaxiCalculator,
-  places = [],
-  events = [],
   trafficAlerts = [],
   hazards = [],
-  weatherList = [],
-  onSelectPlace,
-  onSelectEvent,
-  onSelectTownship,
 }) => {
-  const [isVisible, setIsVisible] = useState(true);
-  const [lastScrollY, setLastScrollY] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
   const [directoriesOpen, setDirectoriesOpen] = useState(false);
   const [portalsOpen, setPortalsOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [themeMode, setThemeModeState] = useState<AppThemeMode>(() => getStoredThemeMode());
+  const [isAmbientPlaying, setIsAmbientPlaying] = useState<boolean>(() =>
+    ambientAudio.isPlaying()
+  );
+  const [ambientAudioUrl, setAmbientAudioUrl] = useState<string>(
+    () => getCachedSplashConfig().audioUrl
+  );
+
+  useEffect(() => {
+    const unsubAudio = ambientAudio.subscribe((playing) => {
+      setIsAmbientPlaying(playing);
+    });
+    const unsubSplash = subscribeSplashConfig((cfg) => {
+      setAmbientAudioUrl(cfg.audioUrl || '');
+    });
+    return () => {
+      unsubAudio();
+      unsubSplash();
+    };
+  }, []);
 
   useEffect(() => {
     return subscribeThemeMode((next) => setThemeModeState(next));
@@ -204,8 +192,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     currentUser?.email?.toLowerCase().includes('admin');
 
   // Strict RBAC: Only verified vendor role or admin can access Vendor Dashboard. Standard travelers ('user') are blocked.
-  const isRegisteredVendor =
-    isUserAdmin || currentUser?.role === 'vendor';
+  const isRegisteredVendor = isUserAdmin || currentUser?.role === 'vendor';
 
   const roleBadgeConfig = isUserAdmin
     ? {
@@ -228,18 +215,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         permissionsDesc: 'Standard Explorer & Booking Profile',
       };
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const mobileSearchRef = useRef<HTMLDivElement>(null);
-  const { webSearch, runWebSearch, clearWebSearch } = useWebSearch(language);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  // Mobile Notification Center State
+  // Notification Center State
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
   const notificationRef = useRef<HTMLDivElement>(null);
-  const [isFilterToggled, setIsFilterToggled] = useState(true);
 
   // Sync unread notification state on new live events
   useEffect(() => {
@@ -252,15 +234,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  // Close search dropdown, user menu and notifications on outside click
+  // Close user menu and notifications on outside click + handle mobile drawer event
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (
-        mobileSearchRef.current &&
-        !mobileSearchRef.current.contains(e.target as Node)
-      ) {
-        setIsSearchOpen(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setUserDropdownOpen(false);
       }
@@ -277,85 +253,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  // Filtered search items
-  const q = searchQuery.trim().toLowerCase();
-
-  const matchingPlaces = q
-    ? (places || []).filter((p) => {
-        return (
-          p.name.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          (p.subCategory && p.subCategory.toLowerCase().includes(q)) ||
-          p.township.toLowerCase().includes(q) ||
-          (p.description && p.description.toLowerCase().includes(q))
-        );
-      }).slice(0, 5)
-    : [];
-
-  const matchingEvents = q
-    ? (events || []).filter((e) => {
-        return (
-          e.title.toLowerCase().includes(q) ||
-          (e.description && e.description.toLowerCase().includes(q)) ||
-          (e.township && e.township.toLowerCase().includes(q)) ||
-          (e.date && e.date.toLowerCase().includes(q))
-        );
-      }).slice(0, 3)
-    : [];
-
-  const ALL_TOWNSHIPS: Township[] = [
-    'Ringlet',
-    'Bertam Valley',
-    'Habu',
-    'Tanah Rata',
-    'Brinchang',
-    'Kea Farm',
-    'Tringkap',
-    'Kuala Terla',
-    'Kampung Raja',
-  ];
-
-  const matchingTownships = q
-    ? ALL_TOWNSHIPS.filter((t) => t.toLowerCase().includes(q)).slice(0, 3)
-    : [];
-
-  const totalResults =
-    matchingPlaces.length + matchingEvents.length + matchingTownships.length;
-
-  const handleSelectSearchResultPlace = (place: Place) => {
-    setIsSearchOpen(false);
-    setSearchQuery('');
-    clearWebSearch();
-    if (onSelectPlace) {
-      onSelectPlace(place);
-    } else if (onOpenMap) {
-      onOpenMap();
-    } else {
-      onNavigateSection('interactive-map');
-    }
-  };
-
-  const handleSelectSearchResultEvent = (event: EventNotification) => {
-    setIsSearchOpen(false);
-    setSearchQuery('');
-    clearWebSearch();
-    if (onSelectEvent) {
-      onSelectEvent(event);
-    }
-  };
-
-  const handleSelectSearchResultTownship = (township: Township) => {
-    setIsSearchOpen(false);
-    setSearchQuery('');
-    clearWebSearch();
-    if (onSelectTownship) {
-      onSelectTownship(township);
-    } else {
-      onOpenPortalsModal();
-    }
-  };
-
-  // Triple-click logo detection for admin trigger
+  // Triple-click logo detection for admin trigger + home reset on single click
   const clickCountRef = useRef(0);
   const lastClickTimeRef = useRef(0);
 
@@ -372,52 +270,42 @@ export const Navbar: React.FC<NavbarProps> = ({
       clickCountRef.current = 0;
       onOpenAdmin();
     } else if (clickCountRef.current === 1) {
-      // Normal click returns to top
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setDirectoriesOpen(false);
+      setPortalsOpen(false);
+      setUserDropdownOpen(false);
+      setIsNotificationOpen(false);
+      if (onGoHome) {
+        onGoHome();
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     }
   };
 
-  // Hide on scroll down, reappear on scroll up
+  // Switch between seamless transparent top gradient (at hero top) and frosted glass when scrolled
   useEffect(() => {
     const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-
-      if (currentScrollY > 60) {
-        setIsScrolled(true);
-      } else {
-        setIsScrolled(false);
-      }
-
-      if (currentScrollY > lastScrollY && currentScrollY > 120) {
-        // Scrolling down -> hide navbar
-        setIsVisible(false);
-        setDirectoriesOpen(false);
-        setPortalsOpen(false);
-      } else {
-        // Scrolling up -> show navbar
-        setIsVisible(true);
-      }
-
-      setLastScrollY(currentScrollY);
+      setIsScrolled(window.scrollY > 60);
     };
-
+    handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [lastScrollY]);
+  }, []);
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-      },
-    },
+  const handleTriggerSos = () => {
+    if (onOpenSos) {
+      onOpenSos();
+    } else {
+      window.dispatchEvent(new CustomEvent('open-emergency-sos'));
+    }
   };
 
-  const itemVariants = {
-    hidden: { opacity: 0, y: -10 },
-    visible: { opacity: 1, y: 0 },
+  const handleTriggerClassifieds = () => {
+    if (_onOpenClassifiedsModal) {
+      _onOpenClassifiedsModal();
+    } else {
+      window.dispatchEvent(new CustomEvent('open-classifieds-modal'));
+    }
   };
 
   // Real-time live notifications consolidation
@@ -426,24 +314,29 @@ export const Navbar: React.FC<NavbarProps> = ({
       id: 'sos-active',
       category: 'SOS',
       title: language === 'bm' ? 'Kecemasan SOS 24/7' : '24/7 SOS Emergency Ready',
-      desc: language === 'bm' ? 'Talian terus Polis, Bomba & Hospital Cameron bersiap sedia.' : 'Direct hotlines to Police, Hospital & Civil Defence on standby.',
+      desc:
+        language === 'bm'
+          ? 'Talian terus Polis, Bomba & Hospital Cameron bersiap sedia.'
+          : 'Direct hotlines to Police, Hospital & Civil Defence on standby.',
       tag: 'CRITICAL',
       tagColor: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
       action: () => {
         setIsNotificationOpen(false);
-        if (onOpenSos) {
-          onOpenSos();
-        } else {
-          window.dispatchEvent(new CustomEvent('open-emergency-sos'));
-        }
+        handleTriggerSos();
       },
     },
     ...(trafficAlerts && trafficAlerts.length > 0
       ? trafficAlerts.slice(0, 2).map((alert, idx) => ({
           id: `traffic-${idx}`,
           category: 'Traffic',
-          title: alert.location || alert.roadName || (language === 'bm' ? 'Amaran Trafik Tanah Tinggi' : 'Highland Traffic Alert'),
-          desc: alert.description || alert.message || `${alert.location || 'Route'}: ${alert.status.toUpperCase()} traffic`,
+          title:
+            alert.location ||
+            alert.roadName ||
+            (language === 'bm' ? 'Amaran Trafik Tanah Tinggi' : 'Highland Traffic Alert'),
+          desc:
+            alert.description ||
+            alert.message ||
+            `${alert.location || 'Route'}: ${alert.status.toUpperCase()} traffic`,
           tag: alert.status.toUpperCase(),
           tagColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
           action: () => {
@@ -456,7 +349,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             id: 'traffic-keafarm',
             category: 'Traffic',
             title: language === 'bm' ? 'Trafik Sesak di Kea Farm' : 'Kea Farm Traffic Choke-Point',
-            desc: language === 'bm' ? 'Aliran perlahan sekitar pasar pagi & ladang strawberi. Elakkan jam puncak atau guna pintu masuk FT185.' : 'Slow-moving traffic around Kea Farm market. No parallel bypass — visit after 5:30 PM or stay in Brinchang.',
+            desc:
+              language === 'bm'
+                ? 'Aliran perlahan sekitar pasar pagi & ladang strawberi. Elakkan jam puncak atau guna pintu masuk FT185.'
+                : 'Slow-moving traffic around Kea Farm market. No parallel bypass — visit after 5:30 PM or stay in Brinchang.',
             tag: 'LIVE',
             tagColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
             action: () => {
@@ -483,7 +379,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             id: 'hazard-slope',
             category: 'Hazard',
             title: language === 'bm' ? 'Amaran Cerun & Jalan Licin' : 'Slippery Curves & Slope Caution',
-            desc: language === 'bm' ? 'Laluan Tapah-Cameron berwaspada kabus tebal & selekoh basah.' : 'Tapah-Cameron corridor wet corners & thick mist. Maintain safe braking distance.',
+            desc:
+              language === 'bm'
+                ? 'Laluan Tapah-Cameron berwaspada kabus tebal & selekoh basah.'
+                : 'Tapah-Cameron corridor wet corners & thick mist. Maintain safe braking distance.',
             tag: 'CAUTION',
             tagColor: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
             action: () => {
@@ -496,7 +395,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       id: 'weather-mist',
       category: 'Weather',
       title: language === 'bm' ? 'Cuaca Tanah Tinggi: 18°C Kabus' : 'Highland Weather: 18°C Misty Fog',
-      desc: language === 'bm' ? 'Suhu dingin 18°C, kelembapan 85%. Berpotensi gerimis petang.' : 'Cool 18°C temperature, 85% humidity. Light afternoon drizzle expected.',
+      desc:
+        language === 'bm'
+          ? 'Suhu dingin 18°C, kelembapan 85%. Berpotensi gerimis petang.'
+          : 'Cool 18°C temperature, 85% humidity. Light afternoon drizzle expected.',
       tag: '18°C',
       tagColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
       action: () => {
@@ -508,7 +410,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       id: 'chat-lounge-update',
       category: 'Chat',
       title: language === 'bm' ? 'Lounge Komuniti & Mesej' : 'Community Chat Active',
-      desc: language === 'bm' ? 'Pelawat & komuniti berkongsi tips jalan raya & ulasan steamboat.' : 'Travelers & local community sharing live road tips & tea plantation recommendations.',
+      desc:
+        language === 'bm'
+          ? 'Pelawat & komuniti berkongsi tips jalan raya & ulasan steamboat.'
+          : 'Travelers & local community sharing live road tips & tea plantation recommendations.',
       tag: 'NEW',
       tagColor: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
       action: () => {
@@ -520,7 +425,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       id: 'places-update',
       category: 'Places',
       title: language === 'bm' ? 'Direktori Disahkan Terkini' : 'New Verified Places & Directories',
-      desc: language === 'bm' ? 'Pusat penginapan glamping & ladang strawberi baharu telah disahkan.' : 'New glamping lodges, scenic tea spots & verified steamboat listings updated.',
+      desc:
+        language === 'bm'
+          ? 'Pusat penginapan glamping & ladang strawberi baharu telah disahkan.'
+          : 'New glamping lodges, scenic tea spots & verified steamboat listings updated.',
       tag: 'PLACES',
       tagColor: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
       action: () => {
@@ -532,11 +440,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <nav
+      {/* Desktop & Tablet Transparent Overlay Top Navigation Header (Mobile uses integrated scenic MobileUpperHero header to prevent duplication) */}
+      <header
+        role="banner"
         aria-label="Main Navigation"
-        className={`hidden sm:block fixed top-0 left-0 right-0 z-40 transition-all duration-300 transform ${
-          isVisible ? 'translate-y-0' : '-translate-y-full'
-        } ${
+        className={`hidden sm:block fixed top-0 left-0 right-0 z-40 transition-all duration-300 ${
           isScrolled
             ? 'glass-panel border-b border-white/10 shadow-xl shadow-black/40 py-2.5'
             : 'bg-gradient-to-b from-stone-950/90 via-stone-950/60 to-transparent py-4'
@@ -545,47 +453,44 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           {/* Logo anchored cleanly to far left */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <div
+            <button
+              type="button"
               onClick={handleLogoClick}
-              className="group relative cursor-pointer"
+              className="group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl"
               title={
                 language === 'bm'
-                  ? 'Klik 3 kali untuk akses Admin'
-                  : 'Triple-click logo for Admin Access'
+                  ? 'Klik untuk Utama • Klik 3 kali untuk Admin'
+                  : 'Click for Home • Triple-click for Admin Access'
               }
+              aria-label="CamGo Home"
             >
-              <CamLogo size="md" />
-            </div>
+              <CamLogo size="md" showTagline={true} />
+            </button>
           </div>
 
-          {/* Desktop Navigation Links */}
-          <motion.div
-            variants={containerVariants}
-            initial="hidden"
-            animate="visible"
-            className="hidden lg:flex lg:flex-1 lg:justify-center items-center gap-1 text-xs font-medium text-stone-200"
+          {/* Desktop & Tablet Navigation Links */}
+          <nav
+            aria-label="Header Navigation Links"
+            className="hidden md:flex md:flex-1 md:justify-center items-center gap-1.5 text-xs font-medium text-stone-200"
           >
-
-
-            {/* Directories Mega Menu */}
-            <motion.div
-              variants={itemVariants}
+            {/* Explore / Directories Mega Menu */}
+            <div
               className="relative"
               onMouseEnter={() => setDirectoriesOpen(true)}
               onMouseLeave={() => setDirectoriesOpen(false)}
             >
               <button
+                type="button"
                 onClick={() => {
                   setDirectoriesOpen(false);
                   onOpenDirectoriesModal();
                 }}
-                className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
               >
                 <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>{getTranslation(language, 'nav_explore')}</span>
               </button>
 
-              {/* Directories Dropdown Menu */}
               {directoriesOpen && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 pt-2 w-[880px] transition-all z-50">
                   <div className="glass-panel rounded-2xl p-5 shadow-2xl border border-emerald-500/20 grid grid-cols-4 gap-4 bg-stone-900/95 backdrop-blur-2xl">
@@ -605,6 +510,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ].map((sub) => (
                           <li key={sub.key}>
                             <button
+                              type="button"
                               onClick={() => {
                                 onSelectCategory('food', sub.key as SubCategory);
                                 setDirectoriesOpen(false);
@@ -633,6 +539,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ].map((sub) => (
                           <li key={sub.key}>
                             <button
+                              type="button"
                               onClick={() => {
                                 onSelectCategory('travel_tourism', sub.key as SubCategory);
                                 setDirectoriesOpen(false);
@@ -663,6 +570,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ].map((sub) => (
                           <li key={sub.key}>
                             <button
+                              type="button"
                               onClick={() => {
                                 onSelectCategory('accommodation', sub.key as SubCategory);
                                 setDirectoriesOpen(false);
@@ -693,6 +601,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ].map((sub) => (
                           <li key={sub.key}>
                             <button
+                              type="button"
                               onClick={() => {
                                 onSelectCategory('transport', sub.key as SubCategory);
                                 setDirectoriesOpen(false);
@@ -724,6 +633,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ].map((sub) => (
                           <li key={sub.key}>
                             <button
+                              type="button"
                               onClick={() => {
                                 onSelectCategory('local_services', sub.key as SubCategory);
                                 setDirectoriesOpen(false);
@@ -754,6 +664,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ].map((sub) => (
                           <li key={sub.key}>
                             <button
+                              type="button"
                               onClick={() => {
                                 onSelectCategory('shopping', sub.key as SubCategory);
                                 setDirectoriesOpen(false);
@@ -783,6 +694,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           ].map((sub) => (
                             <li key={sub.key}>
                               <button
+                                type="button"
                                 onClick={() => {
                                   onSelectCategory('services_utilities', sub.key as SubCategory);
                                   setDirectoriesOpen(false);
@@ -805,6 +717,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           ].map((sub) => (
                             <li key={sub.key}>
                               <button
+                                type="button"
                                 onClick={() => {
                                   onSelectCategory('services_utilities', sub.key as SubCategory);
                                   setDirectoriesOpen(false);
@@ -821,30 +734,31 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </div>
               )}
-            </motion.div>
+            </div>
 
-            {/* Portals */}
-            <motion.div
-              variants={itemVariants}
+            {/* Official Portals */}
+            <div
               className="relative"
               onMouseEnter={() => setPortalsOpen(true)}
               onMouseLeave={() => setPortalsOpen(false)}
             >
               <button
+                type="button"
                 onClick={() => {
                   setPortalsOpen(false);
                   onOpenPortalsModal();
                 }}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
               >
                 <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>{language === 'bm' ? 'Portal Rasmi' : 'Portals'}</span>
               </button>
-              
+
               {portalsOpen && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 pt-2 w-64 transition-all z-50">
                   <div className="glass-panel rounded-2xl p-2 shadow-2xl border border-emerald-500/20 bg-stone-900/95 backdrop-blur-2xl space-y-1">
                     <button
+                      type="button"
                       onClick={() => {
                         setPortalsOpen(false);
                         onOpenPortalsModal();
@@ -859,39 +773,31 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </div>
               )}
-            </motion.div>
+            </div>
 
-            {/* Classifieds (placed right next to Portals) */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                if (_onOpenClassifiedsModal) {
-                  _onOpenClassifiedsModal();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-classifieds-modal'));
-                }
-              }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
+            {/* Classifieds */}
+            <button
+              type="button"
+              onClick={handleTriggerClassifieds}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
               title={language === 'bm' ? 'Iklan & Jawatan Kosong' : 'Classifieds & Job Postings'}
             >
               <Briefcase className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>{language === 'bm' ? 'Iklan' : 'Classifieds'}</span>
-            </motion.button>
+            </button>
+          </nav>
 
-          </motion.div>
-
-          {/* Right Action Container: Language Toggle, Notification Bell & User Profile pushed to far right */}
+          {/* Right Action Container matching header_73912875.png */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 ml-auto">
-
             {/* Desktop Quick Language Switcher */}
-            <div className="hidden md:flex items-center p-0.5 rounded-full bg-stone-900/90 border border-white/10 text-[11px] font-bold shrink-0">
+            <div className="flex items-center p-0.5 rounded-full bg-stone-900/80 border border-white/15 text-[11px] font-bold shrink-0 backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => onLanguageChange('en')}
                 className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                   language === 'en'
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-stone-400 hover:text-white'
+                    : 'text-stone-300 hover:text-white'
                 }`}
               >
                 EN
@@ -902,7 +808,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                   language === 'bm'
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-stone-400 hover:text-white'
+                    : 'text-stone-300 hover:text-white'
                 }`}
               >
                 BM
@@ -913,10 +819,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={handleToggleThemeMode}
-              className={`hidden md:flex items-center gap-1 h-9 px-2.5 rounded-full border text-[11px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+              className={`hidden md:flex items-center gap-1 h-9 px-2.5 rounded-full border text-[11px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap backdrop-blur-md ${
                 themeMode === 'night'
                   ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
-                  : 'bg-stone-900/90 border-white/10 text-stone-300 hover:text-white hover:border-emerald-500/40'
+                  : 'bg-stone-900/80 border-white/15 text-stone-200 hover:text-white hover:border-emerald-500/40'
               }`}
               title={
                 themeMode === 'night'
@@ -942,15 +848,51 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
 
-            {/* Notification Bell (Shared across PC & Mobile View) */}
+            {/* Ambient Highland Sound Mute / Unmute Toggle */}
+            <button
+              type="button"
+              onClick={() => void ambientAudio.toggle(ambientAudioUrl)}
+              aria-label={
+                isAmbientPlaying
+                  ? language === 'bm'
+                    ? 'Senyapkan Bunyi Tanah Tinggi'
+                    : 'Mute Ambient Highland Audio'
+                  : language === 'bm'
+                  ? 'Mainkan Bunyi Tanah Tinggi'
+                  : 'Unmute Ambient Highland Audio'
+              }
+              title={
+                isAmbientPlaying
+                  ? language === 'bm'
+                    ? 'Bunyi Tanah Tinggi Aktif — Klik untuk senyapkan'
+                    : 'Ambient Highland Audio On — Click to mute'
+                  : language === 'bm'
+                  ? 'Bunyi Tanah Tinggi Disenyapkan — Klik untuk main'
+                  : 'Ambient Highland Audio Muted — Click to play'
+              }
+              className={`relative flex items-center justify-center w-9 h-9 rounded-full border backdrop-blur-md transition-all cursor-pointer shadow-md active:scale-95 shrink-0 ${
+                isAmbientPlaying
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-stone-900/80 border-white/15 text-stone-300 hover:text-white hover:border-emerald-500/40'
+              }`}
+            >
+              {isAmbientPlaying ? (
+                <Volume2 className="w-4 h-4 text-emerald-300" />
+              ) : (
+                <VolumeX className="w-4 h-4" />
+              )}
+            </button>
+
+            {/* Notification Bell */}
             <div className="relative" ref={notificationRef}>
               <button
+                type="button"
                 onClick={() => {
                   setIsNotificationOpen(!isNotificationOpen);
                   setHasUnreadNotifications(false);
                 }}
                 aria-label="Highland Notifications"
-                className="relative flex items-center justify-center w-9 h-9 rounded-full bg-stone-900/90 border border-white/15 text-stone-200 hover:text-white hover:border-emerald-500/40 transition-all cursor-pointer shadow-md active:scale-95"
+                className="relative flex items-center justify-center w-9 h-9 rounded-full bg-stone-900/80 backdrop-blur-md border border-white/15 text-stone-200 hover:text-white hover:border-emerald-500/40 transition-all cursor-pointer shadow-md active:scale-95"
                 title={language === 'bm' ? 'Pemberitahuan Tanah Tinggi' : 'Highland Live Updates'}
               >
                 <Bell className="w-4 h-4 text-stone-200" />
@@ -959,7 +901,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </button>
 
-              {/* Notification Dropdown Panel */}
               <AnimatePresence>
                 {isNotificationOpen && (
                   <motion.div
@@ -988,6 +929,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       {notificationItems.map((item) => (
                         <button
                           key={item.id}
+                          type="button"
                           onClick={item.action}
                           className="w-full p-2 rounded-xl bg-stone-950/60 hover:bg-stone-800/80 border border-white/5 text-left transition-colors cursor-pointer group flex items-start gap-2.5"
                         >
@@ -1011,6 +953,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[10px] text-stone-400">
                       <span>{language === 'bm' ? 'Ketik item untuk lihat status semasa' : 'Tap item to view live status'}</span>
                       <button
+                        type="button"
                         onClick={() => setIsNotificationOpen(false)}
                         className="text-emerald-400 font-bold hover:underline cursor-pointer"
                       >
@@ -1044,22 +987,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenVendorPortal}
-                className="flex items-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full bg-gradient-to-r from-amber-500/25 via-amber-600/20 to-orange-500/20 hover:from-amber-500/40 hover:to-orange-500/35 border border-amber-400/60 text-amber-200 hover:text-white text-[11px] sm:text-xs font-extrabold shadow-lg shadow-amber-950/40 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                className="flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-gradient-to-r from-amber-500/25 via-amber-600/20 to-orange-500/20 hover:from-amber-500/40 hover:to-orange-500/35 border border-amber-400/60 text-amber-200 hover:text-white text-xs font-extrabold shadow-lg shadow-amber-950/40 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
                 title={language === 'bm' ? 'Buka Papan Pemuka Peniaga' : 'Jump to Vendor Dashboard'}
               >
                 <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span className="hidden sm:inline">{language === 'bm' ? 'Papan Pemuka Vendor' : 'Vendor Dashboard'}</span>
-                <span className="sm:hidden">Vendor</span>
+                <span>{language === 'bm' ? 'Papan Pemuka Vendor' : 'Vendor Dashboard'}</span>
               </button>
             )}
 
-            {/* Desktop / PC View: User Profile / Sign In Button */}
-            <div className="hidden sm:flex sm:items-center shrink-0 relative" ref={userMenuRef}>
+            {/* User Profile / Sign In Button */}
+            <div className="flex items-center shrink-0 relative" ref={userMenuRef}>
               {currentUser ? (
                 <div className="relative">
                   <button
+                    type="button"
                     onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                    className="flex items-center gap-2 h-9 px-3 rounded-full bg-stone-900 border border-white/10 text-stone-200 hover:border-emerald-500/50 transition-colors cursor-pointer shadow-sm shrink-0"
+                    className="flex items-center gap-2 h-9 px-3 rounded-full bg-stone-900/85 backdrop-blur-md border border-white/15 text-stone-200 hover:border-emerald-500/50 transition-colors cursor-pointer shadow-sm shrink-0"
                     title={`${currentUser.displayName} (${roleBadgeConfig.label})`}
                   >
                     <div className="w-5 h-5 rounded-full overflow-hidden border border-emerald-400 shrink-0 bg-stone-950 flex items-center justify-center">
@@ -1069,7 +1012,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <span className="max-w-[80px] sm:max-w-[100px] truncate font-bold text-xs leading-none text-stone-100">
+                    <span className="max-w-[85px] sm:max-w-[110px] truncate font-bold text-xs leading-none text-stone-100">
                       {currentUser.displayName}
                     </span>
                     <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black border uppercase shrink-0 ${roleBadgeConfig.classes}`}>
@@ -1094,6 +1037,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                       {(!isRegisteredVendor || isUserAdmin) && (
                         <button
+                          type="button"
                           onClick={() => {
                             setUserDropdownOpen(false);
                             onOpenUserDashboard();
@@ -1107,6 +1051,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                       {isRegisteredVendor && (
                         <button
+                          type="button"
                           onClick={() => {
                             setUserDropdownOpen(false);
                             if (onOpenVendorPortal) onOpenVendorPortal();
@@ -1123,6 +1068,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                       {isUserAdmin && (
                         <button
+                          type="button"
                           onClick={() => {
                             setUserDropdownOpen(false);
                             onOpenAdmin();
@@ -1139,6 +1085,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                       <div className="border-t border-white/10 pt-1 mt-1">
                         <button
+                          type="button"
                           onClick={async () => {
                             setUserDropdownOpen(false);
                             await firebaseService.signOut();
@@ -1155,8 +1102,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={onOpenUserDashboard}
-                    className="flex items-center gap-1.5 h-9 px-3 rounded-full bg-stone-900/90 hover:bg-stone-800 border border-white/10 text-xs font-bold text-stone-200 hover:text-white transition-colors cursor-pointer shadow-sm shrink-0"
+                    className="flex items-center gap-1.5 h-9 px-3 rounded-full bg-stone-900/85 hover:bg-stone-800 border border-white/15 text-xs font-bold text-stone-200 hover:text-white transition-colors cursor-pointer shadow-sm shrink-0"
                     title="Open Highland Hub Dashboard"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1165,6 +1113,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                   <button
+                    type="button"
                     onClick={onOpenAuth}
                     className="flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-bold text-emerald-300 hover:text-white transition-colors cursor-pointer shadow-sm shrink-0"
                     title="Sign In"
@@ -1176,322 +1125,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </div>
 
-            {/* Mobile View: Circular User Avatar (Opens Explorer Drawer) */}
-            <div className="flex sm:hidden items-center">
-              <button
-                onClick={() => setIsMobileMenuOpen(true)}
-                aria-label="User Profile & Menu"
-                className="relative w-9 h-9 rounded-full p-[2px] bg-gradient-to-tr from-emerald-400 via-teal-300 to-emerald-500 shadow-md ring-2 ring-emerald-500/25 active:scale-95 transition-transform cursor-pointer overflow-hidden flex items-center justify-center shrink-0"
-              >
-                <img
-                  src={safeSrc(currentUser?.photoURL, DEFAULT_AVATAR_IMAGE)}
-                  alt={currentUser?.displayName || 'User Avatar'}
-                  className="w-full h-full rounded-full object-cover bg-stone-950"
-                />
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-stone-950" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile View Row 2: Search field matching attached image */}
-        <div className="block sm:hidden px-4 pt-2.5 pb-1 max-w-7xl mx-auto">
-          <div ref={mobileSearchRef} className="relative w-full">
-            <div className="relative flex items-center bg-stone-900/80 backdrop-blur-xl border border-white/15 focus-within:border-emerald-400/80 rounded-2xl px-3.5 py-2 shadow-lg transition-all">
-              <Search className="w-4 h-4 text-emerald-400 shrink-0 mr-2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setIsSearchOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && searchQuery.trim()) {
-                    e.preventDefault();
-                    setIsSearchOpen(true);
-                    runWebSearch(searchQuery);
-                  }
-                }}
-                onFocus={() => setIsSearchOpen(true)}
-                placeholder={
-                  language === 'bm'
-                    ? 'Cari direktori atau tekan Enter untuk web...'
-                    : 'Search directories & live web (Enter)...'
-                }
-                className="w-full bg-transparent text-xs text-stone-100 placeholder-stone-400 outline-none"
-              />
-              {searchQuery ? (
-                <div className="flex items-center gap-1 ml-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsSearchOpen(true);
-                      runWebSearch(searchQuery);
-                    }}
-                    disabled={webSearch.isSearching}
-                    className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                    title={language === 'bm' ? 'Cari di Web' : 'Search Live Web'}
-                  >
-                    <Globe className="w-3 h-3" />
-                    <span>{language === 'bm' ? 'Web' : 'Web'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      clearWebSearch();
-                      setIsSearchOpen(false);
-                    }}
-                    className="p-1 text-stone-400 hover:text-white cursor-pointer"
-                    title="Clear search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setIsFilterToggled(!isFilterToggled)}
-                  className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center cursor-pointer shrink-0 ${
-                    isFilterToggled ? 'bg-emerald-500 justify-end' : 'bg-stone-700 justify-start'
-                  }`}
-                  title={isFilterToggled ? 'Filter Active' : 'Filter Off'}
-                >
-                  <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
-                </button>
-              )}
-            </div>
-
-            {/* Mobile Autocomplete + Web Search Dropdown */}
-            {isSearchOpen && q.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-2 max-h-[72vh] overflow-y-auto rounded-2xl bg-stone-900/98 backdrop-blur-2xl border border-emerald-500/30 shadow-2xl p-2 z-50 text-stone-100 space-y-2">
-                {totalResults === 0 ? (
-                  <div className="px-2 py-1.5 text-center text-xs text-stone-400">
-                    <p className="font-medium text-stone-300">
-                      {language === 'bm'
-                        ? `Tiada padanan direktori untuk "${searchQuery}"`
-                        : `No local directory matches for "${searchQuery}"`}
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    {matchingPlaces.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 px-2 py-0.5 flex items-center gap-1 border-b border-white/5">
-                          <Compass className="w-3 h-3" />
-                          <span>Places ({matchingPlaces.length})</span>
-                        </div>
-                        {matchingPlaces.map((place) => (
-                          <button
-                            key={place.id}
-                            onClick={() => handleSelectSearchResultPlace(place)}
-                            className="w-full p-2 rounded-xl hover:bg-stone-800/90 text-left flex items-center gap-2 transition-colors cursor-pointer group"
-                          >
-                            <img
-                              src={safeSrc(place.imageUrl, DEFAULT_PLACE_IMAGE)}
-                              alt={place.name}
-                              className="w-8 h-8 rounded-lg object-cover bg-stone-950 border border-white/10 shrink-0"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <div className="font-bold text-xs text-stone-100 group-hover:text-emerald-300 truncate">
-                                {place.name}
-                              </div>
-                              <div className="text-[10px] text-stone-400 truncate flex items-center gap-1 mt-0.5">
-                                <span className="text-emerald-400 font-mono font-bold">{place.township}</span>
-                                <span>•</span>
-                                <span className="capitalize">{place.category}</span>
-                              </div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {matchingEvents.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 px-2 py-0.5 flex items-center gap-1 border-b border-white/5">
-                          <Calendar className="w-3 h-3" />
-                          <span>Events ({matchingEvents.length})</span>
-                        </div>
-                        {matchingEvents.map((event) => (
-                          <button
-                            key={event.id}
-                            onClick={() => handleSelectSearchResultEvent(event)}
-                            className="w-full p-2 rounded-xl hover:bg-stone-800/90 text-left flex items-center gap-2 transition-colors cursor-pointer group"
-                          >
-                            <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-400 shrink-0">
-                              <Calendar className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="font-bold text-xs text-stone-100 group-hover:text-amber-300 truncate">
-                                {event.title}
-                              </div>
-                              <div className="text-[10px] text-stone-400 truncate">
-                                {event.date} • {event.township}
-                              </div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {matchingTownships.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-400 px-2 py-0.5 flex items-center gap-1 border-b border-white/5">
-                          <Building2 className="w-3 h-3" />
-                          <span>Townships ({matchingTownships.length})</span>
-                        </div>
-                        {matchingTownships.map((town) => (
-                          <button
-                            key={town}
-                            onClick={() => handleSelectSearchResultTownship(town)}
-                            className="w-full p-2 rounded-xl hover:bg-stone-800/90 text-left flex items-center gap-2 transition-colors cursor-pointer group"
-                          >
-                            <div className="p-1.5 rounded-lg bg-teal-500/20 text-teal-400 shrink-0">
-                              <MapPin className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="font-bold text-xs text-stone-100 group-hover:text-teal-300 truncate">
-                                {town}
-                              </div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-
-                <WebSearchResultsBlock
-                  query={searchQuery}
-                  language={language}
-                  webSearch={webSearch}
-                  onRunWebSearch={runWebSearch}
-                  onClearWebSearch={clearWebSearch}
-                  hasLocalResults={totalResults > 0}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile View Row 3: 6 Transparent Glassmorphism Cards */}
-        <div className="block sm:hidden px-3 pt-1.5 pb-2 max-w-7xl mx-auto">
-          <div className="grid grid-cols-6 gap-1 w-full">
-            {/* 1. Traffic (Active emerald glow as in image) */}
+            {/* Compact Drawer Menu Trigger on narrow tablet (sm..md) */}
             <button
-              onClick={() => {
-                if (onOpenTraffic) {
-                  onOpenTraffic();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-traffic-modal'));
-                }
-              }}
-              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-emerald-500/15 border-2 border-emerald-400/80 shadow-[0_0_15px_rgba(52,211,153,0.3)] active:scale-95 transition-all text-emerald-400 cursor-pointer min-h-[60px]"
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="Open Menu"
+              className="flex md:hidden items-center justify-center w-9 h-9 rounded-full bg-stone-900/80 border border-white/15 text-stone-200 hover:text-white transition-colors cursor-pointer shrink-0"
             >
-              <div className="p-0.5">
-                <Car className="w-4 h-4 text-emerald-400" />
-              </div>
-              <span className="text-[7.5px] font-bold text-center leading-none mt-1 text-emerald-300 tracking-tight truncate w-full px-0.5">
-                Traffic
-              </span>
-            </button>
-
-            {/* 2. Masjid & Surau */}
-            <button
-              onClick={() => {
-                if (onOpenMasjidModal) {
-                  onOpenMasjidModal();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-masjid-modal'));
-                }
-              }}
-              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
-            >
-              <div className="p-0.5">
-                <MasjidIcon className="w-4 h-4 text-teal-400" />
-              </div>
-              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tight truncate w-full px-0.5">
-                Masjid
-              </span>
-            </button>
-
-            {/* 3. Currency */}
-            <button
-              onClick={() => {
-                if (onOpenCurrencyConverter) {
-                  onOpenCurrencyConverter();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-currency-converter'));
-                }
-              }}
-              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
-            >
-              <div className="p-0.5">
-                <ArrowRightLeft className="w-4 h-4 text-amber-400" />
-              </div>
-              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tight truncate w-full px-0.5">
-                Currency
-              </span>
-            </button>
-
-            {/* 4. Bus Schedules & Fares */}
-            <button
-              onClick={() => {
-                if (onOpenBusSchedule) {
-                  onOpenBusSchedule();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-bus-schedule'));
-                }
-              }}
-              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-cyan-500/25 hover:border-cyan-400/60 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
-            >
-              <div className="p-0.5">
-                <Bus className="w-4 h-4 text-cyan-400" />
-              </div>
-              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-cyan-200 tracking-tight truncate w-full px-0.5">
-                {language === 'bm' ? 'Bas' : 'Bus'}
-              </span>
-            </button>
-
-            {/* 5. Taxi Calculator (immediately after Bus) */}
-            <button
-              onClick={() => {
-                if (onOpenTaxiCalculator) {
-                  onOpenTaxiCalculator();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-taxi-calculator'));
-                }
-              }}
-              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-amber-500/25 hover:border-amber-400/60 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
-            >
-              <div className="p-0.5">
-                <CarTaxiFront className="w-4 h-4 text-amber-400" />
-              </div>
-              <span className="text-[7.5px] font-semibold text-center leading-none mt-1 text-amber-200 tracking-tight truncate w-full px-0.5">
-                {language === 'bm' ? 'Teksi' : 'Taxi'}
-              </span>
-            </button>
-
-            {/* 6. Non-Citizen Hospital Fee */}
-            <button
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges'));
-              }}
-              className="flex flex-col items-center justify-center p-1 rounded-2xl bg-stone-900/60 backdrop-blur-md border border-white/10 hover:border-rose-500/40 active:scale-95 transition-all text-stone-300 hover:text-white cursor-pointer min-h-[60px]"
-            >
-              <div className="p-0.5">
-                <FileText className="w-4 h-4 text-rose-400" />
-              </div>
-              <span className="text-[7px] font-semibold text-center leading-none mt-1 text-stone-200 tracking-tighter truncate w-full px-0">
-                {language === 'bm' ? 'Fi Hosp.' : 'Hospital'}
-              </span>
+              <Menu className="w-4 h-4" />
             </button>
           </div>
         </div>
-      </nav>
+      </header>
 
-      {/* Graphic & Unique Mobile Slide-Out Navigation Drawer */}
+      {/* Mobile & Tablet Slide-Out Navigation Drawer (Triggered from MobileUpperHero avatar or tablet Menu button) */}
       <AnimatePresence>
         {isMobileMenuOpen && (
           <div className="fixed inset-0 z-[120] lg:hidden">
@@ -1521,12 +1168,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {/* Top Header of Drawer: Logo & Glowing Close 'X' Button */}
                 <div className="flex items-center justify-between pb-3 border-b border-emerald-500/20">
                   <div className="flex items-center gap-2">
-                    <CamLogo size="sm" />
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                    <CamLogo size="sm" showTagline={false} />
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 whitespace-nowrap">
                       Explorer Portal
                     </span>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setIsMobileMenuOpen(false)}
                     aria-label="Close menu"
                     className="flex items-center justify-center min-h-[44px] min-w-[44px] p-2.5 rounded-2xl bg-stone-900/90 border border-emerald-500/30 text-emerald-400 hover:text-white hover:bg-emerald-950/60 transition-all cursor-pointer shadow-md active:scale-95"
@@ -1535,7 +1183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 </div>
 
-                {/* Graphic Profile Card with Small Circular Avatar & Username Below Icon - Interactive Account Link */}
+                {/* Graphic Profile Card */}
                 <div
                   onClick={() => {
                     setIsMobileMenuOpen(false);
@@ -1551,7 +1199,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-label="User Profile Info"
                   title={currentUser ? 'Open Account Dashboard' : 'Sign In / Register'}
                 >
-                  {/* Small Circle Avatar Container with Ring */}
                   <div className="relative shrink-0">
                     <div className="w-11 h-11 rounded-full p-[2px] bg-gradient-to-tr from-emerald-400 via-teal-300 to-emerald-500 shadow-md shadow-emerald-950 group-hover:scale-105 transition-transform">
                       <img
@@ -1563,7 +1210,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-stone-950 shadow-sm animate-pulse" />
                   </div>
 
-                  {/* Username & Info Placed Below Icon */}
                   <div className="mt-2.5 space-y-1 w-full">
                     <div className="flex items-center justify-center gap-1.5 flex-wrap">
                       <p className="font-bold text-sm text-stone-100 group-hover:text-emerald-300 transition-colors truncate">
@@ -1581,7 +1227,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </div>
 
-                {/* Graphic Highland Telemetry Widget */}
+                {/* Highland Telemetry Widget */}
                 <div className="p-3 rounded-2xl bg-stone-950/80 border border-white/10 flex items-center justify-between text-xs shadow-inner">
                   <div className="flex items-center gap-2">
                     <CloudSun className="w-4 h-4 text-cyan-400 animate-pulse shrink-0" />
@@ -1608,6 +1254,48 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Vertical Graphic Card Links */}
                 <nav className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      onOpenDirectoriesModal();
+                    }}
+                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/70 hover:bg-stone-800 border border-white/10 text-stone-200 transition-all cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                      <Compass className="w-4 h-4 text-emerald-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <span className="text-xs font-bold block">{getTranslation(language, 'nav_explore')}</span>
+                      <span className="text-[10px] text-stone-400 block truncate">
+                        {language === 'bm' ? 'Direktori lengkap Cameron Highlands' : 'Browse verified highland places'}
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      onOpenPortalsModal();
+                    }}
+                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/70 hover:bg-stone-800 border border-white/10 text-stone-200 transition-all cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center shrink-0">
+                      <Layers className="w-4 h-4 text-teal-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <span className="text-xs font-bold block">
+                        {language === 'bm' ? 'Portal Rasmi & Pekan' : 'Official Portals & Towns'}
+                      </span>
+                      <span className="text-[10px] text-stone-400 block truncate">
+                        {language === 'bm' ? 'Agensi kerajaan, MDCH & pekan' : 'Government links, MDCH & township hubs'}
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
+                  </button>
+
                   {/* Mobile Dark / Night Mode Toggle */}
                   <button
                     type="button"
@@ -1648,9 +1336,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
 
-                  {/* Traveler Profile Link (Only for non-vendors and non-admins — works for both signed-in users & local guests) */}
+                  {/* Traveler Profile Link */}
                   {!isRegisteredVendor && !isUserAdmin && (
                     <button
+                      type="button"
                       onClick={() => {
                         setIsMobileMenuOpen(false);
                         onOpenUserDashboard();
@@ -1672,10 +1361,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                   )}
 
-                  {/* Business Vendor Portal (Only visible to admin and registered vendors) */}
+                  {/* Business Vendor Portal */}
                   {(isUserAdmin || isRegisteredVendor) && (
                     <>
                       <button
+                        type="button"
                         onClick={() => {
                           setIsMobileMenuOpen(false);
                           if (onOpenVendorPortal) onOpenVendorPortal();
@@ -1700,6 +1390,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                       {onOpenVendorAlerts && (
                         <button
+                          type="button"
                           onClick={() => {
                             setIsMobileMenuOpen(false);
                             onOpenVendorAlerts();
@@ -1732,9 +1423,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </>
                   )}
 
-                  {/* 10. Admin Control Room */}
+                  {/* Admin Control Room */}
                   {isUserAdmin && (
                     <button
+                      type="button"
                       onClick={() => {
                         setIsMobileMenuOpen(false);
                         onOpenAdmin();
@@ -1760,13 +1452,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                   {/* SOS Emergency Link */}
                   <button
+                    type="button"
                     onClick={() => {
                       setIsMobileMenuOpen(false);
-                      if (onOpenSos) {
-                        onOpenSos();
-                      } else {
-                        window.dispatchEvent(new CustomEvent('open-emergency-sos'));
-                      }
+                      handleTriggerSos();
                     }}
                     className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-red-950/40 hover:bg-red-900/60 text-red-200 hover:text-white border border-red-500/40 transition-all cursor-pointer text-left group shadow-md"
                   >
@@ -1815,6 +1504,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                   {currentUser && (
                     <button
+                      type="button"
                       onClick={async () => {
                         setIsMobileMenuOpen(false);
                         await firebaseService.signOut();
@@ -1837,6 +1527,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </span>
                   <div className="flex items-center p-0.5 rounded-xl bg-stone-950 border border-white/10 text-xs font-bold">
                     <button
+                      type="button"
                       onClick={() => onLanguageChange('en')}
                       className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
                         language === 'en'
@@ -1847,6 +1538,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       English
                     </button>
                     <button
+                      type="button"
                       onClick={() => onLanguageChange('bm')}
                       className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
                         language === 'bm'

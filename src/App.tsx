@@ -27,7 +27,7 @@ import { pushNotificationService } from './services/pushNotificationService';
 import { flushPendingTrailSessions } from './services/trailSafetyService';
 import { getTranslation } from './services/i18n';
 
-import { LoadingScreen } from './components/LoadingScreen';
+import { SplashScreen } from './components/SplashScreen';
 import { Navbar } from './components/Navbar';
 import { HeroSearchBar } from './components/HeroSearchBar';
 import { MobileUpperHero } from './components/MobileUpperHero';
@@ -295,6 +295,8 @@ export default function App() {
   const [isTaxiCalculatorOpen, setIsTaxiCalculatorOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<MainCategory>('food');
   const [selectedSubCategory, setSelectedSubCategory] = useState<SubCategory | undefined>(undefined);
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
 
   // Helper to filter alerts for currently signed-in vendor (or all for admin)
   const getScopedVendorAlerts = useCallback((user: UserProfile | null): VendorBookingAlert[] => {
@@ -322,9 +324,9 @@ export default function App() {
     });
   }, []);
 
-  // Lock body scroll when capsule modal is open
+  // Lock body scroll when splash or capsule modal is open
   useEffect(() => {
-    const isAnyModalOpen = activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen;
+    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -337,7 +339,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen]);
+  }, [showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -926,10 +928,16 @@ export default function App() {
         </>
       )}
       <div className="relative z-10 flex flex-col min-h-screen pb-24 sm:pb-14">
-      {/* 1. Intro Loading Screen */}
-      <LoadingScreen language={language} onFinish={() => {}} />
+      {/* 1. Entry Splash Screen (Locked until Click to Enter) */}
+      {showSplash && (
+        <SplashScreen
+          language={language}
+          onStartExit={() => setHasEnteredApp(true)}
+          onFinish={() => setShowSplash(false)}
+        />
+      )}
 
-      {/* 2. Navbar */}
+      {/* 2. Permanent Top Navigation Header */}
       <Navbar
         language={language}
         onLanguageChange={setLanguage}
@@ -953,6 +961,23 @@ export default function App() {
         }}
         onSelectCategory={handleSelectCategory}
         onNavigateSection={navigateToSection}
+        onGoHome={() => {
+          setActiveCapsuleModal(null);
+          setIsMapModalOpen(false);
+          setIsItineraryOpen(false);
+          setIsChatOpen(false);
+          setIsAiOpen(false);
+          setIsTrailEngineOpen(false);
+          setIsDirectoriesModalOpen(false);
+          setIsPortalsModalOpen(false);
+          setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsAdminOpen(false);
+          setIsVendorPortalOpen(false);
+          setIsGalleryOpen(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onOpenDirectoriesModal={() => {
           setExploreInitialState({ mode: 'main' });
           setIsDirectoriesModalOpen(true);
@@ -1085,7 +1110,12 @@ export default function App() {
         onDismiss={dismissToast}
       />
 
-      {/* Mobile Upper Hero (Image 3 Scenic Background + Image 2 Greeting & Search) */}
+      {/* Mobile Upper Hero (Scenic Background + Greeting & Search) */}
+      <div
+        className={`transition-opacity duration-500 ease-out delay-75 ${
+          hasEnteredApp ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
       <MobileUpperHero
         language={language}
         currentUser={currentUser}
@@ -1131,11 +1161,17 @@ export default function App() {
           setIsDirectoriesModalOpen(true);
         }}
       />
+      </div>
 
       {/* Main Content Area */}
       <main className="flex-1">
         {/* 3. Desktop Hero Section */}
-        <section id="hero-section" className="hidden sm:flex relative items-center justify-center pt-36 md:pt-40 lg:pt-44 pb-8 px-6 lg:px-8 overflow-hidden">
+        <section
+          id="hero-section"
+          className={`hidden sm:flex relative items-center justify-center pt-36 md:pt-40 lg:pt-44 pb-8 px-6 lg:px-8 overflow-hidden transition-opacity duration-500 ease-out delay-75 ${
+            hasEnteredApp ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
           {headerBgUrl && (
             <img
               src={headerBgUrl}
@@ -1161,6 +1197,11 @@ export default function App() {
         </section>
 
         {/* 3b. PC View Only Search Field under Hero Banner */}
+        <div
+          className={`transition-opacity duration-500 ease-out delay-100 ${
+            hasEnteredApp ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
         <HeroSearchBar
           language={language}
           places={places}
@@ -1179,8 +1220,14 @@ export default function App() {
           onOpenMap={() => setIsMapModalOpen(true)}
           onOpenPortalsModal={() => setIsPortalsModalOpen(true)}
         />
+        </div>
 
         {/* Unified Responsive Glass Bento Grid (Mobile Cards + PC Desktop Dashboard) */}
+        <div
+          className={`transition-opacity duration-500 ease-out delay-150 ${
+            hasEnteredApp ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
         <MobileHomeCards
           language={language}
           onOpenWeather={() => setActiveCapsuleModal('microclimate')}
@@ -1222,9 +1269,14 @@ export default function App() {
           trafficAlerts={trafficAlerts}
           hazards={hazards}
         />
+        </div>
 
-        {/* Direct Horizontal Highland Events / Photo Gallery Carousel (Swipe / Slide Ready + Clickable Full-Page) */}
-        <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12">
+        {/* Direct Horizontal Highland Events / Photo Gallery Carousel */}
+        <section
+          className={`max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12 transition-opacity duration-500 ease-out delay-200 ${
+            hasEnteredApp ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
           <GalleryCarousel
             items={galleryItems}
             language={language}

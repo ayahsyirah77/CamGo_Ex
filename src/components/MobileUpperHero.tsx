@@ -100,7 +100,9 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     const unsub = firebaseService.subscribeVisualBackgrounds((cfg) => {
       setHeaderBgUrl(cfg.headerBackgroundUrl || '');
     });
-    return () => unsub();
+    return () => {
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -144,7 +146,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     currentUser?.displayName?.trim() || currentUser?.fullName?.trim() || '';
   const greetingName = rawProfileName || (isBm ? 'Tetamu' : 'Explorer');
 
-  const handleTripleClickAdmin = () => {
+  const handleLogoAction = () => {
     const now = Date.now();
     if (now - lastClickTimeRef.current < 1000) {
       clickCountRef.current += 1;
@@ -155,6 +157,8 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     if (clickCountRef.current >= 3) {
       clickCountRef.current = 0;
       onOpenAdmin();
+    } else if (clickCountRef.current === 1) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -263,8 +267,8 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   ];
 
   return (
-    <div className="block sm:hidden relative w-full z-30">
-      {/* Upper Section Scenic Card Container (Image 3 Background + Image 2 Layout) */}
+    <header role="banner" className="block sm:hidden relative w-full z-30">
+      {/* Unified Mobile Scenic Header Card (Zero black bar, zero duplicate controls) */}
       <div className="relative w-full rounded-b-[28px] overflow-visible shadow-[0_14px_38px_rgba(0,0,0,0.6)]">
         {/* Clipped Background Image & Gradient Scrim */}
         <div className="absolute inset-0 rounded-b-[28px] overflow-hidden pointer-events-none">
@@ -278,11 +282,11 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
 
         {/* Upper Section Foreground Content */}
         <div className="relative z-10 px-4 pt-4 pb-5 space-y-4">
-          {/* Top Bar: CamGo Logo + Location (Left) + Bell / Vendor / User Avatar (Right) */}
+          {/* Single Mobile Top Bar: CamGo Logo (Left) + Audio / Bell / Vendor / Avatar (Right) */}
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={handleTripleClickAdmin}
+              onClick={handleLogoAction}
               className="flex flex-col items-start gap-1 py-0.5 pr-1 text-left cursor-pointer active:scale-95 transition-transform shrink-0"
               title="CamGo — Explore The Highlands"
             >
@@ -385,7 +389,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                 )}
               </div>
 
-              {/* User Avatar (Opens Slide-Out Drawer) */}
+              {/* User Avatar (Opens Slide-Out Explorer Menu & Profile Drawer) */}
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('open-mobile-drawer'))}
@@ -403,7 +407,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
           </div>
 
           {/* Personalized Greeting */}
-          <div className="pt-5 sm:pt-6 flex items-end justify-between gap-3">
+          <div className="pt-4 flex items-end justify-between gap-3">
             <div className="min-w-0">
               <h1 className="no-mobile-clamp text-[26px] leading-[1.12] font-heading font-black text-white tracking-tight drop-shadow-md truncate">
                 Hi, {greetingName}!
@@ -616,6 +620,6 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </header>
   );
 };

@@ -1,7 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CamLogo } from './CamLogo';
 import { Language, Township } from '../types';
-import { MapPin, ExternalLink, Share2, FileText, Briefcase } from 'lucide-react';
+import { MapPin, ExternalLink, Share2, FileText, Briefcase, Volume2, VolumeX } from 'lucide-react';
+import {
+  ambientAudio,
+  getCachedSplashConfig,
+  subscribeSplashConfig,
+} from '../services/splashService';
 
 interface FooterProps {
   language: Language;
@@ -15,9 +20,28 @@ export const Footer: React.FC<FooterProps> = ({
   language,
   onLanguageChange,
   onSelectTown,
-  onOpenAdmin,
+  onOpenAdmin: _onOpenAdmin,
   onOpenClassifieds,
 }) => {
+  const [isAmbientPlaying, setIsAmbientPlaying] = useState<boolean>(() =>
+    ambientAudio.isPlaying()
+  );
+  const [ambientAudioUrl, setAmbientAudioUrl] = useState<string>(
+    () => getCachedSplashConfig().audioUrl
+  );
+
+  useEffect(() => {
+    const unsubAudio = ambientAudio.subscribe((playing) => {
+      setIsAmbientPlaying(playing);
+    });
+    const unsubSplash = subscribeSplashConfig((cfg) => {
+      setAmbientAudioUrl(cfg.audioUrl || '');
+    });
+    return () => {
+      unsubAudio();
+      unsubSplash();
+    };
+  }, []);
   const towns: Township[] = [
     'Tanah Rata',
     'Brinchang',
@@ -200,8 +224,8 @@ export const Footer: React.FC<FooterProps> = ({
 
         {/* Bottom Bar */}
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone-500">
-          {/* User Manual & Classifieds Quick Links */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* User Manual & Mobile Ambient Highland Sound / Desktop Classifieds */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <a
               href="/camgo_user_manual.pdf"
               download="CamGo_User_Manual.pdf"
@@ -213,6 +237,38 @@ export const Footer: React.FC<FooterProps> = ({
               <FileText className="w-3 h-3 text-emerald-400" />
               <span>{language === 'bm' ? 'Manual Pengguna (PDF)' : 'User Manual (PDF)'}</span>
             </a>
+
+            {/* Mobile View: Ambient Highland Sound toggle replaces Classified next to User Manual (PDF) */}
+            <button
+              type="button"
+              onClick={() => void ambientAudio.toggle(ambientAudioUrl)}
+              aria-pressed={isAmbientPlaying}
+              aria-label={
+                isAmbientPlaying
+                  ? language === 'bm'
+                    ? 'Senyapkan Bunyi Tanah Tinggi'
+                    : 'Mute Ambient Highland Sound'
+                  : language === 'bm'
+                  ? 'Mainkan Bunyi Tanah Tinggi'
+                  : 'Play Ambient Highland Sound'
+              }
+              className={`flex sm:hidden items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold transition-colors cursor-pointer shadow-sm ${
+                isAmbientPlaying
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-stone-900 hover:bg-stone-800 border-white/15 text-stone-200 hover:text-emerald-300'
+              }`}
+            >
+              {isAmbientPlaying ? (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+              )}
+              <span>
+                {language === 'bm' ? 'Bunyi Tanah Tinggi' : 'Ambient Highland Sound'}
+              </span>
+            </button>
+
+            {/* Desktop View: Classified quick link */}
             <button
               type="button"
               onClick={() =>
@@ -220,7 +276,7 @@ export const Footer: React.FC<FooterProps> = ({
                   ? onOpenClassifieds()
                   : window.dispatchEvent(new CustomEvent('open-classifieds-modal'))
               }
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-900 hover:bg-stone-800 border border-white/10 hover:border-amber-400/50 text-[11px] font-bold text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-900 hover:bg-stone-800 border border-white/10 hover:border-amber-400/50 text-[11px] font-bold text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
             >
               <Briefcase className="w-3 h-3 text-amber-400" />
               <span>{language === 'bm' ? 'Iklan & Kerja' : 'Classified'}</span>
