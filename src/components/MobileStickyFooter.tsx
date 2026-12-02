@@ -53,7 +53,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
       initial={prefersReducedMotion ? false : { y: 64, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-stone-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-0.5 pb-safe"
+      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-stone-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pb-safe overflow-hidden"
     >
       <div className="grid grid-cols-6 items-center h-full max-w-lg mx-auto">
         {/* 1. Home */}
@@ -64,15 +64,15 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             onGoHome();
           }}
           aria-label="Home"
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'home' ? 'text-emerald-400' : 'text-stone-400 hover:text-stone-200'
           }`}
         >
           {activeKey === 'home' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <Home className="w-[17px] h-[17px]" strokeWidth={activeKey === 'home' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
+          <Home className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'home' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
             {isBm ? 'Utama' : 'Home'}
           </span>
         </button>
@@ -85,20 +85,20 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             onOpenChat();
           }}
           aria-label="Community Chat"
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'chat' ? 'text-emerald-400' : 'text-stone-300 hover:text-white'
           }`}
         >
           {activeKey === 'chat' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <div className="relative">
+          <div className="relative shrink-0">
             <MessageSquare className="w-[17px] h-[17px]" strokeWidth={activeKey === 'chat' ? 2.3 : 1.8} />
             {hasNewChat && (
               <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-400 border border-stone-950 animate-pulse" />
             )}
           </div>
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
             {isBm ? 'Sembang' : 'Chat'}
           </span>
         </button>
@@ -111,15 +111,15 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             onOpenTranslator();
           }}
           aria-label="Menu and Signboard Translator"
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'translator' ? 'text-teal-400' : 'text-stone-300 hover:text-teal-300'
           }`}
         >
           {activeKey === 'translator' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-teal-400" />
           )}
-          <ScanText className="w-[17px] h-[17px]" strokeWidth={activeKey === 'translator' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
+          <ScanText className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'translator' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
             Translator
           </span>
         </button>
@@ -136,15 +136,15 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             }
           }}
           aria-label="Classifieds"
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'classifieds' ? 'text-amber-400' : 'text-stone-300 hover:text-amber-300'
           }`}
         >
           {activeKey === 'classifieds' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-amber-400" />
           )}
-          <Briefcase className="w-[17px] h-[17px]" strokeWidth={activeKey === 'classifieds' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
+          <Briefcase className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'classifieds' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
             {isBm ? 'Iklan' : 'Classified'}
           </span>
         </button>
@@ -157,15 +157,15 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             onOpenAi();
           }}
           aria-label="CamGo AI"
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'ai' ? 'text-sky-400' : 'text-stone-400 hover:text-sky-300'
           }`}
         >
           {activeKey === 'ai' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-sky-400" />
           )}
-          <Sparkles className="w-[17px] h-[17px]" strokeWidth={activeKey === 'ai' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap">
+          <Sparkles className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'ai' ? 2.3 : 1.8} />
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
             CamGo AI
           </span>
         </button>
@@ -179,7 +179,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             setTimeout(() => setSosActive(false), 1800);
           }}
           aria-label="Emergency SOS"
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full py-1 cursor-pointer select-none active:scale-95 transition-all ${
+          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'sos'
               ? 'text-rose-300 bg-rose-500/15'
               : 'text-rose-400 hover:text-rose-300'
@@ -188,13 +188,13 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           {activeKey === 'sos' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-rose-500" />
           )}
-          <div className="relative">
+          <div className="relative shrink-0">
             <ShieldAlert className="w-[17px] h-[17px]" strokeWidth={2.2} />
             {activeKey !== 'sos' && (
               <span className="absolute -top-0.5 -right-1 w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
             )}
           </div>
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-extrabold leading-none tracking-tight whitespace-nowrap">
+          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-extrabold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
             SOS
           </span>
         </button>

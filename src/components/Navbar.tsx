@@ -191,8 +191,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     currentUser?.email === 'asuypower7984@gmail.com' ||
     currentUser?.email?.toLowerCase().includes('admin');
 
-  // Strict RBAC: Only verified vendor role or admin can access Vendor Dashboard. Standard travelers ('user') are blocked.
-  const isRegisteredVendor = isUserAdmin || currentUser?.role === 'vendor';
+  // Strict RBAC: Only verified vendor accounts display Vendor Dashboard links on the main page layout.
+  const isRegisteredVendor = currentUser?.role === 'vendor';
 
   const roleBadgeConfig = isUserAdmin
     ? {
@@ -456,7 +456,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={handleLogoClick}
-              className="group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl"
+              className="group relative bg-transparent border-none shadow-none p-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl"
               title={
                 language === 'bm'
                   ? 'Klik untuk Utama • Klik 3 kali untuk Admin'
@@ -1159,7 +1159,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 26, stiffness: 240 }}
-              className="fixed top-0 bottom-0 left-0 h-full w-[85vw] max-w-sm bg-gradient-to-b from-stone-950 via-stone-900 to-stone-950 border-r border-emerald-500/30 shadow-[0_0_50px_rgba(16,185,129,0.25)] p-4 sm:p-5 flex flex-col justify-between overflow-y-auto touch-pan-y z-50 text-stone-100 relative pb-8"
+              className="fixed top-0 bottom-0 left-0 h-full w-[88vw] max-w-sm bg-gradient-to-b from-stone-950 via-stone-900 to-stone-950 border-r border-emerald-500/30 shadow-[0_0_50px_rgba(16,185,129,0.25)] p-3.5 sm:p-5 flex flex-col justify-between overflow-y-auto overflow-x-hidden touch-pan-y z-50 text-stone-100 relative pb-8"
             >
               {/* Background ambient glow effect */}
               <div className="absolute top-0 left-0 right-0 h-48 bg-gradient-to-b from-emerald-600/15 via-teal-500/5 to-transparent pointer-events-none" />
@@ -1361,8 +1361,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                   )}
 
-                  {/* Business Vendor Portal */}
-                  {(isUserAdmin || isRegisteredVendor) && (
+                  {/* Business Vendor Portal (Vendor accounts only) */}
+                  {isRegisteredVendor && (
                     <>
                       <button
                         type="button"

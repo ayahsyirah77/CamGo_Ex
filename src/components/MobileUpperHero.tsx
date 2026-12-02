@@ -135,12 +135,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   }, []);
 
   const isBm = language === 'bm';
-  const isUserAdmin =
-    currentUser?.role === 'admin' ||
-    currentUser?.email === 'ayahsyirah77@gmail.com' ||
-    currentUser?.email === 'asuypower7984@gmail.com' ||
-    currentUser?.email?.toLowerCase().includes('admin');
-  const isRegisteredVendor = isUserAdmin || currentUser?.role === 'vendor';
+  const isRegisteredVendor = currentUser?.role === 'vendor';
 
   const rawProfileName =
     currentUser?.displayName?.trim() || currentUser?.fullName?.trim() || '';
@@ -281,34 +276,34 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
         </div>
 
         {/* Upper Section Foreground Content */}
-        <div className="relative z-10 px-4 pt-4 pb-5 space-y-4">
-          {/* Single Mobile Top Bar: CamGo Logo (Left) + Audio / Bell / Vendor / Avatar (Right) */}
-          <div className="flex items-center justify-between gap-2">
+        <div className="relative z-10 px-3 sm:px-6 pt-3.5 pb-5 space-y-4">
+          {/* Single Mobile Top Bar: CamGo Logo (Left) + Bell / Vendor / Avatar (Right) */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
             <button
               type="button"
               onClick={handleLogoAction}
-              className="flex flex-col items-start gap-1 py-0.5 pr-1 text-left cursor-pointer active:scale-95 transition-transform shrink-0"
+              className="flex flex-col items-start gap-0.5 bg-transparent border-none shadow-none p-0 text-left cursor-pointer active:scale-95 transition-transform shrink-0 min-w-0"
               title="CamGo — Explore The Highlands"
             >
-              <CamLogo size="hero" showTagline={false} className="pointer-events-none drop-shadow-md" />
+              <CamLogo size="hero" showTagline={false} className="pointer-events-none bg-transparent border-none shadow-none p-0" />
               <div className="flex flex-col items-start gap-0.5 pl-0.5">
-                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.14em] uppercase text-stone-200/95 drop-shadow">
+                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.12em] uppercase text-stone-200/95">
                   Cameron Highlands
                 </span>
-                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.14em] uppercase text-stone-200/95 drop-shadow">
+                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.12em] uppercase text-stone-200/95">
                   PAHANG DARUL MAKMUR
                 </span>
               </div>
             </button>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Vendor Quick Action (Vendors/Admins only) */}
+              {/* Vendor Quick Action (Vendor accounts only) */}
               {currentUser && isRegisteredVendor && onOpenVendorAlerts && (
                 <button
                   type="button"
                   onClick={onOpenVendorAlerts}
                   aria-label="Vendor Booking Alerts"
-                  className="relative w-10 h-10 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-200 flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
+                  className="relative w-11 h-11 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-200 flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
                 >
                   <BellRing className={`w-4 h-4 ${vendorAlertCount > 0 ? 'animate-bounce' : ''}`} />
                   {vendorAlertCount > 0 && (
@@ -324,7 +319,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                   type="button"
                   onClick={onOpenVendorPortal}
                   aria-label="Vendor Dashboard"
-                  className="h-10 px-2.5 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-100 text-[11px] font-extrabold flex items-center gap-1 shadow-md active:scale-95 cursor-pointer"
+                  className="h-11 px-3 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-100 text-xs font-extrabold flex items-center gap-1 shadow-md active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>Vendor</span>
@@ -340,16 +335,16 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                     setHasUnread(false);
                   }}
                   aria-label="Highland Notifications"
-                  className="relative w-10 h-10 rounded-full bg-stone-950/55 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
+                  className="relative w-11 h-11 rounded-full bg-stone-950/55 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
                 >
                   <Bell className="w-4 h-4" />
                   {hasUnread && (
-                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-stone-950 animate-pulse" />
+                    <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-stone-950 animate-pulse" />
                   )}
                 </button>
 
                 {isNotifOpen && (
-                  <div className="absolute top-full right-0 mt-2 w-[84vw] max-w-xs rounded-2xl bg-stone-900/98 backdrop-blur-2xl border border-emerald-500/35 shadow-2xl p-3 z-50 text-stone-100 space-y-2">
+                  <div className="absolute top-full right-0 mt-2 w-[calc(100vw-24px)] max-w-xs rounded-2xl bg-stone-900/98 backdrop-blur-2xl border border-emerald-500/35 shadow-2xl p-3 z-50 text-stone-100 space-y-2">
                     <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
                       <span className="text-xs font-black text-white flex items-center gap-1.5">
                         <BellRing className="w-3.5 h-3.5 text-emerald-400" />
@@ -407,12 +402,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
           </div>
 
           {/* Personalized Greeting */}
-          <div className="pt-4 flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="no-mobile-clamp text-[26px] leading-[1.12] font-heading font-black text-white tracking-tight drop-shadow-md truncate">
+          <div className="pt-3 flex items-end justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 className="no-mobile-clamp text-[24px] leading-[1.15] font-heading font-black text-white tracking-tight truncate">
                 Hi, {greetingName}!
               </h1>
-              <p className="text-[14px] font-medium text-stone-200/95 leading-snug mt-0.5 drop-shadow">
+              <p className="text-[13px] font-medium text-stone-200/95 leading-snug mt-0.5">
                 {isBm ? 'Ke mana anda ingin pergi?' : 'Tell us where you want to go'}
               </p>
             </div>
@@ -421,7 +416,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-white/95 hover:bg-white text-stone-950 text-[11px] font-extrabold flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
+                className="shrink-0 min-h-[42px] px-3.5 py-2 rounded-full bg-white/95 hover:bg-white text-stone-950 text-xs font-extrabold flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5 text-emerald-700" />
                 <span>{isBm ? 'Log Masuk' : 'Sign In'}</span>

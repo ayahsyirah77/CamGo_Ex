@@ -51,9 +51,9 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({
           initial={{ y: -50, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: -50, opacity: 0 }}
-          className="fixed top-16 left-0 right-0 z-[80] px-4 py-2 bg-gradient-to-r from-amber-600 via-amber-700 to-amber-800 text-amber-50 shadow-lg border-b border-amber-500/30 text-xs sm:text-sm font-medium flex items-center justify-between gap-3"
+          className="fixed top-16 left-0 right-0 z-[80] px-3 sm:px-6 py-2 bg-gradient-to-r from-amber-600 via-amber-700 to-amber-800 text-amber-50 shadow-lg border-b border-amber-500/30 text-xs sm:text-sm font-medium flex items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-2 max-w-4xl mx-auto w-full justify-between">
+          <div className="flex flex-wrap items-center gap-2 max-w-4xl mx-auto w-full justify-between">
             <div className="flex items-center gap-2">
               <span className="relative flex h-2.5 w-2.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-75"></span>

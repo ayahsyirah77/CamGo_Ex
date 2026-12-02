@@ -169,24 +169,19 @@ html[data-theme="night"] .night-mode-card {
   body,
   #root {
     width: 100% !important;
-    max-width: 100vw !important;
+    max-width: 100% !important;
     box-sizing: border-box !important;
     overflow-x: clip !important;
   }
 
-  /* Root & section containers containment without blocking document scroll momentum */
   main,
   section,
   header,
   footer,
   .mobile-root-container {
-    width: 100% !important;
-    max-width: 100vw !important;
-    box-sizing: border-box !important;
-    overflow-x: clip !important;
-    overflow-y: visible;
-    padding-left: clamp(1rem, 4vw, 1.5rem);
-    padding-right: clamp(1rem, 4vw, 1.5rem);
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
   }
 
   /* 2. Dynamic Text Fitting & Typography Layout

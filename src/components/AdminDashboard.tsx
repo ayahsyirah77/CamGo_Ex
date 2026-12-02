@@ -3066,7 +3066,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ],
     },
     {
-      groupTitle: 'Users, Vendors & Chats',
+      groupTitle: 'Users & Verifications',
       items: [
         {
           id: 'users',
@@ -3078,17 +3078,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           badgeTone: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
           onClick: () => openAdminSection('users'),
           isActive: activeAdminSection === 'users',
-        },
-        {
-          id: 'vendors',
-          label: 'Vendor Control Panel',
-          subtitle: 'Commission, status & overrides',
-          icon: ShieldCheck,
-          iconClass: 'text-emerald-400',
-          badge: vendorListingsState.length,
-          badgeTone: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-          onClick: () => openAdminSection('vendors'),
-          isActive: activeAdminSection === 'vendors',
         },
         {
           id: 'onboarding',
@@ -6653,19 +6642,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {linkedVendor && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedVendorForAdmin(linkedVendor);
-                                    openAdminSection('vendors');
-                                  }}
-                                  className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold transition-colors cursor-pointer"
-                                  title="Edit full vendor profile, commission & sector rules"
-                                >
-                                  Vendor
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditBikePartner(partner)}

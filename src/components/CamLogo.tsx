@@ -45,7 +45,7 @@ export const CamLogo: React.FC<CamLogoProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`inline-flex flex-col items-center select-none cursor-pointer transition-transform duration-200 active:scale-95 shrink-0 ${className}`}
+      className={`inline-flex flex-col items-center select-none cursor-pointer bg-transparent border-none shadow-none p-0 transition-transform duration-200 active:scale-95 shrink-0 ${className}`}
       title="CamGo - Explore the Highlands"
     >
       <div className={`flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap ${sizeClasses[size]}`}>
@@ -54,13 +54,13 @@ export const CamLogo: React.FC<CamLogoProps> = ({
             src={logoSrc}
             alt="CamGo Emblem"
             onError={() => setHasImgError(true)}
-            className="h-full w-auto aspect-square object-contain drop-shadow-sm shrink-0"
+            className="h-full w-auto aspect-square object-contain shrink-0"
           />
         ) : (
           /* Iconic Faceted Highland Mountains SVG Emblem */
           <svg
             viewBox="0 0 160 110"
-            className="h-full w-auto drop-shadow-sm shrink-0"
+            className="h-full w-auto shrink-0"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
@@ -117,7 +117,7 @@ export const CamLogo: React.FC<CamLogoProps> = ({
       {showTagline && (
         <span
           className={`text-[7px] sm:text-[10px] md:text-[11px] font-bold tracking-[0.2em] uppercase mt-0.5 whitespace-nowrap ${
-            isDark ? 'text-stone-700' : 'text-white drop-shadow-sm'
+            isDark ? 'text-stone-700' : 'text-white'
           }`}
         >
           EXPLORE THE HIGHLANDS

@@ -432,7 +432,7 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
               transition={{ duration: 0.4 }}
               className="flex flex-col items-center space-y-4"
             >
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-stone-900 border border-emerald-500/40 p-3 shadow-2xl flex items-center justify-center">
+              <div className="bg-transparent border-none shadow-none p-0 flex items-center justify-center">
                 <CamLogo size="lg" showTagline={false} />
               </div>
               <div className="text-center">

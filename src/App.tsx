@@ -917,7 +917,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-stone-950">
+    <div className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-stone-950 overflow-x-hidden">
       {mainBgUrl && (
         <>
           <div

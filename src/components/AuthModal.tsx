@@ -124,7 +124,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Lower Atmospheric Sign-In Section */}
         <div className="relative z-10 mt-auto px-6 pb-8 pt-6 flex flex-col items-center text-center space-y-5">
           {/* CamGo Logo */}
-          <CamLogo size="lg" variant="light" showTagline={false} className="drop-shadow-[0_6px_18px_rgba(0,0,0,0.6)]" />
+          <CamLogo size="lg" variant="light" showTagline={false} className="bg-transparent border-none shadow-none p-0" />
 
           {/* Headline */}
           <div className="space-y-1.5">

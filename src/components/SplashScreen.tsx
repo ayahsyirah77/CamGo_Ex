@@ -188,10 +188,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           isPreviewMode ? 'px-5 max-w-[260px]' : 'px-6 max-w-md'
         }`}
       >
-        {/* CamGo Brand Card */}
+        {/* CamGo Brand Logo (Frameless) */}
         <div
-          className={`relative border border-white/15 bg-stone-950/55 backdrop-blur-xl shadow-2xl ${
-            isPreviewMode ? 'mb-5 p-4 rounded-2xl' : 'mb-6 p-6 rounded-3xl'
+          className={`relative bg-transparent border-none shadow-none p-0 ${
+            isPreviewMode ? 'mb-5' : 'mb-6'
           }`}
         >
           <CamLogo
