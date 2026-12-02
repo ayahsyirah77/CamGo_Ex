@@ -45,6 +45,13 @@ import {
   ArrowUp,
   BatteryWarning,
   VolumeX,
+  Volume2,
+  Siren,
+  Smartphone,
+  Zap,
+  CornerUpLeft,
+  CornerUpRight,
+  Flag,
 } from 'lucide-react';
 import {
   CAMERON_TRAILS,
@@ -72,13 +79,16 @@ import {
   haversineDistanceMeters,
   markTrailSessionCheckedOut,
   markTrailSessionSos,
+  pushLowBatteryAlertToSession,
   readLiveDeviceTelemetry,
   recordQuickPingLocation,
+  requestMotionSensorPermissionIfNeeded,
   resolveBestSosCoordinates,
   sendInitialTrailCheckInAlert,
   subscribeDeviceTelemetry,
   syncTrailSessionToCloudOrQueue,
   triggerFiveMinuteAutoStartAlert,
+  triggerInactivityStage2CriticalAlert,
   triggerOverdueTrailAlert,
   updateLastKnownMapGps,
 } from '../services/trailSafetyService';
@@ -100,8 +110,21 @@ import {
   haversineMeters,
   loadActiveBreadcrumbsFromLocalStorage,
   saveActiveBreadcrumbsToLocalStorage,
-  triggerOffRouteGeofenceFeedback,
 } from '../utils/trailSafetyMath';
+import {
+  MORSE_SOS_STEPS,
+  WaypointCueMatch,
+  evaluateWaypointTurnCue,
+  getOrResumeAudioContext,
+  isVibrationMotorReady,
+  playFallImpactAlarmPulse,
+  playInactivityCheckPromptCue,
+  playSummitCheckpointCue,
+  playTurnLeftCue,
+  playTurnRightCue,
+  playUrgentOffTrailCue,
+  vectorTiltDeltaDegrees,
+} from '../utils/trailHaptics';
 import { OfflineTrailMapsDownloadCard } from './OfflineTrailMapsDownloadCard';
 import { downloadTrailOfflinePackage } from '../services/offlineTrailCache';
 import {
@@ -194,9 +217,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const lastCompassHeadingRef = useRef<number | null>(null);
 
   const [torchMode, setTorchMode] = useState<'off' | 'hardware' | 'screen'>('off');
+  const [lightFunction, setLightFunction] = useState<'off' | 'torch' | 'sos_strobe'>('off');
+  const [strobeLightOn, setStrobeLightOn] = useState<boolean>(true);
   const [torchBusy, setTorchBusy] = useState(false);
   const torchStreamRef = useRef<MediaStream | null>(null);
   const torchTrackRef = useRef<MediaStreamTrack | null>(null);
+  const strobeTimerRef = useRef<number | null>(null);
+  const lightFunctionRef = useRef<'off' | 'torch' | 'sos_strobe'>('off');
 
   // Leaflet Map Refs
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -313,9 +340,29 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [turnAroundNowMs, setTurnAroundNowMs] = useState<number>(() => Date.now());
   const [isSurvivalMode, setIsSurvivalMode] = useState(false);
   const [batteryPromptDismissed, setBatteryPromptDismissed] = useState(false);
+  const [lowBatteryToast, setLowBatteryToast] = useState<{ percent: number | null } | null>(null);
   const [isBacktrackActive, setIsBacktrackActive] = useState(false);
   const [backtrackQueue, setBacktrackQueue] = useState<[number, number][]>([]);
   const [backtrackNotice, setBacktrackNotice] = useState<string | null>(null);
+
+  // Hardware Sensor Safety & Eyes-Free Haptic Navigation State
+  const [pocketHapticNavEnabled, setPocketHapticNavEnabled] = useState<boolean>(true);
+  const [activeWaypointCueBanner, setActiveWaypointCueBanner] = useState<WaypointCueMatch | null>(null);
+  const [motionSensorDiagStatus, setMotionSensorDiagStatus] = useState<
+    'idle' | 'testing' | 'active' | 'permission_needed' | 'unsupported'
+  >('idle');
+  const [motionSamplesCount, setMotionSamplesCount] = useState<number>(0);
+  const [diagSamplePhase, setDiagSamplePhase] = useState<
+    null | 'left' | 'right' | 'off_trail' | 'done'
+  >(null);
+
+  // Fall / Impact Spike Detection & Micro-Movement Smart Inactivity State
+  const [isFallCountdownOpen, setIsFallCountdownOpen] = useState(false);
+  const [fallCountdownSec, setFallCountdownSec] = useState(30);
+  const [inactivityThresholdMins, setInactivityThresholdMins] = useState<15 | 30>(15);
+  const [isMicroMotionRestingState, setIsMicroMotionRestingState] = useState(false);
+  const [inactivityConfirmModalOpen, setInactivityConfirmModalOpen] = useState(false);
+  const [inactivityConfirmSec, setInactivityConfirmSec] = useState(60);
 
   // Mutable Refs for async listeners without stale closures
   const sosCancelTokenRef = useRef<number>(0);
@@ -335,13 +382,33 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   isSurvivalModeRef.current = isSurvivalMode;
   const isOffRouteMutedRef = useRef(isOffRouteMuted);
   isOffRouteMutedRef.current = isOffRouteMuted;
+  const pocketHapticNavEnabledRef = useRef(pocketHapticNavEnabled);
+  pocketHapticNavEnabledRef.current = pocketHapticNavEnabled;
   const languageRef = useRef(language);
   languageRef.current = language;
   const offRouteConsecutiveCountRef = useRef(0);
   const offRouteChimedRef = useRef(false);
+  const offTrailSinceMsRef = useRef<number | null>(null);
+  const lastOffTrailHapticMsRef = useRef<number>(0);
+  const firedWaypointCuesRef = useRef<Set<string>>(new Set());
   const prevRealGpsRef = useRef<{ lat: number; lng: number } | null>(null);
   const autoCenteredFullScreenRef = useRef(false);
   const autoPingedOnOpenRef = useRef(false);
+  const autoLowBatteryFiredRef = useRef(false);
+  const diagTimersRef = useRef<number[]>([]);
+
+  const lastMicroMotionAtRef = useRef<number>(Date.now());
+  const hasSeenMotionEventsRef = useRef<boolean>(false);
+  const gpsStationaryAnchorRef = useRef<{ lat: number; lng: number; sinceMs: number } | null>(null);
+  const inactivityPromptFiredRef = useRef<boolean>(false);
+  const prevAccelMagRef = useRef<number | null>(null);
+  const lastSteadyAccelRef = useRef<{ x: number; y: number; z: number } | null>(null);
+  const impactSpikeRef = useRef<{
+    atMs: number;
+    preVector: { x: number; y: number; z: number };
+    peakRotMag: number;
+    minPostRotMag: number;
+  } | null>(null);
 
   const overdueFiredRef = useRef<boolean>(false);
   const autoStartFiredRef = useRef<boolean>(false);
@@ -429,11 +496,20 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
   }, [isOpen, isCompassModalOpen, isFullScreenMap, isBacktrackActive, applyHeadingUpdate]);
 
-  // Cleanup hardware torch stream if modal closes
+  // Cleanup hardware torch stream & diagnostic timers if modal closes
   useEffect(() => {
     if (!isOpen) {
       setIsCompassModalOpen(false);
       setIsSunWeatherModalOpen(false);
+      diagTimersRef.current.forEach((id) => window.clearTimeout(id));
+      diagTimersRef.current = [];
+      if (strobeTimerRef.current !== null) {
+        window.clearTimeout(strobeTimerRef.current);
+        strobeTimerRef.current = null;
+      }
+      lightFunctionRef.current = 'off';
+      setLightFunction('off');
+      setStrobeLightOn(true);
       if (torchTrackRef.current) {
         try {
           torchTrackRef.current.applyConstraints({ advanced: [{ torch: false } as any] }).catch(() => {});
@@ -501,13 +577,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     }
   }, [isSurvivalMode]);
 
-  // Silent Firestore + IndexedDB sync helper (throttled every 30-60s or on >25m displacement / forced events)
+  // Silent Firestore + IndexedDB sync helper (throttled 30s normally, 90s in OLED Survival Mode)
   const persistSessionProgress = useCallback(
     async (updatedSession: TrailSafetySession, forceCloudSync = false) => {
       setActiveSession(updatedSession);
       const now = Date.now();
       const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-      if (isOnline && !forceCloudSync && now - lastCloudSyncTsRef.current < 30000) {
+      const throttleMs = isSurvivalModeRef.current ? 90000 : 30000;
+      if (isOnline && !forceCloudSync && now - lastCloudSyncTsRef.current < throttleMs) {
         return;
       }
       lastCloudSyncTsRef.current = now;
@@ -517,6 +594,50 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     },
     []
   );
+
+  // Auto Low-Battery Survival Mode Trigger (<= 15% & not charging)
+  useEffect(() => {
+    if (!isOpen || !passportUnlocked) return;
+    if (telemetry.batteryPercent === null || telemetry.isCharging === true) return;
+    if (telemetry.batteryPercent > 15) {
+      autoLowBatteryFiredRef.current = false;
+      return;
+    }
+
+    if (!isSurvivalMode && !batteryPromptDismissed && !autoLowBatteryFiredRef.current) {
+      autoLowBatteryFiredRef.current = true;
+      setIsSurvivalMode(true);
+      setLowBatteryToast({ percent: telemetry.batteryPercent });
+
+      const sess = activeSessionRef.current;
+      if (sess && sess.status !== 'completed') {
+        pushLowBatteryAlertToSession(
+          sess,
+          telemetry.batteryPercent,
+          {
+            lat: currentGpsRef.current.lat,
+            lng: currentGpsRef.current.lng,
+            altitude: currentGpsRef.current.altitude,
+            accuracy: currentGpsRef.current.accuracy,
+          },
+          telemetry
+        )
+          .then((updated) => setActiveSession(updated))
+          .catch(() => {});
+      }
+
+      const hideTimer = window.setTimeout(() => {
+        setLowBatteryToast(null);
+      }, 5000);
+      return () => window.clearTimeout(hideTimer);
+    }
+  }, [
+    isOpen,
+    passportUnlocked,
+    telemetry,
+    isSurvivalMode,
+    batteryPromptDismissed,
+  ]);
 
   // Continuous persistent Geolocation watcher + 12s stalled heartbeat + visibilitychange recovery + Screen Wake Lock
   const handlePersistentTrailPosition = useCallback(
@@ -538,6 +659,18 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       };
       setCurrentGps(loc);
 
+      // Update GPS stationary anchor for Micro-Movement Smart Inactivity (>= 10m displacement resets anchor)
+      const anchor = gpsStationaryAnchorRef.current;
+      if (!anchor || haversineMeters(anchor.lat, anchor.lng, loc.lat, loc.lng) >= 10) {
+        gpsStationaryAnchorRef.current = {
+          lat: loc.lat,
+          lng: loc.lng,
+          sinceMs: Date.now(),
+        };
+        inactivityPromptFiredRef.current = false;
+        setIsMicroMotionRestingState(false);
+      }
+
       // Compass heading fallback: sensor heading -> GPS movement bearing (>= 5m displacement)
       const prevGpsPt = prevRealGpsRef.current;
       if (
@@ -555,27 +688,67 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       }
       prevRealGpsRef.current = { lat: loc.lat, lng: loc.lng };
 
-      // Off-Route Geofence Check (pure client-side Haversine point-to-segment against active trail polyline)
+      // Off-Route Geofence Check (> 35m off active trail polyline for 10 consecutive seconds, 30s repeat throttle)
       const trail = selectedTrailRef.current;
-      if (isRecordingRef.current && trail?.coordinates?.length >= 2) {
+      const isTrailSessionRunning =
+        isRecordingRef.current ||
+        (activeSessionRef.current && activeSessionRef.current.status !== 'completed');
+      if (isTrailSessionRunning && trail?.coordinates?.length >= 2) {
         const evalRes = evaluateOffRouteDistance([loc.lat, loc.lng], trail.coordinates, {
           isBm: languageRef.current === 'bm',
         });
         setOffRouteEval(evalRes);
-        if (evalRes.distanceMeters > 45) {
+        const nowTime = Date.now();
+        if (evalRes.distanceMeters > 35) {
           offRouteConsecutiveCountRef.current += 1;
-          if (offRouteConsecutiveCountRef.current >= 2) {
+          if (offTrailSinceMsRef.current === null) {
+            offTrailSinceMsRef.current = nowTime;
+          }
+          if (nowTime - offTrailSinceMsRef.current >= 10000) {
             setIsOffRouteAlertActive(true);
-            if (!isOffRouteMutedRef.current && !offRouteChimedRef.current) {
+            if (
+              !isOffRouteMutedRef.current &&
+              nowTime - lastOffTrailHapticMsRef.current >= 30000
+            ) {
+              lastOffTrailHapticMsRef.current = nowTime;
               offRouteChimedRef.current = true;
-              triggerOffRouteGeofenceFeedback();
+              playUrgentOffTrailCue(pocketHapticNavEnabledRef.current);
             }
           }
         } else if (evalRes.distanceMeters <= 25) {
           offRouteConsecutiveCountRef.current = 0;
+          offTrailSinceMsRef.current = null;
           offRouteChimedRef.current = false;
           setIsOffRouteAlertActive(false);
           setIsOffRouteMuted(false);
+        }
+
+        // Eyes-Free Pocket Haptic Turn-by-Turn & Summit Cues (within 20m of vertex/summit)
+        if (pocketHapticNavEnabledRef.current) {
+          const cueMatch = evaluateWaypointTurnCue(
+            loc.lat,
+            loc.lng,
+            trail.id,
+            trail.coordinates,
+            trail.peakCoordinates,
+            firedWaypointCuesRef.current
+          );
+          if (cueMatch) {
+            firedWaypointCuesRef.current.add(cueMatch.key);
+            if (cueMatch.type === 'left') {
+              playTurnLeftCue();
+            } else if (cueMatch.type === 'right') {
+              playTurnRightCue();
+            } else {
+              playSummitCheckpointCue();
+            }
+            setActiveWaypointCueBanner(cueMatch);
+            window.setTimeout(() => {
+              setActiveWaypointCueBanner((prev) =>
+                prev && prev.key === cueMatch.key ? null : prev
+              );
+            }, 8000);
+          }
         }
       }
 
@@ -1164,12 +1337,138 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           );
         }
       }
+
+      // 3. Off-Trail 10-Second Continuous Timer & 30s Haptic Repeat Throttle
+      if (offTrailSinceMsRef.current !== null && nowMs - offTrailSinceMsRef.current >= 10000) {
+        setIsOffRouteAlertActive(true);
+        if (
+          !isOffRouteMutedRef.current &&
+          nowMs - lastOffTrailHapticMsRef.current >= 30000
+        ) {
+          lastOffTrailHapticMsRef.current = nowMs;
+          offRouteChimedRef.current = true;
+          playUrgentOffTrailCue(pocketHapticNavEnabledRef.current);
+        }
+      }
+
+      // 4. Micro-Movement Smart Inactivity Monitor (Resting vs Incapacitated)
+      const anchor = gpsStationaryAnchorRef.current;
+      if (anchor && activeSession.status === 'active') {
+        const gpsStillMs = nowMs - anchor.sinceMs;
+        const motionIdleMs = nowMs - lastMicroMotionAtRef.current;
+        const thresholdMs = inactivityThresholdMins * 60 * 1000;
+
+        if (gpsStillMs >= 15 * 60 * 1000 && motionIdleMs < 180_000) {
+          // Hiker is taking a normal rest break with handheld micro-movements
+          setIsMicroMotionRestingState(true);
+        } else {
+          setIsMicroMotionRestingState(false);
+          if (
+            hasSeenMotionEventsRef.current &&
+            gpsStillMs >= thresholdMs &&
+            motionIdleMs >= thresholdMs &&
+            !inactivityPromptFiredRef.current &&
+            !isFallCountdownOpen
+          ) {
+            inactivityPromptFiredRef.current = true;
+            setInactivityConfirmSec(60);
+            setInactivityConfirmModalOpen(true);
+            playInactivityCheckPromptCue();
+          }
+        }
+      }
     };
 
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [activeSession]);
+  }, [activeSession, inactivityThresholdMins, isFallCountdownOpen]);
+
+  // DeviceMotionEvent Listener for Fall/Impact Detection (>2.8g + drop in rotation / tilt) & Micro-Movement Tracking
+  useEffect(() => {
+    if (!isOpen || !passportUnlocked || !activeSession || activeSession.status === 'completed') {
+      return;
+    }
+
+    if (!gpsStationaryAnchorRef.current) {
+      gpsStationaryAnchorRef.current = {
+        lat: currentGpsRef.current.lat,
+        lng: currentGpsRef.current.lng,
+        sinceMs: Date.now(),
+      };
+    }
+
+    const handleDeviceMotion = (event: DeviceMotionEvent) => {
+      const ag = event.accelerationIncludingGravity || event.acceleration;
+      if (!ag) return;
+      const ax = ag.x ?? 0;
+      const ay = ag.y ?? 0;
+      const az = ag.z ?? 0;
+      const mag = Math.sqrt(ax * ax + ay * ay + az * az);
+
+      const rr = event.rotationRate;
+      const rotMag = rr
+        ? Math.sqrt((rr.alpha ?? 0) ** 2 + (rr.beta ?? 0) ** 2 + (rr.gamma ?? 0) ** 2)
+        : 0;
+
+      const now = Date.now();
+      const prevMag = prevAccelMagRef.current;
+      prevAccelMagRef.current = mag;
+
+      // Micro-movement detection above low noise floor (> 0.15 m/s^2 delta or > 3 deg/s)
+      if ((prevMag !== null && Math.abs(mag - prevMag) > 0.15) || rotMag > 3) {
+        hasSeenMotionEventsRef.current = true;
+        lastMicroMotionAtRef.current = now;
+        setIsMicroMotionRestingState(false);
+      }
+
+      // Keep baseline steady gravity vector before impact
+      if (mag >= 6.5 && mag <= 15.5) {
+        lastSteadyAccelRef.current = { x: ax, y: ay, z: az };
+      }
+
+      if (isFallCountdownOpen) return;
+
+      // Impact spike threshold: > 2.8g (~27.5 m/s^2)
+      if (mag > 27.5 && !impactSpikeRef.current) {
+        impactSpikeRef.current = {
+          atMs: now,
+          preVector: lastSteadyAccelRef.current || { x: ax, y: ay, z: az },
+          peakRotMag: rotMag,
+          minPostRotMag: rotMag,
+        };
+        return;
+      }
+
+      // Follow-up 2-second confirmation window: rotational velocity drop + orientation tilt change
+      const spike = impactSpikeRef.current;
+      if (spike) {
+        const elapsed = now - spike.atMs;
+        if (elapsed > 2000) {
+          impactSpikeRef.current = null;
+          return;
+        }
+        spike.minPostRotMag = Math.min(spike.minPostRotMag, rotMag);
+
+        if (elapsed >= 550 && mag < 18) {
+          const tiltDeg = vectorTiltDeltaDegrees(spike.preVector, { x: ax, y: ay, z: az });
+          const rotationSettled =
+            (spike.peakRotMag > 22 && spike.minPostRotMag < 18) || rotMag < 15;
+          if ((tiltDeg >= 25 || spike.peakRotMag > 45) && rotationSettled) {
+            impactSpikeRef.current = null;
+            setFallCountdownSec(30);
+            setIsFallCountdownOpen(true);
+            playFallImpactAlarmPulse();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('devicemotion', handleDeviceMotion);
+    return () => {
+      window.removeEventListener('devicemotion', handleDeviceMotion);
+    };
+  }, [isOpen, passportUnlocked, activeSession, isFallCountdownOpen]);
 
   // Mark manual WhatsApp/SMS start alert sent (cancelling 5-min failsafe)
   const handleMarkManualStartAlertSent = async () => {
@@ -1248,6 +1547,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   };
 
   const handleTurnOffTorch = useCallback(async () => {
+    lightFunctionRef.current = 'off';
+    setLightFunction('off');
+    setStrobeLightOn(true);
+    if (strobeTimerRef.current !== null) {
+      window.clearTimeout(strobeTimerRef.current);
+      strobeTimerRef.current = null;
+    }
     if (torchTrackRef.current) {
       try {
         await torchTrackRef.current.applyConstraints({ advanced: [{ torch: false } as any] });
@@ -1309,47 +1615,218 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     }
   };
 
-  const handleToggleTorch = async () => {
+  const startMorseStrobeScheduler = useCallback(
+    (backend: 'hardware' | 'screen', track: MediaStreamTrack | null) => {
+      if (strobeTimerRef.current !== null) {
+        window.clearTimeout(strobeTimerRef.current);
+        strobeTimerRef.current = null;
+      }
+      let idx = 0;
+      const stepNext = () => {
+        if (lightFunctionRef.current !== 'sos_strobe') return;
+        const step = MORSE_SOS_STEPS[idx % MORSE_SOS_STEPS.length];
+        idx += 1;
+
+        if (backend === 'hardware' && track) {
+          try {
+            track.applyConstraints({ advanced: [{ torch: step.on } as any] }).catch(() => {});
+          } catch {
+            // ignore
+          }
+        }
+        setStrobeLightOn(step.on);
+
+        strobeTimerRef.current = window.setTimeout(stepNext, step.durationMs);
+      };
+      stepNext();
+    },
+    []
+  );
+
+  const handleStartLightMode = async (target: 'torch' | 'sos_strobe' | 'off') => {
     if (torchBusy) return;
-    if (torchMode !== 'off') {
+    if (target === 'off' || lightFunction === target) {
       await handleTurnOffTorch();
+      return;
+    }
+
+    // If hardware stream is already active, switch smoothly between solid Torch and Morse SOS Strobe
+    if (torchMode === 'hardware' && torchTrackRef.current) {
+      if (strobeTimerRef.current !== null) {
+        window.clearTimeout(strobeTimerRef.current);
+        strobeTimerRef.current = null;
+      }
+      lightFunctionRef.current = target;
+      setLightFunction(target);
+      if (target === 'torch') {
+        setStrobeLightOn(true);
+        try {
+          await torchTrackRef.current.applyConstraints({ advanced: [{ torch: true } as any] });
+        } catch {
+          // ignore
+        }
+      } else {
+        startMorseStrobeScheduler('hardware', torchTrackRef.current);
+      }
+      return;
+    }
+
+    // If screen beacon is already active, switch directly without re-prompting camera
+    if (torchMode === 'screen') {
+      if (strobeTimerRef.current !== null) {
+        window.clearTimeout(strobeTimerRef.current);
+        strobeTimerRef.current = null;
+      }
+      lightFunctionRef.current = target;
+      setLightFunction(target);
+      if (target === 'torch') {
+        setStrobeLightOn(true);
+      } else {
+        startMorseStrobeScheduler('screen', null);
+      }
       return;
     }
 
     setTorchBusy(true);
     try {
+      let resolvedBackend: 'hardware' | 'screen' = 'screen';
+      let acquiredTrack: MediaStreamTrack | null = null;
+
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
         });
         const track = stream.getVideoTracks()[0];
-        const caps = (track?.getCapabilities ? track.getCapabilities() : {}) as { torch?: boolean };
-        if (track && caps && caps.torch === false) {
-          stream.getTracks().forEach((t) => t.stop());
-          setTorchMode('screen');
-        } else if (track) {
+        const caps = (track?.getCapabilities ? track.getCapabilities() : {}) as {
+          torch?: boolean;
+        };
+        if (track && caps && caps.torch === true) {
           await track.applyConstraints({ advanced: [{ torch: true } as any] });
           torchStreamRef.current = stream;
           torchTrackRef.current = track;
-          setTorchMode('hardware');
+          acquiredTrack = track;
+          resolvedBackend = 'hardware';
         } else {
           stream.getTracks().forEach((t) => t.stop());
-          setTorchMode('screen');
+          resolvedBackend = 'screen';
         }
+      }
+
+      lightFunctionRef.current = target;
+      setLightFunction(target);
+      setTorchMode(resolvedBackend);
+      if (target === 'torch') {
+        setStrobeLightOn(true);
       } else {
-        setTorchMode('screen');
+        startMorseStrobeScheduler(resolvedBackend, acquiredTrack);
       }
     } catch {
-      // Clean up any partial stream & activate bright white screen-light fallback
       if (torchStreamRef.current) {
         torchStreamRef.current.getTracks().forEach((t) => t.stop());
       }
       torchStreamRef.current = null;
       torchTrackRef.current = null;
+      lightFunctionRef.current = target;
+      setLightFunction(target);
       setTorchMode('screen');
+      if (target === 'torch') {
+        setStrobeLightOn(true);
+      } else {
+        startMorseStrobeScheduler('screen', null);
+      }
     } finally {
       setTorchBusy(false);
     }
+  };
+
+  const handleToggleTorch = async () => {
+    await handleStartLightMode(lightFunction === 'torch' ? 'off' : 'torch');
+  };
+
+  const handleEnableManualSurvivalMode = () => {
+    const next = !isSurvivalMode;
+    setIsSurvivalMode(next);
+    if (
+      next &&
+      activeSession &&
+      activeSession.status !== 'completed' &&
+      telemetry.batteryPercent !== null &&
+      telemetry.batteryPercent <= 15
+    ) {
+      pushLowBatteryAlertToSession(
+        activeSession,
+        telemetry.batteryPercent,
+        {
+          lat: currentGps.lat,
+          lng: currentGps.lng,
+          altitude: currentGps.altitude,
+          accuracy: currentGps.accuracy,
+        },
+        telemetry
+      )
+        .then((updated) => setActiveSession(updated))
+        .catch(() => {});
+    }
+  };
+
+  // Pre-Hike Diagnostic Test ("Test Motion & Haptic Alerts" inside Trail Safety Passport)
+  const handleTestMotionAndHaptics = async () => {
+    diagTimersRef.current.forEach((id) => window.clearTimeout(id));
+    diagTimersRef.current = [];
+    getOrResumeAudioContext();
+    setMotionSensorDiagStatus('testing');
+    setMotionSamplesCount(0);
+    setDiagSamplePhase('left');
+
+    // Play safe 1-second sample cue sequence: Left Turn -> Right Turn -> Off-Trail Alert
+    playTurnLeftCue();
+    const tRight = window.setTimeout(() => {
+      setDiagSamplePhase('right');
+      playTurnRightCue();
+    }, 450);
+    const tOff = window.setTimeout(() => {
+      setDiagSamplePhase('off_trail');
+      playUrgentOffTrailCue(true);
+    }, 900);
+    const tSeqDone = window.setTimeout(() => {
+      setDiagSamplePhase('done');
+    }, 1550);
+    diagTimersRef.current.push(tRight, tOff, tSeqDone);
+
+    const grantedOrSupported = await requestMotionSensorPermissionIfNeeded();
+    if (!grantedOrSupported && typeof window !== 'undefined' && !('DeviceMotionEvent' in window)) {
+      setMotionSensorDiagStatus('unsupported');
+      return;
+    }
+
+    if (
+      !grantedOrSupported &&
+      typeof (window as unknown as { DeviceMotionEvent?: { requestPermission?: unknown } })
+        .DeviceMotionEvent?.requestPermission === 'function'
+    ) {
+      setMotionSensorDiagStatus('permission_needed');
+      return;
+    }
+
+    let sampleHits = 0;
+    const onSample = (ev: DeviceMotionEvent) => {
+      if (ev.accelerationIncludingGravity || ev.acceleration || ev.rotationRate) {
+        sampleHits += 1;
+        setMotionSamplesCount(sampleHits);
+        if (sampleHits >= 2) {
+          setMotionSensorDiagStatus('active');
+        }
+      }
+    };
+    window.addEventListener('devicemotion', onSample);
+
+    const tEndCheck = window.setTimeout(() => {
+      window.removeEventListener('devicemotion', onSample);
+      setMotionSensorDiagStatus((prev) =>
+        prev === 'testing' ? (sampleHits > 0 ? 'active' : 'unsupported') : prev
+      );
+    }, 4000);
+    diagTimersRef.current.push(tEndCheck);
   };
 
   const parsedGroupSize = parseInt(groupSize, 10);
@@ -1799,9 +2276,24 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     setIsOffRouteMuted(false);
     offRouteConsecutiveCountRef.current = 0;
     offRouteChimedRef.current = false;
+    offTrailSinceMsRef.current = null;
+    lastOffTrailHapticMsRef.current = 0;
+    firedWaypointCuesRef.current = new Set();
+    setActiveWaypointCueBanner(null);
     prevRealGpsRef.current = null;
     setIsSurvivalMode(false);
     setBatteryPromptDismissed(false);
+    setLowBatteryToast(null);
+    autoLowBatteryFiredRef.current = false;
+    setIsFallCountdownOpen(false);
+    setFallCountdownSec(30);
+    setIsMicroMotionRestingState(false);
+    setInactivityConfirmModalOpen(false);
+    setInactivityConfirmSec(60);
+    inactivityPromptFiredRef.current = false;
+    gpsStationaryAnchorRef.current = null;
+    lastMicroMotionAtRef.current = Date.now();
+    impactSpikeRef.current = null;
     setIsBacktrackActive(false);
     setBacktrackQueue([]);
     setBacktrackNotice(null);
@@ -1871,13 +2363,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   };
 
   // Automatic One-Tap Smart SOS Activation (WhatsApp + Native SMS + Backend Relay, staying on Map)
-  const handleTriggerSmartSos = async () => {
+  const handleTriggerSmartSos = useCallback(async (reasonOverride = 'manual_sos') => {
     const mySosToken = ++sosCancelTokenRef.current;
     setSosActive(true);
     setManualSosDispatching(true);
     try {
       const card = firebaseService.getEmergencyCard();
       const targetPhone =
+        activeSession?.emergencyContactPhone ||
         activeSession?.emergencyContact ||
         emergencyContact ||
         card.designatedSosNumber ||
@@ -1899,6 +2392,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         ? {
             lat: currentGpsRef.current.lat,
             lng: currentGpsRef.current.lng,
+            altitude: currentGpsRef.current.altitude,
             accuracy: currentGpsRef.current.accuracy,
             source: 'live_gps' as const,
           }
@@ -1906,32 +2400,43 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         ? {
             lat: activeSession.lastKnownLat,
             lng: activeSession.lastKnownLng,
+            altitude: activeSession.currentAltitude || 1450,
             accuracy: null,
             source: (activeSession.coordSource || 'cached_session') as string,
           }
         : {
             lat: selectedTrail.coordinates[0][0],
             lng: selectedTrail.coordinates[0][1],
+            altitude: selectedTrail.elevationProfile?.[0]?.altitude || 1450,
             accuracy: null,
             source: 'trailhead' as const,
           };
 
+      const reasonBanner =
+        reasonOverride === 'impact_detected'
+          ? '⚠️ CAUSE: POSSIBLE FALL / IMPACT DETECTED (No Response after 30s)'
+          : reasonOverride === 'inactivity_incapacitated'
+          ? '⚠️ CAUSE: ZERO MOTION / UNRESPONSIVE ON TRAIL'
+          : null;
+
       const buildPayload = (
         lat: number,
         lng: number,
+        altitude: number,
         accuracy: number | null,
         source: string,
         tel: DeviceTelemetrySnapshot
       ) =>
         [
           `🚨 CAMGO SMART TRAIL SOS ALERT 🚨`,
-          `Hiker: ${sender} (Group: ${activeSession?.groupSize || groupSize})`,
+          reasonBanner,
+          `Hiker: ${sender} (Group: ${activeSession?.groupSize || groupSize || 1})`,
           `Trail: ${selectedTrail.name}`,
           `📍 GPS (${source}): ${lat.toFixed(6)}, ${lng.toFixed(6)}${
             accuracy ? ` (±${Math.round(accuracy)}m)` : ''
-          }`,
-          trackingUrl ? `🥾 Live Footprint Map: ${trackingUrl}` : null,
-          `🗺️ Live Map: https://www.google.com/maps?q=${lat},${lng}`,
+          } | Alt: ${Math.round(altitude)}m`,
+          trackingUrl ? `🥾 Live Watch Map: ${trackingUrl}` : null,
+          `🗺️ Google Maps: https://www.google.com/maps?q=${lat},${lng}`,
           `🔋 Battery: ${tel.batteryPercent ?? 'N/A'}%${
             tel.isCharging ? ' (Charging)' : ''
           } | 📶 ${tel.signalLabel}`,
@@ -1947,6 +2452,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       const immediateMsg = buildPayload(
         syncGps.lat,
         syncGps.lng,
+        syncGps.altitude,
         syncGps.accuracy,
         syncGps.source,
         telemetryRef.current
@@ -1967,9 +2473,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           {
             lat: syncGps.lat,
             lng: syncGps.lng,
+            altitude: syncGps.altitude,
             accuracy: syncGps.accuracy,
           },
-          telemetryRef.current
+          telemetryRef.current,
+          reasonOverride
         )
           .then((updatedSosSess) => {
             if (sosCancelTokenRef.current === mySosToken) {
@@ -2039,6 +2547,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       const finalMsg = buildPayload(
         bestGps.lat,
         bestGps.lng,
+        bestGps.altitude,
         bestGps.accuracy,
         bestGps.source,
         liveTel
@@ -2062,7 +2571,70 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         setManualSosDispatching(false);
       }
     }
-  };
+  }, [
+    activeSession,
+    emergencyContact,
+    hikerName,
+    currentUser,
+    selectedTrail,
+    groupSize,
+    pinnedStart,
+  ]);
+
+  // 30-Second Fall / Impact Detection Countdown -> Auto-Escalates to Smart SOS if Unanswered
+  useEffect(() => {
+    if (!isFallCountdownOpen) return;
+    const id = window.setInterval(() => {
+      setFallCountdownSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          setIsFallCountdownOpen(false);
+          handleTriggerSmartSos('impact_detected');
+          return 0;
+        }
+        if (prev % 2 === 0) {
+          playFallImpactAlarmPulse();
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isFallCountdownOpen, handleTriggerSmartSos]);
+
+  // 60-Second Smart Inactivity Confirmation Countdown -> Escalates to SOS if Incapacitated
+  useEffect(() => {
+    if (!inactivityConfirmModalOpen) return;
+    const id = window.setInterval(() => {
+      setInactivityConfirmSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          setInactivityConfirmModalOpen(false);
+          handleTriggerSmartSos('inactivity_incapacitated');
+          const sess = activeSessionRef.current;
+          if (sess && sess.status !== 'completed') {
+            triggerInactivityStage2CriticalAlert(
+              sess,
+              {
+                lat: currentGpsRef.current.lat,
+                lng: currentGpsRef.current.lng,
+                altitude: currentGpsRef.current.altitude,
+                accuracy: currentGpsRef.current.accuracy,
+                timestamp: new Date().toISOString(),
+                source: currentGpsRef.current.hasRealFix ? 'live_gps' : 'trailhead',
+              },
+              telemetryRef.current
+            ).catch(() => {});
+          }
+          return 0;
+        }
+        if (prev % 10 === 0) {
+          playInactivityCheckPromptCue();
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [inactivityConfirmModalOpen, handleTriggerSmartSos]);
 
   const handlePreDownloadOfflineCache = async () => {
     setIsPreDownloading(true);
@@ -2681,6 +3253,116 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 </div>
               </div>
 
+              {/* Pre-Hike Motion Sensor & Haptic Alerts Check */}
+              <div className="p-3.5 rounded-2xl bg-stone-900/90 border border-emerald-500/30 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="p-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 shrink-0">
+                      <Smartphone className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <div className="text-[10px] font-mono font-black uppercase text-emerald-300 tracking-wider">
+                        {language === 'bm' ? 'Ujian Pra-Mendaki Peranti' : 'Pre-Hike Hardware Check'}
+                      </div>
+                      <div className="text-xs font-bold text-white">
+                        {language === 'bm'
+                          ? 'Sensor Jatuh & Amaran Haptik'
+                          : 'Motion Fall Sensor & Pocket Haptic Cues'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleTestMotionAndHaptics}
+                    disabled={motionSensorDiagStatus === 'testing'}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-70 text-white font-bold text-xs flex items-center gap-1.5 shadow cursor-pointer active:scale-95 transition-all shrink-0"
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {motionSensorDiagStatus === 'testing'
+                        ? language === 'bm'
+                          ? 'Menguji Sensor...'
+                          : 'Testing Sensors...'
+                        : language === 'bm'
+                        ? 'Uji Amaran Gerakan & Haptik'
+                        : 'Test Motion & Haptic Alerts'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                  <span
+                    className={`px-2 py-1 rounded-lg border font-bold ${
+                      motionSensorDiagStatus === 'active'
+                        ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                        : motionSensorDiagStatus === 'testing'
+                        ? 'bg-sky-950/80 border-sky-400/50 text-sky-200 animate-pulse'
+                        : motionSensorDiagStatus === 'permission_needed' ||
+                          motionSensorDiagStatus === 'unsupported'
+                        ? 'bg-amber-950/80 border-amber-500/50 text-amber-200'
+                        : 'bg-stone-950 border-white/10 text-stone-300'
+                    }`}
+                  >
+                    {motionSensorDiagStatus === 'active'
+                      ? `Motion Sensor: Active ✓ (${motionSamplesCount} samples)`
+                      : motionSensorDiagStatus === 'testing'
+                      ? `Motion Sensor: Checking (tilt phone)...`
+                      : motionSensorDiagStatus === 'permission_needed'
+                      ? 'Motion Sensor: Permission Needed'
+                      : motionSensorDiagStatus === 'unsupported'
+                      ? 'Motion Sensor: Unavailable / Fallback'
+                      : 'Motion Sensor: Ready to Test'}
+                  </span>
+
+                  <span
+                    className={`px-2 py-1 rounded-lg border font-bold ${
+                      isVibrationMotorReady()
+                        ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                        : 'bg-amber-950/80 border-amber-500/50 text-amber-200'
+                    }`}
+                  >
+                    {isVibrationMotorReady()
+                      ? 'Haptics: Vibration Motor Ready ✓'
+                      : 'Haptics: Audio Chime Fallback Active'}
+                  </span>
+                </div>
+
+                {diagSamplePhase && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono pt-0.5">
+                    <span className="text-stone-400">Sample Sequence:</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${
+                        diagSamplePhase === 'left'
+                          ? 'bg-sky-500 text-stone-950 font-black'
+                          : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      1. Left Turn
+                    </span>
+                    <span className="text-stone-500">→</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${
+                        diagSamplePhase === 'right'
+                          ? 'bg-sky-500 text-stone-950 font-black'
+                          : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      2. Right Turn
+                    </span>
+                    <span className="text-stone-500">→</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${
+                        diagSamplePhase === 'off_trail'
+                          ? 'bg-rose-500 text-white font-black'
+                          : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      3. Off-Trail Alert
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center gap-1.5 sm:gap-2.5 w-full min-w-0">
                 <button
                   type="button"
@@ -3018,7 +3700,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                     <button
                       type="button"
-                      onClick={handleTriggerSmartSos}
+                      onClick={() => handleTriggerSmartSos()}
                       disabled={manualSosDispatching}
                       aria-pressed={sosActive}
                       className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all active:scale-95 ${
@@ -3085,20 +3767,45 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       type="button"
                       onClick={() => {
                         setIsToolsMenuOpen(false);
-                        handleToggleTorch();
+                        handleStartLightMode('torch');
                       }}
                       disabled={torchBusy}
                       className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
-                        torchMode !== 'off'
+                        lightFunction === 'torch' && torchMode !== 'off'
                           ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold'
                           : 'bg-stone-900/90 hover:bg-stone-800 border-white/10 text-stone-200'
                       }`}
                     >
                       <Flashlight className="w-4 h-4 text-amber-300 shrink-0" />
                       <span className="truncate">
-                        {torchMode !== 'off'
-                          ? (language === 'bm' ? 'Lampu AKTIF' : 'Torch ON')
-                          : (language === 'bm' ? 'Lampu Suluh' : 'Phone Torch')}
+                        {lightFunction === 'torch' && torchMode !== 'off'
+                          ? language === 'bm'
+                            ? 'Lampu ON (Matikan)'
+                            : 'Torch ON'
+                          : language === 'bm'
+                          ? 'Lampu Suluh'
+                          : 'Torch ON/OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
+                        handleStartLightMode('sos_strobe');
+                      }}
+                      disabled={torchBusy}
+                      className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                        lightFunction === 'sos_strobe' && torchMode !== 'off'
+                          ? 'bg-rose-600 text-white border-rose-400 font-bold animate-pulse'
+                          : 'bg-stone-900/90 hover:bg-stone-800 border-rose-500/35 text-rose-200'
+                      }`}
+                    >
+                      <Siren className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span className="truncate">
+                        {lightFunction === 'sos_strobe' && torchMode !== 'off'
+                          ? 'SOS Strobe ON'
+                          : 'SOS Strobe (··· ——— ···)'}
                       </span>
                     </button>
 
@@ -3170,7 +3877,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       type="button"
                       onClick={() => {
                         setIsToolsMenuOpen(false);
-                        setIsSurvivalMode(true);
+                        handleEnableManualSurvivalMode();
                       }}
                       className="min-h-[40px] px-2.5 py-2 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center gap-2 cursor-pointer"
                     >
@@ -3222,15 +3929,112 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 )}
               </div>
 
-              {/* Centered Telemetry Strip: Turn-Around Sunset Pill, Warnings, Off-Route Geofence & Backtrack HUD */}
+              {/* Centered Telemetry Strip: Turn-Around Sunset Pill, Pocket Haptic Nav, Manual Survival Mode, Resting Badge & Warnings */}
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                   <TurnAroundPill
                     language={language}
                     status={turnAroundStatus}
                     onClick={() => setIsSunWeatherModalOpen(true)}
                   />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      getOrResumeAudioContext();
+                      setPocketHapticNavEnabled((v) => !v);
+                    }}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      pocketHapticNavEnabled
+                        ? 'bg-emerald-950/85 border-emerald-400/50 text-emerald-200 hover:bg-emerald-900/80'
+                        : 'bg-stone-900/80 border-white/15 text-stone-400 hover:text-stone-200'
+                    }`}
+                    title="Eyes-Free Pocket Haptic Turn-by-Turn & Off-Trail Vibration Alerts"
+                  >
+                    <Smartphone className="w-3 h-3 shrink-0" />
+                    <span>
+                      {language === 'bm'
+                        ? `Nav Haptik Poket: ${pocketHapticNavEnabled ? 'ON' : 'OFF'}`
+                        : `Pocket Haptic Nav: ${pocketHapticNavEnabled ? 'ON' : 'OFF'}`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleEnableManualSurvivalMode}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      isSurvivalMode
+                        ? 'bg-amber-500 text-stone-950 border-amber-300 font-black'
+                        : 'bg-stone-900/80 hover:bg-stone-800 border-amber-500/40 text-amber-200'
+                    }`}
+                    title="Enable OLED #000000 Black Box Survival Mode (90s GPS sync)"
+                  >
+                    <BatteryWarning className="w-3 h-3 shrink-0" />
+                    <span>{language === 'bm' ? 'Mod Penyelamat' : 'Survival Mode'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setInactivityThresholdMins((m) => (m === 15 ? 30 : 15))}
+                    className="min-h-[30px] px-2.5 py-1 rounded-full bg-stone-900/80 hover:bg-stone-800 border border-white/15 text-[11px] font-mono font-bold text-sky-200 flex items-center gap-1 cursor-pointer"
+                    title="Tap to switch Smart Inactivity alert threshold between 15 min and 30 min"
+                  >
+                    <Clock className="w-3 h-3 text-sky-300 shrink-0" />
+                    <span>Still Check: {inactivityThresholdMins}m</span>
+                  </button>
+
+                  {isMicroMotionRestingState && (
+                    <span className="min-h-[30px] px-2.5 py-1 rounded-full bg-teal-950/90 border border-teal-400/50 text-teal-200 text-[11px] font-bold inline-flex items-center gap-1.5">
+                      <Activity className="w-3 h-3 text-teal-300 shrink-0" />
+                      <span>
+                        {language === 'bm'
+                          ? 'Berehat (Gerakan Mikro Aktif)'
+                          : 'Resting (Micro-Motion Active)'}
+                      </span>
+                    </span>
+                  )}
                 </div>
+
+                {activeWaypointCueBanner && (
+                  <div className="p-2.5 rounded-2xl bg-sky-950/90 border border-sky-400/70 text-sky-100 shadow-lg flex items-center justify-between gap-2 animate-in fade-in duration-150">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="p-1.5 rounded-xl bg-sky-500/20 text-sky-300 shrink-0">
+                        {activeWaypointCueBanner.type === 'left' ? (
+                          <CornerUpLeft className="w-4 h-4" />
+                        ) : activeWaypointCueBanner.type === 'right' ? (
+                          <CornerUpRight className="w-4 h-4" />
+                        ) : (
+                          <Flag className="w-4 h-4 text-emerald-300" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white truncate">
+                          {activeWaypointCueBanner.type === 'left'
+                            ? language === 'bm'
+                              ? `Belok Kiri (${Math.abs(activeWaypointCueBanner.turnAngleDeg)}°)`
+                              : `Turn Left (${Math.abs(activeWaypointCueBanner.turnAngleDeg)}°)`
+                            : activeWaypointCueBanner.type === 'right'
+                            ? language === 'bm'
+                              ? `Belok Kanan (${Math.abs(activeWaypointCueBanner.turnAngleDeg)}°)`
+                              : `Turn Right (${Math.abs(activeWaypointCueBanner.turnAngleDeg)}°)`
+                            : language === 'bm'
+                            ? 'Puncak / Titik Semakan Dicapai!'
+                            : 'Summit / Checkpoint Reached!'}
+                        </div>
+                        <div className="text-[10px] font-mono text-sky-200">
+                          {activeWaypointCueBanner.distanceMeters}m away • Pocket Haptic Nav
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveWaypointCueBanner(null)}
+                      className="p-1 rounded-lg hover:bg-white/10 text-sky-200 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 <TurnAroundWarningBanner
                   language={language}
@@ -3281,21 +4085,33 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 {isOffRouteAlertActive && offRouteEval && (
                   <div
                     role="alert"
-                    className="p-3 rounded-2xl bg-gradient-to-r from-rose-950/95 via-amber-950/95 to-rose-950/95 border-2 border-rose-500/80 text-white shadow-2xl space-y-2 animate-in fade-in duration-150"
+                    className="p-3 rounded-2xl bg-gradient-to-r from-rose-950/95 via-amber-950/95 to-rose-950/95 border-2 border-rose-500/90 text-white shadow-2xl space-y-2 animate-in fade-in duration-150"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-10 h-10 rounded-xl bg-rose-600/80 border border-amber-300/70 flex items-center justify-center shrink-0 shadow-lg"
+                          title={`Head ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) to nearest trail coordinate`}
+                        >
+                          <ArrowUp
+                            className="w-5 h-5 text-amber-200 transition-transform duration-150"
+                            style={{
+                              transform: `rotate(${
+                                (offRouteEval.bearingToRouteDeg - compassHeading + 360) % 360
+                              }deg)`,
+                            }}
+                          />
+                        </div>
                         <div className="min-w-0">
                           <div className="text-xs sm:text-sm font-mono font-black text-amber-200 tabular-nums">
                             {language === 'bm'
-                              ? `LUAR LALUAN: ~${offRouteEval.distanceMeters}m — Halakan ke ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) kembali ke laluan`
-                              : `OFF TRAIL: ~${offRouteEval.distanceMeters}m — Head ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) back to route`}
+                              ? `AMARAN LUAR LALUAN — ${offRouteEval.distanceMeters}m dari denai`
+                              : `OFF-TRAIL WARNING — ${offRouteEval.distanceMeters}m from path`}
                           </div>
-                          <p className="text-[11px] text-rose-100/90 leading-snug">
+                          <p className="text-[11px] text-rose-100/95 leading-snug">
                             {language === 'bm'
-                              ? 'Amaran akan hilang automatik apabila anda berada dalam jarak 25m dari laluan.'
-                              : 'Alert auto-clears once within 25m of the trail centerline.'}
+                              ? `Ikuti anak panah ke ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) untuk kembali ke laluan.`
+                              : `Follow arrow ${offRouteEval.cardinalDirection} (${offRouteEval.bearingToRouteDeg}°) back to nearest trail coordinate. Auto-clears within 25m.`}
                           </p>
                         </div>
                       </div>
@@ -3419,20 +4235,49 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 )}
               </div>
 
-              {/* Hardware LED Torch Active Floating Pill (Easy 1-Tap Turn Off) */}
+              {/* Hardware LED Torch / Morse SOS Strobe Active Floating Pill */}
               {torchMode === 'hardware' && (
-                <div className="px-3 py-2 rounded-xl bg-amber-500/20 backdrop-blur-md border border-amber-400/60 flex items-center justify-between gap-2 text-xs text-amber-200">
+                <div
+                  className={`px-3 py-2 rounded-xl backdrop-blur-md border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    lightFunction === 'sos_strobe'
+                      ? 'bg-rose-600/25 border-rose-400/70 text-rose-100'
+                      : 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                  }`}
+                >
                   <span className="flex items-center gap-2 font-bold">
-                    <Flashlight className="w-4 h-4 text-amber-300 animate-pulse shrink-0" />
-                    <span>{language === 'bm' ? 'Lampu Suluh LED Aktif' : 'Hardware LED Flashlight Active'}</span>
+                    {lightFunction === 'sos_strobe' ? (
+                      <Siren className="w-4 h-4 text-rose-300 animate-pulse shrink-0" />
+                    ) : (
+                      <Flashlight className="w-4 h-4 text-amber-300 animate-pulse shrink-0" />
+                    )}
+                    <span>
+                      {lightFunction === 'sos_strobe'
+                        ? 'Morse SOS Strobe Active (··· ——— ···)'
+                        : language === 'bm'
+                        ? 'Lampu Suluh LED Aktif'
+                        : 'Hardware LED Torch Active'}
+                    </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleTurnOffTorch}
-                    className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer"
-                  >
-                    {language === 'bm' ? 'Matikan' : 'Turn Off'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleStartLightMode(
+                          lightFunction === 'sos_strobe' ? 'torch' : 'sos_strobe'
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-white/20 text-white font-bold text-[11px] cursor-pointer"
+                    >
+                      {lightFunction === 'sos_strobe' ? 'Steady Torch' : 'SOS Strobe'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleTurnOffTorch}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer"
+                    >
+                      {language === 'bm' ? 'Matikan' : 'Turn Off'}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -3580,7 +4425,43 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                         type="button"
                         onClick={() => {
                           setIsToolsMenuOpen(false);
-                          setIsSurvivalMode(true);
+                          handleStartLightMode('torch');
+                        }}
+                        disabled={torchBusy}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                          lightFunction === 'torch' && torchMode !== 'off'
+                            ? 'bg-amber-500 text-stone-950 font-bold'
+                            : 'hover:bg-white/10 text-stone-100'
+                        }`}
+                      >
+                        <Flashlight className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>
+                          {lightFunction === 'torch' && torchMode !== 'off'
+                            ? 'Torch ON'
+                            : 'Torch ON/OFF'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          handleStartLightMode('sos_strobe');
+                        }}
+                        disabled={torchBusy}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                          lightFunction === 'sos_strobe' && torchMode !== 'off'
+                            ? 'bg-rose-600 text-white font-bold animate-pulse'
+                            : 'hover:bg-white/10 text-rose-200'
+                        }`}
+                      >
+                        <Siren className="w-4 h-4 text-rose-400 shrink-0" />
+                        <span>SOS Strobe (··· ——— ···)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          handleEnableManualSurvivalMode();
                         }}
                         className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-amber-200 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
                       >
@@ -3808,12 +4689,22 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   {isFullScreenMap && (isOffRouteAlertActive || (isBacktrackActive && backtrackEval)) && !isToolsMenuOpen && (
                     <div className="absolute top-16 left-3 right-16 z-30 space-y-1.5 pointer-events-auto">
                       {isOffRouteAlertActive && offRouteEval && (
-                        <div className="px-3 py-2 rounded-2xl bg-rose-950/92 border border-rose-400/80 text-white shadow-xl backdrop-blur-xl flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                          <span className="font-black text-amber-200 tabular-nums">
-                            {language === 'bm'
-                              ? `LUAR LALUAN ~${offRouteEval.distanceMeters}m (${offRouteEval.cardinalDirection})`
-                              : `OFF TRAIL ~${offRouteEval.distanceMeters}m — Head ${offRouteEval.cardinalDirection}`}
-                          </span>
+                        <div className="px-3 py-2 rounded-2xl bg-rose-950/92 border-2 border-rose-400/90 text-white shadow-xl backdrop-blur-xl flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ArrowUp
+                              className="w-4 h-4 text-amber-200 shrink-0 transition-transform duration-150"
+                              style={{
+                                transform: `rotate(${
+                                  (offRouteEval.bearingToRouteDeg - compassHeading + 360) % 360
+                                }deg)`,
+                              }}
+                            />
+                            <span className="font-black text-amber-200 tabular-nums">
+                              {language === 'bm'
+                                ? `AMARAN LUAR LALUAN — ${offRouteEval.distanceMeters}m (${offRouteEval.cardinalDirection})`
+                                : `OFF-TRAIL WARNING — ${offRouteEval.distanceMeters}m from path (${offRouteEval.cardinalDirection})`}
+                            </span>
+                          </div>
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
@@ -3965,7 +4856,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                         <button
                           type="button"
-                          onClick={handleTriggerSmartSos}
+                          onClick={() => handleTriggerSmartSos()}
                           disabled={manualSosDispatching}
                           aria-pressed={sosActive}
                           className={`min-h-[46px] rounded-full px-1 py-1 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all active:scale-95 ${
@@ -4097,6 +4988,36 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-800 text-stone-200 border border-white/15 text-[10.5px] sm:text-xs cursor-pointer whitespace-nowrap"
                     >
                       {copiedSos ? 'Copied' : 'Copy Text'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartLightMode('torch')}
+                      disabled={torchBusy}
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-[10.5px] sm:text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap border ${
+                        lightFunction === 'torch' && torchMode !== 'off'
+                          ? 'bg-amber-400 text-stone-950 border-amber-300'
+                          : 'bg-stone-800 text-amber-200 border-amber-500/40'
+                      }`}
+                    >
+                      <Flashlight className="w-3.5 h-3.5" />
+                      <span>{lightFunction === 'torch' && torchMode !== 'off' ? 'Torch ON' : 'Torch ON/OFF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartLightMode('sos_strobe')}
+                      disabled={torchBusy}
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-[10.5px] sm:text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap border ${
+                        lightFunction === 'sos_strobe' && torchMode !== 'off'
+                          ? 'bg-rose-500 text-white border-rose-300 animate-pulse'
+                          : 'bg-rose-900/70 text-rose-100 border-rose-400/50'
+                      }`}
+                    >
+                      <Siren className="w-3.5 h-3.5" />
+                      <span>
+                        {lightFunction === 'sos_strobe' && torchMode !== 'off'
+                          ? 'SOS Strobe ON'
+                          : 'SOS Strobe (··· ——— ···)'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -4428,32 +5349,67 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         </div>
       )}
 
-      {/* Utility Tool 2: Bright White Screen-Light Fallback Overlay */}
+      {/* Utility Tool 2: Screen-Beacon Solid Torch & Pulsing Morse SOS Strobe Fallback Overlay */}
       {torchMode === 'screen' && (
         <div
-          className="fixed inset-0 z-[260] bg-white text-stone-950 flex flex-col items-center justify-between p-6 select-none"
+          className={`fixed inset-0 z-[260] flex flex-col items-center justify-between p-6 select-none transition-colors duration-75 ${
+            lightFunction === 'sos_strobe' && !strobeLightOn
+              ? 'bg-black text-white'
+              : 'bg-white text-stone-950'
+          }`}
           onClick={handleTurnOffTorch}
         >
-          <div className="px-4 py-2 rounded-full bg-stone-900/90 text-white text-xs font-mono font-bold shadow-xl">
-            Screen-Light Flashlight Active (Max White Mode)
+          <div className="flex flex-col items-center gap-2 text-center">
+            <div className="px-4 py-2 rounded-full bg-stone-900/95 text-amber-300 border border-amber-400/50 text-xs font-mono font-bold shadow-xl">
+              Using Screen Beacon (Hardware Torch unavailable on this browser)
+            </div>
+            {lightFunction === 'sos_strobe' && (
+              <div className="px-3.5 py-1 rounded-full bg-rose-600 text-white text-xs font-mono font-black tracking-widest shadow-lg">
+                MORSE SOS STROBE (··· ——— ···)
+              </div>
+            )}
           </div>
-          <div className="text-center space-y-2 opacity-30 pointer-events-none">
-            <Sun className="w-16 h-16 mx-auto text-stone-800" />
+
+          <div className="text-center space-y-2 opacity-35 pointer-events-none">
+            {lightFunction === 'sos_strobe' ? (
+              <Siren className="w-16 h-16 mx-auto" />
+            ) : (
+              <Sun className="w-16 h-16 mx-auto" />
+            )}
             <p className="text-xs font-mono font-bold uppercase tracking-widest">
               Tap anywhere to turn off
             </p>
           </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleTurnOffTorch();
-            }}
-            className="min-h-[50px] px-6 py-3 rounded-2xl bg-stone-950 hover:bg-stone-800 text-white font-bold text-sm shadow-2xl flex items-center gap-2 cursor-pointer"
+
+          <div
+            className="flex flex-wrap items-center justify-center gap-2.5"
+            onClick={(e) => e.stopPropagation()}
           >
-            <Flashlight className="w-4 h-4 text-amber-400" />
-            <span>{language === 'bm' ? 'Matikan Lampu Skrin' : 'Turn Off Screen Light'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                handleStartLightMode(
+                  lightFunction === 'sos_strobe' ? 'torch' : 'sos_strobe'
+                )
+              }
+              className="min-h-[50px] px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-2 cursor-pointer"
+            >
+              <Siren className="w-4 h-4" />
+              <span>
+                {lightFunction === 'sos_strobe'
+                  ? 'Switch to Steady White Torch'
+                  : 'Switch to SOS Strobe (··· ——— ···)'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTurnOffTorch}
+              className="min-h-[50px] px-6 py-3 rounded-2xl bg-stone-950 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-2 cursor-pointer"
+            >
+              <Flashlight className="w-4 h-4 text-amber-400" />
+              <span>{language === 'bm' ? 'Matikan Lampu Skrin' : 'Turn Off Screen Beacon'}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -4746,9 +5702,138 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         activeSession={activeSession}
         sosActive={sosActive}
         sosDispatching={manualSosDispatching}
-        onTriggerSos={handleTriggerSmartSos}
+        onTriggerSos={() => handleTriggerSmartSos()}
         onExitSurvivalMode={() => setIsSurvivalMode(false)}
       />
+
+      {/* 5-Second Auto Low-Battery Survival Mode Notification Toast */}
+      {lowBatteryToast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 w-[92%] max-w-md z-[265] p-3.5 rounded-2xl bg-amber-950/95 border-2 border-amber-400 text-amber-50 shadow-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-150">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <BatteryWarning className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+            <div className="min-w-0">
+              <div className="text-xs font-black text-white">
+                Low Battery ({lowBatteryToast.percent ?? '<=15'}%) — OLED Survival Mode Active
+              </div>
+              <div className="text-[11px] text-amber-200 leading-snug">
+                90s low-power GPS &amp; warning synced to Emergency Contact link.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLowBatteryToast(null)}
+            className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/20 text-xs font-bold text-white cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Full-Screen Fall / Impact Detected 30-Second Countdown Modal */}
+      {isFallCountdownOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[270] bg-rose-950/96 backdrop-blur-xl flex flex-col items-center justify-center p-5 text-white text-center space-y-6 animate-in fade-in duration-150"
+        >
+          <div className="w-20 h-20 rounded-full bg-rose-600 border-4 border-rose-300 flex items-center justify-center shadow-[0_0_40px_rgba(244,63,94,0.7)] animate-pulse">
+            <ShieldAlert className="w-10 h-10 text-white" />
+          </div>
+          <div className="space-y-2 max-w-md">
+            <div className="text-xs font-mono font-black uppercase tracking-widest text-amber-300">
+              DeviceMotion Impact Spike (&gt;2.8G)
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-heading font-black text-white leading-tight">
+              POSSIBLE FALL DETECTED — Are you okay?
+            </h2>
+            <p className="text-sm text-rose-100 leading-relaxed">
+              Sending Smart SOS with GPS &amp; altitude to{' '}
+              <strong>
+                {activeSession?.emergencyContactName || emergencyContactName || 'Emergency Contact'}
+              </strong>{' '}
+              unless cancelled.
+            </p>
+          </div>
+
+          <div className="text-6xl font-mono font-black tabular-nums text-amber-300 drop-shadow-lg">
+            {fallCountdownSec}s
+          </div>
+
+          <div className="w-full max-w-sm space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                setIsFallCountdownOpen(false);
+                setFallCountdownSec(30);
+                impactSpikeRef.current = null;
+              }}
+              className="w-full min-h-[60px] px-6 py-4 rounded-2xl bg-white hover:bg-emerald-50 text-stone-950 font-heading font-black text-base sm:text-lg shadow-2xl cursor-pointer active:scale-95 transition-transform"
+            >
+              I&apos;M OKAY — CANCEL
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsFallCountdownOpen(false);
+                handleTriggerSmartSos('impact_detected');
+              }}
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-300/60 text-white font-bold text-xs cursor-pointer"
+            >
+              Send Emergency SOS Immediately
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Smart Inactivity 60-Second Confirmation Modal */}
+      {inactivityConfirmModalOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[268] bg-stone-950/92 backdrop-blur-xl flex flex-col items-center justify-center p-5 text-white text-center space-y-5 animate-in fade-in duration-150"
+        >
+          <div className="w-16 h-16 rounded-full bg-amber-500/20 border-2 border-amber-400 flex items-center justify-center">
+            <Activity className="w-8 h-8 text-amber-300 animate-pulse" />
+          </div>
+          <div className="space-y-2 max-w-md">
+            <div className="text-xs font-mono font-black uppercase tracking-widest text-amber-300">
+              Smart Inactivity Safety Check ({inactivityThresholdMins}m Zero Motion)
+            </div>
+            <h2 className="text-2xl font-heading font-black text-white">
+              Still resting? Tap to confirm
+            </h2>
+            <p className="text-sm text-stone-300 leading-relaxed">
+              Zero GPS movement and zero phone micro-motion detected for {inactivityThresholdMins}{' '}
+              minutes. Auto-escalating SOS alert to your emergency contact in:
+            </p>
+          </div>
+
+          <div className="text-5xl font-mono font-black tabular-nums text-amber-300">
+            {inactivityConfirmSec}s
+          </div>
+
+          <div className="w-full max-w-sm space-y-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                lastMicroMotionAtRef.current = Date.now();
+                inactivityPromptFiredRef.current = false;
+                gpsStationaryAnchorRef.current = {
+                  lat: currentGps.lat,
+                  lng: currentGps.lng,
+                  sinceMs: Date.now(),
+                };
+                setInactivityConfirmModalOpen(false);
+                setInactivityConfirmSec(60);
+              }}
+              className="w-full min-h-[56px] px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-heading font-black text-base shadow-2xl cursor-pointer active:scale-95 transition-transform"
+            >
+              Yes, I&apos;m Resting Safely
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

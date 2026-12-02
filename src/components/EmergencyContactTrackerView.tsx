@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Battery,
   BatteryCharging,
+  BatteryWarning,
   Bell,
   BellOff,
   Check,
@@ -245,6 +246,16 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     !isSos &&
     !isOverdue &&
     (session?.telemetry?.isOnline === false || staleSeconds >= 150);
+
+  const isLowBatterySurvival =
+    Boolean(session) &&
+    !isCompleted &&
+    Boolean(
+      session?.lowBatteryAlert ||
+        (batteryPercent !== null &&
+          batteryPercent <= 15 &&
+          session?.telemetry?.isCharging !== true)
+    );
 
   const isEmergencyAlertActive = isSos || isOverdue;
 
@@ -695,6 +706,15 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                             : 'OVERDUE CHECK-IN ALERT: EXPECTED RETURN PASSED!'}
                         </span>
                       </div>
+                      {isSos && session.alertReason && session.alertReason !== 'manual_sos' && (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-mono font-black uppercase">
+                          {session.alertReason === 'impact_detected'
+                            ? 'Cause: Possible Fall / Impact Detected (No Response 30s)'
+                            : session.alertReason === 'inactivity_incapacitated'
+                            ? 'Cause: Zero Motion / Unresponsive on Trail'
+                            : `Cause: ${session.alertReason}`}
+                        </div>
+                      )}
                       <p className="text-xs text-rose-100/95 leading-relaxed">
                         {session.hikerName} on <strong>{session.trailName}</strong>. Last known GPS:{' '}
                         <span className="font-mono font-bold text-white">
@@ -784,6 +804,23 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                     })}
                   </span>
                 )}
+              </div>
+            )}
+
+            {/* Low-Battery Survival Mode Warning Banner */}
+            {isLowBatterySurvival && (
+              <div className="p-3.5 rounded-2xl bg-amber-950/90 border-2 border-amber-400/80 text-amber-100 flex items-start gap-2.5 text-xs shadow-lg">
+                <BatteryWarning className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+                <div className="space-y-0.5">
+                  <div className="font-black text-amber-200 uppercase tracking-wide">
+                    LOW BATTERY SURVIVAL MODE ACTIVE ({batteryPercent ?? '≤15'}%)
+                  </div>
+                  <p className="leading-snug text-amber-100/95">
+                    Hiker phone dropped to {batteryPercent ?? '15'}% and switched to ultra-low-power OLED mode (90s GPS sync). Showing{' '}
+                    <strong>Last Known GPS Pin</strong> ({liveLat.toFixed(5)}, {liveLng.toFixed(5)}) captured{' '}
+                    {formatRelativeAgo(lastUpdateIso, nowMs)}.
+                  </p>
+                </div>
               </div>
             )}
 

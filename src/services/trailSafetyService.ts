@@ -89,6 +89,9 @@ export interface TrailSafetySession {
   overdueTriggeredAt?: string;
   overdueAlertSent?: boolean;
   sosTriggeredAt?: string;
+  alertReason?: string;
+  lowBatteryAlert?: boolean;
+  batteryLevel?: number | null;
   initialContactNotified?: boolean;
   manualStartAlertSent?: boolean;
   autoStartAlertSent?: boolean;
@@ -1350,7 +1353,8 @@ export async function triggerOverdueTrailAlert(
 export async function markTrailSessionSos(
   session: TrailSafetySession,
   coords?: { lat: number; lng: number; altitude?: number; accuracy?: number | null },
-  telemetry?: DeviceTelemetrySnapshot
+  telemetry?: DeviceTelemetrySnapshot,
+  alertReason = 'manual_sos'
 ): Promise<TrailSafetySession> {
   const nowIso = new Date().toISOString();
   const lat = coords?.lat ?? session.lastKnownLat;
@@ -1362,6 +1366,7 @@ export async function markTrailSessionSos(
       ...session,
       status: 'sos',
       sosTriggeredAt: nowIso,
+      alertReason,
       lastKnownLat: lat,
       lastKnownLng: lng,
       lastKnownCoords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
@@ -1375,6 +1380,45 @@ export async function markTrailSessionSos(
 
   await syncTrailSessionToCloudOrQueue(sosSession, false);
   return sosSession;
+}
+
+export async function pushLowBatteryAlertToSession(
+  session: TrailSafetySession,
+  batteryLevel: number | null,
+  coords?: { lat: number; lng: number; altitude?: number; accuracy?: number | null },
+  telemetry?: DeviceTelemetrySnapshot
+): Promise<TrailSafetySession> {
+  const nowIso = new Date().toISOString();
+  const lat = coords?.lat ?? session.lastKnownLat;
+  const lng = coords?.lng ?? session.lastKnownLng;
+  const alt = Math.round(coords?.altitude ?? session.currentAltitude ?? 1450);
+  const resolvedBattery =
+    batteryLevel ?? telemetry?.batteryPercent ?? session.telemetry?.batteryPercent ?? null;
+
+  const updatedTel: DeviceTelemetrySnapshot = {
+    ...(telemetry || session.telemetry),
+    batteryPercent: resolvedBattery,
+    updatedAt: nowIso,
+  };
+
+  const nextSession: TrailSafetySession = syncTrailSessionDerivedFields(
+    {
+      ...session,
+      lowBatteryAlert: true,
+      batteryLevel: resolvedBattery,
+      lastKnownLat: lat,
+      lastKnownLng: lng,
+      lastKnownCoords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      currentAltitude: alt,
+      telemetry: updatedTel,
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
+    },
+    nowIso
+  );
+
+  await syncTrailSessionToCloudOrQueue(nextSession, false);
+  return nextSession;
 }
 
 export async function markTrailSessionCheckedOut(session: TrailSafetySession): Promise<void> {
