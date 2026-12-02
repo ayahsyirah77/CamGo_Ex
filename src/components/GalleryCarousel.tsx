@@ -660,7 +660,7 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
               onTouchEnd={handleHeroTouchEnd}
               className="rounded-3xl overflow-hidden bg-stone-900 border border-white/10 shadow-2xl"
             >
-              <div className="relative w-full aspect-[16/10] sm:aspect-[16/8] bg-stone-950 overflow-hidden">
+              <div className="w-full h-auto max-h-[75vh] bg-stone-950/90 flex items-center justify-center p-2 relative overflow-hidden">
                 <img
                   src={safeSrc(activeItem.imageUrl, DEFAULT_PLACE_IMAGE)}
                   alt={activeTitle}
@@ -668,9 +668,8 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = DEFAULT_PLACE_IMAGE;
                   }}
-                  className="w-full h-full object-cover object-center"
+                  className="w-auto h-auto max-w-full max-h-[75vh] object-contain rounded-lg"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-stone-950/85 via-transparent to-stone-950/20 pointer-events-none" />
 
                 {items.length > 1 && (
                   <>
@@ -678,7 +677,7 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                       type="button"
                       onClick={handlePrevSpotlight}
                       aria-label={isBm ? 'Foto sebelumnya' : 'Previous photo'}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors z-20"
                     >
                       <ChevronLeft className="w-5 h-5" />
                     </button>
@@ -686,7 +685,7 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                       type="button"
                       onClick={handleNextSpotlight}
                       aria-label={isBm ? 'Foto seterusnya' : 'Next photo'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors z-20"
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
