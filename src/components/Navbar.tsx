@@ -799,6 +799,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                             { key: 'laundry_dry_cleaning', label: 'Laundry & Dry Cleaning' },
                             { key: 'housekeeping_maid', label: 'Housekeeping & Maid Services' },
                             { key: 'cooking_gas_delivery', label: 'Cooking Gas (LPG) Delivery' },
+                            { key: 'shoe_repair_cobbler', label: 'Shoe Repair / Cobbler' },
+                            { key: 'tailor', label: 'Tailor' },
+                            { key: 'caretaker_babysitter', label: 'Caretaker / Babysitter' },
                           ].map((sub) => (
                             <li key={sub.key}>
                               <button

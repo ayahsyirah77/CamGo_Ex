@@ -72,6 +72,9 @@ export type SubCategory =
   | 'laundry_dry_cleaning'
   | 'housekeeping_maid'
   | 'cooking_gas_delivery'
+  | 'shoe_repair_cobbler'
+  | 'tailor'
+  | 'caretaker_babysitter'
   // Legacy fallbacks
   | 'transport_rental'
   | 'automotive_repair'

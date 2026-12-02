@@ -4988,6 +4988,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
       case 'services_utilities':
         if (subCat === 'cooking_gas_delivery') return { pinColor: '#6366f1', iconEmoji: '🔥', label: 'Gas Delivery' };
+        if (subCat === 'shoe_repair_cobbler') return { pinColor: '#6366f1', iconEmoji: '👞', label: 'Shoe Repair / Cobbler' };
+        if (subCat === 'tailor') return { pinColor: '#6366f1', iconEmoji: '🧵', label: 'Tailor' };
+        if (subCat === 'caretaker_babysitter') return { pinColor: '#6366f1', iconEmoji: '👶', label: 'Caretaker / Babysitter' };
         return { pinColor: '#6366f1', iconEmoji: '🔧', label: 'Utilities & Repairs' };
 
       case 'business':
