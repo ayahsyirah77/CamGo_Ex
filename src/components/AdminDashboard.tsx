@@ -1685,7 +1685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Gallery Form States
   const [galleryTitle, setGalleryTitle] = useState('');
-  const [galleryTownship, setGalleryTownship] = useState<Township>('Brinchang');
+  const [galleryTownship, setGalleryTownship] = useState<Township | 'All'>('Brinchang');
   const [galleryElevation, setGalleryElevation] = useState('1,560 m');
   const [galleryDesc, setGalleryDesc] = useState('');
   const [galleryCategory, setGalleryCategory] = useState('Plantation');
@@ -2272,7 +2272,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: targetId,
         title: galleryTitle,
         titleBm: galleryTitle,
-        township: galleryTownship,
+        township: galleryTownship === 'All' ? (existingItem?.township || 'Brinchang') : galleryTownship,
         elevation: galleryElevation,
         description: galleryDesc,
         descriptionBm: galleryDesc,
@@ -7701,9 +7701,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <label className="text-xs font-bold text-stone-300 block mb-1">Location Township</label>
                     <select
                       value={galleryTownship}
-                      onChange={(e) => setGalleryTownship(e.target.value as Township)}
+                      onChange={(e) => setGalleryTownship(e.target.value as Township | 'All')}
                       className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
                     >
+                      <option value="All">All Townships</option>
                       {[
                         'Ringlet',
                         'Bertam Valley',
@@ -7784,13 +7785,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 {safeSrc(galleryImageUrl) && (
                   <div className="w-full">
-                    <label className="text-xs font-bold text-stone-300 block mb-1">Image Preview</label>
-                    <div className="relative w-full h-48 rounded-xl overflow-hidden border border-white/10 bg-stone-800 flex items-center justify-center">
+                    <label className="text-xs font-bold text-stone-300 block mb-1">Image Preview (Auto-fit)</label>
+                    <div className="relative w-full h-48 rounded-xl overflow-hidden border border-white/10 bg-stone-950 flex items-center justify-center p-2">
                       <img
                         src={safeSrc(galleryImageUrl)}
                         alt="Preview"
-                        className="w-full h-full object-cover"
-                    />
+                        className="max-w-full max-h-full object-contain rounded-lg"
+                      />
                     </div>
                   </div>
                 )}
