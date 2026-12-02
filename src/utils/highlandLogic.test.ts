@@ -274,26 +274,30 @@ test('Strict Voice Matcher: finds ms-MY voice while strictly rejecting id-ID Ind
   assert.equal(matchedUnderscore?.lang, 'ms_MY');
 });
 
-test('Cameron Trails Module: includes Gunung Irau, Gunung Siku, Gunung Jasar, and Admin Test FT59 road routes with valid GeoJSON', () => {
-  assert.equal(CAMERON_TRAILS.length, 17);
+test('Cameron Trails Module: includes Gunung Irau, Gunung Siku, Gunung Jasar, and Admin Test FT59/FT185 road routes with valid GeoJSON', () => {
+  assert.equal(CAMERON_TRAILS.length, 18);
 
   const jasar = CAMERON_TRAILS.find((t) => t.id === 'trail-10');
   const irau = CAMERON_TRAILS.find((t) => t.id === 'trail-14');
   const siku = CAMERON_TRAILS.find((t) => t.id === 'trail-15');
   const adminTrBr = CAMERON_TRAILS.find((t) => t.id === 'admin-test-tanah-rata-brinchang');
   const adminKeaBr = CAMERON_TRAILS.find((t) => t.id === 'admin-test-kea-farm-brinchang');
+  const adminSpKea = CAMERON_TRAILS.find((t) => t.id === 'admin-test-simpang-pulai-kea-farm');
 
   assert.ok(jasar && jasar.maxElevationM === 1696);
   assert.ok(irau && irau.maxElevationM === 2110);
   assert.ok(siku && siku.maxElevationM === 1916);
   assert.ok(adminTrBr && adminTrBr.isAdminTest && adminTrBr.coordinates.length >= 6);
   assert.ok(adminKeaBr && adminKeaBr.isAdminTest && adminKeaBr.coordinates.length >= 6);
+  assert.ok(adminSpKea && adminSpKea.isAdminTest && adminSpKea.coordinates.length >= 8);
   assert.deepEqual(adminTrBr?.coordinates[0], [4.4718, 101.3766]);
   assert.deepEqual(adminTrBr?.peakCoordinates, [4.4926, 101.3879]);
   assert.deepEqual(adminKeaBr?.coordinates[0], [4.5028, 101.4092]);
   assert.deepEqual(adminKeaBr?.peakCoordinates, [4.4926, 101.3879]);
+  assert.deepEqual(adminSpKea?.coordinates[0], [4.5284, 101.1489]);
+  assert.deepEqual(adminSpKea?.peakCoordinates, [4.5028, 101.4092]);
 
-  assert.equal(CAMERON_TRAILS_GEOJSON.features.length, 34);
+  assert.equal(CAMERON_TRAILS_GEOJSON.features.length, 36);
   assert.equal(CAMERON_SUMMIT_TRAILS_GEOJSON.type, 'FeatureCollection');
   assert.equal(CAMERON_SUMMIT_TRAILS_GEOJSON.features.length, 6);
 
@@ -317,8 +321,8 @@ test('Cameron Trails Module: includes Gunung Irau, Gunung Siku, Gunung Jasar, an
     assert.ok(trailFeature.properties.difficulty);
 
     for (const [lng, lat] of trailFeature.geometry.coordinates) {
-      assert.ok(lat >= 4.45 && lat <= 4.53, `Latitude out of range: ${lat}`);
-      assert.ok(lng >= 101.37 && lng <= 101.40, `Longitude out of range: ${lng}`);
+      assert.ok(lat >= 4.45 && lat <= 4.65, `Latitude out of range: ${lat}`);
+      assert.ok(lng >= 101.36 && lng <= 101.42, `Longitude out of range: ${lng}`);
     }
 
     const matchingPeak = peakFeatures.find(

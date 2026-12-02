@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   Battery,
   BatteryCharging,
+  Check,
   Clock,
   Compass,
+  Copy,
   ExternalLink,
   Footprints,
   Home,
@@ -58,10 +60,12 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [autoCenter, setAutoCenter] = useState(true);
+  const [copiedCoords, setCopiedCoords] = useState(false);
   const [, setNowTick] = useState(0);
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const hasInitialCenteredRef = useRef(false);
   const trailLineRef = useRef<L.Polyline | null>(null);
   const startMarkerRef = useRef<L.CircleMarker | null>(null);
   const endMarkerRef = useRef<L.CircleMarker | null>(null);
@@ -158,6 +162,7 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     return () => {
       map.remove();
       mapRef.current = null;
+      hasInitialCenteredRef.current = false;
       trailLineRef.current = null;
       startMarkerRef.current = null;
       endMarkerRef.current = null;
@@ -188,11 +193,11 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     }
 
     if (matchedTrail) {
-      if (matchedTrail.hasVerifiedGpx && matchedTrail.coordinates.length > 1) {
+      if ((matchedTrail.hasVerifiedGpx || matchedTrail.isAdminTest) && matchedTrail.coordinates.length > 1) {
         trailLineRef.current = L.polyline(matchedTrail.coordinates, {
           color: matchedTrail.color || '#10b981',
           weight: 4,
-          opacity: 0.5,
+          opacity: 0.65,
         }).addTo(map);
       }
 
@@ -284,11 +289,49 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
         liveMarkerRef.current.setIcon(beaconIcon);
       }
 
-      if (autoCenter) {
+      if (!hasInitialCenteredRef.current) {
+        hasInitialCenteredRef.current = true;
+        map.setView([liveLat, liveLng], 15, { animate: false });
+      } else if (autoCenter) {
         map.panTo([liveLat, liveLng], { animate: true });
       }
     }
   }, [session, autoCenter]);
+
+  const handleCopyCoords = async () => {
+    if (!session) return;
+    const text = `${session.lastKnownLat.toFixed(6)}, ${session.lastKnownLng.toFixed(6)}`;
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedCoords(true);
+      window.setTimeout(() => setCopiedCoords(false), 2000);
+    }
+  };
 
   const latestCrumb =
     session?.breadcrumbs && session.breadcrumbs.length > 0
@@ -463,7 +506,11 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
             {/* Mini Dedicated Interactive Footprint Map */}
             <div className="rounded-3xl overflow-hidden border-2 border-emerald-500/40 bg-stone-900 shadow-2xl">
               <div className="px-4 py-2.5 bg-stone-950/90 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 font-mono text-stone-300">
+                <div className="flex items-center gap-2 font-mono text-stone-300 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    LIVE STREAM
+                  </span>
                   <Radio className="w-3.5 h-3.5 text-emerald-400" />
                   <span>{session.telemetry?.signalLabel || 'Tracking Active'}</span>
                 </div>
@@ -486,13 +533,30 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
 
               <div className="relative h-[340px] sm:h-[420px] w-full">
                 <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-10" />
-                <div className="absolute top-3 left-3 z-20 px-3 py-2 rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/10 text-[11px] font-mono space-y-0.5 shadow-lg">
+                <div className="absolute top-3 left-3 z-20 px-3 py-2 rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/10 text-[11px] font-mono space-y-1 shadow-lg">
                   <div className="text-sky-300 font-bold flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
-                    <span>Live Footprint Pin</span>
+                    <span>
+                      {session.coordSource === 'live_gps' || session.coordSource === 'map_watch'
+                        ? `Live GPS${session.telemetry?.gpsAccuracy != null ? ` (±${session.telemetry.gpsAccuracy}m)` : ''}`
+                        : session.coordSource === 'trailhead'
+                        ? 'Trailhead Fallback (Awaiting GPS)'
+                        : 'Last Known Pin'}
+                    </span>
                   </div>
-                  <div className="text-white">
-                    {session.lastKnownLat.toFixed(5)}, {session.lastKnownLng.toFixed(5)}
+                  <div className="flex items-center gap-2 text-white tabular-nums">
+                    <span>
+                      {session.lastKnownLat.toFixed(5)}, {session.lastKnownLng.toFixed(5)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyCoords}
+                      className="px-1.5 py-0.5 rounded bg-stone-800 hover:bg-stone-700 text-sky-300 border border-white/10 text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                      title="Copy coordinates"
+                    >
+                      {copiedCoords ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedCoords ? 'Copied' : 'Copy'}</span>
+                    </button>
                   </div>
                 </div>
               </div>

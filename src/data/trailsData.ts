@@ -651,6 +651,44 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
   },
+  {
+    id: 'admin-test-simpang-pulai-kea-farm',
+    number: 18,
+    name: '[Admin Test] Simpang Pulai to Kea Farm (FT185 / FT59 Road Route)',
+    location: 'Simpang Pulai → Blue Valley → Kampung Raja → Kea Farm (FT185 / FT59)',
+    trailheadName: 'Simpang Pulai FT185 Exit / Petronas',
+    difficulty: 'Easy',
+    color: '#06b6d4',
+    distanceKm: 51.5,
+    estDurationHrs: '1.5 hrs drive',
+    maxElevationM: 1615,
+    conditionBadge: '[Admin Test] FT185 / FT59 Highland Ascent — Live GPS & Tracker Verification',
+    conditionType: 'clear',
+    description:
+      '[Admin Test] Road-following test route ascending FT185 from Simpang Pulai Exit through Pos Slim and Blue Valley junction, continuing south on FT59 via Kampung Raja, Kuala Terla, and Tringkap to Kea Farm Market.',
+    descriptionBm:
+      '[Ujian Admin] Laluan ujian jalan raya FT185 dari Susur Keluar Simpang Pulai melalui Pos Slim & simpang Blue Valley, menyusuri FT59 ke Kampung Raja, Kuala Terla, Tringkap dan berakhir di Pasar Kea Farm.',
+    coordinates: [
+      [4.5284, 101.1489],
+      [4.5446, 101.2425],
+      [4.5632, 101.3018],
+      [4.5931, 101.3638],
+      [4.5682, 101.4068],
+      [4.5458, 101.4184],
+      [4.5179, 101.4256],
+      [4.5028, 101.4092],
+    ],
+    peakName: 'Kea Farm Market / Copthorne (Finish)',
+    peakCoordinates: [4.5028, 101.4092],
+    elevationProfile: [
+      { distance: 0, altitude: 70 },
+      { distance: 16, altitude: 520 },
+      { distance: 31, altitude: 1420 },
+      { distance: 51.5, altitude: 1615 },
+    ],
+    isAdminTest: true,
+    hasVerifiedGpx: true,
+  },
 ];
 
 /**

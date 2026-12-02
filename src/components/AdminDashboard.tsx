@@ -54,6 +54,7 @@ import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
 import { TrailSafetySession } from '../services/trailSafetyService';
+import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
 
 import {
   ShieldCheck,
@@ -292,6 +293,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Real-time Trail Safety Sessions & Overdue Hiker Alerts Listener
   const [trailSafetySessions, setTrailSafetySessions] = useState<TrailSafetySession[]>([]);
+  const [previewTrackSession, setPreviewTrackSession] = useState<{
+    sessionId: string;
+    token: string | null;
+  } | null>(null);
+  const [copiedSessionTrackId, setCopiedSessionTrackId] = useState<string | null>(null);
+
+  const handleCopyAdminSessionTrackUrl = async (sessionId: string, fullUrl: string) => {
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(fullUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = fullUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedSessionTrackId(sessionId);
+      window.setTimeout(() => setCopiedSessionTrackId(null), 2200);
+    }
+  };
+
   useEffect(() => {
     if (!db) return;
     const unsub = onSnapshot(
@@ -4841,6 +4881,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const footprintUrl = `/?trailTrack=${encodeURIComponent(sess.id)}${
                     sess.trackingToken ? `&token=${encodeURIComponent(sess.trackingToken)}` : ''
                   }`;
+                  const absoluteFootprintUrl =
+                    typeof window !== 'undefined' && window.location?.origin
+                      ? `${window.location.origin}${footprintUrl}`
+                      : `https://camgo.my${footprintUrl}`;
+                  const lastPingSec = sess.updatedAt
+                    ? Math.max(0, Math.floor((Date.now() - new Date(sess.updatedAt).getTime()) / 1000))
+                    : null;
+                  const lastPingLabel =
+                    lastPingSec === null
+                      ? 'Pending'
+                      : lastPingSec < 15
+                      ? 'Just now'
+                      : lastPingSec < 60
+                      ? `${lastPingSec}s ago`
+                      : lastPingSec < 3600
+                      ? `${Math.floor(lastPingSec / 60)}m ago`
+                      : `${Math.floor(lastPingSec / 3600)}h ago`;
+                  const isLiveGpsCoord =
+                    sess.coordSource === 'live_gps' || sess.coordSource === 'map_watch';
                   return (
                     <div
                       key={sess.id}
@@ -4854,15 +4913,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="font-bold text-xs truncate">
                           {sess.hikerName} (Group {sess.groupSize})
                         </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
-                            isOverdueSess
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
-                          }`}
-                        >
-                          {isOverdueSess ? 'OVERDUE CHECK-OUT' : sess.status}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border ${
+                              isLiveGpsCoord
+                                ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+                                : 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                            }`}
+                          >
+                            {isLiveGpsCoord
+                              ? `Live GPS${sess.telemetry?.gpsAccuracy != null ? ` ±${sess.telemetry.gpsAccuracy}m` : ''}`
+                              : 'Trailhead Pin'}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                              isOverdueSess
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
+                            }`}
+                          >
+                            {isOverdueSess ? 'OVERDUE CHECK-OUT' : sess.status}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="text-[11px] font-semibold text-emerald-300 truncate">
@@ -4870,8 +4942,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </div>
 
                       <div className="text-[11px] font-mono text-stone-300 space-y-0.5">
-                        <div>
-                          GPS: {sess.lastKnownCoords} ({sess.breadcrumbs?.length || 0} pts)
+                        <div className="tabular-nums">
+                          GPS: {sess.lastKnownCoords} ({sess.breadcrumbs?.length || 0} pts) • Last ping: {lastPingLabel}
                         </div>
                         <div>
                           Bat: {sess.telemetry?.batteryPercent ?? 'N/A'}% • Signal:{' '}
@@ -4882,16 +4954,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                        <div className="flex items-center gap-3">
+                      <div className="flex items-center justify-between gap-2 pt-1.5 flex-wrap border-t border-white/5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewTrackSession({
+                                sessionId: sess.id,
+                                token: sess.trackingToken || null,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer shadow"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>Live Map (In-App)</span>
+                          </button>
                           <a
                             href={mapsUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-400 hover:underline"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-900 border border-white/10 text-[11px] font-bold text-sky-400 hover:underline"
                           >
                             <MapPin className="w-3.5 h-3.5" />
-                            <span>Locate Pin</span>
+                            <span>Google Maps</span>
                           </a>
                           <a
                             href={footprintUrl}
@@ -4899,9 +4984,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 hover:underline"
                           >
-                            <Navigation className="w-3.5 h-3.5" />
-                            <span>Live Footprint</span>
+                            <ExternalLink className="w-3 h-3" />
+                            <span>New Tab</span>
                           </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyAdminSessionTrackUrl(sess.id, absoluteFootprintUrl)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-900 border border-white/10 text-[11px] font-bold text-stone-300 hover:text-white cursor-pointer"
+                          >
+                            {copiedSessionTrackId === sess.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedSessionTrackId === sess.id ? 'Copied' : 'Copy Link'}</span>
+                          </button>
                         </div>
 
                         <button
@@ -10339,6 +10436,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+      {/* In-App Fullscreen Hiker Live Footprint Viewer */}
+      {previewTrackSession &&
+        renderModal(
+          <div className="fixed inset-0 z-[300] bg-stone-950 overflow-y-auto">
+            <EmergencyContactTrackerView
+              sessionId={previewTrackSession.sessionId}
+              token={previewTrackSession.token}
+              language={language}
+              onExitTracker={() => setPreviewTrackSession(null)}
+            />
           </div>
         )}
     </>
