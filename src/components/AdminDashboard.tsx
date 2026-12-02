@@ -57,6 +57,7 @@ import { TrailSafetySession } from '../services/trailSafetyService';
 import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
 import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
 import { AdminSplashAudioManager } from './AdminSplashAudioManager';
+import { AdminLocalLingoManager } from './AdminLocalLingoManager';
 import {
   FullPageModalBackdrop,
   useResolvedModalAnimation,
@@ -116,6 +117,7 @@ import {
   FolderOpen,
   CreditCard,
   ChevronRight,
+  BookOpen,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -2925,6 +2927,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'gallery'
     | 'appearance'
     | 'splash'
+    | 'lingo'
     | 'payments'
     | 'tickets';
 
@@ -3172,6 +3175,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           badgeTone: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
           onClick: () => openAdminSection('tickets'),
           isActive: activeAdminSection === 'tickets',
+        },
+        {
+          id: 'lingo',
+          label: 'Local Lingo & Slang Manager',
+          subtitle: 'Manglish, kopitiam & road terms',
+          icon: BookOpen,
+          iconClass: 'text-amber-400',
+          onClick: () => openAdminSection('lingo'),
+          isActive: activeAdminSection === 'lingo',
         },
       ],
     },
@@ -3801,6 +3813,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeAdminSection === 'splash' && (
             <div className="space-y-6">
               <AdminSplashAudioManager language={language} onActivityLog={addActivity} />
+            </div>
+          )}
+
+          {activeAdminSection === 'lingo' && (
+            <div className="space-y-6">
+              <AdminLocalLingoManager language={language} onActivityLog={addActivity} />
             </div>
           )}
 

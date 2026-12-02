@@ -298,6 +298,32 @@
         "updatedBy": { "type": "string" }
       },
       "required": ["bgImageUrl", "audioUrl", "audioEnabledByDefault"]
+    },
+    "LocalLingoConfig": {
+      "title": "LocalLingoConfig",
+      "description": "Single-document dictionary of Malaysian and Cameron Highlands local lingo and slang managed by admin",
+      "type": "object",
+      "properties": {
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "term": { "type": "string" },
+              "pronunciation": { "type": "string" },
+              "category": { "type": "string", "enum": ["Food & Kopitiam", "Road & Directions", "Everyday Manglish & Polite Terms"] },
+              "literalMeaning": { "type": "string" },
+              "actualMeaning": { "type": "string" },
+              "example": { "type": "string" }
+            },
+            "required": ["id", "term", "category", "literalMeaning", "actualMeaning"]
+          }
+        },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["terms"]
     }
   },
   "firestore": {
@@ -391,7 +417,7 @@
     },
     "app_settings/{settingId}": {
       "schema": { "$ref": "ModalThemesConfig" },
-      "description": "Global application settings including full-page modal background themes"
+      "description": "Global application settings including modal_themes, splash_config, and local_lingo"
     }
   }
 }

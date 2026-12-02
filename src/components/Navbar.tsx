@@ -1248,54 +1248,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Section Title */}
                 <div className="pt-2 flex items-center justify-between text-[10px] font-mono font-bold text-emerald-400 tracking-wider uppercase border-b border-white/5 pb-1">
-                  <span>Explore Highlands</span>
+                  <span>{language === 'bm' ? 'Tetapan & Sokongan' : 'Settings & Support'}</span>
                   <Sparkles className="w-3 h-3 text-emerald-400" />
                 </div>
 
                 {/* Vertical Graphic Card Links */}
                 <nav className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMobileMenuOpen(false);
-                      onOpenDirectoriesModal();
-                    }}
-                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/70 hover:bg-stone-800 border border-white/10 text-stone-200 transition-all cursor-pointer text-left"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                      <Compass className="w-4 h-4 text-emerald-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold block">{getTranslation(language, 'nav_explore')}</span>
-                      <span className="text-[10px] text-stone-400 block truncate">
-                        {language === 'bm' ? 'Direktori lengkap Cameron Highlands' : 'Browse verified highland places'}
-                      </span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMobileMenuOpen(false);
-                      onOpenPortalsModal();
-                    }}
-                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-stone-900/70 hover:bg-stone-800 border border-white/10 text-stone-200 transition-all cursor-pointer text-left"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center shrink-0">
-                      <Layers className="w-4 h-4 text-teal-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold block">
-                        {language === 'bm' ? 'Portal Rasmi & Pekan' : 'Official Portals & Towns'}
-                      </span>
-                      <span className="text-[10px] text-stone-400 block truncate">
-                        {language === 'bm' ? 'Agensi kerajaan, MDCH & pekan' : 'Government links, MDCH & township hubs'}
-                      </span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
-                  </button>
-
                   {/* Mobile Dark / Night Mode Toggle */}
                   <button
                     type="button"
@@ -1335,31 +1293,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       {themeMode === 'night' ? 'NIGHT' : 'DARK'}
                     </span>
                   </button>
-
-                  {/* Traveler Profile Link */}
-                  {!isRegisteredVendor && !isUserAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsMobileMenuOpen(false);
-                        onOpenUserDashboard();
-                      }}
-                      className="w-full p-2.5 rounded-2xl flex items-center gap-3 bg-gradient-to-r from-emerald-600/30 via-emerald-500/20 to-teal-500/20 hover:from-emerald-600/40 hover:to-teal-500/30 text-white border border-emerald-400/50 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer text-left group"
-                    >
-                      <div className="w-9 h-9 rounded-xl bg-emerald-500/30 border border-emerald-400/50 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <User className="w-4 h-4 text-emerald-300" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <span className="text-xs font-black text-white block group-hover:text-emerald-300 transition-colors">
-                          {language === 'bm' ? 'Profil Pelawat & Papan Pemuka' : 'Traveler Profile & Dedicated Dashboard'}
-                        </span>
-                        <span className="text-[10px] text-emerald-300/80 block truncate">
-                          {currentUser ? currentUser.displayName : (language === 'bm' ? 'Buka Hab Tanah Tinggi (Luar Talian)' : 'Open Highland Hub, Stamps & Planner')}
-                        </span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-1 transition-all shrink-0" />
-                    </button>
-                  )}
 
                   {/* Business Vendor Portal (Vendor accounts only) */}
                   {isRegisteredVendor && (

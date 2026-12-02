@@ -12,9 +12,17 @@ service cloud.firestore {
     
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.email == 'ayahsyirah77@gmail.com' ||
-        request.auth.token.email.matches('.*admin.*') ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        ('email' in request.auth.token && (
+          request.auth.token.email == 'ayahsyirah77@gmail.com' ||
+          request.auth.token.email == 'asuypower7984@gmail.com' ||
+          request.auth.token.email.matches('.*admin.*')
+        )) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        )
       );
     }
 
@@ -49,10 +57,20 @@ service cloud.firestore {
         && (!('updatedBy' in request.resource.data) || (request.resource.data.updatedBy is string && request.resource.data.updatedBy.size() <= 200));
     }
 
+    function isValidLocalLingoPayload() {
+      return request.resource.data.keys().hasAll(['terms'])
+        && request.resource.data.keys().hasOnly(['terms', 'updatedAt', 'updatedBy'])
+        && request.resource.data.terms is list
+        && request.resource.data.terms.size() <= 1500
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp || request.resource.data.updatedAt is string)
+        && (!('updatedBy' in request.resource.data) || (request.resource.data.updatedBy is string && request.resource.data.updatedBy.size() <= 200));
+    }
+
     // 1. User Profile & Customizable Dashboard Preferences
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create, update: if isOwner(userId) && isValidUserPayload();
+      allow create: if (isOwner(userId) && isValidUserPayload() && (!('role' in request.resource.data) || request.resource.data.role != 'admin')) || isAdmin();
+      allow update: if (isOwner(userId) && isValidUserPayload() && (!('role' in request.resource.data) || request.resource.data.role != 'admin' || resource.data.role == 'admin')) || isAdmin();
       allow delete: if isOwner(userId) || isAdmin();
       match /{allSubpaths=**} {
         allow read, write: if isOwner(userId) || isAdmin();
@@ -154,7 +172,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isAdmin()
         && (settingId != 'modal_themes' || isValidModalThemesPayload())
-        && (settingId != 'splash_config' || isValidSplashConfigPayload());
+        && (settingId != 'splash_config' || isValidSplashConfigPayload())
+        && (settingId != 'local_lingo' || isValidLocalLingoPayload());
       allow delete: if isAdmin();
     }
 
