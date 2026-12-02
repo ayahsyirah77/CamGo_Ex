@@ -7680,6 +7680,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <option value="Events">Events</option>
                       <option value="History">History</option>
                     </select>
+                    <p className="text-[10px] text-cyan-400/90 font-medium mt-1">
+                      Note: Select the category that best describes this highland spotlight for proper tagging and filtering.
+                    </p>
                   </div>
                 </div>
 
