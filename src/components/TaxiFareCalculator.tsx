@@ -17,6 +17,7 @@ import {
   TAXI_HOURLY_CHARTER_CONFIG,
   TAXI_POINT_TO_POINT_ROUTES,
 } from '../data/busSchedules';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 export type TaxiCalculatorMode = 'point_to_point' | 'hourly_charter';
 
@@ -47,6 +48,7 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
   onViewStandOnMap,
 }) => {
   const isBm = language === 'bm';
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(embedded ? true : isOpen);
   const [mode, setMode] = useState<TaxiCalculatorMode>('point_to_point');
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     TAXI_POINT_TO_POINT_ROUTES[0].id
@@ -112,7 +114,7 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
     };
   }, [mode, selectedRoute, isRoundtrip, hours, pax]);
 
-  if (!embedded && !isOpen) return null;
+  if (!embedded && !shouldRender) return null;
 
   const calculatorCard = (
     <section
@@ -455,9 +457,11 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isBm ? 'Kalkulator Tambang & Sewaan Teksi' : 'Taxi Fare & Charter Calculator'}
-      className="fixed inset-0 z-[136] flex flex-col bg-stone-950/95 backdrop-blur-xl text-stone-100 no-mobile-clamp animate-fade-in"
+      className={`fixed inset-0 z-[136] flex flex-col bg-slate-950 text-stone-100 no-mobile-clamp overflow-hidden ${surfaceAnimClass}`}
     >
-      <header className="no-mobile-clamp shrink-0 border-b border-white/10 bg-stone-900/90 backdrop-blur-md px-3.5 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <FullPageModalBackdrop modalId="taxi" />
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+      <header className="no-mobile-clamp shrink-0 border-b border-white/10 bg-slate-950/65 backdrop-blur-md px-3.5 sm:px-6 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/35 flex items-center justify-center shrink-0">
             <CarTaxiFront className="w-5 h-5 text-amber-400" />
@@ -479,7 +483,7 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
             type="button"
             onClick={onClose}
             aria-label={isBm ? 'Tutup Kalkulator Teksi' : 'Close Taxi Calculator'}
-            className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
+            className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-stone-800/80 hover:bg-stone-700 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
             <span className="hidden sm:inline">{isBm ? 'Tutup' : 'Close'}</span>
@@ -489,6 +493,7 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
 
       <div className="flex-1 overflow-y-auto mobile-fluid-scroll px-3.5 sm:px-6 py-4 sm:py-6 max-w-4xl w-full mx-auto">
         {calculatorCard}
+      </div>
       </div>
     </div>
   );

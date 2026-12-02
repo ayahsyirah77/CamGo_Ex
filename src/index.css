@@ -356,11 +356,16 @@ html[data-theme="night"] .night-mode-card {
 .animate-marquee {
   display: flex;
   width: max-content;
-  animation: marquee 30s linear infinite;
+  animation: marquee 75s linear infinite;
 }
 .animate-marquee:hover,
 .animate-marquee:active {
   animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation-duration: 150s;
+  }
 }
 
 /* Subtle GPU-composited skeleton loading shimmer */
@@ -401,3 +406,118 @@ html[data-theme="night"] .night-mode-card {
     opacity: 0.35;
   }
 }
+
+/* ==========================================================================
+   CamGo Pop-Up Modal Entrance (300ms) & Exit (200ms) + Staggered Reveal
+   ========================================================================== */
+@keyframes camgoModalBackdropEnter {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes camgoModalBackdropExit {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes camgoModalSurfaceEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes camgoModalSurfaceExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+}
+
+@keyframes camgoStaggerReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.camgo-modal-backdrop-enter {
+  animation: camgoModalBackdropEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.camgo-modal-backdrop-exit {
+  animation: camgoModalBackdropExit 200ms ease-in forwards;
+  pointer-events: none;
+}
+
+.camgo-modal-surface-enter {
+  animation: camgoModalSurfaceEnter 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transform-origin: center center;
+}
+
+.camgo-modal-surface-exit {
+  animation: camgoModalSurfaceExit 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+  transform-origin: center center;
+}
+
+.camgo-modal-root-enter {
+  animation: camgoModalSurfaceEnter 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.camgo-modal-root-exit {
+  animation: camgoModalSurfaceExit 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.camgo-stagger-1 {
+  animation: camgoStaggerReveal 280ms cubic-bezier(0.16, 1, 0.3, 1) 45ms backwards;
+}
+
+.camgo-stagger-2 {
+  animation: camgoStaggerReveal 300ms cubic-bezier(0.16, 1, 0.3, 1) 95ms backwards;
+}
+
+.camgo-stagger-3 {
+  animation: camgoStaggerReveal 320ms cubic-bezier(0.16, 1, 0.3, 1) 145ms backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camgo-modal-backdrop-enter,
+  .camgo-modal-surface-enter,
+  .camgo-modal-root-enter,
+  .camgo-stagger-1,
+  .camgo-stagger-2,
+  .camgo-stagger-3 {
+    animation-duration: 120ms !important;
+    animation-delay: 0ms !important;
+    transform: none !important;
+  }
+  .camgo-modal-backdrop-exit,
+  .camgo-modal-surface-exit,
+  .camgo-modal-root-exit {
+    animation-duration: 100ms !important;
+    transform: none !important;
+  }
+}
+

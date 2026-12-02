@@ -5,9 +5,10 @@ import { EmergencyCard } from '../types';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from './offlineSosQueue';
 
 export const TRAIL_TELEMETRY_DB = 'camgo_trail_telemetry_db';
-export const TRAIL_TELEMETRY_VERSION = 1;
+export const TRAIL_TELEMETRY_VERSION = 2;
 export const STORE_TELEMETRY_STATE = 'telemetry_state';
 export const STORE_SESSION_OUTBOX = 'session_sync_queue';
+export const STORE_OFFLINE_TRAIL_PACKAGES = 'offline_trail_packages';
 export const LAST_KNOWN_MAP_GPS_KEY = 'camgo_last_known_map_gps_v1';
 export const ACTIVE_TRAIL_SESSION_KEY = 'camgo_active_trail_session_v1';
 
@@ -162,7 +163,7 @@ function logFirestorePermissionContext(
 
 let telemetryDbPromise: Promise<IDBPDatabase> | null = null;
 
-function getTelemetryDb(): Promise<IDBPDatabase> {
+export function getTelemetryDb(): Promise<IDBPDatabase> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.reject(new Error('IndexedDB unavailable'));
   }
@@ -175,6 +176,9 @@ function getTelemetryDb(): Promise<IDBPDatabase> {
         if (!db.objectStoreNames.contains(STORE_SESSION_OUTBOX)) {
           const store = db.createObjectStore(STORE_SESSION_OUTBOX, { keyPath: 'id' });
           store.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_OFFLINE_TRAIL_PACKAGES)) {
+          db.createObjectStore(STORE_OFFLINE_TRAIL_PACKAGES, { keyPath: 'id' });
         }
       },
     });

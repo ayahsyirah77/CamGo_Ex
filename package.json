@@ -10,6 +10,7 @@
     "start": "node server.ts",
     "clean": "rm -rf dist server.js",
     "generate:manual": "tsx scripts/generate_manual_pdf.ts",
+    "generate:trails-manual": "tsx scripts/generate_highland_trails_manual_pdf.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

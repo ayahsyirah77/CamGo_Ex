@@ -30,6 +30,7 @@ import { collection, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { VerticalSwipeCarousel } from './VerticalSwipeCarousel';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface MotorbikeRentalModalProps {
   isOpen: boolean;
@@ -81,6 +82,7 @@ export const MotorbikeRentalModal: React.FC<MotorbikeRentalModalProps> = ({
   onClose,
   currentUser,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [partners, setPartners] = useState<MotorbikeRentalPartner[]>([]);
   const [vendorListings, setVendorListings] = useState<VendorListing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -838,16 +840,20 @@ export const MotorbikeRentalModal: React.FC<MotorbikeRentalModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[130] bg-stone-950 overflow-y-auto overscroll-contain touch-pan-y text-stone-100 animate-in fade-in duration-200"
-      style={{ WebkitOverflowScrolling: 'touch' }}
+      className={`fixed inset-0 z-[130] bg-slate-950 flex flex-col overflow-hidden text-stone-100 ${surfaceAnimClass}`}
     >
+      <FullPageModalBackdrop modalId="motorbike" />
+      <div
+        className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-contain touch-pan-y"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
       <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pb-20">
         {/* Sticky Top Header */}
-        <div className="flex items-center justify-between -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 mb-5 border-b border-stone-800 sticky top-0 bg-stone-950/95 backdrop-blur-xl z-30">
+        <div className="flex items-center justify-between -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 mb-5 border-b border-white/10 sticky top-0 bg-slate-950/65 backdrop-blur-xl z-30">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
               <Bike className="w-6 h-6" />
@@ -1875,6 +1881,7 @@ export const MotorbikeRentalModal: React.FC<MotorbikeRentalModalProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

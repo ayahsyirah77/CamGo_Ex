@@ -21,6 +21,7 @@ import {
   Loader2,
   RotateCcw
 } from 'lucide-react';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 export interface ParkingEvHub {
   id: string;
@@ -118,6 +119,7 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   places,
   onSelectOnMap,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'ev' | 'bypass' | 'available'>('all');
   const [selectedTownship, setSelectedTownship] = useState<string>('all');
@@ -140,7 +142,7 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
       .map(mapPlaceToParkingEvHub);
   }, [places]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const q = searchQuery.toLowerCase().trim();
 
@@ -176,11 +178,12 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-[120] bg-stone-950 flex flex-col overflow-hidden animate-in fade-in duration-200">
-      <div className="w-full h-[100dvh] bg-stone-950 flex flex-col min-h-0 overflow-hidden relative">
+    <div className={`fixed inset-0 z-[120] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="parking" />
+      <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
 
         {/* Sticky Header with Visible Close Button */}
-        <div className="shrink-0 flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-white/10 bg-stone-900/98 backdrop-blur-md z-30 gap-2">
+        <div className="shrink-0 flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md z-30 gap-2">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <span className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 text-emerald-400 border border-emerald-500/30 shrink-0 shadow-inner">
               <Car className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />

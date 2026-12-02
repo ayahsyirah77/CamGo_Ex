@@ -71,6 +71,7 @@ import {
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { pushNotificationService } from '../services/pushNotificationService';
 import { VendorPwaInstaller } from './VendorPwaInstaller';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import QRCode from 'qrcode';
 import {
   BUSINESS_TAXONOMY,
@@ -136,6 +137,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   onOpenBookingAlerts,
   unreadAlertCount = 0,
 }) => {
+  const { shouldRender, backdropAnimClass, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [activeTab, setActiveTab] = useState<
     'directory' | 'promotions' | 'analytics' | 'billing' | 'reservations' | 'overview' | 'motorbikes'
   >('directory');
@@ -1682,24 +1684,24 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         ],
       };
 
+  if (!shouldRender) return null;
+
   return (
     <div
-      className="fixed inset-0 z-[95] bg-stone-950/90 backdrop-blur-lg overflow-y-auto"
+      className={`fixed inset-0 z-[95] bg-slate-950 overflow-y-auto ${backdropAnimClass}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <FullPageModalBackdrop modalId="vendor" />
       <div
-        className="min-h-full flex items-center justify-center p-0 sm:p-4"
+        className="relative z-10 min-h-full flex items-center justify-center p-0 sm:p-4"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
       >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          className="relative w-full max-w-6xl h-[92vh] bg-stone-900 border border-emerald-500/30 rounded-3xl shadow-2xl flex flex-col lg:flex-row overflow-hidden text-stone-100 my-auto"
+        <div
+          className={`relative w-full max-w-6xl h-[92vh] bg-slate-900/90 backdrop-blur-md border border-emerald-500/30 rounded-3xl shadow-2xl flex flex-col lg:flex-row overflow-hidden text-stone-100 my-auto ${surfaceAnimClass}`}
           onClick={(e) => e.stopPropagation()}
         >
         {/* Save Notification Toast */}
@@ -5149,7 +5151,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             </div>
           )}
         </main>
-      </motion.div>
+      </div>
 
       {/* ADD LISTING MODAL */}
       {addListingModalElement}

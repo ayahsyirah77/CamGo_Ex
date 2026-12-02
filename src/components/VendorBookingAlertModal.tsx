@@ -22,6 +22,7 @@ import { VendorBookingAlert } from '../types';
 import { firebaseService, UserProfile } from '../services/firebase';
 import { pushNotificationService } from '../services/pushNotificationService';
 import { safeSrc } from '../utils/safeMedia';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface VendorBookingAlertModalProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
   currentUser,
   onOpenVendorDashboard,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
   const [permissionState, setPermissionState] = useState<string>(() =>
@@ -45,7 +47,7 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
   );
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const unreadCount = alerts.filter((a) => !a.isRead).length;
   const displayedAlerts = filterMode === 'unread' ? alerts.filter((a) => !a.isRead) : alerts;
@@ -79,10 +81,11 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[160] flex flex-col bg-stone-950 overflow-hidden">
-      <div className="w-full h-[100dvh] flex flex-col bg-stone-950 overflow-hidden text-stone-100">
+    <div className={`fixed inset-0 z-[160] flex flex-col bg-slate-950 overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="vendor" />
+      <div className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden text-stone-100">
         {/* Sticky Header */}
-        <div className="p-4 sm:p-5 border-b border-stone-800 bg-stone-900/95 flex items-center justify-between gap-3 shrink-0">
+        <div className="p-4 sm:p-5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0">
               <BellRing className={`w-5 h-5 sm:w-6 sm:h-6 ${unreadCount > 0 ? 'animate-bounce' : ''}`} />

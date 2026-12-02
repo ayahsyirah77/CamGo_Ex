@@ -3,6 +3,7 @@ import { EventNotification, Language } from '../types';
 import { getTranslation } from '../services/i18n';
 import { Calendar, MapPin, Tag, ArrowRight } from 'lucide-react';
 import { safeSrc } from '../utils/safeMedia';
+import { isEventExpired } from '../utils/eventExpiration';
 
 interface EventsWidgetProps {
   events: EventNotification[];
@@ -10,6 +11,7 @@ interface EventsWidgetProps {
 }
 
 export const EventsWidget: React.FC<EventsWidgetProps> = ({ events, language }) => {
+  const activeEvents = events.filter((evt) => !isEventExpired(evt));
   return (
     <div className="glass-panel rounded-3xl p-6 sm:p-7 border border-emerald-500/20 shadow-2xl relative overflow-hidden group">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -30,7 +32,7 @@ export const EventsWidget: React.FC<EventsWidgetProps> = ({ events, language }) 
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {events.length === 0 ? (
+        {activeEvents.length === 0 ? (
           <div className="col-span-2 p-8 text-center rounded-2xl bg-stone-900/40 border border-white/5 space-y-2">
             <Calendar className="w-8 h-8 text-purple-400 mx-auto" />
             <div className="text-sm font-bold text-stone-200">
@@ -43,7 +45,7 @@ export const EventsWidget: React.FC<EventsWidgetProps> = ({ events, language }) 
             </p>
           </div>
         ) : (
-          events.map((evt) => (
+          activeEvents.map((evt) => (
           <div
             key={evt.id}
             className="glass-card-hover rounded-2xl overflow-hidden bg-stone-900/80 border border-white/5 flex flex-col justify-between"

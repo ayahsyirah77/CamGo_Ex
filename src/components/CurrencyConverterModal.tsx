@@ -7,6 +7,7 @@ import React, { useEffect } from 'react';
 import { X, ArrowRightLeft } from 'lucide-react';
 import { Language } from '../types';
 import { CurrencyConverterWidget } from './CurrencyConverterWidget';
+import { AnimatedFullPageShell } from './ModalBackdropShell';
 
 interface CurrencyConverterModalProps {
   isOpen: boolean;
@@ -30,12 +31,15 @@ export const CurrencyConverterModal: React.FC<CurrencyConverterModalProps> = ({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-[120] bg-stone-950 text-stone-100 flex flex-col overflow-hidden animate-in fade-in duration-200">
+    <AnimatedFullPageShell
+      isOpen={isOpen}
+      modalId="currency"
+      zIndexClass="z-[120]"
+      ariaLabel="Currency Converter"
+    >
       {/* Sticky Full-Page Header Bar */}
-      <div className="shrink-0 z-30 flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
+      <div className="shrink-0 z-30 flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
             <ArrowRightLeft className="w-5 h-5" />
@@ -68,6 +72,6 @@ export const CurrencyConverterModal: React.FC<CurrencyConverterModalProps> = ({
           <CurrencyConverterWidget language={language} />
         </div>
       </div>
-    </div>
+    </AnimatedFullPageShell>
   );
 };

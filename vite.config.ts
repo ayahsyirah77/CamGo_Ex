@@ -74,6 +74,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           navigateFallbackDenylist: [
             /^\/api\//,
+            /\.pdf$/i,
             /^\/sw\.js$/,
             /^\/sw-custom\.js$/,
             /^\/sw-sos-sync\.js$/,

@@ -30,6 +30,7 @@ import {
 import { Place, Township, MainCategory, SubCategory, Language } from '../types';
 import { TOWNSHIP_PORTALS, OFFICIAL_PORTALS } from '../data/initialData';
 import { safeSrc } from '../utils/safeMedia';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 import imgMicroclimate from '../assets/images/highland_microclimate_bg_1792858360291.jpg';
 import imgDirectory from '../assets/images/highland_directory_bg_1792858363583.jpg';
@@ -409,6 +410,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   initialState,
 }) => {
   const isBm = language === 'bm';
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
 
   const [topTab, setTopTab] = useState<'discover' | 'official'>('discover');
   const [subView, setSubView] = useState<'main' | 'all_townships' | 'township_detail' | 'category_detail'>('main');
@@ -508,7 +510,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
     });
   }, [places, selectedTownship, townshipCategoryDef, townshipSubFilter]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const activeTownMeta =
     orderedTownshipItems.find((t) => t.name === selectedTownship) || orderedTownshipItems[0];
@@ -609,9 +611,11 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[130] bg-stone-950 text-stone-100 flex flex-col overflow-hidden animate-in fade-in duration-200">
-      {/* Top Header Bar — Seamless dark bg-stone-950 matching the rest of CamGo */}
-      <header className="shrink-0 bg-stone-950 border-b border-white/10 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3.5 space-y-3 z-20">
+    <div className={`fixed inset-0 z-[130] bg-slate-950 text-stone-100 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="portals" />
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Top Header Bar — Dark frosted glass over custom scenic backdrop */}
+      <header className="shrink-0 bg-slate-950/65 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3.5 space-y-3 z-20">
         {/* Compact Top Controls Row */}
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <button
@@ -1454,6 +1458,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

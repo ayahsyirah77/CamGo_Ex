@@ -28,6 +28,15 @@ service cloud.firestore {
       return request.resource.data.keys().size() <= 30;
     }
 
+    function isValidModalThemesPayload() {
+      return request.resource.data.keys().hasAll(['globalBgUrl', 'modalOverrides'])
+        && request.resource.data.keys().hasOnly(['globalBgUrl', 'modalOverrides', 'updatedAt', 'updatedBy'])
+        && request.resource.data.globalBgUrl is string
+        && request.resource.data.modalOverrides is map
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is string)
+        && (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy is string);
+    }
+
     // 1. User Profile & Customizable Dashboard Preferences
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
@@ -119,7 +128,7 @@ service cloud.firestore {
       }
     }
 
-    // 5. Global Settings (Public Read, Admin Write)
+    // 5. Global Settings & Modal Themes (Public Read, Admin Write)
     match /settings/{settingId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -127,6 +136,13 @@ service cloud.firestore {
         allow read: if true;
         allow write: if isAdmin();
       }
+    }
+
+    match /app_settings/{settingId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && (settingId != 'modal_themes' || isValidModalThemesPayload());
+      allow delete: if isAdmin();
     }
 
     // 6. Road Hazards (Public Read/Report/Vote, Admin Delete)

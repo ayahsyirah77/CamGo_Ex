@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   MapPin,
 } from 'lucide-react';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface AiChatModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ interface Message {
 }
 
 export const AiChatModal: React.FC<AiChatModalProps> = ({ isOpen, onClose, language }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const defaultGreeting: Message = {
     sender: 'ai',
     text: `Hey there! I'm CamGo AI, your local buddy and guide for all things Cameron Highlands.
@@ -112,7 +114,7 @@ What's on your mind for the trip?`,
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleSend = async (textToSend?: string, forceWeb?: boolean) => {
     const text = textToSend || input;
@@ -182,10 +184,11 @@ What's on your mind for the trip?`,
   };
 
   return (
-    <div className="fixed inset-0 z-[130] bg-stone-950 flex flex-col overflow-hidden">
-      <div className="w-full h-[100dvh] bg-stone-950 flex flex-col overflow-hidden">
+    <div className={`fixed inset-0 z-[130] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="ai" />
+      <div className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-3.5 sm:p-4 bg-stone-950/95 border-b border-white/10 flex items-center justify-between">
+        <div className="p-3.5 sm:p-4 bg-slate-950/65 backdrop-blur-md border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
               <Sparkles className="w-5 h-5 animate-spin duration-3000" />

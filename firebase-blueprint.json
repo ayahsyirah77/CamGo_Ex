@@ -273,6 +273,18 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "trailName", "emergencyContact", "expectedHours", "status", "startedAt"]
+    },
+    "ModalThemesConfig": {
+      "title": "ModalThemesConfig",
+      "description": "Global and per-modal full-page background theme settings managed by admin",
+      "type": "object",
+      "properties": {
+        "globalBgUrl": { "type": "string" },
+        "modalOverrides": { "type": "object" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["globalBgUrl", "modalOverrides"]
     }
   },
   "firestore": {
@@ -363,6 +375,10 @@
     "safety_sessions/{sessionId}": {
       "schema": { "$ref": "SafetySession" },
       "description": "Active hiker safety passport sessions, GPS breadcrumbs, telemetry & overdue status"
+    },
+    "app_settings/{settingId}": {
+      "schema": { "$ref": "ModalThemesConfig" },
+      "description": "Global application settings including full-page modal background themes"
     }
   }
 }

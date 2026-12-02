@@ -27,6 +27,7 @@ import {
 } from '../types';
 import { camgoHazardsService } from '../services/camgoHazardsService';
 import { firebaseService } from '../services/firebase';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface CommunityReportModalProps {
   language: Language;
@@ -224,6 +225,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [selectedCorridorId, setSelectedCorridorId] = useState<CorridorChipDef['id']>('FT59_TAPAH');
   const [selectedHazardType, setSelectedHazardType] = useState<NormalizedHazardCategory>('fallen_tree');
   const [severity, setSeverity] = useState<'high' | 'medium' | 'low'>('high');
@@ -275,7 +277,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
     return { locationLabel, titleEn, titleBm, summaryEn, summaryBm };
   }, [milestoneInput, notesInput, selectedCorridor, selectedHazard]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleSelectCorridor = (chip: CorridorChipDef) => {
     setSelectedCorridorId(chip.id);
@@ -446,10 +448,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[999] flex flex-col bg-stone-950 overflow-hidden animate-in fade-in duration-200">
-      <div className="w-full h-[100dvh] bg-stone-950 text-stone-100 relative overflow-hidden flex flex-col">
+    <div className={`fixed inset-0 z-[999] flex flex-col bg-slate-950 overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="report" />
+      <div className="relative z-10 w-full h-[100dvh] text-stone-100 overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 sm:px-6 py-3.5 bg-stone-950/95 backdrop-blur-md">
+        <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 sm:px-6 py-3.5 bg-slate-950/65 backdrop-blur-md">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 shrink-0">
               {isVerifiedAdmin ? (

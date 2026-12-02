@@ -82,6 +82,7 @@ import { usePreventAccidentalExit } from './hooks/usePreventAccidentalExit';
 import { usePwaAutoUpdate } from './hooks/usePwaAutoUpdate';
 import { PreventExitToast } from './components/PreventExitToast';
 import { NotificationCenter } from './components/NotificationCenter';
+import { AnimatedModalMount, AnimatedFullPageShell } from './components/ModalBackdropShell';
 import {
   MapPin,
   ArrowRight,
@@ -503,6 +504,25 @@ export default function App() {
     };
     window.addEventListener('hazard-alerts-updated', handleHazardsUpdated);
 
+    const handleEventsUpdated = (e: any) => {
+      if (Array.isArray(e?.detail)) {
+        setEvents(firebaseService.getEvents());
+      } else {
+        setEvents(firebaseService.getEvents());
+      }
+    };
+    window.addEventListener('events-updated', handleEventsUpdated);
+
+    const handleVisibilityPruneEvents = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        setEvents(firebaseService.getEvents());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityPruneEvents);
+    const eventExpiryInterval = window.setInterval(() => {
+      setEvents(firebaseService.getEvents());
+    }, 5 * 60 * 1000);
+
     const unsubUser = firebaseService.subscribeUser(() => {
       setCurrentUser(firebaseService.getCurrentUser());
       refreshStorageData();
@@ -649,6 +669,9 @@ export default function App() {
       window.removeEventListener('popstate', handleLocationChange);
       window.removeEventListener('hashchange', handleLocationChange);
       window.removeEventListener('hazard-alerts-updated', handleHazardsUpdated);
+      window.removeEventListener('events-updated', handleEventsUpdated);
+      document.removeEventListener('visibilitychange', handleVisibilityPruneEvents);
+      window.clearInterval(eventExpiryInterval);
       window.removeEventListener('online', handleOnlineFlushTrails);
       unsubUser();
     };
@@ -1243,27 +1266,30 @@ export default function App() {
       <AiChatModal isOpen={isAiOpen} onClose={() => setIsAiOpen(false)} language={language} />
 
       {/* Map Modal (Edge-to-Edge Viewport with Floating Glass HUD inside InteractiveMap) */}
-      {isMapModalOpen && (
-        <div className="fixed inset-0 z-[110] bg-stone-950 flex flex-col">
-          <div className="flex-1 min-h-0 relative">
-            <InteractiveMap
-              places={places}
-              language={language}
-              selectedPlace={selectedPlaceForMap}
-              onSelectPlace={(p) => setSelectedPlaceForMap(p)}
-              focusedHazard={selectedHazardForMap}
-              onClearFocusedHazard={() => setSelectedHazardForMap(null)}
-              onClose={() => {
-                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                  window.speechSynthesis.cancel();
-                }
-                setIsMapModalOpen(false);
-                setSelectedHazardForMap(null);
-              }}
-            />
-          </div>
+      <AnimatedFullPageShell
+        isOpen={isMapModalOpen}
+        modalId="map"
+        zIndexClass="z-[110]"
+        ariaLabel="Interactive Highland Map"
+      >
+        <div className="flex-1 min-h-0 relative">
+          <InteractiveMap
+            places={places}
+            language={language}
+            selectedPlace={selectedPlaceForMap}
+            onSelectPlace={(p) => setSelectedPlaceForMap(p)}
+            focusedHazard={selectedHazardForMap}
+            onClearFocusedHazard={() => setSelectedHazardForMap(null)}
+            onClose={() => {
+              if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+              }
+              setIsMapModalOpen(false);
+              setSelectedHazardForMap(null);
+            }}
+          />
         </div>
-      )}
+      </AnimatedFullPageShell>
 
       {/* Motorbike Rental Modal */}
       <MotorbikeRentalModal
@@ -1274,7 +1300,7 @@ export default function App() {
       />
 
       {/* Itinerary Modal */}
-      {isItineraryOpen && (
+      <AnimatedModalMount isOpen={isItineraryOpen}>
         <VisualSplitItinerary
           places={places}
           weatherList={weatherList}
@@ -1288,7 +1314,7 @@ export default function App() {
             setIsMapModalOpen(true);
           }}
         />
-      )}
+      </AnimatedModalMount>
 
       {/* Auth Modal */}
       <AuthModal
@@ -1309,7 +1335,7 @@ export default function App() {
       />
       
       {/* Vendor Portal Modal */}
-      {isVendorPortalOpen && (
+      <AnimatedModalMount isOpen={isVendorPortalOpen}>
         <VendorDashboard
           isOpen={isVendorPortalOpen}
           onClose={() => setIsVendorPortalOpen(false)}
@@ -1324,7 +1350,7 @@ export default function App() {
           onOpenBookingAlerts={() => setIsVendorAlertsModalOpen(true)}
           unreadAlertCount={vendorAlerts.filter((a) => !a.isRead).length}
         />
-      )}
+      </AnimatedModalMount>
 
       {/* Standalone Vendor Booking & Payment Alerts Modal */}
       <VendorBookingAlertModal
@@ -1336,38 +1362,38 @@ export default function App() {
       />
       
       {/* Farm Matrix Modal */}
-      {isFarmMatrixOpen && (
+      <AnimatedModalMount isOpen={isFarmMatrixOpen}>
         <FarmTicketMatrixModal
           isOpen={isFarmMatrixOpen}
           onClose={() => setIsFarmMatrixOpen(false)}
           language={language}
         />
-      )}
+      </AnimatedModalMount>
       
       {/* Parking EV Modal */}
-      {isParkingEvOpen && (
+      <AnimatedModalMount isOpen={isParkingEvOpen}>
         <SmartParkingEvModal
           isOpen={isParkingEvOpen}
           onClose={() => setIsParkingEvOpen(false)}
           language={language}
           places={places}
         />
-      )}
+      </AnimatedModalMount>
       
       {/* Currency Modal */}
-      {isCurrencyOpen && (
+      <AnimatedModalMount isOpen={isCurrencyOpen}>
         <CurrencyConverterModal
           isOpen={isCurrencyOpen}
           onClose={() => setIsCurrencyOpen(false)}
           language={language}
         />
-      )}
+      </AnimatedModalMount>
       
       {/* Emergency SOS Widget */}
       <EmergencySosWidget language={language} hideTriggerOnMobile={true} />
 
       {/* User Dashboard */}
-      {isUserDashboardOpen && (
+      <AnimatedModalMount isOpen={isUserDashboardOpen}>
         <UserDashboard
           currentUser={currentUser}
           language={language}
@@ -1391,10 +1417,10 @@ export default function App() {
           }}
           initialTab={userDashboardInitialTab}
         />
-      )}
+      </AnimatedModalMount>
 
       {/* Admin Dashboards */}
-      {isAdminOpen && (
+      <AnimatedModalMount isOpen={isAdminOpen}>
         <AdminDashboard
           language={language}
           currentUser={currentUser}
@@ -1402,10 +1428,10 @@ export default function App() {
           onRefreshData={refreshStorageData}
           places={places}
           gallery={galleryItems}
-          events={[]}
+          events={events}
         />
-      )}
-      {isAdminLoginOpen && (
+      </AnimatedModalMount>
+      <AnimatedModalMount isOpen={isAdminLoginOpen}>
         <AdminLoginPage
           onClose={() => setIsAdminLoginOpen(false)}
           onSuccess={(profile) => {
@@ -1414,21 +1440,21 @@ export default function App() {
             setIsAdminOpen(true);
           }}
         />
-      )}
+      </AnimatedModalMount>
 
       {/* Masjid & Trail Modals */}
-      {isMasjidModalOpen && (
+      <AnimatedModalMount isOpen={isMasjidModalOpen}>
         <MasjidSurauModal
-          isOpen={true}
+          isOpen={isMasjidModalOpen}
           onClose={() => setIsMasjidModalOpen(false)}
           language={language}
           places={places}
           onSelectPlaceForMap={handleSelectPlaceForMap}
         />
-      )}
-      {isTrailEngineOpen && (
+      </AnimatedModalMount>
+      <AnimatedModalMount isOpen={isTrailEngineOpen}>
         <OfflineTrailEngineModal
-          isOpen={true}
+          isOpen={isTrailEngineOpen}
           onClose={() => setIsTrailEngineOpen(false)}
           language={language}
           currentUser={currentUser}
@@ -1440,7 +1466,7 @@ export default function App() {
             }
           }}
         />
-      )}
+      </AnimatedModalMount>
 
       {/* Live Community Rolling Marquee Ticker */}
       <CommunityTicker
@@ -1592,7 +1618,7 @@ export default function App() {
         initialState={exploreInitialState}
       />
 
-      {isClassifiedsModalOpen && (
+      <AnimatedModalMount isOpen={isClassifiedsModalOpen}>
         <ClassifiedsModal
           isOpen={isClassifiedsModalOpen}
           onClose={() => setIsClassifiedsModalOpen(false)}
@@ -1605,8 +1631,8 @@ export default function App() {
             }
           }}
         />
-      )}
-      {isFindMyPartyOpen && (
+      </AnimatedModalMount>
+      <AnimatedModalMount isOpen={isFindMyPartyOpen}>
         <FindMyPartyModal
           isOpen={isFindMyPartyOpen}
           onClose={() => setIsFindMyPartyOpen(false)}
@@ -1618,15 +1644,15 @@ export default function App() {
             }
           }}
         />
-      )}
-      {isAccommodationModalOpen && (
+      </AnimatedModalMount>
+      <AnimatedModalMount isOpen={isAccommodationModalOpen}>
         <AccommodationListModal
           isOpen={isAccommodationModalOpen}
           onClose={() => setIsAccommodationModalOpen(false)}
           language={language}
           onOpenVendorPortal={handleOpenVendorPortal}
         />
-      )}
+      </AnimatedModalMount>
 
       <ForeignerMedicalChargesModal
         isOpen={isForeignerMedicalOpen}
@@ -1667,167 +1693,179 @@ export default function App() {
       />
 
       {/* Full-Page View: Microclimate (WeatherWidget) */}
-      {activeCapsuleModal === 'microclimate' && (
-        <div className="fixed inset-0 z-[130] bg-stone-950 flex flex-col overflow-hidden text-stone-100 animate-in fade-in duration-200">
-          <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setActiveCapsuleModal(null)}
-                className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="p-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shrink-0">
-                <CloudSun className="w-5 h-5" />
-              </div>
-              <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
-                {language === 'bm' ? 'Cuaca Mikro Tanah Tinggi' : 'Highland Weather & Microclimate'}
-              </h3>
-            </div>
+      <AnimatedFullPageShell
+        isOpen={activeCapsuleModal === 'microclimate'}
+        modalId="capsuleWeather"
+        zIndexClass="z-[130]"
+        ariaLabel={language === 'bm' ? 'Cuaca Mikro Tanah Tinggi' : 'Highland Weather & Microclimate'}
+      >
+        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
+              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              aria-label="Back"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
-          </div>
-          <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            <div className="max-w-4xl mx-auto">
-              <WeatherWidget weatherList={weatherList} language={language} />
+            <div className="p-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shrink-0">
+              <CloudSun className="w-5 h-5" />
             </div>
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+              {language === 'bm' ? 'Cuaca Mikro Tanah Tinggi' : 'Highland Weather & Microclimate'}
+            </h3>
+          </div>
+          <button
+            onClick={() => setActiveCapsuleModal(null)}
+            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="max-w-4xl mx-auto">
+            <WeatherWidget weatherList={weatherList} language={language} />
           </div>
         </div>
-      )}
+      </AnimatedFullPageShell>
 
       {/* Full-Page View: Traffic (TrafficWidget) */}
-      {activeCapsuleModal === 'traffic' && (
-        <div className="fixed inset-0 z-[130] bg-stone-950 flex flex-col overflow-hidden text-stone-100 animate-in fade-in duration-200">
-          <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setActiveCapsuleModal(null)}
-                className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
-                <Car className="w-5 h-5" />
-              </div>
-              <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
-                {language === 'bm' ? 'Info Trafik Tanah Tinggi' : 'Live Highland Traffic'}
-              </h3>
-            </div>
+      <AnimatedFullPageShell
+        isOpen={activeCapsuleModal === 'traffic'}
+        modalId="capsuleTraffic"
+        zIndexClass="z-[130]"
+        ariaLabel={language === 'bm' ? 'Info Trafik Tanah Tinggi' : 'Live Highland Traffic'}
+      >
+        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
+              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              aria-label="Back"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
-          </div>
-          <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            <div className="max-w-4xl mx-auto">
-              <TrafficWidget
-                alerts={trafficAlerts}
-                language={language}
-                onSelectRouteOnMap={() => {
-                  setActiveCapsuleModal(null);
-                  setIsMapModalOpen(true);
-                }}
-              />
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+              <Car className="w-5 h-5" />
             </div>
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+              {language === 'bm' ? 'Info Trafik Tanah Tinggi' : 'Live Highland Traffic'}
+            </h3>
+          </div>
+          <button
+            onClick={() => setActiveCapsuleModal(null)}
+            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="max-w-4xl mx-auto">
+            <TrafficWidget
+              alerts={trafficAlerts}
+              language={language}
+              onSelectRouteOnMap={() => {
+                setActiveCapsuleModal(null);
+                setIsMapModalOpen(true);
+              }}
+            />
           </div>
         </div>
-      )}
+      </AnimatedFullPageShell>
 
       {/* Full-Page View: Hazard & Slope Alerts (HazardWidget) */}
-      {activeCapsuleModal === 'hazard' && (
-        <div className="fixed inset-0 z-[130] bg-stone-950 flex flex-col overflow-hidden text-stone-100 animate-in fade-in duration-200">
-          <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setActiveCapsuleModal(null)}
-                className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-              <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
-                {language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
-              </h3>
-            </div>
+      <AnimatedFullPageShell
+        isOpen={activeCapsuleModal === 'hazard'}
+        modalId="capsuleHazard"
+        zIndexClass="z-[130]"
+        ariaLabel={language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
+      >
+        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
+              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              aria-label="Back"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
-          </div>
-          <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            <div className="max-w-5xl mx-auto">
-              <HazardWidget hazards={hazards} language={language} />
+            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+              <ShieldAlert className="w-5 h-5" />
             </div>
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+              {language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
+            </h3>
+          </div>
+          <button
+            onClick={() => setActiveCapsuleModal(null)}
+            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="max-w-5xl mx-auto">
+            <HazardWidget hazards={hazards} language={language} />
           </div>
         </div>
-      )}
+      </AnimatedFullPageShell>
 
       {/* Full-Page View: Highland Events (EventsWidget) */}
-      {activeCapsuleModal === 'events' && (
-        <div className="fixed inset-0 z-[130] bg-stone-950 flex flex-col overflow-hidden text-stone-100 animate-in fade-in duration-200">
-          <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setActiveCapsuleModal(null)}
-                className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
-                {language === 'bm' ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Calendar'}
-              </h3>
-            </div>
+      <AnimatedFullPageShell
+        isOpen={activeCapsuleModal === 'events'}
+        modalId="capsuleEvents"
+        zIndexClass="z-[130]"
+        ariaLabel={language === 'bm' ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Calendar'}
+      >
+        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
+              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              aria-label="Back"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
-          </div>
-          <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            <div className="max-w-4xl mx-auto">
-              <EventsWidget events={events} language={language} />
+            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+              <Calendar className="w-5 h-5" />
             </div>
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+              {language === 'bm' ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Calendar'}
+            </h3>
+          </div>
+          <button
+            onClick={() => setActiveCapsuleModal(null)}
+            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="max-w-4xl mx-auto">
+            <EventsWidget events={events} language={language} />
           </div>
         </div>
-      )}
+      </AnimatedFullPageShell>
 
       {/* Real-Time WebSocket Multi-Channel Notification Grid Overlay */}
       <NotificationCenter

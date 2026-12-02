@@ -64,6 +64,7 @@ import { WalkieTalkieLive } from './WalkieTalkieLive';
 import { usePersistentGeolocation, PersistentGpsPosition } from '../hooks/usePersistentGeolocation';
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
 import { ModulePwaControls } from './ModulePwaControls';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface FindMyPartyModalProps {
   isOpen: boolean;
@@ -91,6 +92,7 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
   language,
   onNavigateMainPage,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   // Member profile state:
   // Use sessionStorage for memberId so each tab or browser connection gets a unique designated pin.
   // This prevents invitation link testers in multiple tabs from overwriting each other in Firestore!
@@ -1394,22 +1396,23 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
     ? Math.max(0, Math.round((new Date(session.expiresAt).getTime() - Date.now()) / (3600 * 1000)))
     : 0;
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const hasJoinedActiveSession = Boolean(
     session && session.members && session.members[memberId]
   );
 
   return (
-    <div className="fixed inset-0 z-[125] overflow-hidden bg-stone-950 animate-in fade-in duration-200">
-      <div className="h-[100dvh] w-full flex flex-col">
+    <div className={`fixed inset-0 z-[125] overflow-hidden bg-slate-950 ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="party" />
+      <div className="relative z-10 h-[100dvh] w-full flex flex-col">
         <div
           ref={modalCardRef}
-          className="w-full h-[100dvh] flex flex-col min-h-0 bg-stone-950 overflow-hidden relative"
+          className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative"
         >
 
         {/* Sticky Compact Header Bar */}
-        <div className="flex items-start sm:items-center justify-between gap-2.5 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-white/10 bg-stone-950 z-30 shrink-0">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-white/10 bg-slate-950/65 backdrop-blur-md z-30 shrink-0">
           <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 via-teal-600 to-cyan-500 flex items-center justify-center text-white shadow-md shrink-0 mt-0.5 sm:mt-0">
               <Users className="w-4 h-4" />

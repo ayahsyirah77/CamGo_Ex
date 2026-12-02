@@ -56,6 +56,7 @@ import {
   CarTaxiFront,
   Moon,
   Sun,
+  Briefcase,
 } from 'lucide-react';
 import {
   AppThemeMode,
@@ -819,7 +820,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </motion.div>
 
-            {/* Hub (Renamed Portals) */}
+            {/* Portals */}
             <motion.div
               variants={itemVariants}
               className="relative"
@@ -831,13 +832,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setPortalsOpen(false);
                   onOpenPortalsModal();
                 }}
-                className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
               >
                 <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>{language === 'bm' ? 'Portal Rasmi' : 'Portals'}</span>
               </button>
               
-              {/* Portals Dropdown */}
               {portalsOpen && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 pt-2 w-64 transition-all z-50">
                   <div className="glass-panel rounded-2xl p-2 shadow-2xl border border-emerald-500/20 bg-stone-900/95 backdrop-blur-2xl space-y-1">
@@ -853,125 +853,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </div>
                       <span>{language === 'bm' ? 'Portal Rasmi & Pekan' : 'Official Portals & Towns'}</span>
                     </button>
-
-
-
-
                   </div>
                 </div>
               )}
             </motion.div>
- 
-            {/* Map */}
+
+            {/* Classifieds (placed right next to Portals) */}
             <motion.button
               variants={itemVariants}
               onClick={() => {
-                if (onOpenMap) {
-                  onOpenMap();
+                if (_onOpenClassifiedsModal) {
+                  _onOpenClassifiedsModal();
                 } else {
-                  onNavigateSection('interactive-map');
+                  window.dispatchEvent(new CustomEvent('open-classifieds-modal'));
                 }
               }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
+              title={language === 'bm' ? 'Iklan & Jawatan Kosong' : 'Classifieds & Job Postings'}
             >
-              <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>{getTranslation(language, 'nav_map')}</span>
-            </motion.button>
-
-            {/* Itinerary */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                if (onOpenItinerary) {
-                  onOpenItinerary();
-                } else {
-                  onNavigateSection('interactive-map');
-                }
-              }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Route className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>{language === 'bm' ? 'Itinerari' : 'Itinerary'}</span>
-            </motion.button>
-
-            {/* Menu & Signboard Translator (PC View) */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                if (onOpenTranslator) {
-                  onOpenTranslator();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-menu-translator'));
-                }
-              }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-              title={language === 'bm' ? 'Penterjemah Menu & Papan Tanda' : 'Menu & Signboard Translator'}
-            >
-              <ScanText className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-              <span>{language === 'bm' ? 'Penterjemah' : 'Translator'}</span>
-            </motion.button>
-
-            {/* Bus Schedules & Fares (PC View) */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                if (onOpenBusSchedule) {
-                  onOpenBusSchedule();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-bus-schedule'));
-                }
-              }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-              title={language === 'bm' ? 'Jadual & Tambang Bas Terminal Freesia' : 'Express & Local Bus Schedules (Terminal Freesia)'}
-            >
-              <Bus className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>{language === 'bm' ? 'Bas' : 'Bus'}</span>
-            </motion.button>
-
-            {/* Taxi Fare Calculator (PC View) */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                if (onOpenTaxiCalculator) {
-                  onOpenTaxiCalculator();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-taxi-calculator'));
-                }
-              }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-              title={language === 'bm' ? 'Kalkulator Tambang Teksi Tanah Rata' : 'Tanah Rata Taxi Fare Calculator'}
-            >
-              <CarTaxiFront className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>{language === 'bm' ? 'Teksi' : 'Taxi'}</span>
-            </motion.button>
-
-            {/* Non-Citizen Hospital Fee */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges'));
-              }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-              title={language === 'bm' ? 'Caj Hospital Bukan Warganegara' : 'Non-Citizen Hospital Fee Schedule'}
-            >
-              <FileText className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span>{language === 'bm' ? 'Fi Hospital' : 'Non-Citizen Hospital Fee'}</span>
-            </motion.button>
-
-            {/* Gallery - Hidden in PC view as requested */}
-            <motion.button
-              variants={itemVariants}
-              onClick={() => {
-                if (onOpenGalleryModal) {
-                  onOpenGalleryModal();
-                } else {
-                  onNavigateSection('interactive-gallery');
-                }
-              }}
-              className="hidden items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <Camera className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{getTranslation(language, 'nav_gallery')}</span>
+              <Briefcase className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{language === 'bm' ? 'Iklan' : 'Classifieds'}</span>
             </motion.button>
 
           </motion.div>

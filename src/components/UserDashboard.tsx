@@ -69,6 +69,7 @@ import { AppThemeMode } from '../utils/themeMode';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { EmergencyCardSection } from './EmergencyCardSection';
 import { SyncStatusIndicator } from './SyncStatusIndicator';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 export type UserDashboardTab =
   | 'dashboard'
@@ -333,6 +334,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   initialTab = 'dashboard',
 }) => {
   const isBm = language === 'bm';
+  const { surfaceAnimClass } = useResolvedModalAnimation(true);
   const isLocalUser =
     Boolean(currentUser?.isLocal) || currentUser?.email === 'ayahsyirah77@gmail.com';
 
@@ -935,10 +937,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   // Theme surface classes (Dark Mode vs Night Mode)
   const shellBgClass = isNight
     ? 'bg-[#030508] text-[#f2ece1] night-mode-shell'
-    : 'bg-stone-950 text-stone-100';
+    : 'bg-slate-950 text-stone-100';
   const cardSurfaceClass = isNight
-    ? 'bg-[#080c12]/95 border-amber-500/20 night-mode-card'
-    : 'bg-stone-900/85 border-white/10';
+    ? 'bg-[#080c12]/90 border-amber-500/20 night-mode-card'
+    : 'bg-stone-900/80 border-white/10';
   const innerTileClass = isNight
     ? 'bg-[#05080d] border-amber-500/15'
     : 'bg-stone-950/80 border-white/10';
@@ -1679,9 +1681,15 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain touch-pan-y no-mobile-clamp animate-in fade-in duration-200 ${shellBgClass}`}
-      style={{ WebkitOverflowScrolling: 'touch' }}
+      className={`fixed inset-0 z-50 flex flex-col overflow-hidden no-mobile-clamp ${surfaceAnimClass} ${shellBgClass}`}
     >
+      <FullPageModalBackdrop modalId="dashboard" />
+      <div
+        className={`relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
+          isNight ? 'bg-black/35' : ''
+        }`}
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
       <div
         ref={dashboardContainerRef}
         className="min-h-full w-full flex flex-col items-center justify-start p-3 sm:p-6 pb-20"
@@ -2565,19 +2573,26 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           )}
         </div>
       </div>
+      </div>
 
       {/* Full-Page Scrollable Widget Overlay View */}
       {activeWidgetOverlay && (
         <div
-          className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain touch-pan-y no-mobile-clamp animate-in fade-in duration-200 ${shellBgClass}`}
-          style={{ WebkitOverflowScrolling: 'touch' }}
+          className={`fixed inset-0 z-50 flex flex-col overflow-hidden no-mobile-clamp camgo-modal-surface-enter ${shellBgClass}`}
         >
+          <FullPageModalBackdrop modalId="dashboard" />
+          <div
+            className={`relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
+              isNight ? 'bg-black/35' : ''
+            }`}
+            style={{ WebkitOverflowScrolling: 'touch' }}
+          >
           {/* Sticky Top Header */}
           <header
             className={`sticky top-0 z-20 backdrop-blur-xl border-b px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3.5 ${
               isNight
-                ? 'bg-[#030508]/95 border-amber-500/25'
-                : 'bg-stone-950/92 border-emerald-500/25'
+                ? 'bg-[#030508]/85 border-amber-500/25'
+                : 'bg-slate-950/65 border-emerald-500/25'
             }`}
           >
             <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
@@ -2625,6 +2640,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <div className={`rounded-3xl p-4 sm:p-6 border shadow-2xl ${cardSurfaceClass}`}>
               {renderWidgetBody(activeWidgetOverlay)}
             </div>
+          </div>
           </div>
         </div>
       )}

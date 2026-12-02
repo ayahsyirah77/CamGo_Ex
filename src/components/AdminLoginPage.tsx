@@ -3,6 +3,7 @@ import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { firebaseService, UserProfile } from '../services/firebase';
 import { ShieldCheck, X } from 'lucide-react';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface AdminLoginPageProps {
   onClose: () => void;
@@ -13,6 +14,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { backdropAnimClass, surfaceAnimClass } = useResolvedModalAnimation(true);
   const handleAdminSignIn = async () => {
     let adminProfile: UserProfile;
 
@@ -55,8 +57,9 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-sm rounded-3xl bg-stone-900 border border-emerald-500/30 p-6 text-center shadow-2xl">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 overflow-hidden ${backdropAnimClass}`}>
+      <FullPageModalBackdrop modalId="admin" />
+      <div className={`relative z-10 w-full max-w-sm rounded-3xl bg-slate-900/85 backdrop-blur-md border border-emerald-500/30 p-6 text-center shadow-2xl ${surfaceAnimClass}`}>
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"

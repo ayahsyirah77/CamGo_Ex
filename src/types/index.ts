@@ -468,6 +468,8 @@ export interface EventNotification {
   date: string;
   township?: Township;
   location?: string;
+  lat?: number;
+  lng?: number;
   category?: string;
   imageUrl?: string;
   featured?: boolean;
@@ -482,6 +484,8 @@ export interface GalleryItem {
   imageUrl: string;
   thumbnailUrl?: string;
   township: Township;
+  lat?: number;
+  lng?: number;
   elevation?: string;
   category: string;
   photographer?: string;

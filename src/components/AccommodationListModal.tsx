@@ -36,6 +36,7 @@ import { AccommodationListing, AccommodationBooking, Township, Language } from '
 import { firebaseService, PaymentGatewayNoticeConfig } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { VerticalSwipeCarousel } from './VerticalSwipeCarousel';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface AccommodationListModalProps {
   isOpen: boolean;
@@ -113,6 +114,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   language = 'en',
   onOpenVendorPortal,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [listings, setListings] = useState<AccommodationListing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedTownship, setSelectedTownship] = useState<string>('all');
@@ -645,9 +647,14 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[120] overflow-y-auto bg-black/90 backdrop-blur-md flex flex-col justify-start">
+    <div className={`fixed inset-0 z-[120] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="stays" />
+      <div
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y flex flex-col justify-start"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
       {/* Sticky Top Header */}
-      <div className="sticky top-0 z-30 bg-stone-950/95 border-b border-stone-800 backdrop-blur-xl px-4 py-3 sm:px-6">
+      <div className="sticky top-0 z-30 bg-slate-950/65 border-b border-white/10 backdrop-blur-xl px-4 py-3 sm:px-6">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 text-emerald-400 border border-emerald-500/30 shrink-0">
@@ -1676,6 +1683,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

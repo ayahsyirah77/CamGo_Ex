@@ -51,6 +51,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { CamLogo } from './CamLogo';
 import { AudioUnlockSettings } from './AudioUnlockSettings';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface ChatLoungeModalProps {
   isOpen: boolean;
@@ -69,6 +70,7 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
   initialDmUserId,
   initialChannelId,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   // Navigation & View States
   const [activeTab, setActiveTab] = useState<'channels' | 'dms' | 'alerts' | 'profile'>('channels');
   const [activeChannelId, setActiveChannelId] = useState<string>('general');
@@ -221,7 +223,7 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   // Active channel / DM definitions
   const activeChannel = channels.find((c) => c.id === activeChannelId);
@@ -401,16 +403,13 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[500] flex flex-col bg-stone-950 overflow-hidden">
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 8 }}
-        transition={{ duration: 0.18 }}
-        className="relative w-full h-[100dvh] bg-stone-950 flex flex-col overflow-hidden text-stone-100"
+    <div className={`fixed inset-0 z-[500] flex flex-col bg-slate-950 overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="chat" />
+      <div
+        className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden text-stone-100"
       >
         {/* TOP MESSENGER NAVIGATION BAR */}
-        <header className="h-12 sm:h-16 px-1.5 sm:px-5 bg-stone-950/90 border-b border-stone-800 flex items-center justify-between shrink-0 z-30 gap-1 sm:gap-3">
+        <header className="h-12 sm:h-16 px-1.5 sm:px-5 bg-slate-950/65 backdrop-blur-md border-b border-white/10 flex items-center justify-between shrink-0 z-30 gap-1 sm:gap-3">
           <div className="flex items-center gap-1 sm:gap-2.5 min-w-0 flex-1">
             {/* Mobile Drawer Toggle */}
             <button
@@ -1585,7 +1584,7 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
             </div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
     </div>
   );
 };

@@ -40,6 +40,7 @@ import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { calculateDistanceKm, calculateTravelTimeMins } from '../utils/highlandLogic';
 import { calculateTotalCost, getAttractionTicketPrice } from '../utils/itineraryUtils';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import {
   CAMERON_EMERGENCY_CONTACTS,
   CORRIDOR_GATEWAY_OPTIONS,
@@ -427,6 +428,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
   onSelectPlaceForMap,
   onOpenFullMap,
 }) => {
+  const { surfaceAnimClass } = useResolvedModalAnimation(true);
   const [mobileView, setMobileView] = useState<'itinerary' | 'map'>('itinerary');
   const [mapViewMode, setMapViewMode] = useState<'split' | 'minimized' | 'fullscreen'>('split');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -1822,9 +1824,11 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
   }, [enrichedActivities, selectedActivityId]);
 
   return (
-    <div className="fixed inset-0 z-[200] flex flex-col bg-stone-950 text-stone-100 overflow-hidden h-screen w-screen">
+    <div className={`fixed inset-0 z-[200] flex flex-col bg-slate-950 text-stone-100 overflow-hidden h-[100dvh] w-screen ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="itinerary" />
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Top Header - Simplified for Mobile */}
-      <header className="px-2 py-2 sm:px-6 bg-stone-900/95 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-[100] backdrop-blur-md">
+      <header className="px-2 py-2 sm:px-6 bg-slate-950/65 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-[100] backdrop-blur-md">
         <div className="flex items-center gap-1.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
             <Route className="w-4 h-4" />
@@ -3166,6 +3170,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

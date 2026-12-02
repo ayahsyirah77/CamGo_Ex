@@ -31,6 +31,7 @@ import {
   getRoutesForScheduleWindow,
 } from '../utils/mytBusEngine';
 import { camgoHazardsService } from '../services/camgoHazardsService';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface BusScheduleModalProps {
   isOpen: boolean;
@@ -63,6 +64,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
   onViewTerminalOnMap,
 }) => {
   const isBm = language === 'bm';
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [scheduleWindow, setScheduleWindow] = useState<BusScheduleWindowId>(() =>
     getDefaultBusScheduleWindow(new Date())
   );
@@ -125,7 +127,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
     [activeHazards]
   );
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const activeWindowMeta =
     BUS_SCHEDULE_WINDOWS.find((w) => w.id === scheduleWindow) ||
@@ -136,10 +138,12 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isBm ? 'Jadual & Tambang Bas Cameron Highlands' : 'Cameron Highlands Bus Schedules & Fares'}
-      className="fixed inset-0 z-[135] flex flex-col bg-stone-950/95 backdrop-blur-xl text-stone-100 no-mobile-clamp animate-fade-in"
+      className={`fixed inset-0 z-[135] flex flex-col bg-slate-950 text-stone-100 no-mobile-clamp overflow-hidden ${surfaceAnimClass}`}
     >
+      <FullPageModalBackdrop modalId="bus" />
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Top Bar */}
-      <header className="no-mobile-clamp shrink-0 border-b border-white/10 bg-stone-900/90 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <header className="no-mobile-clamp shrink-0 border-b border-white/10 bg-slate-950/65 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center shrink-0">
             <Bus className="w-5 h-5 text-emerald-400" />
@@ -168,7 +172,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label={isBm ? 'Tutup Jadual Bas' : 'Close Bus Schedules'}
-          className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
+          className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-stone-800/80 hover:bg-stone-700 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
         >
           <X className="w-4 h-4" />
           <span className="hidden sm:inline">{isBm ? 'Tutup' : 'Close'}</span>
@@ -517,6 +521,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
             </a>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

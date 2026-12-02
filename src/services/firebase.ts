@@ -31,6 +31,7 @@ import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, onSnapshot, update
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
+import { partitionEventsByExpiry } from '../utils/eventExpiration';
 
 export interface UserProfile {
   uid: string;
@@ -423,6 +424,7 @@ export const PARK_VIEW_VENDOR_LISTING: VendorListing = {
 
 class FirebaseStorageService {
   private currentUser: UserProfile | null = null;
+  private prunedExpiredEventIds = new Set<string>();
   private listeners: (() => void)[] = [];
   private loungeListeners: ((posts: LoungePost[]) => void)[] = [];
   
@@ -573,10 +575,13 @@ class FirebaseStorageService {
 
       // 4. Real-time Events Listener
       onSnapshot(collection(db, 'events'), (snap) => {
-        const cloudEvents = snap.docs.map((d) => d.data() as EventNotification);
-        this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(cloudEvents));
+        const cloudEvents = snap.docs.map((d) => ({ ...(d.data() as EventNotification), id: d.id }));
+        const activeEvents = this.pruneExpiredEvents(cloudEvents, true);
+        if (activeEvents.length === cloudEvents.length) {
+          this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(activeEvents));
+        }
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('events-updated', { detail: cloudEvents }));
+          window.dispatchEvent(new CustomEvent('events-updated', { detail: activeEvents }));
         }
         this.notify();
       }, (err) => console.warn('Realtime events listener warning:', err));
@@ -1844,19 +1849,54 @@ class FirebaseStorageService {
     return items;
   }
 
+  private pruneExpiredEvents(rawEvents: EventNotification[], persistLocal = true): EventNotification[] {
+    if (!Array.isArray(rawEvents)) return [];
+    const { active, expired } = partitionEventsByExpiry(rawEvents);
+    if (expired.length > 0) {
+      if (persistLocal) {
+        this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(active));
+      }
+      if (db) {
+        expired.forEach((evt) => {
+          if (evt.id && !this.prunedExpiredEventIds.has(evt.id)) {
+            this.prunedExpiredEventIds.add(evt.id);
+            deleteDoc(doc(db, 'events', evt.id)).catch((err) => {
+              console.warn('[FirebaseService] Failed to auto-remove expired event:', evt.id, err);
+            });
+          }
+        });
+      }
+    }
+    return active;
+  }
+
   public getEvents(): EventNotification[] {
     const saved = localStorage.getItem(STORAGE_KEYS.EVENTS);
     if (saved) {
-      try { return JSON.parse(saved); } catch { return INITIAL_EVENTS; }
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return this.pruneExpiredEvents(parsed, true);
+        }
+      } catch {
+        return this.pruneExpiredEvents(INITIAL_EVENTS, false);
+      }
     }
-    return INITIAL_EVENTS;
+    return this.pruneExpiredEvents(INITIAL_EVENTS, false);
   }
 
   public async saveEvent(event: EventNotification): Promise<EventNotification[]> {
     const events = this.getEvents();
-    const updated = [event, ...events.filter(e => e.id !== event.id)];
-    localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(updated));
-    if (db) {
+    const updatedRaw = [event, ...events.filter((e) => e.id !== event.id)];
+    const activeUpdated = this.pruneExpiredEvents(updatedRaw, true);
+    const savedWasPruned = !activeUpdated.some((e) => e.id === event.id);
+    if (!savedWasPruned) {
+      this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(activeUpdated));
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('events-updated', { detail: activeUpdated }));
+    }
+    if (db && !savedWasPruned) {
       try {
         const cleanEvent = Object.fromEntries(
           Object.entries(event).filter(([_, v]) => v !== undefined)
@@ -1867,6 +1907,24 @@ class FirebaseStorageService {
         console.error("Error saving event to Firestore:", e);
       }
     }
+    this.notify();
+    return activeUpdated;
+  }
+
+  public async deleteEvent(id: string): Promise<EventNotification[]> {
+    const updated = this.getEvents().filter((e) => e.id !== id);
+    this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(updated));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('events-updated', { detail: updated }));
+    }
+    if (db) {
+      try {
+        await deleteDoc(doc(db, 'events', id));
+      } catch (e) {
+        console.error('Error deleting event from Firestore:', e);
+      }
+    }
+    this.notify();
     return updated;
   }
 

@@ -42,6 +42,7 @@ import {
   resolveBestSosCoordinates,
   subscribeDeviceTelemetry,
 } from '../services/trailSafetyService';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface EmergencySosWidgetProps {
   language: Language;
@@ -118,6 +119,7 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
     if (onOpenChange) onOpenChange(open);
     setInternalOpen(open);
   };
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
 
   // Listen for custom event dispatch from anywhere (e.g. mobile radial menu)
   useEffect(() => {
@@ -480,13 +482,14 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
       </button>
 
       {/* Pop-Out Emergency SOS Modal via React Portal to document.body for clean native mobile scrolling */}
-      {isOpen &&
+      {shouldRender &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-[999] flex flex-col bg-stone-950 overflow-hidden animate-in fade-in duration-200">
-            <div className="w-full h-[100dvh] flex flex-col bg-stone-950 text-stone-100 relative overflow-hidden min-h-0">
+          <div className={`fixed inset-0 z-[999] flex flex-col bg-slate-950 overflow-hidden ${surfaceAnimClass}`}>
+            <FullPageModalBackdrop modalId="sos" />
+            <div className="relative z-10 w-full h-[100dvh] flex flex-col text-stone-100 overflow-hidden min-h-0">
               {/* Top Modal Header */}
-              <div className="shrink-0 flex items-center justify-between border-b border-red-500/20 px-4 sm:px-5 py-3.5 bg-stone-900/95 backdrop-blur-md z-30">
+              <div className="shrink-0 flex items-center justify-between border-b border-red-500/25 px-4 sm:px-5 py-3.5 bg-slate-950/65 backdrop-blur-md z-30">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-2xl bg-red-500/20 border border-red-500/30 text-red-400 shrink-0">
                     <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />

@@ -10,6 +10,7 @@ import {
   Store,
   Loader2,
 } from 'lucide-react';
+import { useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -40,9 +41,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
+  const { shouldRender, backdropAnimClass, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const isBm = language === 'bm';
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
@@ -78,11 +80,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[150] bg-stone-950/90 sm:backdrop-blur-md flex items-center justify-center sm:p-6 overflow-y-auto"
+      className={`fixed inset-0 z-[150] bg-stone-950/90 sm:backdrop-blur-md flex items-center justify-center sm:p-6 overflow-y-auto ${backdropAnimClass}`}
       onClick={onClose}
     >
       <div
-        className="relative w-full h-[100dvh] sm:h-auto sm:min-h-[680px] sm:max-h-[92dvh] sm:max-w-[430px] sm:rounded-[34px] overflow-hidden flex flex-col justify-between bg-[#0b1410] sm:border sm:border-white/20 sm:shadow-[0_25px_75px_rgba(0,0,0,0.85)] animate-in fade-in duration-200"
+        className={`relative w-full h-[100dvh] sm:h-auto sm:min-h-[680px] sm:max-h-[92dvh] sm:max-w-[430px] sm:rounded-[34px] overflow-hidden flex flex-col justify-between bg-[#0b1410] sm:border sm:border-white/20 sm:shadow-[0_25px_75px_rgba(0,0,0,0.85)] ${surfaceAnimClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Full-bleed Scenic Cameron Highlands Mountain & Forest Backdrop */}

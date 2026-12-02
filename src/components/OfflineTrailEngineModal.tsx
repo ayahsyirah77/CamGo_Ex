@@ -99,6 +99,12 @@ import {
   saveActiveBreadcrumbsToLocalStorage,
   triggerOffRouteGeofenceFeedback,
 } from '../utils/trailSafetyMath';
+import { OfflineTrailMapsDownloadCard } from './OfflineTrailMapsDownloadCard';
+import { downloadTrailOfflinePackage } from '../services/offlineTrailCache';
+import {
+  FullPageModalBackdrop,
+  useResolvedModalAnimation,
+} from './ModalBackdropShell';
 
 interface OfflineTrailEngineModalProps {
   isOpen: boolean;
@@ -1999,32 +2005,18 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
   const handlePreDownloadOfflineCache = async () => {
     setIsPreDownloading(true);
-    setDownloadProgress(0);
-
+    setDownloadProgress(5);
     try {
-      if ('caches' in window) {
-        const cache = await caches.open('camgo-offline-vector-cache-v2');
-        const tileUrls = [
-          'https://tile.openstreetmap.org/14/8343/5431.png',
-          'https://tile.openstreetmap.org/14/8344/5431.png',
-        ];
-        await cache.addAll(tileUrls);
-      }
-    } catch (e) {
-      console.warn('CacheStorage API warning:', e);
-    }
-
-    const timer = setInterval(() => {
-      setDownloadProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(timer);
-          setIsPreDownloading(false);
-          setCacheVerified(true);
-          return 100;
-        }
-        return prev + 25;
+      await downloadTrailOfflinePackage(selectedTrail.id, (pct) => {
+        setDownloadProgress(pct);
       });
-    }, 300);
+      setCacheVerified(true);
+    } catch (e) {
+      console.warn('Offline trail cache warning:', e);
+    } finally {
+      setDownloadProgress(100);
+      setIsPreDownloading(false);
+    }
   };
 
   const handleCopySos = (textToCopy: string) => {
@@ -2046,7 +2038,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  if (!isOpen) return null;
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
+
+  if (!shouldRender) return null;
 
   const displayedElevationPts = selectedTrail.elevationProfile || [];
   const minAlt = displayedElevationPts.length
@@ -2102,10 +2096,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     !batteryPromptDismissed;
 
   return (
-    <div className="fixed inset-0 z-[150] bg-stone-950 flex flex-col overflow-hidden animate-in fade-in duration-200">
-      <div className="w-full h-[100dvh] bg-stone-950 flex flex-col overflow-hidden relative">
+    <div className={`fixed inset-0 z-[150] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="trails" />
+      <div className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden">
         {/* Clean Full-Width Top Status Strip + Single-Line Title & Action Row */}
-        <div className="shrink-0 z-30 flex flex-col gap-2 px-3.5 sm:px-5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
+        <div className="shrink-0 z-30 flex flex-col gap-2 px-3.5 sm:px-5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md camgo-stagger-1">
           {/* Row 1: Stretches edge-to-edge from top-left to top-right */}
           <div className="w-full flex items-center justify-between gap-2 text-[10px] font-mono font-bold text-stone-300 leading-none">
             <span className="text-emerald-400 uppercase tracking-wider whitespace-nowrap">
@@ -2413,6 +2408,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       <span>Book Malim Gunung Guide (PMGCH)</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
+
+                    {/* Offline Trail Map Download Selector */}
+                    <OfflineTrailMapsDownloadCard
+                      language={language}
+                      defaultTrailId={selectedTrailId || selectedTrail.id}
+                      onDownloadComplete={() => setCacheVerified(true)}
+                    />
                   </div>
                 )}
               </div>
@@ -4103,11 +4105,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       {/* Safety & Telemetry Brief Modal */}
       {isSafetyBriefOpen && (
         <div
-          className="fixed inset-0 z-[220] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-[220] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer camgo-modal-backdrop-enter"
           onClick={() => setIsSafetyBriefOpen(false)}
         >
           <div
-            className="w-full max-w-md p-5 rounded-3xl bg-stone-900 border border-emerald-500/50 shadow-2xl space-y-4 text-stone-100 animate-in fade-in zoom-in-95 duration-200 cursor-default"
+            className="w-full max-w-md p-5 rounded-3xl bg-stone-900 border border-emerald-500/50 shadow-2xl space-y-4 text-stone-100 camgo-modal-surface-enter cursor-default"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -4242,11 +4244,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       {/* Utility Tool 1: Live Animated Magnetic/GPS Compass Modal */}
       {isCompassModalOpen && (
         <div
-          className="fixed inset-0 z-[230] bg-stone-950/90 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-[230] bg-stone-950/90 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer camgo-modal-backdrop-enter"
           onClick={() => setIsCompassModalOpen(false)}
         >
           <div
-            className="w-full max-w-sm p-5 rounded-3xl bg-stone-900 border border-emerald-500/50 shadow-2xl space-y-4 text-stone-100 animate-in fade-in zoom-in-95 duration-200 cursor-default"
+            className="w-full max-w-sm p-5 rounded-3xl bg-stone-900 border border-emerald-500/50 shadow-2xl space-y-4 text-stone-100 camgo-modal-surface-enter cursor-default"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -4401,11 +4403,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       {/* Utility Tool 3: Sunrise, Sunset & Weather Forecast Panel */}
       {isSunWeatherModalOpen && (
         <div
-          className="fixed inset-0 z-[230] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-[230] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer camgo-modal-backdrop-enter"
           onClick={() => setIsSunWeatherModalOpen(false)}
         >
           <div
-            className="w-full max-w-md p-5 rounded-3xl bg-stone-900 border border-orange-400/40 shadow-2xl space-y-4 text-stone-100 animate-in fade-in zoom-in-95 duration-200 cursor-default max-h-[90dvh] overflow-y-auto"
+            className="w-full max-w-md p-5 rounded-3xl bg-stone-900 border border-orange-400/40 shadow-2xl space-y-4 text-stone-100 camgo-modal-surface-enter cursor-default max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">

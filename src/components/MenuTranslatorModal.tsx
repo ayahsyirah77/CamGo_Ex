@@ -29,6 +29,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Language } from '../types';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface MenuTranslatorModalProps {
   isOpen: boolean;
@@ -323,6 +324,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   language,
 }) => {
   const isBm = language === 'bm';
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
 
   const [mode, setMode] = useState<TranslatorMode>('live');
   const [targetLanguage, setTargetLanguage] = useState<TargetLanguageOption['value']>('English');
@@ -1322,7 +1324,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const isRateLimitCooling = cooldownUntilMs > cooldownNowMs;
   const cooldownSecs = Math.max(1, Math.ceil((cooldownUntilMs - cooldownNowMs) / 1000));
@@ -1455,11 +1457,13 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[135] bg-stone-950 text-stone-100 flex flex-col overflow-hidden animate-in fade-in duration-200"
+      className={`fixed inset-0 z-[135] bg-slate-950 text-stone-100 flex flex-col overflow-hidden ${surfaceAnimClass}`}
       role="dialog"
       aria-modal="true"
       aria-label="Live Menu and Signboard Translator"
     >
+      <FullPageModalBackdrop modalId="translator" />
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Hidden File Inputs for Photo Capture / Upload Fallback */}
       <input
         ref={cameraInputRef}
@@ -1478,7 +1482,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       />
 
       {/* Compact Top Header */}
-      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-stone-950/95 backdrop-blur-md px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5">
+      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-slate-950/65 backdrop-blur-md px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
@@ -2710,6 +2714,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>,
     document.body
   );

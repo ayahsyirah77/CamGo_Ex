@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import { FOREIGNER_MEDICAL_SCHEDULES } from '../data/foreignerMedicalCharges';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface ForeignerMedicalChargesModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export const ForeignerMedicalChargesModal: React.FC<ForeignerMedicalChargesModal
   onClose,
   language,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [activeSchedule, setActiveSchedule] = useState<'ALL' | 'FA' | 'FB' | 'FC' | 'CARDIO'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -52,7 +54,7 @@ export const ForeignerMedicalChargesModal: React.FC<ForeignerMedicalChargesModal
       .filter((sch) => sch.groups.length > 0);
   }, [activeSchedule, searchQuery]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const totalMatchingItems = filteredSchedules.reduce(
     (sum, sch) => sum + sch.groups.reduce((gSum, g) => gSum + g.items.length, 0),
@@ -61,13 +63,16 @@ export const ForeignerMedicalChargesModal: React.FC<ForeignerMedicalChargesModal
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10050] bg-stone-950 overflow-y-auto overscroll-contain touch-pan-y text-stone-100 animate-in fade-in duration-200"
-      style={{ WebkitOverflowScrolling: 'touch' }}
+      className={`fixed inset-0 z-[10050] bg-slate-950 flex flex-col overflow-hidden text-stone-100 ${surfaceAnimClass}`}
     >
-      <div className="min-h-full w-full flex flex-col">
+      <FullPageModalBackdrop modalId="medical" />
+      <div
+        className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-contain touch-pan-y"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
         <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pb-20 space-y-4">
           {/* Sticky Header */}
-          <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+          <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30 shadow-md shrink-0">
                 <Hospital className="w-5 h-5 sm:w-6 sm:h-6" />

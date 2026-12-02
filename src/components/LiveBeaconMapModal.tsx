@@ -43,6 +43,7 @@ import {
 import { WalkieTalkieLive } from './WalkieTalkieLive';
 import { beaconService } from '../services/beaconService';
 import { RouteOptimizer } from '../lib/ai/routeOptimizer';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import { TelemetryMonitor } from '../lib/ai/telemetryMonitor';
 
 const aiRouteOptimizer = new RouteOptimizer();
@@ -78,6 +79,7 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
   batteryLevel,
   language,
 }) => {
+  const { shouldRender, backdropAnimClass, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
@@ -841,7 +843,7 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  if (!isOpen) return null;
+  if (!isOpen && !session) return null;
 
   const companions = session?.members
     ? Object.values(session.members).filter((m) => m.id !== memberId)
@@ -878,20 +880,24 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
     ? Math.max(0, Math.round((new Date(session.expiresAt).getTime() - Date.now()) / (3600 * 1000)))
     : 0;
 
+  if (!shouldRender) return null;
+
   return (
     <div
-      className="fixed inset-0 z-[180] flex items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      className={`fixed inset-0 z-[180] flex items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md ${backdropAnimClass}`}
       onClick={(e) => {
         e.stopPropagation();
         handleCloseWithConfirm();
       }}
     >
       <div
-        className="w-full max-w-5xl h-[100dvh] sm:h-[92vh] sm:rounded-3xl bg-stone-900 sm:border border-emerald-500/40 shadow-2xl flex flex-col overflow-hidden text-stone-100 relative"
+        className={`w-full max-w-5xl h-[100dvh] sm:h-[92vh] sm:rounded-3xl bg-slate-950 sm:border border-emerald-500/40 shadow-2xl flex flex-col overflow-hidden text-stone-100 relative ${surfaceAnimClass}`}
         onClick={(e) => e.stopPropagation()}
       >
+        <FullPageModalBackdrop modalId="party" />
+        <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Compact Top Header */}
-        <div className="px-3 sm:px-5 py-2 sm:py-2.5 bg-stone-950 border-b border-emerald-500/30 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3 sm:px-5 py-2 sm:py-2.5 bg-slate-950/65 backdrop-blur-md border-b border-emerald-500/30 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0">
               <Radio className="w-4 h-4 text-emerald-400" />
@@ -1397,6 +1403,7 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
           avatarColor={avatarColor}
           language={language}
         />
+        </div>
       </div>
 
       {/* QR Code Preview Modal Overlay */}

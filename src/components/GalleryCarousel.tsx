@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { EventNotification, GalleryItem, Language, Place } from '../types';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { isEventExpired } from '../utils/eventExpiration';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface GalleryCarouselProps {
   items: GalleryItem[];
@@ -34,8 +36,19 @@ const TOWNSHIP_COORDS: Record<string, { lat: number; lng: number }> = {
   'Habu': { lat: 4.4472, lng: 101.3865 },
 };
 
+function resolveCoords(
+  lat: number | undefined,
+  lng: number | undefined,
+  township?: string
+): { lat: number; lng: number } {
+  const fallback = (township && TOWNSHIP_COORDS[township]) || { lat: 4.475, lng: 101.385 };
+  const validLat = typeof lat === 'number' && Number.isFinite(lat) && lat !== 0 ? lat : fallback.lat;
+  const validLng = typeof lng === 'number' && Number.isFinite(lng) && lng !== 0 ? lng : fallback.lng;
+  return { lat: validLat, lng: validLng };
+}
+
 function buildGalleryPlace(item: GalleryItem): Place {
-  const coords = TOWNSHIP_COORDS[item.township] || { lat: 4.475, lng: 101.385 };
+  const coords = resolveCoords(item.lat, item.lng, item.township);
   return {
     id: `gal-place-${item.id}`,
     name: item.title,
@@ -54,6 +67,31 @@ function buildGalleryPlace(item: GalleryItem): Place {
     tags: [item.category, item.township, 'Featured Lens'],
     imageUrl: item.imageUrl,
     operatingHours: { from: '08:30', to: '18:00', isOpen: true, isOpen24Hours: false },
+    trafficStatus: 'smooth',
+  };
+}
+
+function buildEventPlace(evt: EventNotification): Place {
+  const township = evt.township || 'Brinchang';
+  const coords = resolveCoords(evt.lat, evt.lng, township);
+  return {
+    id: `evt-place-${evt.id}`,
+    name: evt.title,
+    nameBm: evt.titleBm || evt.title,
+    category: 'attraction',
+    subCategory: 'agrotourism_farms',
+    township,
+    description: evt.description,
+    descriptionBm: evt.descriptionBm || evt.description,
+    location: evt.location || `${township}, Cameron Highlands, Pahang`,
+    contact: '',
+    coordinates: coords,
+    elevation: '1,540 m',
+    rating: 4.9,
+    reviewsCount: 18,
+    tags: [evt.category || 'Highland Event', township, evt.date],
+    imageUrl: evt.imageUrl || DEFAULT_PLACE_IMAGE,
+    operatingHours: { from: '08:00', to: '22:00', isOpen: true, isOpen24Hours: false },
     trafficStatus: 'smooth',
   };
 }
@@ -410,6 +448,7 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
   onSelectPlace,
 }) => {
   const isBm = language === 'bm';
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
@@ -449,17 +488,12 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, items.length, onClose]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
+  const activeEvents = events.filter((evt) => !isEventExpired(evt));
   const activeItem = items[activeIndex] || items[0] || null;
   const activeTitle = activeItem ? (isBm ? activeItem.titleBm || activeItem.title : activeItem.title) : '';
   const activeDesc = activeItem ? (isBm ? activeItem.descriptionBm || activeItem.description : activeItem.description) : '';
-
-  const handleSelectSpotlight = (idx: number) => {
-    setSelectedEvent(null);
-    setActiveIndex(idx);
-    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
 
   const handlePrevSpotlight = () => {
     if (items.length <= 1) return;
@@ -498,13 +532,15 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-[140] bg-stone-950 flex flex-col overflow-hidden text-stone-100"
+      className={`fixed inset-0 z-[140] bg-slate-950 flex flex-col overflow-hidden text-stone-100 ${surfaceAnimClass}`}
       role="dialog"
       aria-modal="true"
       aria-label={isBm ? 'Acara & Galeri Foto Tanah Tinggi' : 'Highland Events & Photo Gallery'}
     >
+      <FullPageModalBackdrop modalId="gallery" />
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Compact Sticky Top App Bar */}
-      <header className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-6 h-14 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
+      <header className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-6 h-14 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -596,6 +632,16 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                 )}
 
                 <div className="pt-4 border-t border-white/10 flex flex-wrap items-center gap-3">
+                  {onSelectPlace && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPlace(buildEventPlace(selectedEvent))}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all shadow-lg"
+                    >
+                      <Compass className="w-4 h-4" />
+                      <span>{isBm ? 'Teroka di Peta Interaktif' : 'Explore on Interactive Map'}</span>
+                    </button>
+                  )}
                   {activeItem && (
                     <button
                       type="button"
@@ -729,13 +775,13 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
           )}
 
           {/* Upcoming Highland Events Grid (if available) */}
-          {events.length > 0 && (
+          {activeEvents.length > 0 && (
             <section className="space-y-3">
               <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-bold text-stone-100">
                 {isBm ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Festivals'}
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {events.map((evt) => {
+                {activeEvents.map((evt) => {
                   const evtTitle = isBm ? evt.titleBm || evt.title : evt.title;
                   const evtDesc = isBm ? evt.descriptionBm || evt.description : evt.description;
                   return (
@@ -772,55 +818,8 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
               </div>
             </section>
           )}
-
-          {/* All Photo Gallery Cards Grid */}
-          {items.length > 1 && (
-            <section className="space-y-3">
-              <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-bold text-stone-100">
-                {isBm ? 'Semua Sorotan Galeri' : 'All Gallery Spotlights'}
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {items.map((item, idx) => {
-                  const isSelected = !selectedEvent && idx === activeIndex;
-                  const title = isBm ? item.titleBm || item.title : item.title;
-                  const desc = isBm ? item.descriptionBm || item.description : item.description;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectSpotlight(idx)}
-                      className={`text-left rounded-2xl overflow-hidden bg-stone-900 border transition-all cursor-pointer active:scale-[0.985] flex flex-col ${
-                        isSelected
-                          ? 'border-emerald-500 ring-1 ring-emerald-500/50'
-                          : 'border-white/10 hover:border-emerald-500/40'
-                      }`}
-                    >
-                      <div className="w-full h-40 bg-stone-950 relative overflow-hidden">
-                        <img
-                          src={safeSrc(item.imageUrl, DEFAULT_PLACE_IMAGE)}
-                          alt={title}
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-transparent to-transparent" />
-                      </div>
-                      <div className="p-4 space-y-1.5 flex-1">
-                        <div className="text-[11px] text-emerald-400 font-medium">
-                          {item.category || 'Highlands'} · {item.township}
-                        </div>
-                        <h4 className="no-mobile-clamp text-sm sm:text-base font-bold text-stone-100 line-clamp-1">
-                          {title}
-                        </h4>
-                        <p className="text-xs text-stone-400 line-clamp-2 leading-relaxed">{desc}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
         </div>
+      </div>
       </div>
     </div>
   );

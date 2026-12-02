@@ -55,6 +55,11 @@ import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
 import { TrailSafetySession } from '../services/trailSafetyService';
 import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
+import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
+import {
+  FullPageModalBackdrop,
+  useResolvedModalAnimation,
+} from './ModalBackdropShell';
 
 import {
   ShieldCheck,
@@ -192,6 +197,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   places,
   gallery,
 }) => {
+  const { surfaceAnimClass } = useResolvedModalAnimation(true);
   const isAdmin = currentUser?.role === 'admin';
   const [liveUsers, setLiveUsers] = useState<any[]>([]);
   const [selectedUserForView, setSelectedUserForView] = useState<any | null>(null);
@@ -1684,12 +1690,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [galleryDesc, setGalleryDesc] = useState('');
   const [galleryCategory, setGalleryCategory] = useState('Plantation');
   const [galleryImageUrl, setGalleryImageUrl] = useState('');
+  const [galleryLat, setGalleryLat] = useState('');
+  const [galleryLng, setGalleryLng] = useState('');
 
   // Event Form States
   const [eventTitle, setEventTitle] = useState('');
   const [eventDateFrom, setEventDateFrom] = useState('');
   const [eventDateTo, setEventDateTo] = useState('');
   const [eventTown, setEventTown] = useState<Township>('Brinchang');
+  const [eventLat, setEventLat] = useState('');
+  const [eventLng, setEventLng] = useState('');
   const [eventDesc, setEventDesc] = useState('');
 
   // User Form States
@@ -2228,6 +2238,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setGalleryDesc('');
     setGalleryCategory('Plantation');
     setGalleryImageUrl('');
+    setGalleryLat('');
+    setGalleryLng('');
     setShowGalleryModal(true);
   };
 
@@ -2239,6 +2251,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setGalleryDesc(item.description || '');
     setGalleryCategory(item.category || 'Plantation');
     setGalleryImageUrl(item.imageUrl || '');
+    setGalleryLat(typeof item.lat === 'number' && Number.isFinite(item.lat) ? String(item.lat) : '');
+    setGalleryLng(typeof item.lng === 'number' && Number.isFinite(item.lng) ? String(item.lng) : '');
     setShowGalleryModal(true);
   };
 
@@ -2250,6 +2264,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const existingItem = gallery.find((g) => g.id === targetId);
 
       const finalImg = galleryImageUrl || existingItem?.imageUrl || FALLBACK_IMAGE;
+      const parsedLat = galleryLat.trim() !== '' ? parseFloat(galleryLat.trim()) : NaN;
+      const parsedLng = galleryLng.trim() !== '' ? parseFloat(galleryLng.trim()) : NaN;
 
       const savedItem: GalleryItem = {
         ...(existingItem || {}),
@@ -2267,12 +2283,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         photographer: existingItem?.photographer || currentUser?.displayName || 'Admin Curator',
       };
 
+      if (Number.isFinite(parsedLat) && parsedLat !== 0) {
+        savedItem.lat = parsedLat;
+      } else {
+        delete savedItem.lat;
+      }
+
+      if (Number.isFinite(parsedLng) && parsedLng !== 0) {
+        savedItem.lng = parsedLng;
+      } else {
+        delete savedItem.lng;
+      }
+
       // Save via firebaseService
       await firebaseService.saveGalleryItem(savedItem);
       addActivity(`Saved gallery photo to cloud: ${savedItem.title} (${savedItem.township})`);
       onRefreshData();
       setShowGalleryModal(false);
       setEditingGalleryId(null);
+      setGalleryLat('');
+      setGalleryLng('');
     } catch (err: any) {
       console.error('Error saving gallery item:', err);
       window.alert('Failed to save gallery item: ' + (err?.message || 'Unknown error'));
@@ -2287,6 +2317,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const formattedDate = eventDateFrom === eventDateTo || !eventDateTo 
         ? eventDateFrom 
         : `${eventDateFrom} to ${eventDateTo}`;
+      const parsedLat = eventLat.trim() !== '' ? parseFloat(eventLat.trim()) : NaN;
+      const parsedLng = eventLng.trim() !== '' ? parseFloat(eventLng.trim()) : NaN;
 
       const newEvent: EventNotification = {
         id: targetId,
@@ -2294,6 +2326,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         date: formattedDate,
         township: eventTown,
         description: eventDesc,
+        ...(Number.isFinite(parsedLat) && parsedLat !== 0 ? { lat: parsedLat } : {}),
+        ...(Number.isFinite(parsedLng) && parsedLng !== 0 ? { lng: parsedLng } : {}),
       };
 
       // Save via firebaseService
@@ -2306,6 +2340,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setEventDateFrom('');
       setEventDateTo('');
       setEventTown('Brinchang');
+      setEventLat('');
+      setEventLng('');
       setEventDesc('');
     } catch (err: any) {
       console.error('Error saving event to Firestore:', err);
@@ -3342,7 +3378,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-950/95 backdrop-blur-2xl animate-in fade-in duration-300">
+      <div className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-slate-950 ${surfaceAnimClass}`}>
+        <FullPageModalBackdrop modalId="admin" />
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto">
         {!isSectionFullPage ? (
           <div className="min-h-full flex flex-col items-center justify-start p-3 sm:p-6 py-6 sm:py-10" onClick={onClose}>
             <div className="w-full max-w-7xl space-y-5 pb-12 relative shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -3759,6 +3797,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {activeAdminSection === 'appearance' && (
           <div className="space-y-6">
+            {/* Full-Page Pop-Up Background Manager (Global + Per-Modal Firestore Sync) */}
+            <AdminModalBackgroundManager onActivityLog={addActivity} />
+
             {/* Visual & Background Customization (3 Dedicated Slots) */}
             <div className="p-6 rounded-3xl bg-stone-900/95 border border-emerald-500/35 shadow-2xl space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -6718,7 +6759,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                         <td className="font-bold text-stone-200">{item.title}</td>
                         <td className="text-cyan-300">{item.category}</td>
-                        <td className="text-stone-300">{item.township}</td>
+                        <td className="text-stone-300">
+                          <div>{item.township}</div>
+                          {typeof item.lat === 'number' && typeof item.lng === 'number' && (
+                            <div className="text-[10px] font-mono text-emerald-400">
+                              {item.lat.toFixed(4)}, {item.lng.toFixed(4)}
+                            </div>
+                          )}
+                        </td>
                         <td className="font-mono text-stone-400">{item.elevation}</td>
                         <td className="text-right py-2">
                           <div className="flex items-center justify-end gap-1.5">
@@ -6917,6 +6965,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* ============================ MODALS ============================ */}
@@ -7668,6 +7717,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
+                <div className="rounded-xl bg-stone-800/50 border border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>Map Pin Coordinates (for Interactive Map)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const def = TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['Brinchang'];
+                        setGalleryLat(String(def.lat));
+                        setGalleryLng(String(def.lng));
+                      }}
+                      className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      Use {galleryTownship} Coords
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-300 block mb-1">Latitude</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={galleryLat}
+                        onChange={(e) => setGalleryLat(e.target.value)}
+                        placeholder={String((TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['Brinchang']).lat)}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 font-mono outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-300 block mb-1">Longitude</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={galleryLng}
+                        onChange={(e) => setGalleryLng(e.target.value)}
+                        placeholder={String((TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['Brinchang']).lng)}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 font-mono outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
               <div>
                   <label className="text-xs font-bold text-stone-300 block mb-1">Image (Paste URL or Upload File)</label>
                   <input
@@ -7812,6 +7905,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">Latitude (Optional)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={eventLat}
+                      onChange={(e) => setEventLat(e.target.value)}
+                      placeholder={String((TOWNSHIP_DEFAULTS[eventTown] || TOWNSHIP_DEFAULTS['Brinchang']).lat)}
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 font-mono outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">Longitude (Optional)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={eventLng}
+                      onChange={(e) => setEventLng(e.target.value)}
+                      placeholder={String((TOWNSHIP_DEFAULTS[eventTown] || TOWNSHIP_DEFAULTS['Brinchang']).lng)}
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 font-mono outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div>

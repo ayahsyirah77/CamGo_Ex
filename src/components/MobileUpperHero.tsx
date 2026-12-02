@@ -287,9 +287,14 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
               title="CamGo — Explore The Highlands"
             >
               <CamLogo size="hero" showTagline={false} className="pointer-events-none drop-shadow-md" />
-              <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.14em] uppercase text-stone-200/95 drop-shadow pl-0.5">
-                Explore The Highlands
-              </span>
+              <div className="flex flex-col items-start gap-0.5 pl-0.5">
+                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.14em] uppercase text-stone-200/95 drop-shadow">
+                  Cameron Highlands
+                </span>
+                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.14em] uppercase text-stone-200/95 drop-shadow">
+                  PAHANG DARUL MAKMUR
+                </span>
+              </div>
             </button>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -398,7 +403,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
           </div>
 
           {/* Personalized Greeting */}
-          <div className="pt-1 flex items-end justify-between gap-3">
+          <div className="pt-5 sm:pt-6 flex items-end justify-between gap-3">
             <div className="min-w-0">
               <h1 className="no-mobile-clamp text-[26px] leading-[1.12] font-heading font-black text-white tracking-tight drop-shadow-md truncate">
                 Hi, {greetingName}!

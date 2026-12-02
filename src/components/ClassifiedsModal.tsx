@@ -17,6 +17,7 @@ import {
   Trash2,
   Send,
 } from 'lucide-react';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface ClassifiedsModalProps {
   isOpen: boolean;
@@ -44,6 +45,7 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
   language,
   currentUser,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [jobs, setJobs] = useState<JobClassified[]>(() => firebaseService.getJobs());
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -76,7 +78,7 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
     return () => window.removeEventListener('jobs-updated', handleJobsUpdated);
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleOpenPostModal = () => {
     setPostTitle('');
@@ -267,11 +269,16 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[110] bg-stone-950 overflow-y-auto overscroll-contain touch-pan-y animate-in fade-in duration-200" style={{ WebkitOverflowScrolling: 'touch' }}>
-      <div className="min-h-full w-full flex flex-col">
-        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pb-20 space-y-4">
-          {/* Sticky Top Header Bar */}
-          <div className="sticky top-0 z-30 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+    <div className={`fixed inset-0 z-[110] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="classifieds" />
+      <div
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+        <div className="min-h-full w-full flex flex-col">
+          <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pb-20 space-y-4">
+            {/* Sticky Top Header Bar */}
+            <div className="sticky top-0 z-30 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shadow-md">
                 <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -753,6 +760,7 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

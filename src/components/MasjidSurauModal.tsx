@@ -16,6 +16,7 @@ import {
 import { Place, Language, Township } from '../types';
 import { firebaseService } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface MasjidSurauModalProps {
   isOpen: boolean;
@@ -71,6 +72,7 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
   places = [],
   onSelectPlaceForMap = () => {},
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTownFilter, setSelectedTownFilter] = useState<string>('all');
   const [onlyJumaat, setOnlyJumaat] = useState(false);
@@ -219,14 +221,15 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   return (
-    <div className="fixed inset-0 z-[1400] bg-stone-950 text-stone-100 flex flex-col overflow-hidden animate-in fade-in duration-200">
-      <div className="w-full h-full flex flex-col min-h-0 overflow-hidden relative">
+    <div className={`fixed inset-0 z-[1400] bg-slate-950 text-stone-100 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="masjid" />
+      <div className="w-full h-full flex flex-col min-h-0 overflow-hidden relative z-10">
 
         {/* Modal Header */}
-        <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
+        <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-lg shadow-emerald-950/60 border border-emerald-400/40 shrink-0 text-xl">
               🕌

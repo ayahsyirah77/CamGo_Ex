@@ -14,6 +14,7 @@ import {
 import { formatOperatingHours } from '../utils/highlandLogic';
 import { Language, FarmTicket } from '../types';
 import { firebaseService } from '../services/firebase';
+import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface FarmTicketMatrixModalProps {
   isOpen: boolean;
@@ -28,6 +29,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
   language,
   onAddAttractionCost,
 }) => {
+  const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [filterType, setFilterType] = useState<'all' | 'free' | 'paid'>('all');
   const [addedItemIds, setAddedItemIds] = useState<Record<string, boolean>>({});
   const [tickets, setTickets] = React.useState<FarmTicket[]>(() => firebaseService.getFarmTickets());
@@ -41,7 +43,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
     return () => window.removeEventListener('farm-tickets-updated', handleUpdate);
   }, []);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const filteredTickets = tickets.filter((t) => {
     if (filterType === 'free') return t.isFree;
@@ -60,10 +62,11 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[140] bg-stone-950 flex flex-col overflow-hidden animate-in fade-in duration-200">
-      <div className="w-full h-[100dvh] bg-stone-950 flex flex-col min-h-0 overflow-hidden relative">
+    <div className={`fixed inset-0 z-[140] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+      <FullPageModalBackdrop modalId="tickets" />
+      <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
         {/* Sticky Header */}
-        <div className="sticky top-0 z-30 flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
+        <div className="sticky top-0 z-30 flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
               <Ticket className="w-6 h-6" />

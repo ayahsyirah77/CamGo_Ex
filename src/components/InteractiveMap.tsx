@@ -3146,9 +3146,22 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         delete (container as any)._leaflet_id;
       }
 
+      const isMobileInit = typeof window !== 'undefined' ? window.innerWidth < 768 : false;
+      let initCenter: [number, number] = defaultCenter;
+      let initZoom = 13;
+      if (selectedPlace) {
+        const sDef = TOWNSHIP_COORDS[selectedPlace.township] || { lat: 4.475, lng: 101.385 };
+        const sLat = parseCoord(selectedPlace.coordinates?.lat ?? (selectedPlace as any).lat ?? (selectedPlace as any).latitude);
+        const sLng = parseCoord(selectedPlace.coordinates?.lng ?? (selectedPlace as any).lng ?? (selectedPlace as any).longitude);
+        const vLat = sLat !== 0 ? sLat : sDef.lat;
+        const vLng = sLng !== 0 ? sLng : sDef.lng;
+        initCenter = [isMobileInit ? vLat - 0.0055 : vLat, isMobileInit ? vLng : vLng - 0.005];
+        initZoom = 15;
+      }
+
       const map = L.map(container, {
-        center: defaultCenter,
-        zoom: 13,
+        center: initCenter,
+        zoom: initZoom,
         zoomControl: false,
         zoomSnap: 0.25,
         zoomDelta: 0.5,
@@ -5112,7 +5125,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       Object.values(markersRef.current).forEach((m) => m.remove());
       markersRef.current = {};
 
-      filteredPlaces.forEach((place) => {
+      const placesToRender = [...filteredPlaces];
+      if (selectedPlace && !placesToRender.some((p) => p.id === selectedPlace.id)) {
+        placesToRender.push(selectedPlace);
+      }
+
+      placesToRender.forEach((place) => {
         const rawLat = place.coordinates?.lat ?? (place as any).lat ?? (place as any).latitude;
         const rawLng = place.coordinates?.lng ?? (place as any).lng ?? (place as any).longitude;
         const lat = parseCoord(rawLat);
@@ -5145,10 +5163,10 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     const map = mapInstanceRef.current;
 
     const defaultCoord = TOWNSHIP_COORDS[selectedPlace.township] || { lat: 4.475, lng: 101.385 };
-    const lat = Number(selectedPlace.coordinates?.lat);
-    const lng = Number(selectedPlace.coordinates?.lng);
-    const validLat = !isNaN(lat) && lat !== 0 ? lat : defaultCoord.lat;
-    const validLng = !isNaN(lng) && lng !== 0 ? lng : defaultCoord.lng;
+    const lat = parseCoord(selectedPlace.coordinates?.lat ?? (selectedPlace as any).lat ?? (selectedPlace as any).latitude);
+    const lng = parseCoord(selectedPlace.coordinates?.lng ?? (selectedPlace as any).lng ?? (selectedPlace as any).longitude);
+    const validLat = lat !== 0 ? lat : defaultCoord.lat;
+    const validLng = lng !== 0 ? lng : defaultCoord.lng;
 
     // Offset so the pin stays in the visible upper portion of the screen above the bottom sheet on mobile, and to the right on desktop
     // Do not hijack active turn-by-turn route camera when viewing directory pin in Low-Horizon 3D mode
@@ -7441,14 +7459,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       {/* Street View 360° Panorama Simulator Modal */}
       {streetViewOpen && (
         <div
-          className="fixed inset-0 z-[140] flex items-start justify-center bg-black/85 backdrop-blur-md p-2 overflow-y-auto"
+          className="fixed inset-0 z-[140] flex items-start justify-center bg-black/85 backdrop-blur-md p-2 overflow-y-auto camgo-modal-backdrop-enter"
           onClick={() => {
             stopAllVoiceAlerts();
             setStreetViewOpen(false);
           }}
         >
           <div
-            className="glass-panel w-full max-w-4xl mt-16 mb-20 pb-28 overflow-y-auto rounded-3xl bg-stone-900 border border-emerald-500/30 shadow-2xl relative"
+            className="glass-panel w-full max-w-4xl mt-16 mb-20 pb-28 overflow-y-auto rounded-3xl bg-stone-900 border border-emerald-500/30 shadow-2xl relative camgo-modal-surface-enter"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-4 bg-stone-950/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between sticky top-0 z-30">
