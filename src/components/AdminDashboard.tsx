@@ -7788,12 +7788,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 {safeSrc(galleryImageUrl) && (
                   <div className="w-full">
-                    <label className="text-xs font-bold text-stone-300 block mb-1">Image Preview (Auto-fit)</label>
-                    <div className="relative w-full h-48 rounded-xl overflow-hidden border border-white/10 bg-stone-950 flex items-center justify-center p-2">
+                    <label className="text-xs font-bold text-stone-300 block mb-1">Image Preview (Adaptive Fit)</label>
+                    <div className="w-full h-auto max-h-[60vh] flex items-center justify-center bg-stone-950/80 rounded-xl overflow-hidden border border-white/10 p-2">
                       <img
                         src={safeSrc(galleryImageUrl)}
                         alt="Preview"
-                        className="max-w-full max-h-full object-contain rounded-lg"
+                        className="object-contain w-auto h-auto max-w-full max-h-[60vh] rounded-lg"
                       />
                     </div>
                   </div>
