@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  ArrowRightLeft,
   Bus,
   Calendar,
   CheckCircle,
   Clock,
+  ExternalLink,
   Info,
   MapPin,
   Navigation,
@@ -21,6 +23,7 @@ import {
   BusRouteEntry,
   BusScheduleWindowId,
   TANAH_RATA_BUS_TERMINAL,
+  getOperatorBookingUrl,
 } from '../data/busSchedules';
 import {
   cacheBusEntriesOffline,
@@ -57,6 +60,32 @@ function getCorridorStatusLabel(hazard: CamgoHazard, isBm: boolean): string {
   return isBm ? 'Waspada Monsun' : 'Caution';
 }
 
+const ORIGIN_OPTIONS = [
+  'All',
+  'Cameron Highlands',
+  'Kuala Lumpur',
+  'Ipoh',
+  'Penang',
+  'Butterworth',
+  'Jerantut',
+  'Taman Negara',
+];
+
+const DESTINATION_OPTIONS = [
+  'All',
+  'Cameron Highlands',
+  'Kuala Lumpur',
+  'Ipoh',
+  'Penang',
+  'Butterworth',
+  'Jerantut',
+  'Taman Negara',
+  'Bidor',
+  'Tapah',
+  'KLIA',
+  'KLIA2',
+];
+
 export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
   isOpen,
   onClose,
@@ -69,6 +98,8 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
     getDefaultBusScheduleWindow(new Date())
   );
   const [companyFilter, setCompanyFilter] = useState<BusCompanyFilter>('All');
+  const [originFilter, setOriginFilter] = useState<string>('All');
+  const [destinationFilter, setDestinationFilter] = useState<string>('All');
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [activeHazards, setActiveHazards] = useState<CamgoHazard[]>(() =>
     camgoHazardsService.getCachedActiveHazards()
@@ -105,9 +136,24 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
   );
 
   const filteredRoutes = useMemo(() => {
-    if (companyFilter === 'All') return windowRoutes;
-    return windowRoutes.filter((r) => r.operators.includes(companyFilter));
-  }, [windowRoutes, companyFilter]);
+    let list = windowRoutes;
+    if (companyFilter !== 'All') {
+      list = list.filter((r) => r.operators.includes(companyFilter));
+    }
+    if (originFilter !== 'All') {
+      list = list.filter((r) => r.origin.toLowerCase() === originFilter.toLowerCase());
+    }
+    if (destinationFilter !== 'All') {
+      list = list.filter((r) => r.destination.toLowerCase() === destinationFilter.toLowerCase());
+    }
+    return list;
+  }, [windowRoutes, companyFilter, originFilter, destinationFilter]);
+
+  const handleSwapDirection = () => {
+    const prevOrigin = originFilter;
+    setOriginFilter(destinationFilter);
+    setDestinationFilter(prevOrigin);
+  };
 
   const nextDepartureSummary = useMemo(() => {
     const fromChRoutes = filteredRoutes.filter(
@@ -312,6 +358,77 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
               );
             })}
           </div>
+
+          {/* Origin -> Destination & Vice Versa Filter Row */}
+          <div className="rounded-2xl bg-stone-900/90 border border-white/10 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold text-stone-300">
+              <span>{isBm ? 'Penapis Asal & Destinasi (Origin ⇄ Destination)' : 'Origin & Destination Filter (Origin ⇄ Destination)'}</span>
+              {(originFilter !== 'All' || destinationFilter !== 'All') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOriginFilter('All');
+                    setDestinationFilter('All');
+                  }}
+                  className="text-xs text-emerald-400 hover:underline cursor-pointer"
+                >
+                  {isBm ? 'Reset Penapis' : 'Reset Filters'}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr,auto,1fr] gap-2 items-center">
+              {/* Origin Select */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-mono text-stone-400 uppercase">
+                  {isBm ? 'Dari (Origin)' : 'From (Origin)'}
+                </label>
+                <select
+                  value={originFilter}
+                  onChange={(e) => setOriginFilter(e.target.value)}
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-stone-950 border border-white/15 text-xs text-white font-bold focus:outline-none focus:border-emerald-500"
+                >
+                  {ORIGIN_OPTIONS.map((opt) => (
+                    <option key={`orig-${opt}`} value={opt} className="bg-stone-900 text-white">
+                      {opt === 'All' ? (isBm ? 'Semua Asal (All Origins)' : 'All Origins') : opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Swap Button */}
+              <div className="flex justify-center sm:pt-5">
+                <button
+                  type="button"
+                  onClick={handleSwapDirection}
+                  className="min-h-[40px] min-w-[40px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-emerald-300 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  title="Swap Origin and Destination"
+                  aria-label="Swap Origin and Destination"
+                >
+                  <ArrowRightLeft className="w-4 h-4" />
+                  <span className="text-xs sm:hidden font-bold">{isBm ? 'Tukar Arah' : 'Swap'}</span>
+                </button>
+              </div>
+
+              {/* Destination Select */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-mono text-stone-400 uppercase">
+                  {isBm ? 'Ke (Destination)' : 'To (Destination)'}
+                </label>
+                <select
+                  value={destinationFilter}
+                  onChange={(e) => setDestinationFilter(e.target.value)}
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-stone-950 border border-white/15 text-xs text-white font-bold focus:outline-none focus:border-emerald-500"
+                >
+                  {DESTINATION_OPTIONS.map((opt) => (
+                    <option key={`dest-${opt}`} value={opt} className="bg-stone-900 text-white">
+                      {opt === 'All' ? (isBm ? 'Semua Destinasi (All Destinations)' : 'All Destinations') : opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Bus Route Cards: Full-Width Stacked Origin -> Destination, All Wrapped Departure Times, Ticket Price & Operator Badge */}
@@ -404,8 +521,8 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
                   </div>
                 </div>
 
-                {/* 3. TICKET PRICE & COMPANY BADGE */}
-                <div className="pt-2.5 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                {/* 3. TICKET PRICE, COMPANY BADGE & ONLINE BOOKING LINK */}
+                <div className="pt-2.5 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="flex items-baseline gap-2">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400">
                       {isBm ? 'HARGA TIKET' : 'TICKET PRICE'}
@@ -415,9 +532,21 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
                     </span>
                   </div>
 
-                  <span className="inline-block self-start sm:self-auto px-2.5 py-1 rounded-md bg-stone-800 border border-white/10 text-[11px] font-mono font-bold text-emerald-300">
-                    {activeOperatorLabel}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-1 rounded-md bg-stone-800 border border-white/10 text-[11px] font-mono font-bold text-emerald-300">
+                      {activeOperatorLabel}
+                    </span>
+                    <a
+                      href={getOperatorBookingUrl(route.primaryOperator)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow cursor-pointer transition-colors"
+                      title={`Book online with ${route.primaryOperator}`}
+                    >
+                      <span>{isBm ? 'Tempah Online' : 'Book Online'}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 </div>
               </article>
             );

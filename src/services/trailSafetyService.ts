@@ -1,6 +1,6 @@
 import { openDB, IDBPDatabase } from 'idb';
 import { db, auth } from '../lib/firebase';
-import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import { EmergencyCard } from '../types';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from './offlineSosQueue';
 
@@ -114,6 +114,8 @@ export interface TrailSafetySession {
   telemetry: DeviceTelemetrySnapshot;
   updatedAt: string;
   lastUpdatedAt?: string;
+  lastSignalRegainedAt?: string;
+  offlineGapSeconds?: number;
 }
 
 export interface TrailContactNotificationResult {
@@ -215,6 +217,79 @@ export function buildTrailTrackingUrl(sessionId: string, _trackingToken?: string
       ? window.location.origin
       : 'https://camgo.my';
   return `${origin}/?track=${encodeURIComponent(sessionId)}`;
+}
+
+export function isValidGpsCoord(lat: unknown, lng: unknown): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat !== 0 &&
+    lng !== 0 &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180
+  );
+}
+
+export async function fetchSessionPushSubscriptions(sessionId: string): Promise<unknown[]> {
+  if (!db || !sessionId) return [];
+  try {
+    const snap = await getDocs(collection(db, 'safety_sessions', sessionId, 'subscribers'));
+    const subs: unknown[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (data?.subscription && data.subscription.endpoint) {
+        subs.push(data.subscription);
+      }
+    });
+    return subs;
+  } catch {
+    return [];
+  }
+}
+
+export async function dispatchTrailSessionSubscriberPush(
+  session: TrailSafetySession,
+  eventType:
+    | 'manual_smart_sos'
+    | 'impact_detected'
+    | 'inactivity_incapacitated'
+    | 'inactivity_critical_30m'
+    | 'inactivity_warning_15m'
+    | 'overdue_timer'
+    | 'signal_regained'
+    | 'safe_checkout',
+  customMessage?: string
+): Promise<void> {
+  if (!session?.id) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    const subscriptions = await fetchSessionPushSubscriptions(session.id);
+    const trackingUrl = buildTrailTrackingUrl(session.id, session.trackingToken);
+    const hasCoords = isValidGpsCoord(session.lastKnownLat, session.lastKnownLng);
+    await fetch('/api/trails/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: session.id,
+        eventType,
+        hikerName: session.hikerName,
+        trailName: session.trailName,
+        expectedHours: session.expectedHours,
+        expectedReturnAt: session.expectedReturnAt,
+        groupSize: session.groupSize,
+        emergencyContact: session.emergencyContactPhone || session.emergencyContact,
+        coordinates: hasCoords ? { lat: session.lastKnownLat, lng: session.lastKnownLng } : undefined,
+        trackingUrl,
+        telemetry: session.telemetry,
+        subscriptions,
+        message: customMessage,
+      }),
+    });
+  } catch {
+    // Non-fatal push relay error
+  }
 }
 
 export function haversineDistanceMeters(
@@ -654,26 +729,71 @@ export function syncTrailSessionDerivedFields(
   nowIso = new Date().toISOString()
 ): TrailSafetySession {
   const emergencyPhone = session.emergencyContactPhone || session.emergencyContact || '';
+  const hasValidPrimaryCoords = isValidGpsCoord(session.lastKnownLat, session.lastKnownLng);
+  const fallbackLoc = session.currentLocation;
+  const hasValidFallbackCoords =
+    fallbackLoc && isValidGpsCoord(fallbackLoc.lat, fallbackLoc.lng);
+
+  const safeLat = hasValidPrimaryCoords
+    ? session.lastKnownLat
+    : hasValidFallbackCoords
+    ? fallbackLoc!.lat
+    : session.lastKnownLat;
+  const safeLng = hasValidPrimaryCoords
+    ? session.lastKnownLng
+    : hasValidFallbackCoords
+    ? fallbackLoc!.lng
+    : session.lastKnownLng;
+
   return {
     ...session,
+    lastKnownLat: safeLat,
+    lastKnownLng: safeLng,
+    lastKnownCoords: isValidGpsCoord(safeLat, safeLng)
+      ? `${safeLat.toFixed(6)}, ${safeLng.toFixed(6)}`
+      : session.lastKnownCoords,
     emergencyContact: emergencyPhone,
     emergencyContactPhone: emergencyPhone,
     lastUpdatedAt: session.lastUpdatedAt || nowIso,
     updatedAt: session.updatedAt || nowIso,
-    currentLocation: {
-      lat: session.lastKnownLat,
-      lng: session.lastKnownLng,
-      altitude: Math.round(session.currentAltitude ?? session.currentLocation?.altitude ?? 1450),
-      accuracy:
-        session.telemetry?.gpsAccuracy ??
-        session.currentLocation?.accuracy ??
-        null,
-      batteryLevel:
-        session.telemetry?.batteryPercent ??
-        session.currentLocation?.batteryLevel ??
-        null,
-    },
+    currentLocation: isValidGpsCoord(safeLat, safeLng)
+      ? {
+          lat: safeLat,
+          lng: safeLng,
+          altitude: Math.round(
+            session.currentAltitude ?? session.currentLocation?.altitude ?? 1450
+          ),
+          accuracy:
+            session.telemetry?.gpsAccuracy ??
+            session.currentLocation?.accuracy ??
+            null,
+          batteryLevel:
+            session.telemetry?.batteryPercent ??
+            session.currentLocation?.batteryLevel ??
+            null,
+        }
+      : session.currentLocation,
   };
+}
+
+function mergeTrailBreadcrumbs(
+  existing: TrailBreadcrumbPoint[] = [],
+  incoming: TrailBreadcrumbPoint[] = []
+): TrailBreadcrumbPoint[] {
+  const seen = new Set<string>();
+  const combined: TrailBreadcrumbPoint[] = [];
+  for (const pt of [...existing, ...incoming]) {
+    if (!pt || !isValidGpsCoord(pt.lat, pt.lng)) continue;
+    const key = `${pt.timestamp || ''}|${pt.lat.toFixed(5)}|${pt.lng.toFixed(5)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      combined.push(pt);
+    }
+  }
+  combined.sort(
+    (a, b) => new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime()
+  );
+  return combined.slice(-250);
 }
 
 /**
@@ -688,6 +808,7 @@ export async function syncTrailSessionToCloudOrQueue(
   const normalizedSession = syncTrailSessionDerivedFields(
     {
       ...session,
+      breadcrumbs: mergeTrailBreadcrumbs([], session.breadcrumbs || []),
       updatedAt: nowIso,
       lastUpdatedAt: nowIso,
     },
@@ -706,12 +827,19 @@ export async function syncTrailSessionToCloudOrQueue(
 
   const docPath = `safety_sessions/${normalizedSession.id}`;
   try {
-    const payload = {
+    const payload: Record<string, unknown> = {
       ...normalizedSession,
       breadcrumbs: normalizedSession.breadcrumbs.slice(-250),
       updatedAt: nowIso,
       lastUpdatedAt: nowIso,
     };
+
+    if (!isValidGpsCoord(normalizedSession.lastKnownLat, normalizedSession.lastKnownLng)) {
+      delete payload.lastKnownLat;
+      delete payload.lastKnownLng;
+      delete payload.lastKnownCoords;
+      delete payload.currentLocation;
+    }
 
     await setDoc(doc(db, 'safety_sessions', normalizedSession.id), payload, { merge: true });
 
@@ -743,11 +871,28 @@ export async function flushPendingTrailSessions(): Promise<number> {
     const pending = (await idb.getAll(STORE_SESSION_OUTBOX)) as TrailSafetySession[];
     if (pending.length === 0) return 0;
 
+    pending.sort(
+      (a, b) => new Date(a.updatedAt || 0).getTime() - new Date(b.updatedAt || 0).getTime()
+    );
+
     let flushed = 0;
     for (const item of pending) {
       try {
-        const cleanItem: Record<string, unknown> = { ...item };
+        const normalized = syncTrailSessionDerivedFields(
+          {
+            ...item,
+            breadcrumbs: mergeTrailBreadcrumbs([], item.breadcrumbs || []),
+          },
+          item.updatedAt || new Date().toISOString()
+        );
+        const cleanItem: Record<string, unknown> = { ...normalized };
         delete cleanItem.queuedAt;
+        if (!isValidGpsCoord(normalized.lastKnownLat, normalized.lastKnownLng)) {
+          delete cleanItem.lastKnownLat;
+          delete cleanItem.lastKnownLng;
+          delete cleanItem.lastKnownCoords;
+          delete cleanItem.currentLocation;
+        }
         await setDoc(doc(db, 'safety_sessions', item.id), cleanItem, { merge: true });
         await idb.delete(STORE_SESSION_OUTBOX, item.id);
         flushed += 1;
@@ -1045,6 +1190,7 @@ export async function triggerInactivityStage1Alert(
 
   if (typeof navigator === 'undefined' || navigator.onLine !== false) {
     try {
+      const subscriptions = await fetchSessionPushSubscriptions(session.id);
       const resp = await fetch('/api/trails/notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1058,6 +1204,7 @@ export async function triggerInactivityStage1Alert(
           trackingUrl,
           stillnessMinutes: 15,
           telemetry,
+          subscriptions,
           message: msg,
         }),
       });
@@ -1179,6 +1326,7 @@ export async function triggerInactivityStage2CriticalAlert(
 
   if (typeof navigator === 'undefined' || navigator.onLine !== false) {
     try {
+      const subscriptions = await fetchSessionPushSubscriptions(session.id);
       await Promise.all([
         fetch('/api/emergency/dispatch', {
           method: 'POST',
@@ -1206,6 +1354,7 @@ export async function triggerInactivityStage2CriticalAlert(
             trackingUrl,
             stillnessMinutes: 30,
             telemetry,
+            subscriptions,
             message: alertMessage,
           }),
         }),
@@ -1323,19 +1472,38 @@ export async function triggerOverdueTrailAlert(
 
   if (typeof navigator === 'undefined' || navigator.onLine !== false) {
     try {
-      await fetch('/api/emergency/dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipientPhone: session.emergencyContact || '999',
-          senderName: session.hikerName,
-          coordinates: { lat: latestGps.lat, lng: latestGps.lng },
-          emergencyCard,
-          trailName: session.trailName,
-          triggerSource: 'overdue_timer',
-          telemetry,
+      const subscriptions = await fetchSessionPushSubscriptions(session.id);
+      await Promise.allSettled([
+        fetch('/api/emergency/dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipientPhone: session.emergencyContact || '999',
+            senderName: session.hikerName,
+            coordinates: { lat: latestGps.lat, lng: latestGps.lng },
+            emergencyCard,
+            trailName: session.trailName,
+            triggerSource: 'overdue_timer',
+            telemetry,
+          }),
         }),
-      });
+        fetch('/api/trails/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: session.id,
+            eventType: 'overdue_timer',
+            hikerName: session.hikerName,
+            trailName: session.trailName,
+            emergencyContact: session.emergencyContact,
+            coordinates: { lat: latestGps.lat, lng: latestGps.lng },
+            trackingUrl,
+            telemetry,
+            subscriptions,
+            message: alertMessage,
+          }),
+        }),
+      ]);
     } catch {
       // Already handled by /api/sos or IndexedDB queue
     }
@@ -1357,8 +1525,9 @@ export async function markTrailSessionSos(
   alertReason = 'manual_sos'
 ): Promise<TrailSafetySession> {
   const nowIso = new Date().toISOString();
-  const lat = coords?.lat ?? session.lastKnownLat;
-  const lng = coords?.lng ?? session.lastKnownLng;
+  const hasValidIncoming = coords && isValidGpsCoord(coords.lat, coords.lng);
+  const lat = hasValidIncoming ? coords!.lat : session.lastKnownLat;
+  const lng = hasValidIncoming ? coords!.lng : session.lastKnownLng;
   const alt = Math.round(coords?.altitude ?? session.currentAltitude ?? 1450);
 
   const sosSession: TrailSafetySession = syncTrailSessionDerivedFields(
@@ -1369,7 +1538,7 @@ export async function markTrailSessionSos(
       alertReason,
       lastKnownLat: lat,
       lastKnownLng: lng,
-      lastKnownCoords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      lastKnownCoords: isValidGpsCoord(lat, lng) ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : session.lastKnownCoords,
       currentAltitude: alt,
       telemetry: telemetry || session.telemetry,
       updatedAt: nowIso,
@@ -1443,6 +1612,7 @@ export async function markTrailSessionCheckedOut(session: TrailSafetySession): P
         updatedAt: completed.updatedAt,
         lastUpdatedAt: completed.lastUpdatedAt,
       });
+      dispatchTrailSessionSubscriberPush(completed, 'safe_checkout').catch(() => {});
       return;
     } catch (err) {
       logFirestorePermissionContext(err, OperationType.UPDATE, `safety_sessions/${session.id}`);

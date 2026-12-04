@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import 'dotenv/config';
 import { WebSocketServer, WebSocket } from 'ws';
+import * as webpush from 'web-push';
 import { processAndIngestHazard } from './server/hazardIngestion';
 import rssHandler from './api/rss';
 import hazardsHandler from './api/hazards';
@@ -26,7 +27,131 @@ async function startServer() {
   // Real-Time WebSocket Connected Clients Registry
   const connectedClients = new Set<WebSocket>();
 
+  // Persistent VAPID Keys + Safety Session Emergency Contact Push Subscriptions
+  const vapidFilePath = path.join(__dirname, '.vapid-keys.json');
+  let vapidKeys: { publicKey: string; privateKey: string } | null = null;
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    vapidKeys = {
+      publicKey: process.env.VAPID_PUBLIC_KEY.trim(),
+      privateKey: process.env.VAPID_PRIVATE_KEY.trim(),
+    };
+  } else {
+    try {
+      if (fs.existsSync(vapidFilePath)) {
+        const parsed = JSON.parse(fs.readFileSync(vapidFilePath, 'utf-8'));
+        if (parsed?.publicKey && parsed?.privateKey) {
+          vapidKeys = { publicKey: parsed.publicKey, privateKey: parsed.privateKey };
+        }
+      }
+    } catch {
+      // fallback to fresh generation
+    }
+    if (!vapidKeys) {
+      vapidKeys = webpush.generateVAPIDKeys();
+      try {
+        fs.writeFileSync(vapidFilePath, JSON.stringify(vapidKeys, null, 2), 'utf-8');
+      } catch {
+        // non-fatal if filesystem is read-only
+      }
+    }
+  }
+
+  try {
+    webpush.setVapidDetails('mailto:safety@camgo.my', vapidKeys.publicKey, vapidKeys.privateKey);
+  } catch (err) {
+    console.warn('[WEB PUSH] VAPID configuration warning:', err);
+  }
+
+  const sessionPushSubscriptions = new Map<string, Map<string, webpush.PushSubscription>>();
+
+  const registerSessionPushSubscription = (
+    sessionId: string,
+    sub: webpush.PushSubscription
+  ) => {
+    if (!sessionId || !sub?.endpoint) return;
+    let bucket = sessionPushSubscriptions.get(sessionId);
+    if (!bucket) {
+      bucket = new Map();
+      sessionPushSubscriptions.set(sessionId, bucket);
+    }
+    bucket.set(sub.endpoint, sub);
+  };
+
+  const dispatchSessionWebPush = async (
+    sessionId: string,
+    notification: {
+      title: string;
+      body: string;
+      tag?: string;
+      eventType?: string;
+      url?: string;
+    },
+    extraSubscriptions: webpush.PushSubscription[] = []
+  ): Promise<{ sent: number; failed: number }> => {
+    if (!sessionId) return { sent: 0, failed: 0 };
+    const bucket = sessionPushSubscriptions.get(sessionId) || new Map<string, webpush.PushSubscription>();
+    extraSubscriptions.forEach((s) => {
+      if (s?.endpoint && !bucket.has(s.endpoint)) {
+        bucket.set(s.endpoint, s);
+      }
+    });
+    if (bucket.size === 0) return { sent: 0, failed: 0 };
+
+    const targetUrl = notification.url || `/?track=${encodeURIComponent(sessionId)}`;
+    const payloadStr = JSON.stringify({
+      title: notification.title,
+      body: notification.body,
+      url: targetUrl,
+      tag: notification.tag || `camgo-trail-${sessionId}-${notification.eventType || 'alert'}`,
+      sessionId,
+      eventType: notification.eventType || 'trail_alert',
+      icon: '/pwa-192x192.png',
+    });
+
+    let sent = 0;
+    let failed = 0;
+    await Promise.all(
+      Array.from(bucket.entries()).map(async ([endpoint, sub]) => {
+        try {
+          await webpush.sendNotification(sub, payloadStr, {
+            TTL: 3600,
+            urgency: 'high',
+          });
+          sent += 1;
+        } catch (err: any) {
+          failed += 1;
+          const status = err?.statusCode;
+          if (status === 404 || status === 410) {
+            bucket.delete(endpoint);
+          }
+        }
+      })
+    );
+    return { sent, failed };
+  };
+
   app.use(express.json({ limit: '15mb' }));
+
+  app.get('/api/trails/vapid-public-key', (_req, res) => {
+    return res.status(200).json({ publicKey: vapidKeys?.publicKey || '' });
+  });
+
+  app.post('/api/trails/subscribe', (req, res) => {
+    try {
+      const { sessionId, subscription } = req.body || {};
+      if (!sessionId || !subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+        return res.status(400).json({ success: false, error: 'Invalid sessionId or PushSubscription object' });
+      }
+      registerSessionPushSubscription(String(sessionId), subscription);
+      return res.status(200).json({
+        success: true,
+        sessionId,
+        subscriberCount: sessionPushSubscriptions.get(String(sessionId))?.size || 1,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Subscription failed' });
+    }
+  });
 
   // Automated Backend API: Emergency SOS Dispatch
   app.post('/api/emergency/dispatch', async (req, res) => {
@@ -349,6 +474,16 @@ async function startServer() {
         }
       }
 
+      if (trailSessionId) {
+        void dispatchSessionWebPush(String(trailSessionId), {
+          title: `🚨 SOS EMERGENCY: ${userHandle}`,
+          body: `${trailName ? `${trailName} • ` : ''}Emergency SOS triggered. Last known GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}. Tap to open live map.`,
+          eventType: 'sos',
+          tag: `camgo-sos-${trailSessionId}`,
+          url: `/?track=${encodeURIComponent(String(trailSessionId))}`,
+        });
+      }
+
       return res.status(200).json({
         success: true,
         id: dispatchId,
@@ -465,10 +600,62 @@ async function startServer() {
         }
       }
 
+      let pushOutcome = { sent: 0, failed: 0 };
+      const pushTriggerEvents = new Set([
+        'manual_smart_sos',
+        'impact_detected',
+        'inactivity_incapacitated',
+        'inactivity_critical_30m',
+        'inactivity_warning_15m',
+        'overdue_timer',
+        'signal_regained',
+        'safe_checkout',
+      ]);
+      if (sessionId && pushTriggerEvents.has(String(eventType || ''))) {
+        const coordText =
+          coordinates?.lat != null && coordinates?.lng != null
+            ? `${Number(coordinates.lat).toFixed(5)}, ${Number(coordinates.lng).toFixed(5)}`
+            : 'See tracker';
+        const pushTitle =
+          eventType === 'manual_smart_sos' || eventType === 'impact_detected'
+            ? `🚨 SOS EMERGENCY: ${hikerName || 'Hiker'}`
+            : eventType === 'inactivity_critical_30m' ||
+              eventType === 'inactivity_warning_15m' ||
+              eventType === 'inactivity_incapacitated'
+            ? `⚠️ IMMOBILITY ALERT: ${hikerName || 'Hiker'}`
+            : eventType === 'overdue_timer'
+            ? `⏰ OVERDUE CHECK-IN: ${hikerName || 'Hiker'}`
+            : eventType === 'signal_regained'
+            ? `📶 SIGNAL REGAINED: ${hikerName || 'Hiker'}`
+            : `✅ SAFE CHECK-OUT: ${hikerName || 'Hiker'}`;
+        const pushBody =
+          eventType === 'signal_regained'
+            ? `${trailName || 'Highland Trail'} • Offline GPS breadcrumbs synced. Exact location: ${coordText}.`
+            : eventType === 'safe_checkout'
+            ? `${hikerName || 'Hiker'} safely exited ${trailName || 'the trail'} and completed Safe Check-In.`
+            : `${trailName || 'Highland Trail'} • Last known GPS: ${coordText}. Tap to open Live Emergency Tracker.`;
+
+        const extraSubs: webpush.PushSubscription[] = Array.isArray(req.body?.subscriptions)
+          ? req.body.subscriptions
+          : [];
+        pushOutcome = await dispatchSessionWebPush(
+          String(sessionId),
+          {
+            title: pushTitle,
+            body: pushBody,
+            eventType: String(eventType),
+            tag: `camgo-trail-${sessionId}-${eventType}`,
+            url: `/?track=${encodeURIComponent(String(sessionId))}`,
+          },
+          extraSubs
+        );
+      }
+
       return res.status(200).json({
         success: true,
         channel,
         realSmsDelivered,
+        pushSent: pushOutcome.sent,
         sessionId,
         eventType: eventType || 'trail_checkin_started',
       });
@@ -959,28 +1146,31 @@ Please feel free to ask about any specific township, place, or feature in Camero
           day: 'numeric',
         });
 
-        const prompt = `Today is ${todayMy} (Malaysia Time). Search live web updates, official announcements, and Malaysian news for any current or recent official notices, traffic alerts, roadblocks (Sekatan Jalan Raya / Op Lancar / Op Selamat), road closures, landslides, or public safety updates from PDRM Cameron Highlands (Polis Daerah Cameron Highlands / IPD Cameron Highlands / Polis Pahang Cameron Highlands).
+        const prompt = `Today is ${todayMy} (Malaysia Time). Search live web updates, official announcements, PDRM/Bomba/JKR bulletins, Malaysian news portals (Bernama, Harian Metro, Sinar Harian, Kosmo, BH, The Star, Astro Awani, NST), Reddit, and public traffic reports for ANY current or recent (past 72 hours) incidents, accidents (kemalangan / nahas), landslides (tanah runtuh), flash floods (banjir kilat), fallen trees (pokok tumbang), sinkholes, roadblocks (Sekatan Jalan Raya / Op Lancar), or road closures along:
+- Anywhere between Tapah and Cameron Highlands (FT059 / FT59: Tapah, Kuala Woh, Lata Iskandar, Batu 14–26, Ringlet, Habu, Tanah Rata)
+- Anywhere between Simpang Pulai and Cameron Highlands (FT185: Simpang Pulai, Jalan Pulai, Pos Slim, Seksyen 27/42/43/44, Blue Valley, Kampung Raja, Lojing–Gua Musang)
+- Anywhere along Sg. Koyan–Ringlet (FT102) and IPD / PDRM Cameron Highlands advisories.
 
-Return ONLY a valid JSON array (no markdown formatting or extra commentary) with 1 to 3 objects using this exact schema:
+Return ONLY a valid JSON array (no markdown formatting or extra commentary) with 1 to 5 objects using this exact schema:
 [
   {
-    "title": "Short clear notice title in English",
-    "titleBm": "Tajuk ringkas notis dalam Bahasa Malaysia",
-    "location": "Specific Cameron Highlands location or route",
-    "roadRoute": "Route name or highway code e.g. FT059 / FT185 / Brinchang",
+    "title": "Short clear notice or incident title in English",
+    "titleBm": "Tajuk ringkas notis atau insiden dalam Bahasa Malaysia",
+    "location": "Specific location or km/section between Tapah / Simpang Pulai and Cameron Highlands",
+    "roadRoute": "Route name or highway code e.g. FT059 / FT185 / FT102 / Brinchang",
     "severity": "critical" | "moderate" | "low",
-    "type": "road_closure" | "landslide" | "hazard" | "roadwork",
-    "status": "Short status label e.g. Active Notice, Patrol Active, or Normal Flow",
+    "type": "accident" | "landslide" | "flood" | "fallen_tree" | "road_closure" | "hazard" | "roadwork",
+    "status": "Short status label e.g. Active Incident, Single Lane, Diversion, Patrol Active, or Normal Flow",
     "description": "Factual English summary based strictly on the search results found (include date/context if mentioned in source).",
     "descriptionBm": "Ringkasan Bahasa Malaysia yang tepat berdasarkan maklumat carian terkini.",
-    "actionTaken": "Recommended action or advisory from PDRM for drivers/visitors.",
-    "actionTakenBm": "Nasihat atau tindakan disyorkan oleh PDRM.",
-    "source": "Exact source name e.g. PDRM Cameron Highlands / IPD Cameron Highlands",
+    "actionTaken": "Recommended action or alternate route advisory for drivers/visitors.",
+    "actionTakenBm": "Nasihat atau laluan alternatif disyorkan untuk pemandu.",
+    "source": "Exact source/medium name e.g. PDRM Cameron Highlands / Harian Metro / Sinar Harian / JKR / Bomba",
     "sourceUrl": "Relevant URL from search results or https://www.facebook.com/PolisDaerahCameronHighlands",
     "reportedTime": "Live • Source date/time or Checked Today"
   }
 ]
-If no breaking closure or emergency notice is found in recent PDRM Cameron Highlands results, return 1 accurate item with severity "low" summarizing the latest verified PDRM Cameron Highlands traffic/safety status found without inventing any incident.`;
+If no breaking incident, accident, flood, landslide, or closure is found in the past 72 hours, return 1 accurate item with severity "low" summarizing the latest verified PDRM Cameron Highlands traffic/safety status found without inventing any incident.`;
 
         const aiResult = await runCamGoAI({
           prompt,

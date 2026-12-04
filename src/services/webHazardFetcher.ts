@@ -36,7 +36,7 @@ export interface FetchLiveWebHazardsResult {
   warning?: string;
 }
 
-const GLOBAL_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes globally across users
+const GLOBAL_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes globally across users
 const LOOKBACK_WINDOW_MS = 72 * 60 * 60 * 1000; // 72 hours lookback
 const SYNC_META_COLLECTION = 'settings';
 const SYNC_META_DOC_ID = 'web_hazard_sync_meta';
@@ -159,12 +159,20 @@ const CORRIDOR_LANDMARK_RULES: LandmarkGeoRule[] = [
     lng: 101.416,
   },
   {
-    keywords: ['pos slim', 'pos selim', 'pos terisu', 'simpang pulai', 'seksyen 27', 'seksyen 43', 'seksyen 44'],
+    keywords: ['pos slim', 'pos selim', 'pos terisu', 'simpang pulai', 'jalan pulai', 'seksyen 27', 'seksyen 43', 'seksyen 44'],
     corridorCode: 'FT185',
     corridor: 'FT185_SIMPANG_PULAI',
     landmark: 'Jalan Simpang Pulai–Cameron Highlands (FT185)',
     lat: 4.558,
     lng: 101.345,
+  },
+  {
+    keywords: ['kuala woh'],
+    corridorCode: 'FT59',
+    corridor: 'FT59_TAPAH',
+    landmark: 'Kuala Woh, Jalan Tapah–Cameron Highlands (FT59)',
+    lat: 4.236,
+    lng: 101.298,
   },
   {
     keywords: ['ringlet', 'habu', 'lata iskandar', 'tapah', 'batang padang', 'bomba tapah', 'ft59', 'ft059'],
@@ -249,6 +257,10 @@ export function markServerHazardApiSkipped(): void {
   skipServerHazardApi = true;
 }
 
+export function resetServerHazardApiSkipped(): void {
+  skipServerHazardApi = false;
+}
+
 /**
  * Safely extracts a JSON array from Gemini output wrapped in ```json ... ``` fences or mixed prose.
  */
@@ -298,7 +310,19 @@ function normalizeCorridorDetail(rawCorridor: unknown, combinedText: string): Ca
   if (lower.includes('lojing') || lower.includes('gua musang') || lower.includes('pos blau') || lower.includes('albarakah') || lower.includes('seksyen 84')) {
     return 'FT185_GUA_MUSANG_LOJING';
   }
-  if (lower.includes('simpang pulai') || lower.includes('pos slim') || lower.includes('pos selim') || lower.includes('blue valley') || lower.includes('kampung raja') || raw === 'FT185') {
+  if (
+    lower.includes('simpang pulai') ||
+    lower.includes('jalan pulai') ||
+    lower.includes('pos slim') ||
+    lower.includes('pos selim') ||
+    lower.includes('blue valley') ||
+    lower.includes('kampung raja') ||
+    lower.includes('seksyen 27') ||
+    lower.includes('seksyen 42') ||
+    lower.includes('seksyen 43') ||
+    lower.includes('seksyen 44') ||
+    raw === 'FT185'
+  ) {
     return 'FT185_SIMPANG_PULAI';
   }
   if (
@@ -311,7 +335,16 @@ function normalizeCorridorDetail(rawCorridor: unknown, combinedText: string): Ca
   ) {
     return 'FT102_SUNGAI_KOYAN';
   }
-  if (lower.includes('tapah') || lower.includes('ft59') || lower.includes('ft059') || /\bbatu\s*\d{1,2}\b/i.test(lower) || lower.includes('lata iskandar') || lower.includes('ringlet')) {
+  if (
+    lower.includes('tapah') ||
+    lower.includes('kuala woh') ||
+    lower.includes('ft59') ||
+    lower.includes('ft059') ||
+    /\bbatu\s*\d{1,2}\b/i.test(lower) ||
+    lower.includes('lata iskandar') ||
+    lower.includes('ringlet') ||
+    lower.includes('habu')
+  ) {
     return 'FT59_TAPAH';
   }
   return 'LOCAL';
@@ -407,29 +440,64 @@ function normalizeHazardCategory(
   legacyType: CamGoHazard['type'];
   firestoreType: CamgoHazard['type'];
 } {
-  if (corridorStatus === 'monitored' || corridorStatus === 'caution') {
-    return { hazardType: 'traffic_delay', legacyType: 'landslide', firestoreType: 'weather' };
-  }
-  if (corridorStatus === 'diversion') {
-    return { hazardType: 'road_closure', legacyType: 'road_closure', firestoreType: 'roadblock' };
-  }
-
   const raw = String(rawType || '').toLowerCase().trim();
   const lower = `${raw} ${combinedText}`.toLowerCase();
 
+  // Classify concrete incidents first so accidents, floods, fallen trees, and landslides are never downgraded to weather
+  if (
+    raw === 'accident' ||
+    lower.includes('kemalangan') ||
+    lower.includes('nahas') ||
+    lower.includes('accident') ||
+    lower.includes('crash') ||
+    lower.includes('collision') ||
+    lower.includes('terbabas') ||
+    lower.includes('terbalik') ||
+    lower.includes('bertembung')
+  ) {
+    return { hazardType: 'accident', legacyType: 'accident', firestoreType: 'accident' };
+  }
   if (raw === 'fallen_tree' || lower.includes('pokok tumbang') || lower.includes('fallen tree')) {
     return { hazardType: 'fallen_tree', legacyType: 'flood_or_fallen_tree', firestoreType: 'fallen_tree' };
   }
-  if (raw === 'landslide' || lower.includes('tanah runtuh') || lower.includes('landslide') || lower.includes('cerun') || lower.includes('mendap') || lower.includes('sinkhole')) {
+  if (
+    raw === 'landslide' ||
+    lower.includes('tanah runtuh') ||
+    lower.includes('landslide') ||
+    lower.includes('gelongsor') ||
+    lower.includes('rockfall') ||
+    lower.includes('batu jatuh') ||
+    lower.includes('cerun') ||
+    lower.includes('mendap') ||
+    lower.includes('sinkhole')
+  ) {
     return { hazardType: 'landslide', legacyType: 'landslide', firestoreType: 'landslide' };
   }
-  if (raw === 'flash_flood' || raw === 'flood' || lower.includes('banjir') || lower.includes('flood')) {
+  if (
+    raw === 'flash_flood' ||
+    raw === 'flood' ||
+    lower.includes('banjir') ||
+    lower.includes('flood') ||
+    lower.includes('kepala air') ||
+    lower.includes('lumpur')
+  ) {
     return { hazardType: 'flash_flood', legacyType: 'flood_or_fallen_tree', firestoreType: 'flood' };
   }
-  if (raw === 'road_closure' || raw === 'closure' || raw === 'roadblock' || lower.includes('ditutup') || lower.includes('closed') || lower.includes('closure')) {
+  if (
+    raw === 'road_closure' ||
+    raw === 'closure' ||
+    raw === 'roadblock' ||
+    lower.includes('ditutup') ||
+    lower.includes('closed') ||
+    lower.includes('closure') ||
+    corridorStatus === 'diversion'
+  ) {
     return { hazardType: 'road_closure', legacyType: 'road_closure', firestoreType: 'road_closure' };
   }
-  if (raw === 'traffic_delay' || raw === 'accident' || raw === 'sudden_congestion' || lower.includes('kemalangan') || lower.includes('accident') || lower.includes('sesak')) {
+  if (corridorStatus === 'monitored' || corridorStatus === 'caution') {
+    return { hazardType: 'traffic_delay', legacyType: 'landslide', firestoreType: 'weather' };
+  }
+  if (raw === 'traffic_delay' || raw === 'sudden_congestion' || lower.includes('sesak') || lower.includes('congestion')) {
     return { hazardType: 'traffic_delay', legacyType: 'accident', firestoreType: 'sudden_congestion' };
   }
   return { hazardType: 'road_closure', legacyType: 'road_closure', firestoreType: 'road_closure' };
@@ -442,27 +510,38 @@ function normalizeSeverity(
   corridorStatus?: CorridorLaneState
 ): 'high' | 'medium' | 'low' {
   if (corridorStatus === 'closed') return 'high';
-  if (corridorStatus === 'diversion' || corridorStatus === 'single_lane') return 'medium';
-  if (corridorStatus === 'monitored' || corridorStatus === 'caution' || corridorStatus === 'cleared') return 'low';
+  if (corridorStatus === 'cleared') return 'low';
 
   const raw = String(rawSev || '').toLowerCase().trim();
   if (raw === 'high' || raw === 'critical') return 'high';
   if (raw === 'medium' || raw === 'moderate') return 'medium';
-  if (raw === 'low' || raw === 'advisory') return 'low';
+
+  if (corridorStatus === 'diversion' || corridorStatus === 'single_lane') return 'medium';
 
   const statusLower = passableStatus.toLowerCase();
   if (
     statusLower.includes('full_closure') ||
     statusLower.includes('closed to all') ||
-    statusLower.includes('ditutup penuh') ||
-    hazardType === 'landslide' ||
-    hazardType === 'fallen_tree' ||
-    hazardType === 'road_closure'
+    statusLower.includes('ditutup penuh')
   ) {
     return 'high';
   }
-  if (statusLower.includes('contraflow') || statusLower.includes('diversion') || statusLower.includes('1 lane') || hazardType === 'flash_flood') {
+  if (
+    hazardType === 'accident' ||
+    hazardType === 'flash_flood' ||
+    hazardType === 'landslide' ||
+    hazardType === 'fallen_tree' ||
+    statusLower.includes('contraflow') ||
+    statusLower.includes('diversion') ||
+    statusLower.includes('1 lane')
+  ) {
     return 'medium';
+  }
+  if (corridorStatus === 'monitored' || corridorStatus === 'caution' || raw === 'low' || raw === 'advisory') {
+    return 'low';
+  }
+  if (hazardType === 'road_closure') {
+    return 'high';
   }
   return 'low';
 }
@@ -1029,7 +1108,9 @@ function toCamgoHazardRecord(
 }
 
 async function runLiveHazardSync(options: WebHazardSyncOptions = {}): Promise<FetchLiveWebHazardsResult> {
-  if (!options.force) {
+  if (options.force) {
+    resetServerHazardApiSkipped();
+  } else {
     const cooldown = await checkGlobalCooldown();
     if (cooldown.inCooldown) {
       const hasActiveHazards = await hasAnyActiveNonExpiredHazards();

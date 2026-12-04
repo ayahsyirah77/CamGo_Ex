@@ -72,11 +72,14 @@ import {
   buildTrailTrackingUrl,
   buildWhatsAppLink,
   clearCachedTrailSessionAndGps,
+  dispatchTrailSessionSubscriberPush,
+  fetchSessionPushSubscriptions,
   flushPendingTrailSessions,
   generateTrackingToken,
   getCachedActiveTrailSession,
   getQueuedTrailSessionCount,
   haversineDistanceMeters,
+  isValidGpsCoord,
   markTrailSessionCheckedOut,
   markTrailSessionSos,
   pushLowBatteryAlertToSession,
@@ -84,6 +87,7 @@ import {
   recordQuickPingLocation,
   requestMotionSensorPermissionIfNeeded,
   resolveBestSosCoordinates,
+  saveCachedActiveTrailSession,
   sendInitialTrailCheckInAlert,
   subscribeDeviceTelemetry,
   syncTrailSessionToCloudOrQueue,
@@ -413,6 +417,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const overdueFiredRef = useRef<boolean>(false);
   const autoStartFiredRef = useRef<boolean>(false);
   const lastCloudSyncTsRef = useRef<number>(0);
+  const offlineSinceMsRef = useRef<number | null>(
+    typeof navigator !== 'undefined' && navigator.onLine === false ? Date.now() : null
+  );
+  const offlineBufferedSinceOfflineRef = useRef<boolean>(false);
 
   // Subscribe to real Web API device telemetry (Battery + Network)
   useEffect(() => {
@@ -426,13 +434,53 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   // Silent flush of queued IndexedDB trail check-ins & Quick Pings on open, periodically, and whenever cellular data reconnects
   useEffect(() => {
     if (!isOpen) return;
+    const handleWentOffline = () => {
+      if (offlineSinceMsRef.current === null) {
+        offlineSinceMsRef.current = Date.now();
+      }
+    };
+
     const syncQueue = async () => {
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        await flushPendingTrailSessions();
+        const flushedCount = await flushPendingTrailSessions();
         const activeSess = activeSessionRef.current;
+        const offlineGapMs =
+          offlineSinceMsRef.current !== null ? Date.now() - offlineSinceMsRef.current : 0;
+        const shouldBroadcastRecovery =
+          Boolean(activeSess && activeSess.status !== 'completed') &&
+          offlineSinceMsRef.current !== null &&
+          (offlineGapMs >= 90000 || (flushedCount > 0 && offlineGapMs >= 45000));
+
         if (activeSess && activeSess.status !== 'completed') {
-          await syncTrailSessionToCloudOrQueue(activeSess, false);
+          if (shouldBroadcastRecovery) {
+            const nowIso = new Date().toISOString();
+            const recoveredSess: TrailSafetySession = {
+              ...activeSess,
+              lastSignalRegainedAt: nowIso,
+              offlineGapSeconds: Math.max(1, Math.round(offlineGapMs / 1000)),
+              updatedAt: nowIso,
+              lastUpdatedAt: nowIso,
+            };
+            const res = await syncTrailSessionToCloudOrQueue(recoveredSess, false);
+            if (res.synced) {
+              setActiveSession(recoveredSess);
+              offlineSinceMsRef.current = null;
+              offlineBufferedSinceOfflineRef.current = false;
+              dispatchTrailSessionSubscriberPush(recoveredSess, 'signal_regained').catch(() => {});
+            }
+          } else {
+            const res = await syncTrailSessionToCloudOrQueue(activeSess, false);
+            if (res.synced) {
+              offlineSinceMsRef.current = null;
+              offlineBufferedSinceOfflineRef.current = false;
+            }
+          }
+        } else {
+          offlineSinceMsRef.current = null;
+          offlineBufferedSinceOfflineRef.current = false;
         }
+      } else {
+        handleWentOffline();
       }
       const remaining = await getQueuedTrailSessionCount();
       setPendingSyncCount(remaining);
@@ -440,9 +488,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     syncQueue();
     const retryInterval = window.setInterval(syncQueue, 25000);
     window.addEventListener('online', syncQueue);
+    window.addEventListener('offline', handleWentOffline);
     return () => {
       window.clearInterval(retryInterval);
       window.removeEventListener('online', syncQueue);
+      window.removeEventListener('offline', handleWentOffline);
     };
   }, [isOpen]);
 
@@ -581,14 +631,47 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const persistSessionProgress = useCallback(
     async (updatedSession: TrailSafetySession, forceCloudSync = false) => {
       setActiveSession(updatedSession);
+      saveCachedActiveTrailSession(
+        updatedSession.status === 'completed' ? null : updatedSession
+      );
       const now = Date.now();
       const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (!isOnline) {
+        if (offlineSinceMsRef.current === null) {
+          offlineSinceMsRef.current = now;
+        }
+        offlineBufferedSinceOfflineRef.current = true;
+      }
       const throttleMs = isSurvivalModeRef.current ? 90000 : 30000;
       if (isOnline && !forceCloudSync && now - lastCloudSyncTsRef.current < throttleMs) {
         return;
       }
       lastCloudSyncTsRef.current = now;
-      await syncTrailSessionToCloudOrQueue(updatedSession, false);
+      const res = await syncTrailSessionToCloudOrQueue(updatedSession, false);
+      if (res.queuedOffline) {
+        if (offlineSinceMsRef.current === null) {
+          offlineSinceMsRef.current = now;
+        }
+        offlineBufferedSinceOfflineRef.current = true;
+      } else if (res.synced && offlineBufferedSinceOfflineRef.current) {
+        const offlineGapMs =
+          offlineSinceMsRef.current !== null ? now - offlineSinceMsRef.current : 0;
+        offlineSinceMsRef.current = null;
+        offlineBufferedSinceOfflineRef.current = false;
+        if (offlineGapMs >= 90000) {
+          const recoveredAt = new Date().toISOString();
+          const recoveryPayload: TrailSafetySession = {
+            ...updatedSession,
+            lastSignalRegainedAt: recoveredAt,
+            offlineGapSeconds: Math.max(1, Math.round(offlineGapMs / 1000)),
+          };
+          setActiveSession(recoveryPayload);
+          saveCachedActiveTrailSession(
+            recoveryPayload.status === 'completed' ? null : recoveryPayload
+          );
+          dispatchTrailSessionSubscriberPush(recoveryPayload, 'signal_regained').catch(() => {});
+        }
+      }
       const queuedCount = await getQueuedTrailSessionCount();
       setPendingSyncCount(queuedCount);
     },
@@ -642,7 +725,31 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   // Continuous persistent Geolocation watcher + 12s stalled heartbeat + visibilitychange recovery + Screen Wake Lock
   const handlePersistentTrailPosition = useCallback(
     async (pos: PersistentGpsPosition) => {
-      const accuracy = Math.round(pos.accuracy || 10);
+      if (!isValidGpsCoord(pos.lat, pos.lng)) return;
+
+      const rawAccuracy =
+        typeof pos.accuracy === 'number' && Number.isFinite(pos.accuracy)
+          ? Math.round(pos.accuracy)
+          : null;
+      const accuracy = rawAccuracy ?? 15;
+      const isAcceptableAccuracy = rawAccuracy === null || rawAccuracy <= 50;
+      const activeSessNow = activeSessionRef.current;
+      const hasExistingRealFix =
+        currentGpsRef.current.hasRealFix ||
+        Boolean(
+          activeSessNow &&
+            (activeSessNow.coordSource === 'live_gps' ||
+              activeSessNow.coordSource === 'map_watch') &&
+            isValidGpsCoord(activeSessNow.lastKnownLat, activeSessNow.lastKnownLng)
+        );
+
+      // Preserve the hiker's exact high-accuracy pin/breadcrumbs instead of overwriting with >50m noisy canopy drift
+      if (!isAcceptableAccuracy && hasExistingRealFix) {
+        const telSnap = await readLiveDeviceTelemetry(accuracy);
+        setTelemetry(telSnap);
+        return;
+      }
+
       const altitude =
         typeof pos.altitude === 'number' && Number.isFinite(pos.altitude)
           ? Math.round(pos.altitude)
@@ -2512,6 +2619,15 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       if (sosCancelTokenRef.current !== mySosToken) return;
 
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        const pushEventType =
+          reasonOverride === 'impact_detected'
+            ? 'impact_detected'
+            : reasonOverride === 'inactivity_incapacitated'
+            ? 'inactivity_incapacitated'
+            : 'manual_smart_sos';
+        const sosSubscribers = activeSession?.id
+          ? await fetchSessionPushSubscriptions(activeSession.id).catch(() => [])
+          : [];
         Promise.allSettled([
           fetch('/api/emergency/dispatch', {
             method: 'POST',
@@ -2531,13 +2647,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               sessionId: activeSession?.id || `sos-${Date.now()}`,
-              eventType: 'manual_smart_sos',
+              eventType: pushEventType,
               hikerName: sender,
               trailName: selectedTrail.name,
               emergencyContact: targetPhone,
               coordinates: { lat: bestGps.lat, lng: bestGps.lng },
               trackingUrl,
               telemetry: liveTel,
+              subscriptions: sosSubscribers,
               message: immediateMsg,
             }),
           }),
@@ -3008,6 +3125,112 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   ? 'Tiada pendaftaran diperlukan. Rekod daftar masuk, koordinat Quick Ping, dan pemasa jangkaan pulang anda disimpan di telefon walaupun tiada isyarat, dan disegerak automatik apabila rangkaian kembali.'
                   : 'No registration or email required. Your check-in record, Quick Ping locations, and overdue return timer save locally even with zero signal and auto-sync when cellular data reconnects, giving your Emergency Contact a live tracking link.'}
               </p>
+
+              {/* Download Black & White PDF Manual Button */}
+              <div className="pt-1 pb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    import('jspdf').then(({ jsPDF }) => {
+                      const doc = new jsPDF({ format: 'a4', unit: 'mm' });
+                      const pageWidth = doc.internal.pageSize.getWidth();
+                      let y = 15;
+
+                      doc.setTextColor(0, 0, 0);
+                      doc.setFont('Helvetica', 'bold');
+                      doc.setFontSize(16);
+                      doc.text('CAMGO HIGHLAND TRAILS SAFETY MANUAL', pageWidth / 2, y, { align: 'center' });
+                      y += 8;
+
+                      doc.setFont('Helvetica', 'normal');
+                      doc.setFontSize(10);
+                      doc.text('Official Information, Description, Guide & Technology Stack', pageWidth / 2, y, { align: 'center' });
+                      y += 6;
+
+                      doc.setLineWidth(0.4);
+                      doc.line(15, y, pageWidth - 15, y);
+                      y += 8;
+
+                      const addParagraph = (text: string) => {
+                        const lines = doc.splitTextToSize(text, pageWidth - 30);
+                        for (const line of lines) {
+                          if (y > 280) {
+                            doc.addPage();
+                            y = 15;
+                          }
+                          doc.text(line, 15, y);
+                          y += 5;
+                        }
+                        y += 2;
+                      };
+
+                      doc.setFont('Helvetica', 'bold');
+                      doc.setFontSize(11);
+                      doc.text('1. Why Highland Trails is Useful & Problem Solved', 15, y);
+                      y += 6;
+                      doc.setFont('Helvetica', 'normal');
+                      doc.setFontSize(10);
+                      addParagraph(
+                        'Cameron Highlands features dense Permanent Forest Reserves (HSK) with rugged terrain, rapidly changing microclimates, and frequent zero-signal cellular dead zones. CamGo Highland Trails solves hiker disorientation, delayed emergency rescues, and signal loss by functioning entirely offline-first.'
+                      );
+                      addParagraph(
+                        'Key Benefits: (a) Instant Check-In & 5-Min Start Failsafe: Automatically notifies family via WhatsApp or SMS; (b) Offline GPS Breadcrumbs & Quick Ping: Stores coordinates locally without signal and auto-syncs when reconnected; (c) Emergency Contact Live Watch: Provides a secure read-only tracking link (?track=sessionId) showing live GPS, altitude, and phone battery; (d) Hardware Safeguards: Off-trail haptic warnings, fall detection, smart inactivity monitors, and hardware torch/Morse SOS strobe.'
+                      );
+
+                      doc.setFont('Helvetica', 'bold');
+                      doc.setFontSize(11);
+                      doc.text('2. Trail Information, Description & Guide', 15, y);
+                      y += 6;
+                      doc.setFont('Helvetica', 'normal');
+                      doc.setFontSize(10);
+                      addParagraph(
+                        'Step 1 - Passport Check-In: Select your trail (e.g. Gunung Irau, Brinchang, Siku), enter hiker name, group size, and emergency contact phone.'
+                      );
+                      addParagraph(
+                        'Step 2 - Start Safe Check-In: Generates your live tracking session in Cloud Firestore, triggers an immediate pre-filled WhatsApp alert, and arms the 5-minute start failsafe.'
+                      );
+                      addParagraph(
+                        'Step 3 - Active Hike HUD & Tools: Monitor countdown timers, check sunrise/sunset times, use Quick Ping at summits/junctions, and trigger Smart SOS or Check-Out safely upon exit.'
+                      );
+
+                      doc.setFont('Helvetica', 'bold');
+                      doc.setFontSize(11);
+                      doc.text('3. Complete List of Tools, Tech & Hardware Used', 15, y);
+                      y += 6;
+                      doc.setFont('Helvetica', 'normal');
+                      doc.setFontSize(10);
+                      addParagraph(
+                        '- Frontend: React 19, TypeScript, Tailwind CSS, Leaflet Maps, OpenTopoMap tiles.');
+                      addParagraph(
+                        '- Backend & Database: Firebase Firestore (real-time live tracking sessions) + IndexedDB & localStorage (offline-first breadcrumb queue).');
+                      addParagraph(
+                        '- Hardware & Browser APIs: Web MediaStreamTrack Torch API (LED flashlight + Morse SOS strobe), Screen-Beacon Fallback (iOS Safari pure white / pulsing strobe overlay), DeviceOrientationEvent (live magnetic compass dial), DeviceMotionEvent (impact spike fall detection & micro-movement resting analysis), Navigator.vibrate (haptic turn cues & off-trail buzz), and Battery Status API (OLED Black Box Survival Mode at <=15% battery).');
+                      addParagraph(
+                        '- Security & Compliance: Strict role-based Firestore rules, token-secured public live watch pages, and Pahang Forestry (HSK) & Malim Gunung (MGP) guide ratio guidelines.');
+
+                      doc.setFont('Helvetica', 'bold');
+                      doc.setFontSize(11);
+                      doc.text('4. Emergency Protocols & SOS Escalation', 15, y);
+                      y += 6;
+                      doc.setFont('Helvetica', 'normal');
+                      doc.setFontSize(10);
+                      addParagraph(
+                        'If a hiker becomes overdue past their expected return time, or triggers manual/automatic SOS (including fall detection or zero-motion inactivity), CamGo dispatches priority WhatsApp and SMS alerts to the designated emergency contact with precise GPS coordinates, altitude, battery status, and a 1-tap Google Maps link.'
+                      );
+
+                      doc.save('CamGo-Highland-Trails-Safety-Manual.pdf');
+                    });
+                  }}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-stone-100 border border-stone-700 font-bold text-xs flex items-center justify-center gap-2 shadow cursor-pointer active:scale-95 transition-all"
+                >
+                  <FileText className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    {language === 'bm'
+                      ? 'Muat Turun Manual & Spesifikasi PDF (Hitam Putih)'
+                      : 'Download Highland Trails PDF Manual (B&W)'}
+                  </span>
+                </button>
+              </div>
 
               {/* Collapsible Forestry Permit (HSK) & Malim Gunung (MGP) Rules Capsule (Collapsed by default) */}
               <div className="rounded-2xl bg-amber-950/30 border border-amber-500/35 overflow-hidden">

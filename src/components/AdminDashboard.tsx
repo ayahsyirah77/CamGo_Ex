@@ -141,6 +141,7 @@ export const TOWNSHIP_DEFAULTS: Record<string, { lat: number; lng: number; eleva
   'Kuala Terla': { lat: 4.5458, lng: 101.4172, elevation: '1,320 m' },
   'Kampung Raja': { lat: 4.5683, lng: 101.4087, elevation: '1,280 m' },
   'Blue Valley': { lat: 4.5888, lng: 101.4215, elevation: '1,350 m' },
+  'All': { lat: 4.4721, lng: 101.3766, elevation: '1,440 m' },
 };
 
 export const ALL_9_TOWNSHIPS: Township[] = [
@@ -2256,7 +2257,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleOpenEditGallery = (item: GalleryItem) => {
     setEditingGalleryId(item.id);
     setGalleryTitle(item.title || '');
-    setGalleryTownship(item.township || 'Brinchang');
+    setGalleryTownship(
+      (item.township as string) === 'All Townships' ? 'All' : (item.township || 'Brinchang')
+    );
     setGalleryElevation(item.elevation || '1,560 m');
     setGalleryDesc(item.description || '');
     setGalleryCategory(item.category || 'Plantation');
@@ -2282,7 +2285,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: targetId,
         title: galleryTitle,
         titleBm: galleryTitle,
-        township: galleryTownship === 'All' ? (existingItem?.township || 'Brinchang') : galleryTownship,
+        township: galleryTownship || 'All',
         elevation: galleryElevation,
         description: galleryDesc,
         descriptionBm: galleryDesc,
@@ -6812,7 +6815,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td className="font-bold text-stone-200">{item.title}</td>
                         <td className="text-cyan-300">{item.category}</td>
                         <td className="text-stone-300">
-                          <div>{item.township}</div>
+                          <div>{item.township === 'All' ? 'All Townships' : item.township}</div>
                           {typeof item.lat === 'number' && typeof item.lng === 'number' && (
                             <div className="text-[10px] font-mono text-emerald-400">
                               {item.lat.toFixed(4)}, {item.lng.toFixed(4)}
@@ -7760,6 +7763,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {[
                         'Ringlet',
                         'Bertam Valley',
+                        'Habu',
                         'Tanah Rata',
                         'Brinchang',
                         'Kea Farm',
@@ -7783,13 +7787,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const def = TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['Brinchang'];
+                        const def = TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['All'];
                         setGalleryLat(String(def.lat));
                         setGalleryLng(String(def.lng));
                       }}
                       className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
                     >
-                      Use {galleryTownship} Coords
+                      Use {galleryTownship === 'All' ? 'All Townships' : galleryTownship} Coords
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -7800,7 +7804,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         step="any"
                         value={galleryLat}
                         onChange={(e) => setGalleryLat(e.target.value)}
-                        placeholder={String((TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['Brinchang']).lat)}
+                        placeholder={String((TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['All']).lat)}
                         className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 font-mono outline-none"
                       />
                     </div>
@@ -7811,7 +7815,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         step="any"
                         value={galleryLng}
                         onChange={(e) => setGalleryLng(e.target.value)}
-                        placeholder={String((TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['Brinchang']).lng)}
+                        placeholder={String((TOWNSHIP_DEFAULTS[galleryTownship] || TOWNSHIP_DEFAULTS['All']).lng)}
                         className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 font-mono outline-none"
                       />
                     </div>

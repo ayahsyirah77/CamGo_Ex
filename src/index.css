@@ -32,6 +32,15 @@
   touch-action: pan-y;
 }
 
+.tracker-scroll-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: auto;
+}
+
 /* Glassmorphism custom styling */
 .glass-panel {
   background: rgba(18, 24, 21, 0.75);

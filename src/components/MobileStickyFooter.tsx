@@ -5,7 +5,6 @@ import {
   Home,
   MessageSquare,
   ScanText,
-  Briefcase,
   Sparkles,
   ShieldAlert,
 } from 'lucide-react';
@@ -28,7 +27,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
   onGoHome,
   onOpenChat,
   onOpenTranslator,
-  onOpenClassifieds,
+  onOpenClassifieds: _onOpenClassifieds,
   onOpenAi,
   onOpenSos,
   activeModal,
@@ -55,7 +54,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
       transition={{ type: 'spring', stiffness: 320, damping: 28 }}
       className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-stone-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pb-safe overflow-hidden"
     >
-      <div className="grid grid-cols-6 items-center h-full max-w-lg mx-auto">
+      <div className="grid grid-cols-5 items-center h-full max-w-lg mx-auto">
         {/* 1. Home */}
         <button
           type="button"
@@ -124,32 +123,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           </span>
         </button>
 
-        {/* 4. Classified (immediately after Translator) */}
-        <button
-          type="button"
-          onClick={() => {
-            setSosActive(false);
-            if (onOpenClassifieds) {
-              onOpenClassifieds();
-            } else {
-              window.dispatchEvent(new CustomEvent('open-classifieds-modal'));
-            }
-          }}
-          aria-label="Classifieds"
-          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'classifieds' ? 'text-amber-400' : 'text-stone-300 hover:text-amber-300'
-          }`}
-        >
-          {activeKey === 'classifieds' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-amber-400" />
-          )}
-          <Briefcase className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'classifieds' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
-            {isBm ? 'Iklan' : 'Classified'}
-          </span>
-        </button>
-
-        {/* 5. CamGo AI */}
+        {/* 4. CamGo AI */}
         <button
           type="button"
           onClick={() => {
@@ -170,7 +144,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           </span>
         </button>
 
-        {/* 6. SOS */}
+        {/* 5. SOS */}
         <button
           type="button"
           onClick={() => {

@@ -12,7 +12,7 @@ import {
   Maximize2,
   User,
 } from 'lucide-react';
-import { EventNotification, GalleryItem, Language, Place } from '../types';
+import { EventNotification, GalleryItem, Language, Place, Township } from '../types';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { isEventExpired } from '../utils/eventExpiration';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
@@ -48,23 +48,27 @@ function resolveCoords(
 }
 
 function buildGalleryPlace(item: GalleryItem): Place {
-  const coords = resolveCoords(item.lat, item.lng, item.township);
+  const isAll = item.township === 'All';
+  const resolvedTownship: Township = item.township === 'All' ? 'Tanah Rata' : item.township;
+  const coords = resolveCoords(item.lat, item.lng, resolvedTownship);
   return {
     id: `gal-place-${item.id}`,
     name: item.title,
     nameBm: item.titleBm || item.title,
     category: 'attraction',
     subCategory: 'agrotourism_farms',
-    township: item.township,
+    township: resolvedTownship,
     description: item.description,
     descriptionBm: item.descriptionBm || item.description,
-    location: `${item.township}, Cameron Highlands, Pahang`,
+    location: isAll
+      ? 'All Townships, Cameron Highlands, Pahang'
+      : `${item.township}, Cameron Highlands, Pahang`,
     contact: '',
     coordinates: coords,
     elevation: item.elevation || '1,560 m',
     rating: 4.9,
     reviewsCount: 24,
-    tags: [item.category, item.township, 'Featured Lens'],
+    tags: [item.category, isAll ? 'All Townships' : item.township, 'Featured Lens'],
     imageUrl: item.imageUrl,
     operatingHours: { from: '08:30', to: '18:00', isOpen: true, isOpen24Hours: false },
     trafficStatus: 'smooth',
@@ -345,7 +349,13 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                     </span>
                     <span className="text-[11px] text-stone-200 flex items-center gap-1 font-medium drop-shadow shrink-0">
                       <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
-                      <span className="truncate">{item.township}</span>
+                      <span className="truncate">
+                        {item.township === 'All'
+                          ? isBm
+                            ? 'Semua Pekan'
+                            : 'All Townships'
+                          : item.township}
+                      </span>
                     </span>
                   </div>
                 </div>
@@ -699,7 +709,13 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 text-stone-200">
                     <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{activeItem.township}</span>
+                    <span>
+                      {activeItem.township === 'All'
+                        ? isBm
+                          ? 'Semua Pekan'
+                          : 'All Townships'
+                        : activeItem.township}
+                    </span>
                   </span>
                   {activeItem.elevation && (
                     <>

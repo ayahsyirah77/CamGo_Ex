@@ -2,7 +2,11 @@ import { HazardAlert } from '../types';
 import { db } from '../lib/firebase';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { CAMGO_HAZARDS_COLLECTION, isStaleBatu22FullClosure } from './camgoHazardsService';
-import { isServerHazardApiSkipped, markServerHazardApiSkipped } from './webHazardFetcher';
+import {
+  isServerHazardApiSkipped,
+  markServerHazardApiSkipped,
+  resetServerHazardApiSkipped,
+} from './webHazardFetcher';
 
 export interface AgencyInfo {
   id: 'PDRM' | 'JKR' | 'MDCH';
@@ -101,12 +105,22 @@ function mapRawHazardToAlert(item: any): HazardAlert {
       ? 'low'
       : 'moderate';
 
-  const rawType = String(item?.type || 'hazard').toLowerCase();
+  const rawType = String(item?.hazardType || item?.type || 'hazard').toLowerCase().trim();
   const type: HazardAlert['type'] =
-    rawType === 'landslide'
+    rawType === 'accident'
+      ? 'accident'
+      : rawType === 'landslide'
       ? 'landslide'
-      : rawType === 'road_closure'
+      : rawType === 'flash_flood' || rawType === 'flood'
+      ? 'flood'
+      : rawType === 'fallen_tree'
+      ? 'fallen_tree'
+      : rawType === 'flood_or_fallen_tree'
+      ? 'flood_or_fallen_tree'
+      : rawType === 'road_closure' || rawType === 'closure' || rawType === 'roadblock'
       ? 'road_closure'
+      : rawType === 'roadwork'
+      ? 'roadwork'
       : 'hazard';
 
   const nowIso = new Date().toISOString();
@@ -115,6 +129,24 @@ function mapRawHazardToAlert(item: any): HazardAlert {
   const rawLat = Number(item?.lat);
   const rawLng = Number(item?.lng);
   const hasCoords = Number.isFinite(rawLat) && Number.isFinite(rawLng) && rawLat !== 0 && rawLng !== 0;
+
+  const isWebGrounding = item?.extractionMethod === 'web_search_grounding';
+  const isRssFallback = item?.extractionMethod === 'google_news_rss_fallback';
+  const sourceType: HazardAlert['sourceType'] = isWebGrounding
+    ? 'google_search_grounding'
+    : isRssFallback
+    ? 'web_scraper'
+    : 'ebencana_portal';
+
+  const parsedTs = Date.parse(reportedAt);
+  const formattedReportedTime = Number.isFinite(parsedTs)
+    ? new Date(parsedTs).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : 'Live • Feed Synced';
 
   return {
     id: String(item?.id || `web-hazard-${Date.now()}`),
@@ -134,12 +166,12 @@ function mapRawHazardToAlert(item: any): HazardAlert {
     agency,
     agencyName: sourceStr,
     source: sourceStr,
-    sourceType: 'ebencana_portal',
+    sourceType,
     sourceUrl: String(item?.sourceUrl || 'https://bencanaalam.jkr.gov.my'),
     referenceNo: String(item?.id || 'CAMGO-FEED'),
     agencyHotline: agency === 'PDRM' ? '+60 5-491 1222' : agency === 'MDCH' ? '+60 5-491 1455' : '+60 5-491 1040',
     isVerifiedAgency: true,
-    reportedTime: 'Live • Feed Synced',
+    reportedTime: formattedReportedTime,
     reportedAt,
     lastVerified: nowIso,
     timestamp: reportedAt,
@@ -195,6 +227,9 @@ class HazardFeedService {
    * Fetch live official feed via consolidated /api/hazards?type=feed endpoint
    */
   public async fetchLiveFeed(forceRefresh = false): Promise<HazardAlert[]> {
+    if (forceRefresh) {
+      resetServerHazardApiSkipped();
+    }
     const data = await safeFetchJson<{ ok?: boolean; hazards?: any[]; alerts?: HazardAlert[] }>(
       `/api/hazards?type=feed${forceRefresh ? '&force=true' : ''}`,
       { headers: { Accept: 'application/json' } }
@@ -246,6 +281,7 @@ class HazardFeedService {
 
     this.isSyncing = true;
     try {
+      resetServerHazardApiSkipped();
       let fetchedAlerts: HazardAlert[] = [];
 
       // Request updated feed from consolidated /api/hazards?type=feed endpoint

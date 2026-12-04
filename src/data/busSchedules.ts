@@ -36,6 +36,21 @@ export interface BusRouteEntry {
   corridors: BusCorridorRef[];
 }
 
+export function getOperatorBookingUrl(operator: BusCompanyName): string {
+  switch (operator) {
+    case 'Unititi Express':
+      return 'https://www.busonlineticket.com/booking/unititi-express-bus-tickets';
+    case 'CS Travel & Tours':
+      return 'https://www.busonlineticket.com/booking/cs-travel-tours-bus-tickets';
+    case 'Pahang Lin Siong':
+      return 'https://www.easybook.com/en-my/bus/operator/pahang-lin-siong';
+    case 'Perak Transit':
+      return 'https://www.redbus.my/bus-operators/perak-transit';
+    default:
+      return 'https://www.busonlineticket.com';
+  }
+}
+
 export interface BusRegionalStop {
   stopName: string;
   fareRm: number;

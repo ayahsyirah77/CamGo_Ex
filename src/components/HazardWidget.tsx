@@ -63,7 +63,20 @@ const GATEWAY_CORRIDORS: GatewayCorridorDef[] = [
     approxKm: 25,
     lat: 4.558,
     lng: 101.345,
-    keywords: ['simpang pulai', 'pos slim', 'pos terisu', 'blue valley', 'kampung raja', 'kg raja'],
+    keywords: [
+      'simpang pulai',
+      'jalan pulai',
+      'pos slim',
+      'pos selim',
+      'pos terisu',
+      'blue valley',
+      'kampung raja',
+      'kg raja',
+      'seksyen 27',
+      'seksyen 42',
+      'seksyen 43',
+      'seksyen 44',
+    ],
   },
   {
     key: 'LOJING',
@@ -90,7 +103,21 @@ const GATEWAY_CORRIDORS: GatewayCorridorDef[] = [
     approxKm: 33,
     lat: 4.365,
     lng: 101.332,
-    keywords: ['tapah', 'ft59', 'ft059', 'lata iskandar', 'ringlet', 'habu'],
+    keywords: [
+      'tapah',
+      'kuala woh',
+      'ft59',
+      'ft059',
+      'lata iskandar',
+      'batu 14',
+      'batu 15',
+      'batu 18',
+      'batu 19',
+      'batu 22',
+      'batu 26',
+      'ringlet',
+      'habu',
+    ],
   },
 ];
 
@@ -148,11 +175,17 @@ function matchesGateway(item: HazardAlert, gateway: GatewayKey): boolean {
   if (gateway === 'SIMPANG_PULAI') {
     return (
       blob.includes('simpang pulai') ||
+      blob.includes('jalan pulai') ||
       blob.includes('pos slim') ||
       blob.includes('pos selim') ||
+      blob.includes('pos terisu') ||
       blob.includes('blue valley') ||
       blob.includes('kampung raja') ||
-      blob.includes('kg raja')
+      blob.includes('kg raja') ||
+      blob.includes('seksyen 27') ||
+      blob.includes('seksyen 42') ||
+      blob.includes('seksyen 43') ||
+      blob.includes('seksyen 44')
     );
   }
   return def.keywords.some((kw) => blob.includes(kw));
@@ -161,31 +194,43 @@ function matchesGateway(item: HazardAlert, gateway: GatewayKey): boolean {
 function isActionableIncident(item: HazardAlert): boolean {
   const statusLower = `${item.status || ''} ${item.title || ''}`.toLowerCase();
   if (
+    item.referenceNo?.startsWith('CH-MONITOR-') ||
     item.corridorStatus === 'cleared' ||
+    item.corridorStatus === 'monitored' ||
     statusLower.includes('cleared') ||
     statusLower.includes('selesai') ||
     statusLower.includes('fully clear') ||
     statusLower.includes('resolved') ||
-    statusLower.includes('24/7 active patrol')
+    statusLower.includes('24/7 active patrol') ||
+    statusLower.includes('24/7 baseline monitoring')
   ) {
     return false;
   }
-  if (
-    item.corridorStatus === 'monitored' ||
-    item.corridorStatus === 'caution'
-  ) {
+
+  const incidentTypes = new Set([
+    'accident',
+    'landslide',
+    'road_closure',
+    'flood',
+    'flash_flood',
+    'fallen_tree',
+    'flood_or_fallen_tree',
+  ]);
+  const isConcreteIncidentType = Boolean(item.type && incidentTypes.has(item.type));
+
+  if (item.corridorStatus === 'caution' && !isConcreteIncidentType) {
     return false;
   }
+
   return (
+    isConcreteIncidentType ||
     item.corridorStatus === 'closed' ||
     item.corridorStatus === 'diversion' ||
     item.corridorStatus === 'single_lane' ||
     item.severity === 'critical' ||
     item.severity === 'high' ||
     item.severity === 'moderate' ||
-    item.severity === 'medium' ||
-    item.type === 'landslide' ||
-    item.type === 'road_closure'
+    item.severity === 'medium'
   );
 }
 
@@ -339,9 +384,17 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
           description: h.summaryEn || h.summary || h.description || h.title,
           descriptionBm: h.summaryMs || h.descriptionBm || h.summary || h.description || h.title,
           type:
-            h.type === 'closure' || h.type === 'road_closure'
+            h.hazardType === 'accident' || h.type === 'accident'
+              ? 'accident'
+              : h.hazardType === 'flash_flood' || h.type === 'flood'
+              ? 'flood'
+              : h.hazardType === 'fallen_tree' || h.type === 'fallen_tree'
+              ? 'fallen_tree'
+              : h.type === 'flood_or_fallen_tree'
+              ? 'flood_or_fallen_tree'
+              : h.type === 'closure' || h.type === 'road_closure' || h.type === 'roadblock'
               ? 'road_closure'
-              : h.type === 'weather' || h.type === 'flood_or_fallen_tree'
+              : h.type === 'weather'
               ? 'fog'
               : h.type,
           reportedAt:
@@ -523,8 +576,8 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
           </h3>
           <p className="text-xs sm:text-sm text-stone-300 mt-1 leading-relaxed">
             {isBm
-              ? 'Pemantauan 90 km dari Sg. Koyan, Simpang Pulai, Lojing, Gua Musang & Tapah ke Cameron Highlands.'
-              : '90 km corridor watch from Sg. Koyan, Simpang Pulai, Lojing, Gua Musang & Tapah to Cameron Highlands.'}
+              ? 'Semakan web & agensi langsung 90 km (kemalangan, tanah runtuh, banjir kilat, pokok tumbang) di seluruh laluan Tapah (FT59), Simpang Pulai (FT185), Lojing, Gua Musang & Sg. Koyan.'
+              : 'Live 90 km web, news & agency watch for accidents, landslides, floods, fallen trees, and closures anywhere along Tapah (FT59), Simpang Pulai (FT185), Lojing, Gua Musang & Sg. Koyan.'}
           </p>
         </div>
 
@@ -851,6 +904,40 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
                     <span className="font-semibold text-stone-200">
                       {hazard.agencyName || hazard.source || 'Official Notice'}
                     </span>
+                    {hazard.type && hazard.type !== 'hazard' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-rose-300">
+                          {hazard.type === 'accident'
+                            ? isBm
+                              ? 'Kemalangan'
+                              : 'Accident'
+                            : hazard.type === 'landslide'
+                            ? isBm
+                              ? 'Tanah Runtuh'
+                              : 'Landslide'
+                            : hazard.type === 'flood' || hazard.type === 'flash_flood'
+                            ? isBm
+                              ? 'Banjir Kilat'
+                              : 'Flash Flood'
+                            : hazard.type === 'fallen_tree'
+                            ? isBm
+                              ? 'Pokok Tumbang'
+                              : 'Fallen Tree'
+                            : hazard.type === 'flood_or_fallen_tree'
+                            ? isBm
+                              ? 'Banjir / Pokok Tumbang'
+                              : 'Flood / Fallen Tree'
+                            : hazard.type === 'road_closure'
+                            ? isBm
+                              ? 'Penutupan Jalan'
+                              : 'Road Closure'
+                            : isBm
+                            ? 'Kerja Jalan'
+                            : 'Roadwork'}
+                        </span>
+                      </>
+                    )}
                     {hazard.roadRoute && (
                       <>
                         <span aria-hidden="true">·</span>

@@ -350,6 +350,7 @@ export type CamGoCorridor =
 export type NormalizedCorridorCode = 'FT59' | 'FT185' | 'FT102' | 'LOCAL';
 
 export type NormalizedHazardCategory =
+  | 'accident'
   | 'fallen_tree'
   | 'landslide'
   | 'flash_flood'
@@ -486,7 +487,7 @@ export interface GalleryItem {
   titleBm?: string;
   imageUrl: string;
   thumbnailUrl?: string;
-  township: Township;
+  township: Township | 'All';
   lat?: number;
   lng?: number;
   elevation?: string;

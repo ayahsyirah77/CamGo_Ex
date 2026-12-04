@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import {
   Activity,
   AlertTriangle,
@@ -46,20 +46,58 @@ interface EmergencyContactTrackerViewProps {
   onExitTracker: () => void;
 }
 
-function formatRelativeAgo(isoTime?: string, nowMs: number = Date.now()): string {
-  if (!isoTime) return 'Waiting for signal...';
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function getOrCreateTrackerSubscriberId(sessionId: string): string {
+  const key = `camgo_tracker_sub_id_${sessionId}`;
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const fresh = `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    localStorage.setItem(key, fresh);
+    return fresh;
+  } catch {
+    return `sub-${Date.now().toString(36)}`;
+  }
+}
+
+function detectRestrictedInAppBrowser(): { isInApp: boolean; appName: string } {
+  if (typeof navigator === 'undefined') return { isInApp: false, appName: '' };
+  const ua = navigator.userAgent || '';
+  if (/WhatsApp/i.test(ua)) return { isInApp: true, appName: 'WhatsApp' };
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return { isInApp: true, appName: 'Facebook' };
+  if (/Instagram/i.test(ua)) return { isInApp: true, appName: 'Instagram' };
+  if (/\bLine\//i.test(ua)) return { isInApp: true, appName: 'LINE' };
+  if (/MicroMessenger/i.test(ua)) return { isInApp: true, appName: 'WeChat' };
+  if (/BytedanceWebview|TikTok/i.test(ua)) return { isInApp: true, appName: 'TikTok' };
+  if (/Telegram/i.test(ua)) return { isInApp: true, appName: 'Telegram' };
+  return { isInApp: false, appName: '' };
+}
+
+function formatLastSeenAgo(isoTime?: string, nowMs: number = Date.now()): string {
+  if (!isoTime) return 'Waiting for GPS ping...';
   const parsed = new Date(isoTime).getTime();
-  if (!Number.isFinite(parsed)) return 'Waiting for signal...';
+  if (!Number.isFinite(parsed)) return 'Waiting for GPS ping...';
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   if (diffSec < 15) return 'Just now';
   if (diffSec < 60) return `${diffSec}s ago`;
   const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
   const hrs = Math.floor(mins / 60);
   return `${hrs}h ${mins % 60}m ago`;
 }
 
-function formatCountdownHhMmSs(diffMs: number): string {
+function formatDurationHhMmSs(diffMs: number): string {
   const absSec = Math.max(0, Math.floor(Math.abs(diffMs) / 1000));
   const hrs = Math.floor(absSec / 3600);
   const mins = Math.floor((absSec % 3600) / 60);
@@ -68,17 +106,9 @@ function formatCountdownHhMmSs(diffMs: number): string {
   return `${diffMs < 0 ? '+' : ''}${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
 }
 
-function maskPhoneDisplay(phone?: string): string {
-  if (!phone) return '';
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length <= 4) return '••••';
-  return `•••• •••${digits.slice(-4)}`;
-}
-
 function normalizeDialTel(phone?: string): string {
   if (!phone) return '';
-  const cleaned = phone.trim().replace(/[^+\d]/g, '');
-  return cleaned;
+  return phone.trim().replace(/[^+\d]/g, '');
 }
 
 export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewProps> = ({
@@ -95,32 +125,80 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [autoCenter, setAutoCenter] = useState(true);
   const [copiedCoords, setCopiedCoords] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [alertsArmed, setAlertsArmed] = useState<boolean>(false);
+  const [alertsArmed, setAlertsArmed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem(`camgo_track_alerts_armed_${sessionId}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [pushSubscribed, setPushSubscribed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem(`camgo_track_sub_${sessionId}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [subscribingPush, setSubscribingPush] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [alarmSilenced, setAlarmSilenced] = useState<boolean>(false);
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(() => {
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   });
 
+  const inAppBrowserInfo = useMemo(() => detectRestrictedInAppBrowser(), []);
+
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const hasInitialCenteredRef = useRef(false);
   const trailLineRef = useRef<L.Polyline | null>(null);
   const startMarkerRef = useRef<L.CircleMarker | null>(null);
   const endMarkerRef = useRef<L.CircleMarker | null>(null);
   const footprintLineRef = useRef<L.Polyline | null>(null);
-  const footprintDotsRef = useRef<L.CircleMarker[]>([]);
+  const footprintDotsRef = useRef<L.Layer[]>([]);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
   const liveMarkerRef = useRef<L.Marker | null>(null);
-  const lastNotifiedAlertKeyRef = useRef<string | null>(null);
+  const lastAlertEventKeysRef = useRef<Set<string>>(new Set());
+  const wasSignalPausedRef = useRef<boolean>(false);
 
-  // Tick every 1 second for live Expected Return Countdown & stale signal detection
+  // Unlock body scroll on mount in case parent app opened from splash state
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = '';
+      document.body.style.paddingRight = '';
+    }
+  }, []);
+
+  // Register Service Worker early on tracking page
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/' })
+      .then((reg) => {
+        swRegRef.current = reg;
+        return navigator.serviceWorker.ready;
+      })
+      .then((readyReg) => {
+        if (readyReg) swRegRef.current = readyReg;
+      })
+      .catch(() => {});
+  }, []);
+
+  // Live 1-second clock tick for Elapsed Trail Time, Countdown & Last Seen
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
 
-  // Subscribe in real time to single Firestore doc safety_sessions/{sessionId}
+  // Real-time Firestore listener on safety_sessions/{sessionId}
   useEffect(() => {
     if (!sessionId) {
       setErrorMsg('Missing trail session reference.');
@@ -167,7 +245,7 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     return () => unsub();
   }, [sessionId, token]);
 
-  // Also listen for local updates when previewed on the same device
+  // Listen for local storage updates if previewed on same device
   useEffect(() => {
     const onLocalUpdate = (e: Event) => {
       const detail = (e as CustomEvent<TrailSafetySession | null>).detail;
@@ -221,6 +299,9 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     ? Math.max(0, Math.floor((nowMs - lastUpdateMs) / 1000))
     : 0;
 
+  const startedAtMs = session?.startedAt ? new Date(session.startedAt).getTime() : NaN;
+  const elapsedMs = Number.isFinite(startedAtMs) ? Math.max(0, nowMs - startedAtMs) : 0;
+
   const expectedReturnMs = session?.expectedReturnAt
     ? new Date(session.expectedReturnAt).getTime()
     : NaN;
@@ -259,21 +340,106 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
 
   const isEmergencyAlertActive = isSos || isOverdue;
 
-  // Reset alarm silencing if session returns to completed or transitions cleanly
-  useEffect(() => {
-    if (!isEmergencyAlertActive) {
-      setAlarmSilenced(false);
-      lastNotifiedAlertKeyRef.current = null;
+  const movementStatusInfo = useMemo(() => {
+    if (!session) {
+      return { label: 'Connecting...', tone: 'text-stone-400' };
     }
-  }, [isEmergencyAlertActive]);
+    if (isCompleted) {
+      return { label: 'Safely Exited Trail', tone: 'text-emerald-300' };
+    }
+    if (isSos) {
+      if (session.alertReason === 'impact_detected') {
+        return { label: 'Fall / Impact Detected', tone: 'text-rose-300' };
+      }
+      if (session.alertReason === 'inactivity_incapacitated') {
+        return { label: 'Zero Motion / Unresponsive', tone: 'text-rose-300' };
+      }
+      return { label: 'Manual SOS Activated', tone: 'text-rose-300' };
+    }
+    if (session.inactivityAlert2Sent || isOverdue) {
+      return { label: 'Critical Immobility / Overdue', tone: 'text-rose-300' };
+    }
+    if (session.inactivityAlert1Sent) {
+      return { label: '15m+ Stillness Warning', tone: 'text-amber-300' };
+    }
+    if (isSignalPaused) {
+      return { label: 'Offline Dead-Zone (Last Fix Saved)', tone: 'text-amber-300' };
+    }
+    return { label: 'Active Movement on Trail', tone: 'text-emerald-300' };
+  }, [session, isCompleted, isSos, isOverdue, isSignalPaused]);
 
-  const handleToggleBrowserAlerts = async () => {
-    if (alertsArmed) {
-      setAlertsArmed(false);
+  // Dynamic document.title flashing on SOS / Overdue Alert
+  useEffect(() => {
+    if (typeof document === 'undefined' || !session) return;
+    const baseTitle = `CamGo Live Tracker — ${session.hikerName}`;
+    if (!isEmergencyAlertActive) {
+      document.title = baseTitle;
       return;
     }
 
-    // Unlock browser AudioContext under direct user gesture
+    const alertHeadline = isSos
+      ? `🚨 SOS ALERT - ${session.hikerName}`
+      : `🚨 OVERDUE ALERT - ${session.hikerName}`;
+
+    let showAlert = true;
+    document.title = alertHeadline;
+    const flashId = window.setInterval(() => {
+      showAlert = !showAlert;
+      document.title = showAlert ? alertHeadline : baseTitle;
+    }, 900);
+
+    return () => {
+      window.clearInterval(flashId);
+      document.title = 'CamGo | Cameron Highlands';
+    };
+  }, [isEmergencyAlertActive, isSos, session]);
+
+  const dispatchSystemOrSwNotification = useCallback(
+    async (title: string, body: string, tag: string) => {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission !== 'granted') return;
+
+      const options: NotificationOptions & Record<string, any> = {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag,
+        renotify: true,
+        requireInteraction: true,
+        vibrate: [500, 200, 500],
+        data: {
+          url: `/?track=${encodeURIComponent(sessionId)}`,
+          sessionId,
+        },
+      };
+
+      try {
+        const reg =
+          swRegRef.current ||
+          ('serviceWorker' in navigator ? await navigator.serviceWorker.ready.catch(() => null) : null);
+        if (reg && 'showNotification' in reg) {
+          await reg.showNotification(title, options);
+          return;
+        }
+      } catch {
+        // Fallback to window.Notification
+      }
+
+      try {
+        new Notification(title, options);
+      } catch {
+        // Blocked in restricted context
+      }
+    },
+    [sessionId]
+  );
+
+  // One-tap Zero-Login Push & Audio Opt-In
+  const handleEnablePushAndAudioAlerts = async () => {
+    setSubscribingPush(true);
+    setPushFeedback(null);
+
+    // 1. Unlock browser AudioContext under direct user gesture
     try {
       const AudioContextClass =
         window.AudioContext ||
@@ -296,73 +462,227 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
         osc.stop(now + 0.16);
       }
     } catch {
-      // Ignore if audio context unavailable
+      // Audio unavailable
     }
 
+    try {
+      setAlertsArmed(true);
+      setAlarmSilenced(false);
+      localStorage.setItem(`camgo_track_alerts_armed_${sessionId}`, 'true');
+    } catch {
+      // ignore storage
+    }
+
+    // 2. Request Notification permission & register Web Push subscription
+    let perm: NotificationPermission | 'unsupported' = 'unsupported';
     if (typeof window !== 'undefined' && 'Notification' in window) {
-      if (Notification.permission === 'default') {
-        try {
-          const perm = await Notification.requestPermission();
-          setNotificationPermission(perm);
-        } catch {
-          setNotificationPermission(Notification.permission);
-        }
-      } else {
-        setNotificationPermission(Notification.permission);
+      try {
+        perm =
+          Notification.permission === 'default'
+            ? await Notification.requestPermission()
+            : Notification.permission;
+      } catch {
+        perm = Notification.permission;
       }
+      setNotificationPermission(perm);
     }
 
-    setAlarmSilenced(false);
-    setAlertsArmed(true);
+    if (perm === 'granted') {
+      try {
+        let reg = swRegRef.current;
+        if (!reg && 'serviceWorker' in navigator) {
+          reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+          await navigator.serviceWorker.ready;
+          swRegRef.current = reg;
+        }
+
+        let subscriptionJson: PushSubscriptionJSON | null = null;
+        if (reg && 'pushManager' in reg) {
+          let existingSub = await reg.pushManager.getSubscription();
+          if (!existingSub) {
+            const keyRes = await fetch('/api/trails/vapid-public-key').catch(() => null);
+            const keyData = keyRes && keyRes.ok ? await keyRes.json() : null;
+            if (keyData?.publicKey) {
+              existingSub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+              });
+            }
+          }
+          if (existingSub) {
+            subscriptionJson = existingSub.toJSON();
+          }
+        }
+
+        const subscriberId = getOrCreateTrackerSubscriberId(sessionId);
+        const subRecord = {
+          subscriberId,
+          sessionId,
+          endpoint: subscriptionJson?.endpoint || `sw-client-${subscriberId}`,
+          subscription: subscriptionJson || null,
+          permission: perm,
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+          subscribedAt: new Date().toISOString(),
+        };
+
+        if (db) {
+          await setDoc(
+            doc(db, 'safety_sessions', sessionId, 'subscribers', subscriberId),
+            subRecord,
+            { merge: true }
+          ).catch(() => {});
+        }
+
+        if (subscriptionJson) {
+          await fetch('/api/trails/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId,
+              subscriberId,
+              subscription: subscriptionJson,
+            }),
+          }).catch(() => {});
+        }
+
+        setPushSubscribed(true);
+        try {
+          localStorage.setItem(`camgo_track_sub_${sessionId}`, 'true');
+        } catch {
+          // ignore
+        }
+        setPushFeedback('Live lock-screen SOS & Overdue push alerts active on this device.');
+
+        await dispatchSystemOrSwNotification(
+          'CamGo Live Tracker Armed',
+          `You will receive instant SOS, Overdue, Signal-Recovery & Check-Out alerts for ${session?.hikerName || 'this hiker'}.`,
+          `camgo-armed-${sessionId}`
+        );
+      } catch (err) {
+        console.warn('[TrackerPush] Subscribe notice:', err);
+        setPushFeedback('Browser siren & alert banner armed. Keep tab open for live updates.');
+      }
+    } else if (perm === 'denied') {
+      setPushFeedback(
+        'System notifications are blocked in browser settings. In-app flashing banner & siren are armed.'
+      );
+    } else {
+      setPushFeedback(
+        'Web Push unsupported in this in-app browser — open in Chrome or Safari for lock-screen push.'
+      );
+    }
+
+    setSubscribingPush(false);
   };
 
-  // Fire audible alarm & desktop Notification on SOS or Overdue transition
+  // Multi-Event Trigger Watcher: SOS, Overdue, Signal Regained, Safe Check-Out
   useEffect(() => {
-    if (!alertsArmed || !session || !isEmergencyAlertActive || alarmSilenced) return;
+    if (!session) return;
 
-    const alertKey = `${session.id}:${isSos ? 'sos' : 'overdue'}`;
-    if (lastNotifiedAlertKeyRef.current !== alertKey) {
-      lastNotifiedAlertKeyRef.current = alertKey;
-      playStillnessWarningTone(true);
+    const coordText = `${liveLat.toFixed(5)}, ${liveLng.toFixed(5)}`;
+    const activeEventKey = isSos
+      ? `sos:${session.sosTriggeredAt || 'active'}`
+      : isOverdue
+      ? `overdue:${session.overdueTriggeredAt || 'past'}`
+      : isCompleted
+      ? `completed:${session.checkedOutAt || 'done'}`
+      : null;
 
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
+    // 1. SOS or Overdue Transition -> Urgent Siren, Vibration [500,200,500], & Push Notification
+    if (isEmergencyAlertActive && activeEventKey && !alarmSilenced) {
+      if (!lastAlertEventKeysRef.current.has(activeEventKey)) {
+        lastAlertEventKeysRef.current.add(activeEventKey);
         try {
-          const title = isSos
-            ? `SOS EMERGENCY: ${session.hikerName}`
-            : `OVERDUE CHECK-IN: ${session.hikerName}`;
-          const body = `${session.trailName} • Last known GPS: ${liveLat.toFixed(5)}, ${liveLng.toFixed(5)} (${formatRelativeAgo(lastUpdateIso)})`;
-          new Notification(title, {
-            body,
-            tag: alertKey,
-            requireInteraction: true,
-          });
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate([500, 200, 500, 200, 500]);
+          }
         } catch {
-          // Notification blocked in iframe/browser
+          // ignore vibration error
         }
+        if (alertsArmed) {
+          playStillnessWarningTone(true);
+        }
+
+        const notifTitle = isSos
+          ? `🚨 SOS EMERGENCY: ${session.hikerName}`
+          : `⏰ OVERDUE CHECK-IN: ${session.hikerName}`;
+        const notifBody = `${session.trailName} • Last known GPS: ${coordText} (${formatLastSeenAgo(lastUpdateIso)})`;
+        void dispatchSystemOrSwNotification(notifTitle, notifBody, `camgo-${activeEventKey}-${session.id}`);
       }
     }
 
-    const repeatTimer = window.setInterval(() => {
-      playStillnessWarningTone(true);
-    }, 20000);
+    // 2. Signal Regained After Offline Gap Transition -> System Push Notification
+    if (
+      session.lastSignalRegainedAt &&
+      !lastAlertEventKeysRef.current.has(`regained:${session.lastSignalRegainedAt}`)
+    ) {
+      lastAlertEventKeysRef.current.add(`regained:${session.lastSignalRegainedAt}`);
+      if (alertsArmed || pushSubscribed) {
+        void dispatchSystemOrSwNotification(
+          `📶 SIGNAL REGAINED: ${session.hikerName}`,
+          `${session.trailName} • Offline GPS breadcrumbs synced. Exact location: ${coordText}.`,
+          `camgo-regained-${session.id}`
+        );
+      }
+    } else if (wasSignalPausedRef.current && !isSignalPaused && !isCompleted) {
+      const recoveredKey = `regained-local:${lastUpdateIso || 'now'}`;
+      if (!lastAlertEventKeysRef.current.has(recoveredKey)) {
+        lastAlertEventKeysRef.current.add(recoveredKey);
+        if (alertsArmed || pushSubscribed) {
+          void dispatchSystemOrSwNotification(
+            `📶 SIGNAL REGAINED: ${session.hikerName}`,
+            `${session.trailName} • Updated location synced: ${coordText}.`,
+            `camgo-regained-${session.id}`
+          );
+        }
+      }
+    }
+    wasSignalPausedRef.current = isSignalPaused;
 
-    return () => window.clearInterval(repeatTimer);
+    // 3. Safe Check-Out Completed -> System Push Notification
+    if (isCompleted && activeEventKey && !lastAlertEventKeysRef.current.has(activeEventKey)) {
+      lastAlertEventKeysRef.current.add(activeEventKey);
+      if (alertsArmed || pushSubscribed) {
+        void dispatchSystemOrSwNotification(
+          `✅ SAFE CHECK-OUT: ${session.hikerName}`,
+          `${session.hikerName} has safely exited ${session.trailName}.`,
+          `camgo-safe-${session.id}`
+        );
+      }
+    }
   }, [
-    alertsArmed,
-    alarmSilenced,
+    session,
     isEmergencyAlertActive,
     isSos,
-    session,
+    isOverdue,
+    isSignalPaused,
+    isCompleted,
+    alertsArmed,
+    pushSubscribed,
+    alarmSilenced,
     liveLat,
     liveLng,
     lastUpdateIso,
+    dispatchSystemOrSwNotification,
   ]);
 
-  // Mount Leaflet Live Footprint Map
+  // Repeating emergency chime & vibration every 18s while SOS/Overdue active & unmuted
+  useEffect(() => {
+    if (!alertsArmed || !isEmergencyAlertActive || alarmSilenced) return;
+    const repeatId = window.setInterval(() => {
+      playStillnessWarningTone(true);
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([500, 200, 500]);
+        }
+      } catch {
+        // ignore
+      }
+    }, 18000);
+    return () => window.clearInterval(repeatId);
+  }, [alertsArmed, isEmergencyAlertActive, alarmSilenced]);
+
+  // Mount Leaflet Map
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
@@ -388,12 +708,13 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
       startMarkerRef.current = null;
       endMarkerRef.current = null;
       footprintLineRef.current = null;
+      accuracyCircleRef.current = null;
       liveMarkerRef.current = null;
       footprintDotsRef.current = [];
     };
   }, [Boolean(session)]);
 
-  // Update Trail Pins + Breadcrumb Footprints + Live Hiker Pin
+  // Update Leaflet Polyline, Trailhead, Numbered Waypoints, Accuracy Circle & Pulsing Marker
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !session) return;
@@ -424,13 +745,13 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
 
       if (matchedTrail.coordinates[0]) {
         startMarkerRef.current = L.circleMarker(matchedTrail.coordinates[0], {
-          radius: 7,
+          radius: 8,
           color: '#ffffff',
-          weight: 2,
+          weight: 2.5,
           fillColor: '#10b981',
           fillOpacity: 1,
         })
-          .bindTooltip(`Trailhead: ${matchedTrail.trailheadName}`, { direction: 'bottom' })
+          .bindTooltip(`Trailhead Start: ${matchedTrail.trailheadName}`, { direction: 'bottom' })
           .addTo(map);
       }
 
@@ -456,6 +777,10 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
       footprintLineRef.current.remove();
       footprintLineRef.current = null;
     }
+    if (accuracyCircleRef.current) {
+      accuracyCircleRef.current.remove();
+      accuracyCircleRef.current = null;
+    }
 
     if (crumbs.length > 0) {
       const latLngs = crumbs.map((c) => [c.lat, c.lng] as [number, number]);
@@ -463,33 +788,44 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
         footprintLineRef.current = L.polyline(latLngs, {
           color: isEmergencyAlertActive ? '#fb7185' : '#38bdf8',
           weight: 5,
-          opacity: 0.9,
+          opacity: 0.92,
           dashArray: '6 5',
         }).addTo(map);
       }
 
       crumbs.forEach((pt, idx) => {
         const isFirst = idx === 0;
-        const dot = L.circleMarker([pt.lat, pt.lng], {
-          radius: isFirst ? 6 : 4,
-          color: '#ffffff',
-          weight: isFirst ? 2 : 1.5,
-          fillColor: isFirst ? '#10b981' : '#38bdf8',
-          fillOpacity: 0.95,
-        })
+        const waypointNum = idx + 1;
+        const waypointTime =
+          pt.time ||
+          new Date(pt.timestamp).toLocaleTimeString('en-MY', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+
+        const numberedIcon = L.divIcon({
+          className: 'custom-numbered-waypoint',
+          html: `<div style="min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:${
+            isFirst ? '#10b981' : '#0284c7'
+          };color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:800;font-family:monospace;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.45);">${waypointNum}</div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
+        });
+
+        const wpMarker = L.marker([pt.lat, pt.lng], { icon: numberedIcon })
           .bindTooltip(
-            `${isFirst ? 'Trail Start' : `Breadcrumb #${idx + 1}`} • ${
-              pt.time || new Date(pt.timestamp).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })
-            } (${Math.round(pt.altitude || 1450)}m)`,
+            `${isFirst ? 'Trail Start' : `Waypoint #${waypointNum}`} • ${waypointTime} (${Math.round(
+              pt.altitude || 1450
+            )}m)`,
             { direction: 'top' }
           )
           .addTo(map);
-        footprintDotsRef.current.push(dot);
+        footprintDotsRef.current.push(wpMarker);
       });
     }
 
     if (typeof liveLat === 'number' && typeof liveLng === 'number') {
-      const dotColor = isEmergencyAlertActive
+      const circleColor = isEmergencyAlertActive
         ? '#f43f5e'
         : isSignalPaused
         ? '#f59e0b'
@@ -497,11 +833,27 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
         ? '#10b981'
         : '#38bdf8';
 
+      const accuracyMeters =
+        typeof gpsAccuracy === 'number' && Number.isFinite(gpsAccuracy)
+          ? Math.max(8, Math.round(gpsAccuracy))
+          : 25;
+
+      accuracyCircleRef.current = L.circle([liveLat, liveLng], {
+        radius: accuracyMeters,
+        color: circleColor,
+        weight: 1.5,
+        opacity: 0.75,
+        fillColor: circleColor,
+        fillOpacity: 0.16,
+      })
+        .bindTooltip(`GPS Accuracy Radius: ±${accuracyMeters}m`, { direction: 'bottom' })
+        .addTo(map);
+
       const beaconIcon = L.divIcon({
         className: 'custom-hiker-live-beacon',
-        html: `<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:50%;background:${dotColor};opacity:0.48;animation:ping 1.4s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="width:15px;height:15px;background:${dotColor};border:3px solid #fff;border-radius:50%;box-shadow:0 0 14px ${dotColor};"></span></div>`,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
+        html: `<div style="position:relative;width:26px;height:26px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:50%;background:${circleColor};opacity:0.48;animation:ping 1.4s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="width:16px;height:16px;background:${circleColor};border:3px solid #fff;border-radius:50%;box-shadow:0 0 14px ${circleColor};"></span></div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
       });
 
       if (!liveMarkerRef.current) {
@@ -518,21 +870,28 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
         map.panTo([liveLat, liveLng], { animate: true });
       }
     }
-  }, [session, crumbs, liveLat, liveLng, autoCenter, isEmergencyAlertActive, isSignalPaused, isCompleted]);
+  }, [
+    session,
+    crumbs,
+    liveLat,
+    liveLng,
+    gpsAccuracy,
+    autoCenter,
+    isEmergencyAlertActive,
+    isSignalPaused,
+    isCompleted,
+  ]);
 
-  const handleCopyCoords = async () => {
-    if (!session) return;
-    const text = `${liveLat.toFixed(6)}, ${liveLng.toFixed(6)}`;
-    let copied = false;
+  const copyTextSafely = async (text: string): Promise<boolean> => {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
-        copied = true;
+        return true;
       }
     } catch {
-      copied = false;
+      // fallback below
     }
-    if (!copied && typeof document !== 'undefined') {
+    if (typeof document !== 'undefined') {
       try {
         const ta = document.createElement('textarea');
         ta.value = text;
@@ -543,123 +902,243 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
         document.body.appendChild(ta);
         ta.focus();
         ta.select();
-        copied = document.execCommand('copy');
+        const ok = document.execCommand('copy');
         ta.remove();
+        return ok;
       } catch {
-        copied = false;
+        return false;
       }
     }
-    if (copied) {
+    return false;
+  };
+
+  const handleCopyCoords = async () => {
+    if (!session) return;
+    const text = `${liveLat.toFixed(6)}, ${liveLng.toFixed(6)}`;
+    if (await copyTextSafely(text)) {
       setCopiedCoords(true);
       window.setTimeout(() => setCopiedCoords(false), 2200);
     }
   };
 
-  const mapsUrl = session ? `https://www.google.com/maps?q=${liveLat},${liveLng}` : '#';
+  const handleCopyTrackerUrl = async () => {
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    if (url && (await copyTextSafely(url))) {
+      setCopiedShareLink(true);
+      window.setTimeout(() => setCopiedShareLink(false), 2200);
+    }
+  };
+
+  const googleMapsUrl = session ? `https://www.google.com/maps?q=${liveLat},${liveLng}` : '#';
+  const wazeUrl = session ? `https://waze.com/ul?ll=${liveLat},${liveLng}&navigate=yes` : '#';
   const dialHikerNumber = normalizeDialTel(session?.hikerPhone);
 
-  const statusConfig = (() => {
+  const liveBannerConfig = (() => {
     if (!session) {
       return {
-        label: 'CONNECTING...',
-        badgeClass: 'bg-stone-800 text-stone-300 border-white/10',
+        label: 'CONNECTING TO LIVE SESSION...',
+        bannerClass: 'bg-stone-900 border-white/15 text-stone-200',
+        pillClass: 'bg-stone-800 text-stone-300 border-white/10',
       };
     }
     if (isCompleted) {
       return {
-        label: language === 'bm' ? 'SELAMAT TAMAT' : 'CHECKED OUT SAFE',
-        badgeClass: 'bg-emerald-600 text-white border-emerald-400',
+        label:
+          language === 'bm'
+            ? 'DAFTAR KELUAR SELAMAT SELESAI'
+            : 'SAFE CHECK-OUT COMPLETED',
+        bannerClass: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+        pillClass: 'bg-emerald-600 text-white border-emerald-400',
       };
     }
-    if (isSos) {
+    if (isEmergencyAlertActive) {
       return {
-        label: language === 'bm' ? 'SOS KECEMASAN DIAKTIFKAN' : 'EMERGENCY SOS TRIGGERED',
-        badgeClass: 'bg-rose-600 text-white border-rose-300 animate-pulse',
-      };
-    }
-    if (isOverdue) {
-      return {
-        label: language === 'bm' ? 'LEWAT DAFTAR MASUK' : 'OVERDUE CHECK-IN',
-        badgeClass: 'bg-rose-600 text-white border-rose-300',
+        label:
+          language === 'bm'
+            ? isSos
+              ? 'AMARAN KECEMASAN SOS AKTIF'
+              : 'AMARAN LEWAT DAFTAR KELUAR (SOS / OVERDUE)'
+            : 'SOS / OVERDUE ALERT',
+        bannerClass:
+          'bg-rose-950/95 border-rose-400 text-rose-50 shadow-[0_0_24px_rgba(244,63,94,0.45)]',
+        pillClass: 'bg-rose-600 text-white border-rose-300 animate-pulse',
       };
     }
     if (isSignalPaused) {
       return {
         label:
           language === 'bm'
-            ? 'ISYARAT TERHENTI — PIN TERAKHIR DIPAPARKAN'
-            : 'SIGNAL PAUSED — SHOWING LAST KNOWN PIN',
-        badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
+            ? 'ISYARAT TERHENTI - MEMAPARKAN LOKASI TERAKHIR'
+            : 'SIGNAL PAUSED - SHOWING LAST KNOWN LOCATION',
+        bannerClass: 'bg-amber-950/95 border-amber-400/70 text-amber-100',
+        pillClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
       };
     }
     return {
       label: language === 'bm' ? 'AKTIF DI LALUAN' : 'ACTIVE ON TRAIL',
-      badgeClass: 'bg-emerald-600/25 text-emerald-300 border-emerald-400/50',
+      bannerClass: 'bg-emerald-950/90 border-emerald-500/45 text-emerald-100',
+      pillClass: 'bg-emerald-600/25 text-emerald-200 border-emerald-400/50',
     };
   })();
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col overflow-x-hidden">
-      {/* Sticky Emergency Contact Live Watch Header */}
-      <header className="sticky top-0 z-30 px-3 sm:px-5 py-3 bg-stone-900/95 backdrop-blur-md border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            className={`p-2 rounded-2xl border shrink-0 ${
-              isEmergencyAlertActive
-                ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                : isSignalPaused
-                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-            }`}
-          >
-            {isEmergencyAlertActive ? <Siren className="w-5 h-5" /> : <Footprints className="w-5 h-5" />}
-          </div>
-          <div className="min-w-0">
-            <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-400">
-              CamGo Live Trail Watch (Read-Only)
+    <div className="tracker-scroll-shell bg-stone-950 text-stone-100 flex flex-col">
+      {/* 1. Sticky Header + High-Contrast Live Status Banner */}
+      <header className="sticky top-0 z-30 bg-stone-950/95 backdrop-blur-md border-b border-white/10">
+        <div className="px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`p-2 rounded-2xl border shrink-0 ${
+                isEmergencyAlertActive
+                  ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                  : isSignalPaused
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+              }`}
+            >
+              {isEmergencyAlertActive ? (
+                <Siren className="w-5 h-5" />
+              ) : (
+                <Footprints className="w-5 h-5" />
+              )}
             </div>
-            <h1 className="text-sm sm:text-base font-heading font-black text-white truncate">
-              {session ? `${session.hikerName} — ${session.trailName}` : 'CamGo Trail Monitor'}
-            </h1>
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-400">
+                CamGo Emergency Contact Live Watch
+              </div>
+              <h1 className="text-sm sm:text-base font-heading font-black text-white truncate">
+                {session ? `${session.hikerName} — ${session.trailName}` : 'CamGo Trail Monitor'}
+              </h1>
+            </div>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleToggleBrowserAlerts}
-            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
-              alertsArmed
-                ? 'bg-emerald-600/25 text-emerald-200 border-emerald-400/50 hover:bg-emerald-600/35'
-                : 'bg-amber-500/20 text-amber-200 border-amber-400/50 hover:bg-amber-500/30'
-            }`}
-          >
-            {alertsArmed ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-            <span>
-              {alertsArmed
-                ? 'Alert Sound & Notifications Armed'
-                : 'Enable Browser Alert Sound & Notifications'}
-            </span>
-          </button>
-
-          <span
-            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border ${statusConfig.badgeClass}`}
-          >
-            {statusConfig.label}
-          </span>
 
           <button
             type="button"
             onClick={onExitTracker}
-            className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold border border-white/10 flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold border border-white/10 flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Home className="w-3.5 h-3.5" />
             <span>CamGo</span>
           </button>
         </div>
+
+        {/* Sticky High-Contrast Live Status Banner with Elapsed Trail Time & Last Seen */}
+        {session && (
+          <div
+            className={`px-3 sm:px-5 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${liveBannerConfig.bannerClass}`}
+          >
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`px-2.5 py-0.5 rounded-md text-[11px] font-mono font-black border ${liveBannerConfig.pillClass}`}
+              >
+                {liveBannerConfig.label}
+              </span>
+              {isEmergencyAlertActive && (
+                <span className="text-[11px] font-bold text-rose-200">
+                  {isSos ? 'Immediate check required' : 'Expected return time passed'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] tabular-nums">
+              <span className="flex items-center gap-1">
+                <Timer className="w-3.5 h-3.5 opacity-80" />
+                <span>Elapsed:</span>
+                <strong className="text-white">{formatDurationHhMmSs(elapsedMs)}</strong>
+              </span>
+              <span className="flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 opacity-80" />
+                <span>Last Seen:</span>
+                <strong className="text-white">{formatLastSeenAgo(lastUpdateIso, nowMs)}</strong>
+              </span>
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto p-3 sm:p-5 space-y-4">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4 pb-10">
+        {/* In-App Browser Helper Prompt (WhatsApp / Facebook / Instagram WebView) */}
+        {inAppBrowserInfo.isInApp && (
+          <div className="p-3.5 rounded-2xl bg-sky-950/80 border border-sky-400/50 text-sky-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5 min-w-0 flex-1">
+              <div className="font-black text-sky-200">
+                Opened inside {inAppBrowserInfo.appName} In-App Browser
+              </div>
+              <p className="text-sky-100/90 leading-snug">
+                Tap <strong>⋮ / Safari icon → &lsquo;Open in Chrome / Safari&rsquo;</strong> to receive lock-screen SOS push notifications.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyTrackerUrl}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {copiedShareLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedShareLink ? 'Link Copied' : 'Copy Link'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Zero-Login Alert Opt-In Banner (for Unregistered Emergency Contacts) */}
+        {session && !isCompleted && (
+          <div
+            className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+              pushSubscribed && alertsArmed
+                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-100'
+                : 'bg-amber-950/45 border-amber-400/60 text-amber-50'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div
+                className={`p-2 rounded-xl shrink-0 ${
+                  pushSubscribed && alertsArmed
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {pushSubscribed && alertsArmed ? (
+                  <Bell className="w-5 h-5" />
+                ) : (
+                  <BellOff className="w-5 h-5" />
+                )}
+              </div>
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-xs sm:text-sm font-black text-white">
+                  {pushSubscribed && alertsArmed
+                    ? 'Live SOS, Overdue & Signal-Recovery Push Alerts Active'
+                    : 'Enable Live SOS & Overdue Push Alerts'}
+                </div>
+                <p className="text-xs opacity-90 leading-snug">
+                  {pushFeedback ||
+                    (notificationPermission === 'denied'
+                      ? 'Notifications are blocked in browser settings. Tap to arm live siren & screen alerts.'
+                      : 'No login required — subscribe in one tap to get background lock-screen push alerts for SOS, overdue status, signal recovery, or safe check-out.')}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleEnablePushAndAudioAlerts}
+              disabled={subscribingPush}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer shrink-0 transition-colors ${
+                pushSubscribed && alertsArmed
+                  ? 'bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-400/50'
+                  : 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow-lg'
+              }`}
+            >
+              <Bell className="w-4 h-4 shrink-0" />
+              <span>
+                {subscribingPush
+                  ? 'Enabling...'
+                  : pushSubscribed && alertsArmed
+                  ? 'Push & Siren Armed'
+                  : 'Enable Live Push Alerts'}
+              </span>
+            </button>
+          </div>
+        )}
+
         {loading && !session && (
           <div className="p-8 rounded-3xl bg-stone-900 border border-white/10 text-center space-y-3">
             <Compass className="w-8 h-8 text-emerald-400 mx-auto animate-spin" />
@@ -677,7 +1156,7 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
             <button
               type="button"
               onClick={onExitTracker}
-              className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs cursor-pointer"
             >
               Return to CamGo Home
             </button>
@@ -686,28 +1165,29 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
 
         {session && (
           <>
-            {/* High-Contrast Flashing Emergency Banner for SOS or Overdue Check-In */}
+            {/* Flashing Full-Width SOS / Overdue Emergency Banner */}
             {isEmergencyAlertActive && (
-              <div className="p-4 sm:p-5 rounded-3xl border-2 border-rose-400 bg-rose-950/95 text-rose-50 shadow-[0_0_30px_rgba(244,63,94,0.45)] space-y-3">
+              <div
+                role="alert"
+                className="p-4 sm:p-5 rounded-3xl border-2 border-rose-400 bg-rose-950/95 text-rose-50 shadow-[0_0_32px_rgba(244,63,94,0.5)] space-y-3"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="p-2 rounded-2xl bg-rose-600 text-white shrink-0 animate-pulse">
                       <ShieldAlert className="w-5 h-5" />
                     </div>
                     <div className="space-y-1 min-w-0">
-                      <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black uppercase tracking-wide text-white animate-pulse">
-                        <span>
-                          {isSos
-                            ? language === 'bm'
-                              ? 'KECEMASAN SOS DIAKTIFKAN OLEH PENDAKI'
-                              : 'EMERGENCY SOS TRIGGERED BY HIKER'
-                            : language === 'bm'
-                            ? 'AMARAN LEWAT DAFTAR MASUK: MASA PULANG TAMAT!'
-                            : 'OVERDUE CHECK-IN ALERT: EXPECTED RETURN PASSED!'}
-                        </span>
+                      <div className="text-xs sm:text-sm font-black uppercase tracking-wide text-white animate-pulse">
+                        {isSos
+                          ? language === 'bm'
+                            ? 'KECEMASAN SOS DIAKTIFKAN OLEH PENDAKI'
+                            : 'EMERGENCY SOS TRIGGERED BY HIKER'
+                          : language === 'bm'
+                          ? 'AMARAN LEWAT DAFTAR MASUK: MASA PULANG TAMAT!'
+                          : 'OVERDUE CHECK-IN ALERT: EXPECTED RETURN PASSED!'}
                       </div>
                       {isSos && session.alertReason && session.alertReason !== 'manual_sos' && (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-mono font-black uppercase">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-400 text-stone-950 text-[10px] font-mono font-black uppercase">
                           {session.alertReason === 'impact_detected'
                             ? 'Cause: Possible Fall / Impact Detected (No Response 30s)'
                             : session.alertReason === 'inactivity_incapacitated'
@@ -716,77 +1196,38 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                         </div>
                       )}
                       <p className="text-xs text-rose-100/95 leading-relaxed">
-                        {session.hikerName} on <strong>{session.trailName}</strong>. Last known GPS:{' '}
+                        <strong>{session.hikerName}</strong> on <strong>{session.trailName}</strong>.
+                        Last known GPS:{' '}
                         <span className="font-mono font-bold text-white">
                           {liveLat.toFixed(6)}, {liveLng.toFixed(6)}
                         </span>{' '}
-                        ({formatRelativeAgo(lastUpdateIso, nowMs)}).
+                        ({formatLastSeenAgo(lastUpdateIso, nowMs)}).
                       </p>
                     </div>
                   </div>
 
-                  {alertsArmed && (
-                    <button
-                      type="button"
-                      onClick={() => setAlarmSilenced((s) => !s)}
-                      className="px-3 py-1.5 rounded-xl bg-rose-900/90 hover:bg-rose-800 border border-rose-400/50 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shrink-0"
-                    >
-                      {alarmSilenced ? (
-                        <>
-                          <VolumeX className="w-3.5 h-3.5" />
-                          <span>Alarm Silenced</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3.5 h-3.5 animate-bounce" />
-                          <span>Silence Alarm</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {/* One-Tap Emergency Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {dialHikerNumber ? (
-                    <a
-                      href={`tel:${dialHikerNumber}`}
-                      className="px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 text-rose-950 font-black text-xs flex items-center gap-1.5 shadow-lg"
-                    >
-                      <PhoneCall className="w-4 h-4 text-rose-600" />
-                      <span>Call Hiker</span>
-                    </a>
-                  ) : (
-                    <span className="px-3 py-2 rounded-xl bg-rose-900/60 border border-rose-500/40 text-rose-200 text-xs font-semibold">
-                      Hiker phone not provided
-                    </span>
-                  )}
-
-                  <a
-                    href="tel:999"
-                    className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs border border-rose-300/60 flex items-center gap-1.5 shadow-lg"
-                  >
-                    <Siren className="w-4 h-4" />
-                    <span>Call 999 / BOMBA Malaysia</span>
-                  </a>
-
                   <button
                     type="button"
-                    onClick={handleCopyCoords}
-                    className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs border border-white/20 flex items-center gap-1.5 cursor-pointer shadow"
+                    onClick={() => setAlarmSilenced((s) => !s)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-900/90 hover:bg-rose-800 border border-rose-400/50 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
-                    {copiedCoords ? (
-                      <Check className="w-4 h-4 text-emerald-400" />
+                    {alarmSilenced ? (
+                      <>
+                        <VolumeX className="w-4 h-4" />
+                        <span>Alarm Muted</span>
+                      </>
                     ) : (
-                      <Copy className="w-4 h-4 text-sky-300" />
+                      <>
+                        <Volume2 className="w-4 h-4 animate-bounce" />
+                        <span>Mute Siren</span>
+                      </>
                     )}
-                    <span>{copiedCoords ? 'GPS Copied!' : 'Copy GPS Coordinates'}</span>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Completed Confirmation Banner */}
+            {/* Safe Check-Out Completed Banner */}
             {isCompleted && (
               <div className="p-4 rounded-2xl bg-emerald-950/75 border border-emerald-500/50 text-emerald-100 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -807,7 +1248,7 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
               </div>
             )}
 
-            {/* Low-Battery Survival Mode Warning Banner */}
+            {/* Low-Battery Survival Mode Warning */}
             {isLowBatterySurvival && (
               <div className="p-3.5 rounded-2xl bg-amber-950/90 border-2 border-amber-400/80 text-amber-100 flex items-start gap-2.5 text-xs shadow-lg">
                 <BatteryWarning className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
@@ -816,154 +1257,114 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                     LOW BATTERY SURVIVAL MODE ACTIVE ({batteryPercent ?? '≤15'}%)
                   </div>
                   <p className="leading-snug text-amber-100/95">
-                    Hiker phone dropped to {batteryPercent ?? '15'}% and switched to ultra-low-power OLED mode (90s GPS sync). Showing{' '}
-                    <strong>Last Known GPS Pin</strong> ({liveLat.toFixed(5)}, {liveLng.toFixed(5)}) captured{' '}
-                    {formatRelativeAgo(lastUpdateIso, nowMs)}.
+                    Hiker phone dropped to {batteryPercent ?? '15'}% and switched to low-power mode (90s GPS sync). Showing Last Known GPS ({liveLat.toFixed(5)}, {liveLng.toFixed(5)}) captured{' '}
+                    {formatLastSeenAgo(lastUpdateIso, nowMs)}.
                   </p>
                 </div>
               </div>
             )}
 
-            {/* Dead-Zone / Signal Paused Notice */}
+            {/* Signal Paused Dead-Zone Notice */}
             {isSignalPaused && (
               <div className="p-3.5 rounded-2xl bg-amber-950/70 border border-amber-500/50 text-amber-100 flex items-center gap-2.5 text-xs">
                 <Radio className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  Hiker has entered a low/zero-signal zone. Displaying their{' '}
-                  <strong>Last Known Pin</strong> captured {formatRelativeAgo(lastUpdateIso, nowMs)}.
-                  GPS breadcrumbs will sync automatically when signal returns.
+                  Hiker entered a low/zero-signal zone. Displaying their exact{' '}
+                  <strong>Last Known Location</strong> captured {formatLastSeenAgo(lastUpdateIso, nowMs)}.
+                  Queued offline GPS breadcrumbs will upload automatically when signal returns.
                 </span>
               </div>
             )}
 
-            {/* Notification Permission Hint if Alerts Not Yet Armed */}
-            {!alertsArmed && !isCompleted && (
-              <div className="px-3.5 py-2.5 rounded-2xl bg-stone-900 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-300">
-                <span>
-                  Arm browser audio chime &amp; alerts to be notified immediately if{' '}
-                  <strong>{session.hikerName}</strong> becomes overdue or triggers SOS
-                  {notificationPermission === 'denied' ? ' (audio chime only — notifications blocked in browser).' : '.'}
-                </span>
+            {/* Persistent Emergency Action Bar (Always Accessible) */}
+            <section
+              aria-label="Emergency Action Bar"
+              className="p-3.5 rounded-2xl bg-stone-900 border border-white/10 space-y-2.5"
+            >
+              <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-stone-400">
+                Emergency Quick Actions
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 text-center"
+                >
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
+                  <span>Google Maps</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+
+                <a
+                  href={wazeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 text-center"
+                >
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
+                  <span>Waze Route</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+
                 <button
                   type="button"
-                  onClick={handleToggleBrowserAlerts}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                  onClick={handleCopyCoords}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Bell className="w-3.5 h-3.5" />
-                  <span>Enable Browser Alert Sound &amp; Notifications</span>
-                </button>
-              </div>
-            )}
-
-            {/* Real-Time Telemetry Metrics Grid */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {/* Expected Return Countdown */}
-              <div
-                className={`p-3 rounded-2xl border space-y-1 ${
-                  isCompleted
-                    ? 'bg-emerald-950/40 border-emerald-500/40'
-                    : isEmergencyAlertActive
-                    ? 'bg-rose-950/60 border-rose-500/50'
-                    : 'bg-stone-900 border-white/10'
-                }`}
-              >
-                <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
-                  <Timer
-                    className={`w-3.5 h-3.5 ${
-                      isEmergencyAlertActive ? 'text-rose-400' : 'text-emerald-400'
-                    }`}
-                  />
-                  <span>{isOverdue || isPastExpectedReturn ? 'Overdue Elapsed' : 'Expected Return'}</span>
-                </div>
-                <div
-                  className={`text-base sm:text-lg font-black font-mono tabular-nums ${
-                    isCompleted
-                      ? 'text-emerald-300'
-                      : isEmergencyAlertActive
-                      ? 'text-rose-300'
-                      : 'text-white'
-                  }`}
-                >
-                  {isCompleted ? 'SAFE' : formatCountdownHhMmSs(remainingMs)}
-                </div>
-                <div className="text-[10px] text-stone-400 font-mono">
-                  ETA:{' '}
-                  {Number.isFinite(expectedReturnMs)
-                    ? new Date(expectedReturnMs).toLocaleTimeString('en-MY', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : '--:--'}
-                </div>
-              </div>
-
-              {/* Last Known Position Timestamp */}
-              <div className="p-3 rounded-2xl bg-stone-900 border border-white/10 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Last Known Ping</span>
-                </div>
-                <div className="text-sm sm:text-base font-black text-sky-300 font-mono">
-                  {formatRelativeAgo(lastUpdateIso, nowMs)}
-                </div>
-                <div className="text-[10px] text-stone-400 font-mono">
-                  {lastUpdateIso
-                    ? new Date(lastUpdateIso).toLocaleTimeString('en-MY', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })
-                    : '--:--'}
-                </div>
-              </div>
-
-              {/* Phone Battery Percentage */}
-              <div className="p-3 rounded-2xl bg-stone-900 border border-white/10 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
-                  {session.telemetry?.isCharging ? (
-                    <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+                  {copiedCoords ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   ) : (
-                    <Battery
-                      className={`w-3.5 h-3.5 ${
-                        batteryPercent != null && batteryPercent <= 20
-                          ? 'text-rose-400'
-                          : 'text-emerald-400'
-                      }`}
-                    />
+                    <Copy className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                   )}
-                  <span>Phone Battery</span>
-                </div>
-                <div
-                  className={`text-base sm:text-lg font-black font-mono ${
-                    batteryPercent != null && batteryPercent <= 20
-                      ? 'text-rose-300'
-                      : 'text-white'
-                  }`}
+                  <span>{copiedCoords ? 'Copied GPS!' : 'Copy Lat/Lng'}</span>
+                </button>
+
+                {dialHikerNumber ? (
+                  <a
+                    href={`tel:${dialHikerNumber}`}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-stone-100 hover:bg-white text-stone-950 font-black text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>Call Hiker</span>
+                  </a>
+                ) : (
+                  <div className="min-h-[44px] px-3 py-2 rounded-xl bg-stone-950 border border-white/10 text-stone-500 font-semibold text-xs flex items-center justify-center gap-1.5">
+                    <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                    <span>No Hiker Phone</span>
+                  </div>
+                )}
+
+                <a
+                  href="tel:999"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center gap-1.5"
                 >
-                  {batteryPercent != null ? `${batteryPercent}%` : 'N/A'}
-                  {session.telemetry?.isCharging ? ' ⚡' : ''}
-                </div>
-                <div className="text-[10px] text-stone-400 font-mono truncate">
-                  {session.telemetry?.signalLabel || 'Trail Telemetry'}
+                  <Siren className="w-3.5 h-3.5 shrink-0" />
+                  <span>999 Malaysia</span>
+                </a>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <a
+                    href="tel:+6054911444"
+                    className="min-h-[44px] px-2 py-2 rounded-xl bg-rose-950/90 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-bold text-[11px] flex items-center justify-center gap-1"
+                    title="Bomba Cameron Highlands (+60 5-491 1444)"
+                  >
+                    <PhoneCall className="w-3 h-3 shrink-0" />
+                    <span>Bomba</span>
+                  </a>
+                  <a
+                    href="tel:+6054911222"
+                    className="min-h-[44px] px-2 py-2 rounded-xl bg-sky-950/90 hover:bg-sky-900 border border-sky-500/40 text-sky-200 font-bold text-[11px] flex items-center justify-center gap-1"
+                    title="PDRM Cameron Highlands (+60 5-491 1222)"
+                  >
+                    <PhoneCall className="w-3 h-3 shrink-0" />
+                    <span>PDRM</span>
+                  </a>
                 </div>
               </div>
+            </section>
 
-              {/* Elevation & Breadcrumbs */}
-              <div className="p-3 rounded-2xl bg-stone-900 border border-white/10 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
-                  <Mountain className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Elevation &amp; Track</span>
-                </div>
-                <div className="text-base sm:text-lg font-black text-amber-300 font-mono">
-                  {currentAltitudeM}m ASL
-                </div>
-                <div className="text-[10px] text-emerald-300 font-mono">
-                  {crumbs.length} GPS breadcrumbs
-                </div>
-              </div>
-            </div>
-
-            {/* Full-Width Interactive Live Leaflet Map */}
+            {/* Full-Width Interactive Live Breadcrumb Map (Leaflet) */}
             <div
               className={`rounded-3xl overflow-hidden border-2 bg-stone-900 shadow-2xl ${
                 isEmergencyAlertActive
@@ -976,7 +1377,7 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
               <div className="px-4 py-2.5 bg-stone-950/90 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-mono text-stone-300 flex-wrap">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                       isSignalPaused
                         ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                         : isEmergencyAlertActive
@@ -993,17 +1394,18 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                           : 'bg-emerald-400'
                       }`}
                     />
-                    {isSignalPaused ? 'LAST KNOWN PIN' : 'LIVE STREAM'}
+                    {isSignalPaused ? 'LAST KNOWN PIN' : 'LIVE BREADCRUMB MAP'}
                   </span>
                   <span className="text-stone-400 text-[11px]">
-                    {gpsAccuracy != null ? `Accuracy ±${Math.round(gpsAccuracy)}m` : 'GPS Watch Active'}
+                    {gpsAccuracy != null ? `Accuracy ±${Math.round(gpsAccuracy)}m` : 'Accuracy Radius ±25m'} ·{' '}
+                    {crumbs.length} waypoints
                   </span>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setAutoCenter((v) => !v)}
-                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer ${
+                  className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer ${
                     autoCenter
                       ? 'bg-sky-500/20 border-sky-400 text-sky-300'
                       : 'bg-stone-800 border-white/10 text-stone-400'
@@ -1037,17 +1439,17 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                     />
                     <span>
                       {isSignalPaused
-                        ? 'Last Known Position (Signal Paused)'
+                        ? 'Last Known Location'
                         : session.coordSource === 'live_gps' || session.coordSource === 'map_watch'
-                        ? `Live GPS${gpsAccuracy != null ? ` (±${Math.round(gpsAccuracy)}m)` : ''}`
+                        ? `Live GPS Pin${gpsAccuracy != null ? ` (±${Math.round(gpsAccuracy)}m)` : ''}`
                         : session.coordSource === 'trailhead'
-                        ? 'Trailhead Fallback (Awaiting GPS)'
+                        ? 'Trailhead Pin'
                         : 'Last Known Pin'}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-white tabular-nums flex-wrap">
                     <span>
-                      {liveLat.toFixed(5)}, {liveLng.toFixed(5)}
+                      {liveLat.toFixed(6)}, {liveLng.toFixed(6)}
                     </span>
                     <button
                       type="button"
@@ -1065,30 +1467,45 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                   </div>
                 </div>
               </div>
+            </div>
 
-              <div className="p-3.5 bg-stone-950 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-stone-300 space-y-0.5">
-                  <div className="flex items-center gap-2 font-bold text-white flex-wrap">
-                    <Users className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>
-                      {session.hikerName} (Group of {session.groupSize || 1})
-                    </span>
-                    {session.emergencyContactName && (
-                      <span className="text-[11px] font-normal text-stone-400">
-                        • Emergency Contact: {session.emergencyContactName}{' '}
-                        {maskPhoneDisplay(session.emergencyContactPhone || session.emergencyContact)}
-                      </span>
+            {/* Hiker & Trail Telemetry Card */}
+            <section className="rounded-3xl bg-stone-900 border border-white/10 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>Hiker &amp; Trail Telemetry Card</span>
+                </div>
+                <span className={`text-xs font-mono font-bold ${movementStatusInfo.tone}`}>
+                  Status: {movementStatusInfo.label}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-stone-400">Hiker Name &amp; Group</div>
+                  <div className="text-sm font-black text-white">
+                    {session.hikerName} (Group of {session.groupSize || 1})
+                  </div>
+                  <div className="text-xs text-stone-300 font-mono">
+                    Phone:{' '}
+                    {dialHikerNumber ? (
+                      <a href={`tel:${dialHikerNumber}`} className="text-emerald-300 hover:underline font-bold">
+                        {session.hikerPhone}
+                      </a>
+                    ) : (
+                      <span className="text-stone-500">Not provided</span>
                     )}
                   </div>
-                  <div className="text-[11px] text-stone-400 font-mono">
+                </div>
+
+                <div className="p-3 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-stone-400">Selected Trail</div>
+                  <div className="text-sm font-black text-emerald-300">{session.trailName}</div>
+                  <div className="text-xs text-stone-400 font-mono">
                     Started:{' '}
-                    {new Date(session.startedAt).toLocaleTimeString('en-MY', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}{' '}
-                    • Expected Return:{' '}
-                    {Number.isFinite(expectedReturnMs)
-                      ? new Date(expectedReturnMs).toLocaleTimeString('en-MY', {
+                    {Number.isFinite(startedAtMs)
+                      ? new Date(startedAtMs).toLocaleTimeString('en-MY', {
                           hour: '2-digit',
                           minute: '2-digit',
                         })
@@ -1096,36 +1513,88 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {dialHikerNumber && (
-                    <a
-                      href={`tel:${dialHikerNumber}`}
-                      className="px-3.5 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs border border-white/10 flex items-center gap-1.5"
-                    >
-                      <PhoneCall className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Call Hiker</span>
-                    </a>
-                  )}
-                  <a
-                    href={mapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg"
+                <div
+                  className={`p-3 rounded-2xl border space-y-1 ${
+                    isCompleted
+                      ? 'bg-emerald-950/40 border-emerald-500/40'
+                      : isEmergencyAlertActive
+                      ? 'bg-rose-950/50 border-rose-500/50'
+                      : 'bg-stone-950/80 border-white/10'
+                  }`}
+                >
+                  <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
+                    <Timer className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{isOverdue || isPastExpectedReturn ? 'Overdue Elapsed' : 'Expected Return'}</span>
+                  </div>
+                  <div className="text-sm font-black text-white font-mono tabular-nums">
+                    {Number.isFinite(expectedReturnMs)
+                      ? new Date(expectedReturnMs).toLocaleTimeString('en-MY', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '--:--'}{' '}
+                    <span className="text-xs text-stone-300">
+                      ({isCompleted ? 'SAFE' : formatDurationHhMmSs(remainingMs)})
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
+                    {session.telemetry?.isCharging ? (
+                      <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Battery className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                    <span>Device Battery</span>
+                  </div>
+                  <div
+                    className={`text-sm font-black font-mono ${
+                      batteryPercent != null && batteryPercent <= 20 ? 'text-rose-300' : 'text-white'
+                    }`}
                   >
-                    <Navigation className="w-3.5 h-3.5" />
-                    <span>Open Pin in Google Maps</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                    {batteryPercent != null ? `${batteryPercent}%` : 'Unavailable'}
+                    {session.telemetry?.isCharging ? ' (Charging)' : ''}
+                  </div>
+                  <div className="text-[11px] text-stone-400 font-mono truncate">
+                    {session.telemetry?.signalLabel || 'Trail Telemetry'}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
+                    <Mountain className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Altitude &amp; Accuracy</span>
+                  </div>
+                  <div className="text-sm font-black text-amber-300 font-mono">
+                    {currentAltitudeM}m ASL
+                  </div>
+                  <div className="text-[11px] text-stone-400 font-mono">
+                    {gpsAccuracy != null ? `GPS Precision ±${Math.round(gpsAccuracy)}m` : 'GPS Watch Active'}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-stone-400 flex items-center gap-1">
+                    <Activity className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Movement &amp; Last Ping</span>
+                  </div>
+                  <div className={`text-sm font-black ${movementStatusInfo.tone}`}>
+                    {movementStatusInfo.label}
+                  </div>
+                  <div className="text-[11px] text-stone-400 font-mono">
+                    Last Seen: {formatLastSeenAgo(lastUpdateIso, nowMs)}
+                  </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Recent Breadcrumb Footprint Trail Log */}
+            {/* Recorded Breadcrumb Waypoints Log */}
             <div className="p-4 rounded-3xl bg-stone-900 border border-white/10 space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
                   <Activity className="w-4 h-4" />
-                  <span>Recent Breadcrumb Footprint History</span>
+                  <span>Recorded Breadcrumb Waypoints</span>
                 </h3>
                 <span className="text-[11px] font-mono text-stone-400">
                   Real-time Firestore sync ({crumbs.length} recorded)
@@ -1136,18 +1605,22 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                   Awaiting first GPS breadcrumb ping from hiker device...
                 </div>
               ) : (
-                <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
                   {[...crumbs]
+                    .map((pt, idx) => ({ pt, waypointNumber: idx + 1 }))
                     .reverse()
-                    .slice(0, 12)
-                    .map((pt, i) => (
+                    .slice(0, 15)
+                    .map(({ pt, waypointNumber }) => (
                       <div
-                        key={`${pt.timestamp}-${i}`}
-                        className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-stone-950 border border-white/5 text-[11px] font-mono text-stone-300"
+                        key={`${pt.timestamp}-${waypointNumber}`}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-stone-950 border border-white/5 text-[11px] font-mono text-stone-300"
                       >
-                        <span className="flex items-center gap-1.5">
-                          <MapPin className="w-3 h-3 text-sky-400" />
-                          <span>
+                        <span className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">
+                            #{waypointNumber}
+                          </span>
+                          <MapPin className="w-3 h-3 text-sky-400 shrink-0" />
+                          <span className="tabular-nums">
                             {pt.lat.toFixed(5)}, {pt.lng.toFixed(5)}
                           </span>
                         </span>

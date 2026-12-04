@@ -101,6 +101,8 @@ import {
   Calendar,
   Layers,
   Compass,
+  ArrowRightLeft,
+  Briefcase,
 } from 'lucide-react';
 
 function checkIsVendorRoute(): boolean {
@@ -331,8 +333,13 @@ export default function App() {
     });
   }, []);
 
-  // Lock body scroll when splash or capsule modal is open
+  // Lock body scroll when splash or capsule modal is open (never lock when dedicated ?track= tracker page is active)
   useEffect(() => {
+    if (trailTrackParams?.sessionId) {
+      document.body.style.overflow = '';
+      document.body.style.paddingRight = '';
+      return;
+    }
     const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
@@ -346,7 +353,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen]);
+  }, [trailTrackParams?.sessionId, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -1295,6 +1302,79 @@ export default function App() {
             }}
           />
         </section>
+
+        {/* New Section Dock under Highland Events / Photo Gallery: Currency & Classified Cards */}
+        <section
+          aria-label={language === 'bm' ? 'Utiliti & Iklan Komuniti' : 'Traveler Utilities & Classifieds'}
+          className={`max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12 transition-opacity duration-500 ease-out delay-200 ${
+            hasEnteredApp ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <div className="min-w-0">
+              <p className="text-[11px] sm:text-xs font-mono font-bold tracking-wider uppercase text-emerald-400 mb-0.5">
+                {language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
+              </p>
+              <h2 className="text-lg sm:text-2xl font-heading font-extrabold text-stone-100 leading-tight">
+                {language === 'bm' ? 'Mata Wang & Iklan Komuniti' : 'Currency & Local Classifieds'}
+              </h2>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
+            {/* Card 1: Currency Converter */}
+            <button
+              type="button"
+              onClick={() => setIsCurrencyOpen(true)}
+              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-amber-400/35 hover:border-amber-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+            >
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-amber-200 transition-colors truncate">
+                    {language === 'bm' ? 'Penukar Mata Wang' : 'Currency Converter'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                    {language === 'bm'
+                      ? 'Semak kadar tukaran langsung SGD, USD, EUR & THB ke MYR.'
+                      : 'Live SGD, USD, EUR & THB to MYR highland visitor rates.'}
+                  </p>
+                </div>
+              </div>
+              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-amber-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </button>
+
+            {/* Card 2: Community Classifieds */}
+            <button
+              type="button"
+              onClick={() => setIsClassifiedsModalOpen(true)}
+              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-emerald-400/35 hover:border-emerald-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+            >
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-emerald-200 transition-colors truncate">
+                    {language === 'bm' ? 'Iklan & Kerja Komuniti' : 'Highland Classifieds'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                    {language === 'bm'
+                      ? 'Jawatan kosong, bilik sewa, servis & jualan komuniti tempatan.'
+                      : 'Local jobs, room rentals, highland services & community listings.'}
+                  </p>
+                </div>
+              </div>
+              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-emerald-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </button>
+          </div>
+        </section>
       </main>
 
       {/* Footer */}
@@ -1546,7 +1626,7 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, Classified, CamGo AI, SOS */}
+      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, CamGo AI, SOS */}
       <MobileStickyFooter
         language={language}
         activeModal={
@@ -1556,8 +1636,6 @@ export default function App() {
             ? 'chat'
             : isTranslatorOpen
             ? 'translator'
-            : isClassifiedsModalOpen
-            ? 'classifieds'
             : isAiOpen
             ? 'ai'
             : null
@@ -1597,14 +1675,6 @@ export default function App() {
           setIsDirectoriesModalOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsTranslatorOpen(true);
-        }}
-        onOpenClassifieds={() => {
-          setIsTrailEngineOpen(false);
-          setIsChatOpen(false);
-          setIsAiOpen(false);
-          setIsDirectoriesModalOpen(false);
-          setIsTranslatorOpen(false);
-          setIsClassifiedsModalOpen(true);
         }}
         onOpenAi={() => {
           setIsTrailEngineOpen(false);
