@@ -1901,6 +1901,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     subCategory: 'Flower Park',
     freeAdmission: false,
     isFree: false,
+    adultPriceCitizen: '',
+    adultPriceNonCitizen: '',
+    childPriceCitizen: '',
+    childPriceNonCitizen: '',
+    seniorPriceCitizen: '',
+    seniorPriceNonCitizen: '',
     adultPrice: '',
     childPrice: '',
     seniorPrice: '',
@@ -9368,9 +9374,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ...ticketForm,
                             freeAdmission: checked,
                             isFree: checked,
-                            adultPrice: checked && !ticketForm.adultPrice ? 'Free' : ticketForm.adultPrice,
-                            childPrice: checked && !ticketForm.childPrice ? 'Free' : ticketForm.childPrice,
-                            seniorPrice: checked && !ticketForm.seniorPrice ? 'Free' : ticketForm.seniorPrice,
+                            adultPriceCitizen: checked && !ticketForm.adultPriceCitizen ? 'Free' : ticketForm.adultPriceCitizen,
+                            adultPriceNonCitizen: checked && !ticketForm.adultPriceNonCitizen ? 'Free' : ticketForm.adultPriceNonCitizen,
+                            childPriceCitizen: checked && !ticketForm.childPriceCitizen ? 'Free' : ticketForm.childPriceCitizen,
+                            childPriceNonCitizen: checked && !ticketForm.childPriceNonCitizen ? 'Free' : ticketForm.childPriceNonCitizen,
+                            seniorPriceCitizen: checked && !ticketForm.seniorPriceCitizen ? 'Free' : ticketForm.seniorPriceCitizen,
+                            seniorPriceNonCitizen: checked && !ticketForm.seniorPriceNonCitizen ? 'Free' : ticketForm.seniorPriceNonCitizen,
                           });
                         }}
                         className="w-4 h-4 rounded border-white/10 text-emerald-500 focus:ring-emerald-500 cursor-pointer"
@@ -9380,49 +9389,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </span>
                     </label>
 
-                    {/* Tiered Pricing: Adult, Child, Senior */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
-                          Adult Price
-                        </label>
-                        <input
-                          type="text"
-                          value={ticketForm.adultPrice ?? ''}
-                          onChange={(e) =>
-                            setTicketForm({ ...ticketForm, adultPrice: e.target.value })
-                          }
-                          placeholder="e.g. RM50 or Free"
-                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
-                        />
+                    {/* Tiered Pricing: Citizen & Non-Citizen for Adult, Child, Senior */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {/* Adult Citizen & Non-Citizen */}
+                      <div className="p-3 rounded-2xl bg-stone-900/60 border border-white/10 space-y-2">
+                        <div className="text-[10px] font-black uppercase text-emerald-400">Adult Pricing</div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-0.5">Citizen (MyKad)</label>
+                          <input
+                            type="text"
+                            value={ticketForm.adultPriceCitizen ?? ''}
+                            onChange={(e) => setTicketForm({ ...ticketForm, adultPriceCitizen: e.target.value, adultPrice: e.target.value })}
+                            placeholder="e.g. RM50"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-0.5">Non-Citizen</label>
+                          <input
+                            type="text"
+                            value={ticketForm.adultPriceNonCitizen ?? ''}
+                            onChange={(e) => setTicketForm({ ...ticketForm, adultPriceNonCitizen: e.target.value })}
+                            placeholder="e.g. RM50"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
-                          Child Price
-                        </label>
-                        <input
-                          type="text"
-                          value={ticketForm.childPrice ?? ''}
-                          onChange={(e) =>
-                            setTicketForm({ ...ticketForm, childPrice: e.target.value })
-                          }
-                          placeholder="e.g. RM10 (4–11 yrs)"
-                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
-                        />
+
+                      {/* Child Citizen & Non-Citizen */}
+                      <div className="p-3 rounded-2xl bg-stone-900/60 border border-white/10 space-y-2">
+                        <div className="text-[10px] font-black uppercase text-cyan-400">Child Pricing</div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-0.5">Citizen (MyKad)</label>
+                          <input
+                            type="text"
+                            value={ticketForm.childPriceCitizen ?? ''}
+                            onChange={(e) => setTicketForm({ ...ticketForm, childPriceCitizen: e.target.value, childPrice: e.target.value })}
+                            placeholder="e.g. RM10"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-0.5">Non-Citizen</label>
+                          <input
+                            type="text"
+                            value={ticketForm.childPriceNonCitizen ?? ''}
+                            onChange={(e) => setTicketForm({ ...ticketForm, childPriceNonCitizen: e.target.value })}
+                            placeholder="e.g. RM10"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
-                          Senior Price
-                        </label>
-                        <input
-                          type="text"
-                          value={ticketForm.seniorPrice ?? ''}
-                          onChange={(e) =>
-                            setTicketForm({ ...ticketForm, seniorPrice: e.target.value })
-                          }
-                          placeholder="e.g. RM40 (with ID)"
-                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
-                        />
+
+                      {/* Senior Citizen & Non-Citizen */}
+                      <div className="p-3 rounded-2xl bg-stone-900/60 border border-white/10 space-y-2">
+                        <div className="text-[10px] font-black uppercase text-indigo-400">Senior Pricing</div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-0.5">Citizen (MyKad)</label>
+                          <input
+                            type="text"
+                            value={ticketForm.seniorPriceCitizen ?? ''}
+                            onChange={(e) => setTicketForm({ ...ticketForm, seniorPriceCitizen: e.target.value, seniorPrice: e.target.value })}
+                            placeholder="e.g. RM40"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-0.5">Non-Citizen</label>
+                          <input
+                            type="text"
+                            value={ticketForm.seniorPriceNonCitizen ?? ''}
+                            onChange={(e) => setTicketForm({ ...ticketForm, seniorPriceNonCitizen: e.target.value })}
+                            placeholder="e.g. RM40"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                          />
+                        </div>
                       </div>
                     </div>
 

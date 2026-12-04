@@ -680,15 +680,21 @@ export interface FarmTicket {
   mainCategory: string;
   subCategory: string;
   freeAdmission: boolean;
-  adultPrice: string | number;
-  childPrice: string | number;
-  seniorPrice: string | number;
+  adultPriceCitizen: string | number;
+  adultPriceNonCitizen: string | number;
+  childPriceCitizen: string | number;
+  childPriceNonCitizen: string | number;
+  seniorPriceCitizen: string | number;
+  seniorPriceNonCitizen: string | number;
   notesAndCitizenshipTiers: string;
   // Compatibility aliases & optional display fields
   name: string;
   nameBm?: string;
   location?: string;
   isFree: boolean;
+  adultPrice?: string | number;
+  childPrice?: string | number;
+  seniorPrice?: string | number;
   adultPriceRm: number;
   childPriceRm: number;
   seniorPriceRm?: number;

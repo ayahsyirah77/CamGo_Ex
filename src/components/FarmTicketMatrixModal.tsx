@@ -404,50 +404,50 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Adult / Child / Senior Pricing Breakdown */}
+                      {/* Adult / Child / Senior Citizen & Non-Citizen Pricing Breakdown */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                            {isBm ? 'Dewasa' : 'Adult'}
+                        {/* Adult */}
+                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10 space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                            {isBm ? 'Dewasa (Adult)' : 'Adult'}
                           </div>
-                          <div
-                            className={`text-xs sm:text-sm font-extrabold mt-0.5 leading-snug ${
-                              ticket.freeAdmission && String(ticket.adultPrice).toLowerCase() === 'free'
-                                ? 'text-emerald-400'
-                                : 'text-amber-300'
-                            }`}
-                          >
-                            {ticket.adultPrice}
+                          <div className="text-[11px] text-stone-300 flex justify-between gap-1">
+                            <span className="text-stone-400">{isBm ? 'Warganegara:' : 'Citizen:'}</span>
+                            <strong className="text-stone-100">{ticket.adultPriceCitizen}</strong>
                           </div>
-                        </div>
-
-                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                            {isBm ? 'Kanak-kanak' : 'Child'}
-                          </div>
-                          <div
-                            className={`text-xs sm:text-sm font-extrabold mt-0.5 leading-snug ${
-                              String(ticket.childPrice).toLowerCase().startsWith('free')
-                                ? 'text-emerald-400'
-                                : 'text-stone-100'
-                            }`}
-                          >
-                            {ticket.childPrice}
+                          <div className="text-[11px] text-stone-300 flex justify-between gap-1">
+                            <span className="text-stone-400">{isBm ? 'Bukan Warga:' : 'Non-Citizen:'}</span>
+                            <strong className="text-amber-300">{ticket.adultPriceNonCitizen}</strong>
                           </div>
                         </div>
 
-                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                            {isBm ? 'Warga Emas' : 'Senior'}
+                        {/* Child */}
+                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10 space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
+                            {isBm ? 'Kanak-kanak (Child)' : 'Child'}
                           </div>
-                          <div
-                            className={`text-xs sm:text-sm font-extrabold mt-0.5 leading-snug ${
-                              String(ticket.seniorPrice).toLowerCase().startsWith('free')
-                                ? 'text-emerald-400'
-                                : 'text-stone-100'
-                            }`}
-                          >
-                            {ticket.seniorPrice}
+                          <div className="text-[11px] text-stone-300 flex justify-between gap-1">
+                            <span className="text-stone-400">{isBm ? 'Warganegara:' : 'Citizen:'}</span>
+                            <strong className="text-stone-100">{ticket.childPriceCitizen}</strong>
+                          </div>
+                          <div className="text-[11px] text-stone-300 flex justify-between gap-1">
+                            <span className="text-stone-400">{isBm ? 'Bukan Warga:' : 'Non-Citizen:'}</span>
+                            <strong className="text-amber-300">{ticket.childPriceNonCitizen}</strong>
+                          </div>
+                        </div>
+
+                        {/* Senior */}
+                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10 space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
+                            {isBm ? 'Warga Emas (Senior)' : 'Senior'}
+                          </div>
+                          <div className="text-[11px] text-stone-300 flex justify-between gap-1">
+                            <span className="text-stone-400">{isBm ? 'Warganegara:' : 'Citizen:'}</span>
+                            <strong className="text-stone-100">{ticket.seniorPriceCitizen}</strong>
+                          </div>
+                          <div className="text-[11px] text-stone-300 flex justify-between gap-1">
+                            <span className="text-stone-400">{isBm ? 'Bukan Warga:' : 'Non-Citizen:'}</span>
+                            <strong className="text-amber-300">{ticket.seniorPriceNonCitizen}</strong>
                           </div>
                         </div>
                       </div>

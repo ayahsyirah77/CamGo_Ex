@@ -82,30 +82,57 @@ export function normalizeFarmTicket(raw: Partial<FarmTicket> & Record<string, an
     raw.freeAdmission !== undefined ? raw.freeAdmission : raw.isFree
   );
 
-  const adultPrice =
-    raw.adultPrice !== undefined && raw.adultPrice !== ''
+  const adultPriceCitizen =
+    raw.adultPriceCitizen !== undefined && raw.adultPriceCitizen !== ''
+      ? raw.adultPriceCitizen
+      : raw.adultPrice !== undefined && raw.adultPrice !== ''
       ? raw.adultPrice
       : freeAdmission
       ? 'Free'
-      : raw.adultPriceRm !== undefined
-      ? `RM${raw.adultPriceRm}`
-      : 'Free';
+      : 'RM0';
 
-  const childPrice =
-    raw.childPrice !== undefined && raw.childPrice !== ''
+  const adultPriceNonCitizen =
+    raw.adultPriceNonCitizen !== undefined && raw.adultPriceNonCitizen !== ''
+      ? raw.adultPriceNonCitizen
+      : freeAdmission
+      ? 'Free'
+      : adultPriceCitizen;
+
+  const childPriceCitizen =
+    raw.childPriceCitizen !== undefined && raw.childPriceCitizen !== ''
+      ? raw.childPriceCitizen
+      : raw.childPrice !== undefined && raw.childPrice !== ''
       ? raw.childPrice
       : freeAdmission
       ? 'Free'
-      : raw.childPriceRm !== undefined
-      ? `RM${raw.childPriceRm}`
-      : 'Free';
+      : 'RM0';
 
-  const seniorPrice =
-    raw.seniorPrice !== undefined && raw.seniorPrice !== ''
+  const childPriceNonCitizen =
+    raw.childPriceNonCitizen !== undefined && raw.childPriceNonCitizen !== ''
+      ? raw.childPriceNonCitizen
+      : freeAdmission
+      ? 'Free'
+      : childPriceCitizen;
+
+  const seniorPriceCitizen =
+    raw.seniorPriceCitizen !== undefined && raw.seniorPriceCitizen !== ''
+      ? raw.seniorPriceCitizen
+      : raw.seniorPrice !== undefined && raw.seniorPrice !== ''
       ? raw.seniorPrice
       : freeAdmission
       ? 'Free'
-      : adultPrice;
+      : 'RM0';
+
+  const seniorPriceNonCitizen =
+    raw.seniorPriceNonCitizen !== undefined && raw.seniorPriceNonCitizen !== ''
+      ? raw.seniorPriceNonCitizen
+      : freeAdmission
+      ? 'Free'
+      : seniorPriceCitizen;
+
+  const adultPrice = String(adultPriceCitizen);
+  const childPrice = String(childPriceCitizen);
+  const seniorPrice = String(seniorPriceCitizen);
 
   const notesAndCitizenshipTiers = String(
     raw.notesAndCitizenshipTiers || raw.description || ''
@@ -122,11 +149,11 @@ export function normalizeFarmTicket(raw: Partial<FarmTicket> & Record<string, an
     .trim();
 
   const adultPriceRm =
-    typeof raw.adultPriceRm === 'number' ? raw.adultPriceRm : parseRmPriceValue(adultPrice);
+    typeof raw.adultPriceRm === 'number' ? raw.adultPriceRm : parseRmPriceValue(adultPriceCitizen);
   const childPriceRm =
-    typeof raw.childPriceRm === 'number' ? raw.childPriceRm : parseRmPriceValue(childPrice);
+    typeof raw.childPriceRm === 'number' ? raw.childPriceRm : parseRmPriceValue(childPriceCitizen);
   const seniorPriceRm =
-    typeof raw.seniorPriceRm === 'number' ? raw.seniorPriceRm : parseRmPriceValue(seniorPrice);
+    typeof raw.seniorPriceRm === 'number' ? raw.seniorPriceRm : parseRmPriceValue(seniorPriceCitizen);
 
   return {
     id: String(raw.id || `ticket-${attraction.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`),
@@ -138,14 +165,20 @@ export function normalizeFarmTicket(raw: Partial<FarmTicket> & Record<string, an
     mainCategory,
     subCategory,
     freeAdmission,
-    adultPrice,
-    childPrice,
-    seniorPrice,
+    adultPriceCitizen,
+    adultPriceNonCitizen,
+    childPriceCitizen,
+    childPriceNonCitizen,
+    seniorPriceCitizen,
+    seniorPriceNonCitizen,
     notesAndCitizenshipTiers,
     // Compatibility aliases
     name: attraction,
     location: detailedLocation,
     isFree: freeAdmission,
+    adultPrice,
+    childPrice,
+    seniorPrice,
     adultPriceRm,
     childPriceRm,
     seniorPriceRm,
