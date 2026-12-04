@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -20,6 +20,7 @@ import {
   Receipt,
   RefreshCw,
   Route,
+  Save,
   Share2,
   ShieldCheck,
   ShoppingBag,
@@ -77,7 +78,9 @@ import {
   savePassportState,
   submitAnonymizedSpendingBenchmark,
   upsertTripCapsule,
+  recordPlaceSpendingAverage,
 } from '../services/tripJournalService';
+import { firebaseService } from '../services/firebase';
 
 const TOWNSHIPS_LIST: Township[] = [
   'Brinchang',
@@ -174,7 +177,7 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
   const isBm = language === 'bm';
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
-  const [tripTitle, setTripTitle] = useState('');
+  const [tripTitle, setTripTitle] = useState('My Highland Trip');
   const [tripStartDate, setTripStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [tripEndDate, setTripEndDate] = useState(() =>
     new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
@@ -184,62 +187,85 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
   const [tripTownship, setTripTownship] = useState<Township>('Brinchang');
   const [showArchived, setShowArchived] = useState(false);
 
-  // Add Stop inline form
-  const [newStopTitle, setNewStopTitle] = useState('');
-  const [newStopDay, setNewStopDay] = useState<number>(1);
-  const [newStopSlot, setNewStopSlot] = useState<TripStopSlot>('morning');
-  const [newStopTownship, setNewStopTownship] = useState<Township>('Brinchang');
-  const [newStopOutdoor, setNewStopOutdoor] = useState<boolean>(true);
-  const [selectedPresetStampId, setSelectedPresetStampId] = useState<string>('');
+  // Day-by-Day 3-Category Item Adder states (Attraction, Accommodation, Food & Dining, Fuel, Other)
+  const [selectedDayNum, setSelectedDayNum] = useState<number>(1);
+  const [itemCategory, setItemCategory] = useState<'Attraction' | 'Accommodation' | 'Food & Dining' | 'Fuel' | 'Other'>('Attraction');
+  const [selectedItemName, setSelectedItemName] = useState<string>('');
+  const [customItemName, setCustomItemName] = useState<string>('');
+  const [itemPriceRm, setItemPriceRm] = useState<number>(30);
+  const [savingBottom, setSavingBottom] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
 
-  const [checkingStopId, setCheckingStopId] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(
-    null
-  );
+  const farmTickets = useMemo(() => firebaseService.getFarmTickets(), []);
+  const accommodations = useMemo(() => firebaseService.getAccommodationListings(), []);
+  const popularDining = [
+    'BOH Sungei Palas Café',
+    'Cameron Valley Tea House',
+    'Highland Steamboat Garden',
+    'Kea Farm Local Food Court',
+    'Brinchang Night Market Food Stalls',
+    'Tanah Rata Kopitiam & Bakery',
+  ];
+  const popularFuelStations = [
+    { name: 'Petronas Tanah Rata', defaultRm: 50 },
+    { name: 'Shell Ringlet', defaultRm: 50 },
+    { name: 'BHPetrol Ringlet', defaultRm: 50 },
+    { name: 'Caltex Ringlet', defaultRm: 50 },
+    { name: 'Petronas Tapah (PLUS Highway / FT59)', defaultRm: 60 },
+    { name: 'Petron Simpang Pulai (FT185)', defaultRm: 60 },
+    { name: 'Tapah Toll Plaza (PLUS)', defaultRm: 25 },
+    { name: 'Simpang Pulai Toll Plaza (PLUS)', defaultRm: 25 },
+  ];
+
+  // Auto-clean any legacy escape trips on mount
+  useEffect(() => {
+    const legacy = trips.filter(
+      (t) =>
+        t.title?.toLowerCase().includes('family escape') ||
+        t.title?.toLowerCase().includes('2d1n family escape')
+    );
+    if (legacy.length > 0) {
+      legacy.forEach((t) => {
+        deleteTripCapsule(t.id, uid);
+      });
+      onRefreshState();
+    }
+  }, [trips, uid, onRefreshState]);
 
   const visibleTrips = useMemo(
-    () => trips.filter((t) => (showArchived ? true : t.status !== 'archived')),
+    () =>
+      trips
+        .filter(
+          (t) =>
+            !t.title?.toLowerCase().includes('family escape') &&
+            !t.title?.toLowerCase().includes('2d1n family escape')
+        )
+        .filter((t) => (showArchived ? true : t.status !== 'archived')),
     [trips, showArchived]
   );
 
   const activeTrip = useMemo(() => {
     if (selectedTripId) {
-      const found = trips.find((t) => t.id === selectedTripId);
+      const found = trips.find(
+        (t) =>
+          t.id === selectedTripId &&
+          !t.title?.toLowerCase().includes('family escape') &&
+          !t.title?.toLowerCase().includes('2d1n family escape')
+      );
       if (found) return found;
     }
-    return visibleTrips[0] || trips[0] || null;
+    return visibleTrips[0] || trips.find((t) => !t.title?.toLowerCase().includes('family escape')) || null;
   }, [trips, visibleTrips, selectedTripId]);
 
-  const showNotice = (tone: 'ok' | 'warn', text: string) => {
-    setStatusNotice({ tone, text });
-    window.setTimeout(() => setStatusNotice(null), 5000);
-  };
+  const tripDaysCount = useMemo(() => {
+    if (!activeTrip) return 2;
+    return computeTripDays(activeTrip.startDate, activeTrip.endDate);
+  }, [activeTrip]);
 
-  const openCreateForm = () => {
-    setEditingTripId(null);
-    setTripTitle('');
-    setTripStartDate(new Date().toISOString().slice(0, 10));
-    setTripEndDate(new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
-    setTripPax(4);
-    setTripTier('Family');
-    setTripTownship('Brinchang');
-    setShowCreateForm(true);
-  };
-
-  const openEditForm = (trip: TripCapsule) => {
-    setEditingTripId(trip.id);
-    setTripTitle(trip.title);
-    setTripStartDate(trip.startDate);
-    setTripEndDate(trip.endDate);
-    setTripPax(trip.paxCount);
-    setTripTier(trip.travelTier);
-    setTripTownship(
-      (TOWNSHIPS_LIST.includes(trip.township as Township)
-        ? trip.township
-        : 'Brinchang') as Township
-    );
-    setShowCreateForm(true);
-  };
+  // Ensure Day 1 through at least Day 7 tabs are always visible and usable
+  const availableDaysCount = useMemo(() => {
+    return Math.max(7, tripDaysCount);
+  }, [tripDaysCount]);
 
   const handleSaveTripCapsule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,7 +283,7 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
     const capsule: TripCapsule = existing
       ? {
           ...existing,
-          title: tripTitle.trim() || `${days}D ${tripTier} — ${tripTownship}`,
+          title: tripTitle.trim() || `My Highland Trip — ${tripTownship}`,
           startDate: tripStartDate,
           endDate: tripEndDate,
           paxCount: tripPax,
@@ -270,19 +296,14 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
       : {
           id: `trip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
           uid: uid || undefined,
-          title: tripTitle.trim() || `${days}D ${tripTier} — ${tripTownship}`,
+          title: tripTitle.trim() || `My Highland Trip — ${tripTownship}`,
           startDate: tripStartDate,
           endDate: tripEndDate,
           paxCount: tripPax,
           travelTier: tripTier,
           township: tripTownship,
           status: 'active',
-          stops: buildRecommendedItineraryStops({
-            days,
-            township: tripTownship,
-            travelTier: tripTier,
-            places,
-          }),
+          stops: [],
           expenses: [],
           stampsEarnedIds: [],
           predictedBudgetMinRm: pred.minRm,
@@ -296,192 +317,121 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
     onSelectTripId(capsule.id);
     onRefreshState();
     setShowCreateForm(false);
-    showNotice(
-      'ok',
-      existing
-        ? isBm
-          ? 'Kapsul perjalanan dikemas kini.'
-          : 'Trip capsule updated.'
-        : isBm
-        ? 'Kapsul perjalanan baharu dicipta dengan hentian pintar!'
-        : 'New trip capsule created with weather-smart stops!'
-    );
   };
 
-  const handleApplyStarterTemplate = async (templateId: string) => {
-    const tpl = STARTER_ITINERARY_TEMPLATES.find((t) => t.id === templateId);
-    if (!tpl) return;
-    const today = new Date().toISOString().slice(0, 10);
-    const pred = computePredictiveBudget({
-      days: tpl.days,
-      paxCount: 2,
-      travelTier: tpl.tier,
-      township: tpl.township,
-      userTrips: trips,
-      communityBenchmarks: benchmarks,
-    });
-    const newTrip: TripCapsule = {
-      id: `trip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      uid: uid || undefined,
-      title: isBm ? tpl.titleBm : tpl.titleEn,
-      startDate: today,
-      endDate: today,
-      paxCount: 2,
-      travelTier: tpl.tier,
-      township: tpl.township,
-      status: 'active',
-      stops: tpl.stops.map((st, idx) => ({
-        ...st,
-        id: `stop-tpl-${Date.now().toString(36)}-${idx}`,
-        checkedInAt: null,
-        checkInMethod: null,
-      })),
-      expenses: [],
-      stampsEarnedIds: [],
-      predictedBudgetMinRm: pred.minRm,
-      predictedBudgetMaxRm: pred.maxRm,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    await upsertTripCapsule(newTrip, uid);
-    onSelectTripId(newTrip.id);
-    onRefreshState();
-    showNotice(
-      'ok',
-      isBm ? `Templat "${tpl.titleBm}" ditambah!` : `Loaded starter template "${tpl.titleEn}"!`
-    );
-  };
-
-  const handleAddStopToActiveTrip = async (e: React.FormEvent) => {
+  const handleAddItemToTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTrip) return;
+    const placeName = itemCategory === 'Other' ? customItemName.trim() : selectedItemName.trim();
+    if (!placeName) return;
 
-    const catalogStamp = selectedPresetStampId
-      ? PASSPORT_STAMP_CATALOG.find((s) => s.id === selectedPresetStampId)
-      : null;
+    const expenseCategory: HighlandExpenseCategory =
+      itemCategory === 'Attraction'
+        ? 'Farm & Attraction Tickets'
+        : itemCategory === 'Accommodation'
+        ? 'Accommodation'
+        : itemCategory === 'Food & Dining'
+        ? 'Food & Steamboat'
+        : itemCategory === 'Fuel'
+        ? 'Fuel & Toll'
+        : 'Produce & Souvenirs';
 
-    const title = catalogStamp ? catalogStamp.title : newStopTitle.trim();
-    if (!title) return;
-
-    const slotTimeMap: Record<TripStopSlot, string> = {
-      morning: '08:45 AM',
-      midday: '11:30 AM',
-      afternoon: '02:30 PM',
-      evening: '06:15 PM',
+    const newExpense: TripExpense = {
+      id: `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      tripId: activeTrip.id,
+      title: `${placeName} (Day ${selectedDayNum})`,
+      merchant: placeName,
+      category: expenseCategory,
+      amountRm: Number(itemPriceRm.toFixed(2)),
+      date: activeTrip.startDate,
+      sourceModule: 'manual',
+      createdAt: new Date().toISOString(),
     };
 
     const newStop: TripStop = {
       id: `stop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 4)}`,
-      title,
-      township: (catalogStamp?.townshipLabel as Township) || newStopTownship,
-      dayNumber: newStopDay,
-      slot: newStopSlot,
-      timeLabel: slotTimeMap[newStopSlot],
+      title: placeName,
+      township: activeTrip.township,
+      dayNumber: selectedDayNum,
+      slot: 'afternoon',
       category:
-        catalogStamp?.bucket === 'Trails'
-          ? 'Trail'
-          : catalogStamp?.bucket === 'Tea Estates'
-          ? 'Tea Estate'
+        itemCategory === 'Accommodation'
+          ? 'Homestay'
+          : itemCategory === 'Food & Dining'
+          ? 'Dining'
+          : itemCategory === 'Fuel'
+          ? 'Attraction'
           : 'Attraction',
-      isOutdoor: newStopOutdoor,
-      lat: catalogStamp?.lat ?? 4.4926,
-      lng: catalogStamp?.lng ?? 101.3865,
-      stampId: catalogStamp?.id,
-      estimatedCostRm: 15,
+      isOutdoor: itemCategory === 'Attraction' || itemCategory === 'Fuel',
+      lat: 4.4926,
+      lng: 101.3865,
+      estimatedCostRm: itemPriceRm,
       checkedInAt: null,
       checkInMethod: null,
     };
 
+    // Ensure endDate extends if selectedDayNum exceeds current span
+    let updatedEndDate = activeTrip.endDate;
+    const currentSpanDays = computeTripDays(activeTrip.startDate, activeTrip.endDate);
+    if (selectedDayNum > currentSpanDays) {
+      const sDate = new Date(activeTrip.startDate);
+      const newEnd = new Date(sDate.getTime() + (selectedDayNum - 1) * 86_400_000);
+      updatedEndDate = newEnd.toISOString().slice(0, 10);
+    }
+
     await upsertTripCapsule(
       {
         ...activeTrip,
+        endDate: updatedEndDate,
+        expenses: [newExpense, ...(activeTrip.expenses || [])],
         stops: [...activeTrip.stops, newStop],
+        updatedAt: new Date().toISOString(),
       },
       uid
     );
-    setNewStopTitle('');
-    setSelectedPresetStampId('');
+
+    // Record to backend average engine
+    await recordPlaceSpendingAverage({
+      placeName,
+      category: itemCategory,
+      township: String(activeTrip.township),
+      amountRm: itemPriceRm,
+    });
+
+    setSelectedItemName('');
+    setCustomItemName('');
+    setItemPriceRm(itemCategory === 'Fuel' ? 50 : 30);
     onRefreshState();
   };
 
-  const handleStopCheckIn = async (stopId: string, mode: 'gps' | 'manual') => {
-    if (!activeTrip || checkingStopId) return;
-    setCheckingStopId(stopId);
+  const handleSaveTripBottom = async () => {
+    if (!activeTrip || savingBottom) return;
+    setSavingBottom(true);
     try {
-      const result = await checkInTripStop({
-        trip: activeTrip,
-        stopId,
-        mode,
-        uid,
-      });
+      await upsertTripCapsule(
+        {
+          ...activeTrip,
+          updatedAt: new Date().toISOString(),
+        },
+        uid
+      );
+      setSaveSuccess(true);
       onRefreshState();
-      showNotice(result.success ? 'ok' : 'warn', isBm ? result.messageBm : result.messageEn);
+      setTimeout(() => setSaveSuccess(false), 2500);
     } finally {
-      setCheckingStopId(null);
+      setSavingBottom(false);
     }
   };
 
-  const handleSwapStop = async (
-    stopId: string,
-    action: 'morning_slot' | 'indoor_stop',
-    indoorOpt?: ReturnType<typeof evaluateStopWeatherTrafficAdvisory> extends infer R
-      ? R extends { indoorOption: infer I }
-        ? I
-        : undefined
-      : undefined
-  ) => {
-    if (!activeTrip) return;
-    const swapped = applyStopOptimizationSwap(activeTrip, stopId, action, indoorOpt);
-    await upsertTripCapsule(swapped, uid);
-    onRefreshState();
-    showNotice(
-      'ok',
-      action === 'morning_slot'
-        ? isBm
-          ? 'Hentian dipindahkan ke slot pagi (08:30 AM) untuk elak hujan/sesak.'
-          : 'Stop moved to 08:30 AM Morning slot to avoid rain & FT59 congestion!'
-        : isBm
-        ? 'Hentian ditukar kepada pilihan dalam bangunan berdekatan.'
-        : 'Swapped to nearby indoor highland sanctuary!'
-    );
-  };
-
-  const handleDeleteStop = async (stopId: string) => {
+  const handleDeleteExpense = async (expId: string) => {
     if (!activeTrip) return;
     await upsertTripCapsule(
       {
         ...activeTrip,
-        stops: activeTrip.stops.filter((s) => s.id !== stopId),
+        expenses: activeTrip.expenses.filter((e) => e.id !== expId),
       },
       uid
     );
-    onRefreshState();
-  };
-
-  const handleToggleTripStatus = async (
-    trip: TripCapsule,
-    nextStatus: TripCapsule['status']
-  ) => {
-    const updated: TripCapsule = { ...trip, status: nextStatus };
-    await upsertTripCapsule(updated, uid);
-    if (nextStatus === 'completed' && updated.shareAnonymizedBenchmark) {
-      await submitAnonymizedSpendingBenchmark(updated);
-    }
-    onRefreshState();
-    showNotice(
-      'ok',
-      nextStatus === 'completed'
-        ? isBm
-          ? 'Perjalanan ditanda selesai!'
-          : 'Trip marked completed!'
-        : isBm
-        ? `Status perjalanan dikemas kini (${nextStatus}).`
-        : `Trip status updated to ${nextStatus}.`
-    );
-  };
-
-  const handleDeleteTrip = async (tripId: string) => {
-    await deleteTripCapsule(tripId, uid);
     onRefreshState();
   };
 
@@ -492,66 +442,32 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Action Strip */}
+      {/* Top Bar */}
       <div className={`rounded-3xl p-4 sm:p-5 border space-y-4 ${cardSurfaceClass}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white flex items-center gap-2">
               <Compass className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span>
-                {isBm
-                  ? 'Jurnal Perjalanan & Pengurusan Jadual'
-                  : 'Highland Trip Capsules & Smart Itinerary'}
-              </span>
+              <span>{isBm ? 'Jurnal Perjalanan & Pengebilan Kos' : 'My Highland Trip Journal & Expense Calculator'}</span>
             </h3>
             <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
-              {isBm
-                ? 'Rancang jadual luar talian, daftar masuk GPS 150m & kumpul cop pasport.'
-                : 'Offline-first trip planner with 150m GPS check-in, stamp minting & FT59/weather auto-swaps.'}
+              {isBm ? 'Rancang trip anda secara bebas, day-by-day.' : 'Clean, blank My Highland Trip builder with day-by-day tracking.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowArchived((v) => !v)}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-stone-900 border border-white/10 text-xs font-bold text-stone-300 hover:text-white cursor-pointer flex items-center gap-1.5"
-            >
-              <Archive className="w-3.5 h-3.5" />
-              <span>{showArchived ? (isBm ? 'Sorok Arkib' : 'Hide Archived') : isBm ? 'Lihat Arkib' : 'Archived'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={openCreateForm}
+              onClick={() => {
+                setEditingTripId(null);
+                setTripTitle('My Highland Trip');
+                setShowCreateForm(true);
+              }}
               className="min-h-[40px] px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow"
             >
               <Plus className="w-4 h-4" />
-              <span>{isBm ? 'Cipta Trip Baharu' : 'New Trip Capsule'}</span>
+              <span>{isBm ? 'Cipta Trip Baharu' : 'New Trip Builder'}</span>
             </button>
-          </div>
-        </div>
-
-        {/* Starter 1-Day Templates (Valley Newcomer Perk unlocked immediately) */}
-        <div className={`rounded-2xl p-3 border ${innerTileClass} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`}>
-          <div className="text-xs">
-            <span className="font-bold text-emerald-300 mr-1.5">
-              Valley Newcomer Perk:
-            </span>
-            <span className="text-stone-300">
-              {isBm ? 'Templat Jadual 1-Hari Segera' : 'One-Tap 1-Day Highland Templates'}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {STARTER_ITINERARY_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => handleApplyStarterTemplate(tpl.id)}
-                className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold cursor-pointer transition-colors"
-              >
-                + {isBm ? tpl.titleBm : tpl.titleEn}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -561,86 +477,67 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
             {visibleTrips.map((trip) => {
               const isSelected = activeTrip?.id === trip.id;
               return (
-                <button
-                  key={trip.id}
-                  type="button"
-                  onClick={() => onSelectTripId(trip.id)}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center gap-2 ${
-                    isSelected
-                      ? 'bg-emerald-500/20 border-emerald-400 text-white shadow'
-                      : `${innerTileClass} text-stone-300 hover:border-white/25`
-                  }`}
-                >
-                  <span>{trip.title}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-stone-900 text-[10px] font-mono text-stone-300">
-                    {trip.status}
-                  </span>
-                </button>
+                <div key={trip.id} className="inline-flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTripId(trip.id)}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors flex items-center gap-2 ${
+                      isSelected
+                        ? 'bg-emerald-500/20 border-emerald-400 text-white shadow'
+                        : `${innerTileClass} text-stone-300 hover:border-white/25`
+                    }`}
+                  >
+                    <span>{trip.title}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-stone-900 text-[10px] font-mono text-stone-300">
+                      {trip.paxCount} Pax
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title={isBm ? 'Padam trip ini' : 'Delete this trip'}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      if (window.confirm(isBm ? `Padam trip "${trip.title}"?` : `Delete trip "${trip.title}"?`)) {
+                        await deleteTripCapsule(trip.id, uid);
+                        onRefreshState();
+                      }
+                    }}
+                    className="p-2 rounded-xl border border-white/10 text-stone-400 hover:text-rose-400 hover:border-rose-500/30 hover:bg-rose-500/10 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               );
             })}
           </div>
         )}
       </div>
 
-      {statusNotice && (
-        <div
-          className={`rounded-2xl px-4 py-3 border text-xs font-bold flex items-center gap-2 ${
-            statusNotice.tone === 'ok'
-              ? 'bg-emerald-950/80 border-emerald-500/45 text-emerald-200'
-              : 'bg-amber-950/80 border-amber-500/45 text-amber-200'
-          }`}
-        >
-          {statusNotice.tone === 'ok' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-          )}
-          <span>{statusNotice.text}</span>
-        </div>
-      )}
-
       {/* Create / Edit Trip Form */}
       {showCreateForm && (
-        <form
-          onSubmit={handleSaveTripCapsule}
-          className={`rounded-3xl p-4 sm:p-5 border space-y-4 ${cardSurfaceClass}`}
-        >
+        <form onSubmit={handleSaveTripCapsule} className={`rounded-3xl p-4 sm:p-5 border space-y-4 ${cardSurfaceClass}`}>
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-heading font-extrabold text-white">
-              {editingTripId
-                ? isBm
-                  ? 'Sunting Kapsul Perjalanan'
-                  : 'Edit Trip Capsule'
-                : isBm
-                ? 'Cipta Kapsul Perjalanan Baharu'
-                : 'Create New Trip Capsule'}
+              {isBm ? 'Bina Kapsul "My Highland Trip"' : 'Build "My Highland Trip"'}
             </h4>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm(false)}
-              className="p-1.5 rounded-lg text-stone-400 hover:text-white cursor-pointer"
-            >
+            <button type="button" onClick={() => setShowCreateForm(false)} className="p-1.5 rounded-lg text-stone-400 hover:text-white cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            <div className="sm:col-span-2 lg:col-span-1">
-              <label className="text-stone-300 font-bold block mb-1">
-                {isBm ? 'Tajuk Perjalanan' : 'Trip Title'}
-              </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div>
+              <label className="text-stone-300 font-bold block mb-1">{isBm ? 'Tajuk Trip' : 'Trip Title'}</label>
               <input
                 type="text"
                 value={tripTitle}
                 onChange={(e) => setTripTitle(e.target.value)}
-                placeholder="e.g. Family Mossy & Tea Escape"
+                placeholder="My Highland Trip"
                 className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none focus:border-emerald-400"
               />
             </div>
             <div>
-              <label className="text-stone-300 font-bold block mb-1">
-                {isBm ? 'Tarikh Mula' : 'Start Date'}
-              </label>
+              <label className="text-stone-300 font-bold block mb-1">{isBm ? 'Tarikh Mula' : 'Start Date'}</label>
               <input
                 type="date"
                 value={tripStartDate}
@@ -649,9 +546,7 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
               />
             </div>
             <div>
-              <label className="text-stone-300 font-bold block mb-1">
-                {isBm ? 'Tarikh Tamat' : 'End Date'}
-              </label>
+              <label className="text-stone-300 font-bold block mb-1">{isBm ? 'Tarikh Tamat' : 'End Date'}</label>
               <input
                 type="date"
                 value={tripEndDate}
@@ -661,63 +556,24 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
               />
             </div>
             <div>
-              <label className="text-stone-300 font-bold block mb-1">
-                {isBm ? 'Bilangan Pax' : 'Pax Count'}
-              </label>
+              <label className="text-stone-300 font-bold block mb-1">{isBm ? 'Bilangan Pax' : 'Party Size (Pax)'}</label>
               <input
                 type="number"
                 min={1}
-                max={20}
+                max={30}
                 value={tripPax}
                 onChange={(e) => setTripPax(Math.max(1, Number(e.target.value) || 1))}
                 className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none tabular-nums"
               />
             </div>
-            <div>
-              <label className="text-stone-300 font-bold block mb-1">
-                {isBm ? 'Gaya Perjalanan' : 'Travel Tier'}
-              </label>
-              <select
-                value={tripTier}
-                onChange={(e) => setTripTier(e.target.value as TripTravelTier)}
-                className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
-              >
-                <option value="Budget">Budget</option>
-                <option value="Family">Family</option>
-                <option value="Leisure">Leisure</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-stone-300 font-bold block mb-1">
-                {isBm ? 'Pekan Utama' : 'Primary Township'}
-              </label>
-              <select
-                value={tripTownship}
-                onChange={(e) => setTripTownship(e.target.value as Township)}
-                className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none"
-              >
-                {TOWNSHIPS_LIST.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowCreateForm(false)}
-              className="px-4 py-2 rounded-xl bg-stone-800 text-stone-300 text-xs font-bold cursor-pointer"
-            >
+            <button type="button" onClick={() => setShowCreateForm(false)} className="px-4 py-2 rounded-xl bg-stone-800 text-stone-300 text-xs font-bold cursor-pointer">
               {isBm ? 'Batal' : 'Cancel'}
             </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
-            >
-              {editingTripId ? (isBm ? 'Simpan' : 'Save Changes') : isBm ? 'Cipta Kapsul' : 'Create Capsule'}
+            <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer">
+              {isBm ? 'Simpan & Mula' : 'Start Trip Builder'}
             </button>
           </div>
         </form>
@@ -728,355 +584,320 @@ export const TripJournalTabView: React.FC<TripJournalTabProps> = ({
         <div className={`rounded-3xl p-8 border text-center space-y-3 ${cardSurfaceClass}`}>
           <Compass className="w-10 h-10 text-emerald-400 mx-auto" />
           <p className="text-sm font-bold text-white">
-            {isBm ? 'Belum ada kapsul perjalanan aktif.' : 'No active Highland Trip Capsule yet.'}
-          </p>
-          <p className={`text-xs max-w-md mx-auto ${mutedTextClass}`}>
-            {isBm
-              ? 'Cipta perjalanan baharu atau pilih templat 1-hari di atas untuk mula merancang, menjejak kos & mengumpul cop pasport.'
-              : 'Create a trip capsule or apply one of the instant 1-Day templates above to start GPS check-ins, expense logging & stamp collection.'}
+            {isBm ? 'Tiada trip aktif. Sila cipta trip baharu di atas.' : 'No active trip yet. Create a new trip above.'}
           </p>
         </div>
       ) : (
-        <div className={`rounded-3xl p-4 sm:p-5 border space-y-4 ${cardSurfaceClass}`}>
-          {/* Capsule Summary Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div className={`rounded-3xl p-4 sm:p-5 border space-y-5 ${cardSurfaceClass}`}>
+          {/* Header & Full-Trip Expense Summary */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4">
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold uppercase">
-                  {activeTrip.status}
-                </span>
-                <span className="text-xs font-mono text-stone-400">
-                  {activeTrip.startDate} → {activeTrip.endDate} · {activeTrip.township} ·{' '}
-                  {activeTrip.paxCount} Pax ({activeTrip.travelTier})
-                </span>
+              <div className="flex items-center gap-2 text-xs font-mono text-stone-400">
+                <span>{activeTrip.startDate} → {activeTrip.endDate}</span>
+                <span>·</span>
+                <span>{activeTrip.paxCount} {isBm ? 'Orang' : 'Pax'}</span>
               </div>
-              <h4 className="text-lg font-heading font-extrabold text-white">
-                {activeTrip.title}
-              </h4>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
-                <span className="text-emerald-300 font-bold">
-                  {isBm ? 'Perbelanjaan: ' : 'Spent: '}RM {activeTripSpend.toFixed(2)}
-                </span>
-                <span className="text-stone-400">
-                  (RM {(activeTripSpend / Math.max(1, activeTrip.paxCount)).toFixed(2)}/pax)
-                </span>
-                {activeTrip.predictedBudgetMinRm && (
-                  <span className="text-amber-300">
-                    {isBm ? 'Angg. Bajet: ' : 'Est. Budget: '}RM {activeTrip.predictedBudgetMinRm}–RM{' '}
-                    {activeTrip.predictedBudgetMaxRm}
-                  </span>
-                )}
-              </div>
+              <h4 className="text-xl font-heading font-extrabold text-white">{activeTrip.title}</h4>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onJumpToExpenses(activeTrip.id)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>{isBm ? 'Rekod Kos' : 'Log Expense'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenRecapModal(activeTrip)}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>{isBm ? 'Kad Ringkasan' : 'Share Trip Recap'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openEditForm(activeTrip)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold cursor-pointer"
-              >
-                {isBm ? 'Sunting' : 'Edit'}
-              </button>
-              {activeTrip.status !== 'completed' && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="p-2.5 rounded-2xl bg-stone-950 border border-white/10">
+                <div className="text-[10px] font-mono text-stone-400 uppercase">{isBm ? 'Jumlah Kos' : 'Total Spend'}</div>
+                <div className="text-sm font-extrabold text-emerald-300 font-mono">RM {activeTripSpend.toFixed(2)}</div>
+              </div>
+              <div className="p-2.5 rounded-2xl bg-stone-950 border border-white/10">
+                <div className="text-[10px] font-mono text-stone-400 uppercase">{isBm ? 'Purata / Hari' : 'Avg / Day'}</div>
+                <div className="text-sm font-extrabold text-white font-mono">RM {(activeTripSpend / Math.max(1, tripDaysCount)).toFixed(2)}</div>
+              </div>
+              <div className="p-2.5 rounded-2xl bg-stone-950 border border-white/10">
+                <div className="text-[10px] font-mono text-stone-400 uppercase">{isBm ? 'Purata / Orang' : 'Avg / Pax'}</div>
+                <div className="text-sm font-extrabold text-sky-300 font-mono">RM {(activeTripSpend / Math.max(1, activeTrip.paxCount)).toFixed(2)}</div>
+              </div>
+              <div className="p-2.5 rounded-2xl bg-stone-950 border border-white/10 flex items-center justify-center">
                 <button
                   type="button"
-                  onClick={() => handleToggleTripStatus(activeTrip, 'completed')}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 border border-sky-400/40 text-sky-200 text-xs font-bold cursor-pointer"
+                  onClick={() => onOpenRecapModal(activeTrip)}
+                  className="w-full h-full px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  {isBm ? 'Tamat & Simpan' : 'Complete Trip'}
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>{isBm ? 'Ringkasan' : 'Recap'}</span>
                 </button>
-              )}
-              {activeTrip.status !== 'archived' && (
-                <button
-                  type="button"
-                  onClick={() => handleToggleTripStatus(activeTrip, 'archived')}
-                  aria-label="Archive trip"
-                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-400 hover:text-white text-xs cursor-pointer"
-                >
-                  <Archive className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleDeleteTrip(activeTrip.id)}
-                aria-label="Delete trip"
-                className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-rose-950/60 border border-white/10 text-stone-400 hover:text-rose-300 text-xs cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </div>
             </div>
           </div>
 
-          {/* Privacy-Safe Benchmark Opt-In */}
-          <label className={`rounded-2xl px-3.5 py-2.5 border ${innerTileClass} flex items-center justify-between gap-3 cursor-pointer text-xs`}>
-            <div className="space-y-0.5">
-              <div className="font-bold text-stone-200">
-                {isBm
-                  ? 'Kongsi Purata Perbelanjaan Tanpa Nama (Tanpa Data Peribadi)'
-                  : 'Opt-in: Share Anonymized Trip Total to Community Cost Predictor'}
-              </div>
-              <div className={`text-[11px] ${mutedTextClass}`}>
-                {isBm
-                  ? 'Hanya jumlah RM, pekan & tempoh dikongsi — tiada nama, e-mel atau nota disimpan.'
-                  : 'Zero PII: only township, days, pax, tier & category totals are saved for community averages.'}
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(activeTrip.shareAnonymizedBenchmark)}
-              onChange={async (e) => {
-                const next = { ...activeTrip, shareAnonymizedBenchmark: e.target.checked };
-                await upsertTripCapsule(next, uid);
-                if (e.target.checked && next.expenses.length > 0) {
-                  await submitAnonymizedSpendingBenchmark(next);
-                }
-                onRefreshState();
-              }}
-              className="w-4 h-4 accent-emerald-500 cursor-pointer shrink-0"
-            />
-          </label>
-
-          {/* Ordered Stops List */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h5 className="text-xs font-mono uppercase tracking-wider text-stone-400 font-bold">
-                {isBm ? 'Jadual Hentian & Daftar Masuk' : 'Ordered Itinerary Stops & Check-In'} (
-                {activeTrip.stops.filter((s) => Boolean(s.checkedInAt)).length}/
-                {activeTrip.stops.length})
-              </h5>
+          {/* Day Selector Tabs (Day 1 through at least Day 7) */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {Array.from({ length: availableDaysCount }, (_, idx) => idx + 1).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDayNum(d)}
+                  className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-extrabold font-mono cursor-pointer transition-colors ${
+                    selectedDayNum === d
+                      ? 'bg-emerald-500 text-stone-950 shadow'
+                      : 'bg-stone-900 border border-white/10 text-stone-300 hover:bg-stone-800'
+                  }`}
+                >
+                  Day {d}
+                </button>
+              ))}
             </div>
 
-            {activeTrip.stops.length === 0 ? (
-              <div className={`rounded-2xl p-5 border text-center text-xs ${mutedTextClass} ${innerTileClass}`}>
-                {isBm
-                  ? 'Tiada hentian lagi. Tambah lokasi di bawah.'
-                  : 'No stops yet. Add your first highland destination below.'}
+            {/* Simple Dropdown + Other Selector Form */}
+            <form onSubmit={handleAddItemToTrip} className={`rounded-2xl p-4 border ${innerTileClass} space-y-4`}>
+              <div className="text-xs font-bold text-stone-200">
+                {isBm ? `Tambah Item untuk Day ${selectedDayNum}` : `Add Item for Day ${selectedDayNum}`}
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                {activeTrip.stops.map((stop) => {
-                  const advisory = evaluateStopWeatherTrafficAdvisory({
-                    stop,
-                    weatherList,
-                    trafficAlerts,
-                    hazards,
-                    camgoHazards,
-                  });
-                  const checkedIn = Boolean(stop.checkedInAt);
-                  const isChecking = checkingStopId === stop.id;
 
-                  return (
-                    <div
-                      key={stop.id}
-                      className={`rounded-2xl p-3.5 border space-y-2.5 ${
-                        checkedIn
-                          ? 'bg-emerald-950/35 border-emerald-500/45'
-                          : innerTileClass
-                      }`}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {/* Category Dropdown with Fuel added */}
+                <div>
+                  <label className="text-stone-400 font-bold block mb-1">{isBm ? 'Kategori' : 'Category'}</label>
+                  <select
+                    value={itemCategory}
+                    onChange={(e) => {
+                      const val = e.target.value as any;
+                      setItemCategory(val);
+                      setSelectedItemName('');
+                      setCustomItemName('');
+                      if (val === 'Fuel') {
+                        setItemPriceRm(50);
+                      } else if (val === 'Accommodation') {
+                        setItemPriceRm(180);
+                      } else if (val === 'Food & Dining') {
+                        setItemPriceRm(45);
+                      } else {
+                        setItemPriceRm(30);
+                      }
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white outline-none cursor-pointer"
+                  >
+                    <option value="Attraction">Attraction / Farm / Trail</option>
+                    <option value="Accommodation">Accommodation / Stay</option>
+                    <option value="Food & Dining">Food & Dining / Café</option>
+                    <option value="Fuel">Fuel / Petrol & Toll</option>
+                    <option value="Other">Other / Custom Name</option>
+                  </select>
+                </div>
+
+                {/* Item Selection Dropdown or Custom Text */}
+                <div className="sm:col-span-2">
+                  <label className="text-stone-400 font-bold block mb-1">{isBm ? 'Nama Tempat / Aktiviti' : 'Place / Activity Name'}</label>
+                  {itemCategory === 'Other' ? (
+                    <input
+                      type="text"
+                      value={customItemName}
+                      onChange={(e) => setCustomItemName(e.target.value)}
+                      placeholder="e.g. Souvenir gift shop"
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white outline-none"
+                    />
+                  ) : itemCategory === 'Fuel' ? (
+                    <select
+                      value={selectedItemName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedItemName(val);
+                        const found = popularFuelStations.find((s) => s.name === val);
+                        if (found) {
+                          setItemPriceRm(found.defaultRm);
+                        } else {
+                          setItemPriceRm(50);
+                        }
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white outline-none cursor-pointer"
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                            <span className="px-2 py-0.5 rounded bg-stone-900 border border-white/10 text-amber-300 font-bold">
-                              Day {stop.dayNumber} · {stop.timeLabel}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-stone-900 text-stone-300">
-                              {stop.township}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-stone-900 text-emerald-300">
-                              {stop.isOutdoor ? 'Outdoor' : 'Indoor'} · {stop.category}
-                            </span>
-                            {checkedIn && (
-                              <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold flex items-center gap-1">
-                                <Check className="w-3 h-3" />
-                                {stop.checkInMethod === 'gps_proximity'
-                                  ? 'GPS Verified'
-                                  : stop.checkInMethod === 'ar_marker'
-                                  ? 'AR Marker'
-                                  : stop.checkInMethod === 'trail_checkin'
-                                  ? 'Trail Check-In'
-                                  : 'Checked In'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-sm font-extrabold text-white">{stop.title}</div>
-                        </div>
+                      <option value="">-- {isBm ? 'Pilih Stesen Minyak / Tol' : 'Select Fuel Station / Toll'} --</option>
+                      {popularFuelStations.map((station) => (
+                        <option key={station.name} value={station.name}>
+                          {station.name} (~RM {station.defaultRm})
+                        </option>
+                      ))}
+                    </select>
+                  ) : itemCategory === 'Attraction' ? (
+                    <select
+                      value={selectedItemName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedItemName(val);
+                        const found = farmTickets.find((t) => t.attraction === val);
+                        if (found) {
+                          const rm = Number(found.adultPriceRm) || 30;
+                          setItemPriceRm(rm);
+                        }
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white outline-none cursor-pointer"
+                    >
+                      <option value="">-- {isBm ? 'Pilih Tarikan' : 'Select Attraction'} --</option>
+                      {farmTickets.map((t) => (
+                        <option key={t.id} value={t.attraction}>
+                          {t.attraction} ({t.township})
+                        </option>
+                      ))}
+                    </select>
+                  ) : itemCategory === 'Accommodation' ? (
+                    <select
+                      value={selectedItemName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedItemName(val);
+                        setItemPriceRm(180);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white outline-none cursor-pointer"
+                    >
+                      <option value="">-- {isBm ? 'Pilih Penginapan' : 'Select Accommodation'} --</option>
+                      {accommodations.map((a) => (
+                        <option key={a.id} value={a.propertyName}>
+                          {a.propertyName} ({a.township})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select
+                      value={selectedItemName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedItemName(val);
+                        setItemPriceRm(45);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white outline-none cursor-pointer"
+                    >
+                      <option value="">-- {isBm ? 'Pilih Tempat Makan' : 'Select Dining Spot'} --</option>
+                      {popularDining.map((spot) => (
+                        <option key={spot} value={spot}>
+                          {spot}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          {!checkedIn && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isChecking}
-                                onClick={() => handleStopCheckIn(stop.id, 'gps')}
-                                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                              >
-                                {isChecking ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Navigation className="w-3.5 h-3.5" />
-                                )}
-                                <span>
-                                  {isBm ? 'Daftar Masuk & Cop' : 'Check-In & Collect Stamp'}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isChecking}
-                                onClick={() => handleStopCheckIn(stop.id, 'manual')}
-                                className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-[11px] font-semibold cursor-pointer"
-                              >
-                                {isBm ? 'Manual' : 'Manual'}
-                              </button>
-                            </>
-                          )}
+              {/* Flexible Price Input (Manual Key-In + Drag Slider) */}
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-stone-300">{isBm ? 'Harga / Perbelanjaan (RM)' : 'Price / Spend (RM)'}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-emerald-400 font-mono font-bold">RM</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5000}
+                      step={1}
+                      value={itemPriceRm}
+                      onChange={(e) => setItemPriceRm(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-24 px-2.5 py-1 rounded-xl bg-stone-900 border border-emerald-500/50 text-white font-mono font-extrabold text-right outline-none tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={1000}
+                  step={5}
+                  value={Math.min(1000, itemPriceRm)}
+                  onChange={(e) => setItemPriceRm(Number(e.target.value) || 0)}
+                  className="w-full accent-emerald-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] font-mono text-stone-500">
+                  <span>RM 0 (Free)</span>
+                  <span>RM 250</span>
+                  <span>RM 500</span>
+                  <span>RM 750</span>
+                  <span>RM 1,000+</span>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="submit"
+                  className="min-h-[40px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shadow"
+                >
+                  {isBm ? '+ Tambah ke Senarai Day' : `+ Add to Day ${selectedDayNum}`}
+                </button>
+              </div>
+            </form>
+
+            {/* Day Items List */}
+            <div className="space-y-2">
+              <div className="text-xs font-mono uppercase text-stone-400 font-bold">
+                {isBm ? `Hentian & Perbelanjaan Day ${selectedDayNum}` : `Day ${selectedDayNum} Logged Items`}
+              </div>
+
+              {activeTrip.expenses.filter((e) => e.title.includes(`(Day ${selectedDayNum})`)).length === 0 ? (
+                <div className={`rounded-2xl p-4 border text-center text-xs ${mutedTextClass} ${innerTileClass}`}>
+                  {isBm ? `Tiada item direkodkan untuk Day ${selectedDayNum}.` : `No items logged for Day ${selectedDayNum} yet.`}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {activeTrip.expenses
+                    .filter((e) => e.title.includes(`(Day ${selectedDayNum})`))
+                    .map((exp) => (
+                      <div key={exp.id} className={`rounded-2xl p-3 border ${innerTileClass} flex items-center justify-between gap-3 text-xs`}>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-extrabold text-white truncate">{exp.merchant || exp.title}</div>
+                          <div className="text-[10px] font-mono text-stone-400">{exp.category}</div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="font-mono font-bold text-emerald-300">RM {Number(exp.amountRm).toFixed(2)}</span>
                           <button
                             type="button"
-                            onClick={() => handleDeleteStop(stop.id)}
-                            aria-label="Remove stop"
-                            className="min-h-[36px] min-w-[36px] rounded-xl bg-stone-900 hover:bg-rose-950/60 border border-white/10 text-stone-400 hover:text-rose-300 flex items-center justify-center cursor-pointer"
+                            onClick={() => handleDeleteExpense(exp.id)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-300 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
-
-                      {/* Weather & Traffic-Aware Reordering Chip */}
-                      {advisory && (
-                        <div className="rounded-xl bg-amber-950/45 border border-amber-500/40 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="flex items-start gap-2 text-xs text-amber-200 font-semibold">
-                            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                            <span>{isBm ? advisory.chipBm : advisory.chipEn}</span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleSwapStop(stop.id, 'morning_slot')}
-                              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-extrabold cursor-pointer"
-                            >
-                              {isBm ? 'Tukar ke Pagi' : 'Move to Morning'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleSwapStop(stop.id, 'indoor_stop', advisory.indoorOption)
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer"
-                            >
-                              {isBm
-                                ? `Tukar: ${advisory.indoorOption.title}`
-                                : `Swap: ${advisory.indoorOption.title}`}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Add Stop Form */}
-            <form
-              onSubmit={handleAddStopToActiveTrip}
-              className={`rounded-2xl p-3.5 border ${innerTileClass} space-y-2.5`}
-            >
-              <div className="text-xs font-bold text-stone-300">
-                {isBm ? '+ Tambah Hentian ke Jadual' : '+ Add Stop to Itinerary'}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
-                <select
-                  value={selectedPresetStampId}
-                  onChange={(e) => setSelectedPresetStampId(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-white outline-none"
-                >
-                  <option value="">
-                    {isBm ? '-- Pilih Lokasi Pasport (Pilihan) --' : '-- Pick Passport Attraction (Optional) --'}
-                  </option>
-                  {PASSPORT_STAMP_CATALOG.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.title} ({st.townshipLabel})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={newStopTitle}
-                  onChange={(e) => setNewStopTitle(e.target.value)}
-                  disabled={Boolean(selectedPresetStampId)}
-                  placeholder={isBm ? 'Atau taip nama tempat...' : 'Or type custom stop...'}
-                  className="px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-white outline-none disabled:opacity-50"
-                />
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    value={newStopDay}
-                    onChange={(e) => setNewStopDay(Number(e.target.value) || 1)}
-                    className="px-2 py-2 rounded-xl bg-stone-900 border border-white/10 text-white outline-none"
-                  >
-                    {[1, 2, 3, 4, 5].map((d) => (
-                      <option key={d} value={d}>
-                        Day {d}
-                      </option>
                     ))}
-                  </select>
-                  <select
-                    value={newStopSlot}
-                    onChange={(e) => setNewStopSlot(e.target.value as TripStopSlot)}
-                    className="px-2 py-2 rounded-xl bg-stone-900 border border-white/10 text-white outline-none"
-                  >
-                    <option value="morning">Morning</option>
-                    <option value="midday">Midday</option>
-                    <option value="afternoon">Afternoon</option>
-                    <option value="evening">Evening</option>
-                  </select>
                 </div>
-                <select
-                  value={newStopTownship}
-                  onChange={(e) => setNewStopTownship(e.target.value as Township)}
-                  disabled={Boolean(selectedPresetStampId)}
-                  className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-white outline-none disabled:opacity-50"
-                >
-                  {TOWNSHIPS_LIST.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1.5 text-stone-300 cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={newStopOutdoor}
-                      onChange={(e) => setNewStopOutdoor(e.target.checked)}
-                      className="accent-emerald-500"
-                    />
-                    <span>Outdoor</span>
-                  </label>
-                  <button
-                    type="submit"
-                    className="flex-1 min-h-[38px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-                  >
-                    {isBm ? 'Tambah' : 'Add Stop'}
-                  </button>
+              )}
+            </div>
+
+            {/* Bottom Save Action Bar */}
+            <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 bg-stone-950/60 p-4 rounded-2xl border border-white/5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                  <Save className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-white">
+                    {isBm ? 'Simpan Jurnal & Perbelanjaan Trip' : 'My Highland Trip Journal & Expense Calculator'}
+                  </div>
+                  <div className={`text-[11px] ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Klik untuk menyimpan semua kemas kini hentian hari & perbelanjaan.'
+                      : 'Click to securely save all daily stops, expenses, and itinerary updates.'}
+                  </div>
                 </div>
               </div>
-            </form>
+
+              <button
+                type="button"
+                disabled={savingBottom}
+                onClick={handleSaveTripBottom}
+                className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 cursor-pointer transition-all"
+              >
+                {saveSuccess ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                    <span>{isBm ? 'Berjaya Disimpan!' : 'Saved!'}</span>
+                  </>
+                ) : savingBottom ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isBm ? 'Menyimpan...' : 'Saving...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-4 h-4" />
+                    <span>{isBm ? 'Simpan Trip' : 'Save'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1107,10 +928,24 @@ export const ExpensePredictorTabView: React.FC<SharedTabProps> = ({
 
   const activeTrip = useMemo(() => {
     if (selectedTripId) {
-      const f = trips.find((t) => t.id === selectedTripId);
+      const f = trips.find(
+        (t) =>
+          t.id === selectedTripId &&
+          !t.title?.toLowerCase().includes('family escape') &&
+          !t.title?.toLowerCase().includes('2d1n family escape')
+      );
       if (f) return f;
     }
-    return trips.find((t) => t.status === 'active') || trips[0] || null;
+    return (
+      trips.find(
+        (t) =>
+          t.status === 'active' &&
+          !t.title?.toLowerCase().includes('family escape') &&
+          !t.title?.toLowerCase().includes('2d1n family escape')
+      ) ||
+      trips.find((t) => !t.title?.toLowerCase().includes('family escape')) ||
+      null
+    );
   }, [trips, selectedTripId]);
 
   const customTagsUnlocked = passportState.totalCollected >= 3; // Tea Trail Wanderer perk

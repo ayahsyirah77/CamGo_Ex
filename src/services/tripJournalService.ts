@@ -1127,19 +1127,40 @@ export function getPassportStampsWithStatus(
 // Trips CRUD (localStorage + IndexedDB + users/{uid}/trips Firestore sync)
 // ============================================================================
 
+export function cleanLegacyEscapeTrips(list: any[]): TripCapsule[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((t: any) => {
+    if (!t) return false;
+    const title = String(t.title || '').toLowerCase();
+    return !title.includes('family escape') && !title.includes('2d1n family escape');
+  });
+}
+
 export function loadTripsLocal(uid?: string | null): TripCapsule[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(getTripsStorageKey(uid));
     if (raw) {
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      if (Array.isArray(parsed)) {
+        const cleaned = cleanLegacyEscapeTrips(parsed);
+        if (cleaned.length !== parsed.length) {
+          localStorage.setItem(getTripsStorageKey(uid), JSON.stringify(cleaned));
+        }
+        return cleaned;
+      }
     }
     if (uid) {
       const guestRaw = localStorage.getItem(getTripsStorageKey('guest'));
       if (guestRaw) {
         const parsed = JSON.parse(guestRaw);
-        return Array.isArray(parsed) ? parsed : [];
+        if (Array.isArray(parsed)) {
+          const cleaned = cleanLegacyEscapeTrips(parsed);
+          if (cleaned.length !== parsed.length) {
+            localStorage.setItem(getTripsStorageKey('guest'), JSON.stringify(cleaned));
+          }
+          return cleaned;
+        }
       }
     }
   } catch {
@@ -1278,6 +1299,10 @@ export async function syncTripsAndPassportWithCloud(
     tripsSnap.forEach((docSnap) => {
       const remote = docSnap.data() as TripCapsule;
       if (!remote?.id) return;
+      if (remote.title?.toLowerCase().includes('family escape') || remote.title?.toLowerCase().includes('2d1n family escape')) {
+        deleteDoc(doc(db, 'users', uid, 'trips', remote.id)).catch(() => {});
+        return;
+      }
       const existing = byId.get(remote.id);
       if (!existing) {
         byId.set(remote.id, remote);
@@ -1290,7 +1315,7 @@ export async function syncTripsAndPassportWithCloud(
       }
     });
 
-    mergedTrips = Array.from(byId.values()).sort(
+    mergedTrips = cleanLegacyEscapeTrips(Array.from(byId.values())).sort(
       (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     );
     persistTripsLocal(mergedTrips, uid);
@@ -2159,4 +2184,96 @@ export function buildRecommendedItineraryStops(params: {
   }
 
   return stops;
+}
+
+export interface PlaceSpendingAverageEntry {
+  placeName: string;
+  category: 'Attraction' | 'Accommodation' | 'Food & Dining' | 'Fuel' | 'Other';
+  township: string;
+  totalSpend: number;
+  visitCount: number;
+  averageSpend: number;
+  updatedAt: string;
+}
+
+const PLACE_AVERAGES_STORAGE_KEY = 'camgo_place_spending_averages_v1';
+
+export async function recordPlaceSpendingAverage(item: {
+  placeName: string;
+  category: 'Attraction' | 'Accommodation' | 'Food & Dining' | 'Fuel' | 'Other';
+  township: string;
+  amountRm: number;
+}): Promise<void> {
+  if (!item.placeName || item.amountRm <= 0) return;
+  const key = item.placeName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const local = loadCachedPlaceAverages();
+  const existing = local[key] || {
+    placeName: item.placeName,
+    category: item.category,
+    township: item.township || 'Brinchang',
+    totalSpend: 0,
+    visitCount: 0,
+    averageSpend: 0,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const nextTotal = existing.totalSpend + item.amountRm;
+  const nextCount = existing.visitCount + 1;
+  const updatedEntry: PlaceSpendingAverageEntry = {
+    placeName: item.placeName,
+    category: item.category,
+    township: item.township || existing.township || 'Brinchang',
+    totalSpend: nextTotal,
+    visitCount: nextCount,
+    averageSpend: Math.round(nextTotal / nextCount),
+    updatedAt: new Date().toISOString(),
+  };
+
+  local[key] = updatedEntry;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(PLACE_AVERAGES_STORAGE_KEY, JSON.stringify(local));
+    } catch {}
+  }
+
+  if (db) {
+    try {
+      await setDoc(doc(db, 'analytics', 'place_spending_averages', 'entries', key), updatedEntry, { merge: true });
+    } catch (err) {
+      console.warn('[PlaceAverages] Cloud sync notice:', err);
+    }
+  }
+}
+
+export function loadCachedPlaceAverages(): Record<string, PlaceSpendingAverageEntry> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(PLACE_AVERAGES_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchPlaceSpendingAverages(): Promise<Record<string, PlaceSpendingAverageEntry>> {
+  const cached = loadCachedPlaceAverages();
+  if (!db) return cached;
+  try {
+    const q = query(collection(db, 'analytics', 'place_spending_averages', 'entries'), limit(100));
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const remote: Record<string, PlaceSpendingAverageEntry> = {};
+      snap.forEach((d) => {
+        remote[d.id] = d.data() as PlaceSpendingAverageEntry;
+      });
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(PLACE_AVERAGES_STORAGE_KEY, JSON.stringify(remote));
+      }
+      return remote;
+    }
+  } catch (err) {
+    console.warn('[PlaceAverages] Fetch notice:', err);
+  }
+  return cached;
 }

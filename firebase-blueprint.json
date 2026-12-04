@@ -493,6 +493,10 @@
     "analytics/spending_benchmarks/entries/{entryId}": {
       "schema": { "$ref": "SpendingBenchmarkEntry" },
       "description": "Anonymized zero-PII Highland trip spending averages for predictive budgeting"
+    },
+    "analytics/place_spending_averages/entries/{entryId}": {
+      "schema": { "$ref": "SpendingBenchmarkEntry" },
+      "description": "Anonymized per-place spending averages for Highland attractions, stays and dining"
     }
   }
 }
