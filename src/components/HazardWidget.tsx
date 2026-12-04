@@ -904,6 +904,12 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
                     <span className="font-semibold text-stone-200">
                       {hazard.agencyName || hazard.source || 'Official Notice'}
                     </span>
+                    {((hazard as any).verifiedBy === 'titiwangsa_ranger' ||
+                      String(hazard.source || '').includes('Titiwangsa Ranger')) && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-300">
+                        Verified Community Reporter
+                      </span>
+                    )}
                     {hazard.type && hazard.type !== 'hazard' && (
                       <>
                         <span aria-hidden="true">·</span>

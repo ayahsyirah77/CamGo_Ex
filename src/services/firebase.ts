@@ -9,7 +9,7 @@ import {
   INITIAL_HAZARDS,
 } from '../data/initialData';
 import { INITIAL_MOBILE_HOME_CARDS } from '../data/initialHomeCards';
-import { POPULAR_FARM_TICKETS } from '../data/farmTicketsData';
+import { POPULAR_FARM_TICKETS, normalizeFarmTicket } from '../data/farmTicketsData';
 import { INITIAL_MOTORBIKE_PARTNERS } from '../data/initialMotorbikeData';
 import {
   INITIAL_VENDOR_LISTINGS,
@@ -86,7 +86,26 @@ const STORAGE_KEYS = {
   MAIN_PAGE_BG: 'camgo_main_page_bg_v1',
   VISUAL_BACKGROUNDS: 'camgo_visual_backgrounds_v1',
   PAYMENT_GATEWAY_NOTICE: 'camgo_payment_gateway_notice_v1',
+  DELETED_PLACES: 'camgo_deleted_places_v1',
 };
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined && !(typeof v === 'number' && Number.isNaN(v))) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 
 export interface VisualBackgroundsConfig {
   headerBackgroundUrl: string;
@@ -430,6 +449,36 @@ class FirebaseStorageService {
   
   // In-memory caches
   private places: Place[] = [];
+  private hasSeededFarmTickets = false;
+
+  private getDeletedPlaceIds(): Set<string> {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DELETED_PLACES);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.map((id) => String(id))) : new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  private mergePlacesWithInitial(cloudPlaces: Place[]): Place[] {
+    const deletedIds = this.getDeletedPlaceIds();
+    const map = new Map<string, Place>();
+    INITIAL_PLACES.forEach((p) => {
+      if (!deletedIds.has(p.id)) {
+        map.set(p.id, p);
+      }
+    });
+    cloudPlaces.forEach((p) => {
+      if (p && p.id && !deletedIds.has(p.id)) {
+        const existing = map.get(p.id);
+        map.set(p.id, existing ? { ...existing, ...p } : p);
+      }
+    });
+    return Array.from(map.values());
+  }
 
   constructor() {
     this.initUser();
@@ -525,24 +574,28 @@ class FirebaseStorageService {
     if (!db) return;
 
     try {
-      // 1. Real-time Places Listener
+      // 1. Real-time Places Listener (always merges Firestore updates over base directory so admin edits never wipe base places)
       getDocs(collection(db, 'places'))
         .then(snap => {
-          const cloudPlaces = snap.docs.map((d) => d.data() as Place);
+          const cloudPlaces = snap.docs.map((d) => ({ ...(d.data() as Place), id: (d.data() as Place)?.id || d.id }));
           if (cloudPlaces.length > 0) {
-            this.places = cloudPlaces;
-            this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(cloudPlaces));
+            const merged = this.mergePlacesWithInitial(cloudPlaces);
+            this.places = merged;
+            this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(merged));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('places-updated', { detail: merged }));
+            }
             this.notify();
           }
         })
         .catch((err) => console.warn('Initial places fetch notice:', err));
       onSnapshot(collection(db, 'places'), (snap) => {
-
-        const cloudPlaces = snap.docs.map((d) => d.data() as Place);
-        this.places = cloudPlaces;
-        this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(cloudPlaces));
+        const cloudPlaces = snap.docs.map((d) => ({ ...(d.data() as Place), id: (d.data() as Place)?.id || d.id }));
+        const merged = cloudPlaces.length > 0 ? this.mergePlacesWithInitial(cloudPlaces) : this.mergePlacesWithInitial([]);
+        this.places = merged;
+        this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(merged));
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('places-updated', { detail: cloudPlaces }));
+          window.dispatchEvent(new CustomEvent('places-updated', { detail: merged }));
         }
         this.notify();
       }, (err) => console.warn('Realtime places listener warning:', err));
@@ -636,9 +689,26 @@ class FirebaseStorageService {
         this.notify();
       }, (err) => console.warn('Realtime gsap_card_images listener warning:', err));
 
-      // 8. Real-time Farm Tickets Listener
+      // 8. Real-time Tickets Listener (auto-seeds 2026 attractions if Firestore farm_tickets collection is empty)
       onSnapshot(collection(db, 'farm_tickets'), (snap) => {
-        const cloudTickets = snap.docs.map((d) => d.data() as FarmTicket);
+        if (snap.empty) {
+          if (!this.hasSeededFarmTickets) {
+            this.hasSeededFarmTickets = true;
+            this.seedDefaultFarmTickets(false).catch((seedErr) =>
+              console.warn('Auto-seed farm_tickets notice:', seedErr)
+            );
+          }
+          const seededLocal = POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
+          this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(seededLocal));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: seededLocal }));
+          }
+          this.notify();
+          return;
+        }
+        const cloudTickets = snap.docs.map((d) =>
+          normalizeFarmTicket({ ...(d.data() as Record<string, any>), id: (d.data() as any)?.id || d.id })
+        );
         this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(cloudTickets));
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: cloudTickets }));
@@ -1689,6 +1759,14 @@ class FirebaseStorageService {
   }
 
   public async savePlace(newPlace: Place, shouldSyncToVendor: boolean = true): Promise<Place[]> {
+    // Ensure re-saved place is removed from deleted IDs
+    if (typeof window !== 'undefined') {
+      const deletedIds = this.getDeletedPlaceIds();
+      if (deletedIds.delete(newPlace.id)) {
+        this.setLocalStorageItem(STORAGE_KEYS.DELETED_PLACES, JSON.stringify(Array.from(deletedIds)));
+      }
+    }
+
     const places = this.getPlaces();
     const existingIdx = places.findIndex((p) => p.id === newPlace.id);
     let updated: Place[];
@@ -1699,7 +1777,7 @@ class FirebaseStorageService {
       updated = [newPlace, ...places];
     }
     this.places = updated;
-    localStorage.setItem(STORAGE_KEYS.PLACES, JSON.stringify(updated));
+    this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(updated));
 
     let updatedVendorListings: VendorListing[] = [];
     let vendorUpdated = false;
@@ -1739,10 +1817,8 @@ class FirebaseStorageService {
 
         if (db) {
           try {
-            const cleanVendor = Object.fromEntries(
-              Object.entries(syncedVendor).filter(([_, v]) => v !== undefined)
-            );
-            await setDoc(doc(db, 'vendor_listings', syncedVendor.id), cleanVendor);
+            const cleanVendor = stripUndefinedDeep(syncedVendor);
+            await setDoc(doc(db, 'vendor_listings', syncedVendor.id), cleanVendor, { merge: true });
           } catch (e) {
             console.warn('Error syncing updated vendor listing to Firestore:', e);
           }
@@ -1751,15 +1827,12 @@ class FirebaseStorageService {
     }
 
     if (db) {
-      try {
-        const cleanPlace = Object.fromEntries(
-          Object.entries(newPlace).filter(([_, v]) => v !== undefined)
-        );
-        await setDoc(doc(db, 'places', newPlace.id), cleanPlace);
-        console.log('[FirebaseService] Successfully synced place to Firestore:', newPlace.name);
-      } catch (e) {
-        console.error("Error saving place to Firestore:", e);
-      }
+      const cleanPlace = stripUndefinedDeep({
+        ...newPlace,
+        updatedAt: newPlace.updatedAt || new Date().toISOString(),
+      });
+      await setDoc(doc(db, 'places', newPlace.id), cleanPlace, { merge: true });
+      console.log('[FirebaseService] Successfully synced place to Firestore:', newPlace.name);
     }
 
     this.notify();
@@ -1773,8 +1846,14 @@ class FirebaseStorageService {
   }
 
   public async deletePlace(id: string): Promise<Place[]> {
+    if (typeof window !== 'undefined') {
+      const deletedIds = this.getDeletedPlaceIds();
+      deletedIds.add(id);
+      this.setLocalStorageItem(STORAGE_KEYS.DELETED_PLACES, JSON.stringify(Array.from(deletedIds)));
+    }
     const places = this.getPlaces().filter((p) => p.id !== id);
-    localStorage.setItem(STORAGE_KEYS.PLACES, JSON.stringify(places));
+    this.places = places;
+    this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(places));
     this.notify();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('places-updated', { detail: places }));
@@ -2766,48 +2845,84 @@ class FirebaseStorageService {
     if (saved) {
       try {
         const parsed: FarmTicket[] = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((item) => normalizeFarmTicket(item));
+        }
       } catch {
-        return POPULAR_FARM_TICKETS as FarmTicket[];
+        return POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
       }
     }
-    return POPULAR_FARM_TICKETS as FarmTicket[];
+    return POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
+  }
+
+  public async seedDefaultFarmTickets(overwrite: boolean = false): Promise<FarmTicket[]> {
+    const existing = this.getFarmTickets();
+    const existingIds = new Set(existing.map((t) => t.id));
+    const seeded = POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
+    const merged = overwrite
+      ? [...seeded, ...existing.filter((t) => !seeded.some((s) => s.id === t.id))]
+      : [...existing, ...seeded.filter((s) => !existingIds.has(s.id))];
+
+    this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(merged));
+
+    if (db) {
+      for (const item of seeded) {
+        if (overwrite || !existingIds.has(item.id)) {
+          try {
+            await setDoc(doc(db, 'farm_tickets', item.id), stripUndefinedDeep(item), { merge: true });
+          } catch (e) {
+            console.warn('Failed to seed ticket to Firestore:', item.attraction, e);
+          }
+        }
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: merged }));
+    }
+    this.notify();
+    return merged;
   }
 
   public async saveFarmTicket(ticket: FarmTicket): Promise<FarmTicket[]> {
+    const normalized = normalizeFarmTicket({
+      ...ticket,
+      updatedAt: new Date().toISOString(),
+    });
     const tickets = this.getFarmTickets();
-    const updated = [ticket, ...tickets.filter(t => t.id !== ticket.id)];
-    localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(updated));
-    
-    // CROSS-COLLECTION SYNC: Find and update corresponding directory place
+    const updated = [normalized, ...tickets.filter((t) => t.id !== normalized.id)];
+    this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(updated));
+
+    // CROSS-COLLECTION SYNC: Find and update corresponding directory place if present
     const allPlaces = this.getPlaces();
-    const matchingPlace = allPlaces.find(p => 
-      p.id === ticket.id ||
-      p.name.toLowerCase().includes(ticket.name.toLowerCase()) || 
-      ticket.name.toLowerCase().includes(p.name.toLowerCase())
+    const matchingPlace = allPlaces.find(
+      (p) =>
+        p.id === normalized.id ||
+        p.name.toLowerCase().includes(normalized.attraction.toLowerCase()) ||
+        normalized.attraction.toLowerCase().includes(p.name.toLowerCase())
     );
 
     if (matchingPlace) {
       const updatedPlace: Place = {
         ...matchingPlace,
-        operatingHours: {
-          ...ticket.operatingHours,
-        },
-        priceRange: ticket.isFree ? 'FREE' : `RM ${ticket.adultPriceRm}`,
+        operatingHours: normalized.operatingHours || matchingPlace.operatingHours,
+        coordinates: { lat: normalized.lat, lng: normalized.lng },
+        priceRange: normalized.freeAdmission ? 'FREE' : String(normalized.adultPrice),
+        isFree: normalized.freeAdmission,
       };
-      await this.savePlace(updatedPlace);
-      console.log(`[FirebaseService] Auto-synchronized directory place "${matchingPlace.name}" with ticket updates.`);
+      await this.savePlace(updatedPlace).catch((err) =>
+        console.warn('Cross-collection place sync notice:', err)
+      );
     }
 
     if (db) {
       try {
-        const cleanTicket = Object.fromEntries(
-          Object.entries(ticket).filter(([_, v]) => v !== undefined)
-        );
-        await setDoc(doc(db, 'farm_tickets', ticket.id), cleanTicket);
-        console.log('[FirebaseService] Successfully synced farm ticket to Firestore:', ticket.name);
+        const cleanTicket = stripUndefinedDeep(normalized);
+        await setDoc(doc(db, 'farm_tickets', normalized.id), cleanTicket, { merge: true });
+        console.log('[FirebaseService] Successfully synced ticket to Firestore:', normalized.attraction);
       } catch (e) {
-        console.error("Error saving farm ticket to Firestore:", e);
+        console.error('Error saving ticket to Firestore:', e);
+        throw e;
       }
     }
 
@@ -2821,14 +2936,14 @@ class FirebaseStorageService {
 
   public async deleteFarmTicket(id: string): Promise<FarmTicket[]> {
     const tickets = this.getFarmTickets().filter((t) => t.id !== id);
-    localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
-    
+    this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
+
     if (db) {
       try {
         await deleteDoc(doc(db, 'farm_tickets', id));
-        console.log('[FirebaseService] Successfully deleted farm ticket from Firestore:', id);
+        console.log('[FirebaseService] Successfully deleted ticket from Firestore:', id);
       } catch (e) {
-        console.error("Error deleting farm ticket from Firestore:", e);
+        console.error('Error deleting ticket from Firestore:', e);
       }
     }
     if (typeof window !== 'undefined') {
@@ -3094,16 +3209,16 @@ class FirebaseStorageService {
     // Sync both vendor_listings and places collections in Firestore
     if (db) {
       try {
-        const cleanListing = Object.fromEntries(
-          Object.entries(listing).filter(([_, v]) => v !== undefined)
-        );
-        const cleanPlace = Object.fromEntries(
-          Object.entries(matchIndex >= 0 ? updatedPlaces[matchIndex] : placeFromVendor).filter(([_, v]) => v !== undefined)
-        );
+        const cleanListing = stripUndefinedDeep(listing);
+        const targetPlace = matchIndex >= 0 ? updatedPlaces[matchIndex] : placeFromVendor;
+        const cleanPlace = stripUndefinedDeep({
+          ...targetPlace,
+          updatedAt: targetPlace.updatedAt || new Date().toISOString(),
+        });
 
         await Promise.all([
-          setDoc(doc(db, 'vendor_listings', listing.id), cleanListing),
-          setDoc(doc(db, 'places', matchIndex >= 0 ? updatedPlaces[matchIndex].id : listing.id), cleanPlace),
+          setDoc(doc(db, 'vendor_listings', listing.id), cleanListing, { merge: true }),
+          setDoc(doc(db, 'places', targetPlace.id), cleanPlace, { merge: true }),
         ]);
         console.log('[FirebaseService] Auto-synced vendor listing & directory place to Firestore:', listing.businessName);
       } catch (e) {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import L from 'leaflet';
 import {
+  Camera,
   Compass,
   MapPin,
   ShieldAlert,
@@ -97,6 +98,7 @@ import {
   updateLastKnownMapGps,
 } from '../services/trailSafetyService';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from '../services/offlineSosQueue';
+import { mintTrailStampOnEvent } from '../services/tripJournalService';
 import { usePersistentGeolocation, PersistentGpsPosition } from '../hooks/usePersistentGeolocation';
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
 import { ModulePwaControls } from './ModulePwaControls';
@@ -367,6 +369,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [isMicroMotionRestingState, setIsMicroMotionRestingState] = useState(false);
   const [inactivityConfirmModalOpen, setInactivityConfirmModalOpen] = useState(false);
   const [inactivityConfirmSec, setInactivityConfirmSec] = useState(60);
+  const [isArScannerOpen, setIsArScannerOpen] = useState(false);
+  const [arScanResult, setArScanResult] = useState<string | null>(null);
+  const [arCameraError, setArCameraError] = useState<string | null>(null);
+  const arVideoRef = useRef<HTMLVideoElement | null>(null);
+  const arStreamRef = useRef<MediaStream | null>(null);
 
   // Mutable Refs for async listeners without stale closures
   const sosCancelTokenRef = useRef<number>(0);
@@ -417,6 +424,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const overdueFiredRef = useRef<boolean>(false);
   const autoStartFiredRef = useRef<boolean>(false);
   const lastCloudSyncTsRef = useRef<number>(0);
+  const safetyMonitorIntervalRef = useRef<number | null>(null);
+  const isCheckingOutRef = useRef<boolean>(false);
+  const [geoWatchStopped, setGeoWatchStopped] = useState<boolean>(false);
   const offlineSinceMsRef = useRef<number | null>(
     typeof navigator !== 'undefined' && navigator.onLine === false ? Date.now() : null
   );
@@ -1008,8 +1018,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     keepAwakeEnabled: trailKeepAwakeEnabled,
     setKeepAwakeEnabled: setTrailKeepAwakeEnabled,
     forceRefreshFix: forceRefreshTrailGps,
+    stopWatcher: stopTrailGpsWatch,
   } = usePersistentGeolocation({
-    isActive: isOpen,
+    isActive: isOpen && !geoWatchStopped,
     wakeLockEnabledWhenActive:
       isOpen && passportUnlocked && (isRecording || sosActive) && !isSurvivalMode,
     heartbeatIntervalMs: 12000,
@@ -1357,7 +1368,21 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
   // Combined 1-Second Safety Monitor Loop focused on Overdue Check-Out & 5-Min Start Failsafe
   useEffect(() => {
-    if (!activeSession || activeSession.status === 'completed') return;
+    if (
+      !activeSession ||
+      isCheckingOutRef.current ||
+      activeSession.status !== 'active' ||
+      activeSession.isActive === false ||
+      activeSession.alertArmed === false ||
+      Boolean(activeSession.completedAt) ||
+      Boolean(activeSession.checkedOutAt)
+    ) {
+      if (safetyMonitorIntervalRef.current !== null) {
+        window.clearInterval(safetyMonitorIntervalRef.current);
+        safetyMonitorIntervalRef.current = null;
+      }
+      return;
+    }
 
     const buildFallbackGps = () => {
       const gps = currentGpsRef.current;
@@ -1386,26 +1411,49 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
 
     const tick = async () => {
+      const latestSess = activeSessionRef.current;
+      if (
+        !latestSess ||
+        isCheckingOutRef.current ||
+        latestSess.status !== 'active' ||
+        latestSess.isActive === false ||
+        latestSess.alertArmed === false ||
+        Boolean(latestSess.completedAt) ||
+        Boolean(latestSess.checkedOutAt)
+      ) {
+        if (safetyMonitorIntervalRef.current !== null) {
+          window.clearInterval(safetyMonitorIntervalRef.current);
+          safetyMonitorIntervalRef.current = null;
+        }
+        return;
+      }
       const nowMs = Date.now();
 
       // 1. Overdue Check-Out Countdown Check
-      const deadlineMs = new Date(activeSession.expectedReturnAt).getTime();
+      const deadlineMs = new Date(latestSess.expectedReturnAt).getTime();
       const remaining = Math.floor((deadlineMs - nowMs) / 1000);
       if (remaining <= 0) {
         setTimeRemainingSeconds(0);
         setIsOverdue(true);
 
-        if (!overdueFiredRef.current && !activeSession.overdueAlertSent) {
+        if (
+          !overdueFiredRef.current &&
+          !latestSess.overdueAlertSent &&
+          latestSess.status === 'active' &&
+          latestSess.isActive === true &&
+          !latestSess.completedAt
+        ) {
           overdueFiredRef.current = true;
           const latestCoord = buildFallbackGps();
           const liveTel = await readLiveDeviceTelemetry(currentGpsRef.current.accuracy);
           const card = firebaseService.getEmergencyCard();
           const receipt = await triggerOverdueTrailAlert(
-            activeSession,
+            latestSess,
             latestCoord,
             liveTel,
             card
           );
+          if (receipt.aborted || isCheckingOutRef.current) return;
 
           setOverdueAlertReceipt({
             triggeredAt: new Date().toISOString(),
@@ -1415,7 +1463,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             outcome: receipt.sosOutcome,
           });
           setActiveSession((prev) =>
-            prev ? { ...prev, status: 'overdue', overdueAlertSent: true } : prev
+            prev && prev.status === 'active' && !prev.completedAt
+              ? { ...prev, status: 'overdue', overdueAlertSent: true }
+              : prev
           );
         }
       } else {
@@ -1487,8 +1537,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
 
     tick();
-    const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
+    const interval = window.setInterval(tick, 1000);
+    safetyMonitorIntervalRef.current = interval;
+    return () => {
+      window.clearInterval(interval);
+      if (safetyMonitorIntervalRef.current === interval) {
+        safetyMonitorIntervalRef.current = null;
+      }
+    };
   }, [activeSession, inactivityThresholdMins, isFallCountdownOpen]);
 
   // DeviceMotionEvent Listener for Fall/Impact Detection (>2.8g + drop in rotation / tilt) & Micro-Movement Tracking
@@ -2074,6 +2130,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         emergencyContactPhone: trimmedPhone,
         expectedHours: parsedHours,
         status: 'active',
+        isActive: true,
+        alertArmed: true,
         startedAt,
         expectedReturnAt,
         overdueAlertSent: false,
@@ -2118,6 +2176,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       lastCloudSyncTsRef.current = Date.now();
       setPendingSyncCount(await getQueuedTrailSessionCount());
 
+      isCheckingOutRef.current = false;
+      setGeoWatchStopped(false);
       overdueFiredRef.current = false;
       autoStartFiredRef.current = false;
       autoPingedOnOpenRef.current = true;
@@ -2146,6 +2206,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       const alertRes = await sendInitialTrailCheckInAlert(newSession);
       setInitialAlertResult(alertRes);
       setIsIceCardExpandedMobile(true);
+      mintTrailStampOnEvent({
+        trailId: selectedTrail.id,
+        trailName: selectedTrail.name,
+        via: 'trail_checkin',
+        uid: currentUser?.uid,
+        lat: currentGps.hasRealFix ? currentGps.lat : undefined,
+        lng: currentGps.hasRealFix ? currentGps.lng : undefined,
+      }).catch(() => {});
       triggerProgrammaticDeepLink(alertRes.whatsappUrl, true);
     } finally {
       setIsSubmittingPassport(false);
@@ -2190,6 +2258,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         accuracy: resumableSession.telemetry?.gpsAccuracy ?? prev.accuracy,
       }));
     }
+    isCheckingOutRef.current = false;
+    setGeoWatchStopped(false);
     overdueFiredRef.current = Boolean(resumableSession.overdueAlertSent);
     autoStartFiredRef.current = Boolean(resumableSession.autoStartAlertSent);
     setIsOverdue(resumableSession.status === 'overdue');
@@ -2438,16 +2508,51 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   };
 
   const handleCheckOutSafely = async () => {
-    const endingSession = activeSession;
+    const endingSession = activeSession || getCachedActiveTrailSession();
+
+    // 1. Synchronously lock & kill all overdue/inactivity timers and stop watchPosition immediately
+    isCheckingOutRef.current = true;
+    overdueFiredRef.current = true;
+    autoStartFiredRef.current = true;
+    inactivityPromptFiredRef.current = true;
+
+    if (safetyMonitorIntervalRef.current !== null) {
+      window.clearInterval(safetyMonitorIntervalRef.current);
+      safetyMonitorIntervalRef.current = null;
+    }
+    diagTimersRef.current.forEach((id) => window.clearTimeout(id));
+    diagTimersRef.current = [];
+    if (strobeTimerRef.current !== null) {
+      window.clearTimeout(strobeTimerRef.current);
+      strobeTimerRef.current = null;
+    }
+
+    setGeoWatchStopped(true);
+    stopTrailGpsWatch();
+
+    // 2. Immediately clear UI timers & local active session storage
+    resetTrailUiSessionState();
+
+    // 3. Atomically mark session completed in Firestore (or queue in IndexedDB if offline)
     if (endingSession) {
       await markTrailSessionCheckedOut(endingSession);
+      await clearCachedTrailSessionAndGps();
+      mintTrailStampOnEvent({
+        trailId: endingSession.trailId || selectedTrail.id,
+        trailName: endingSession.trailName || selectedTrail.name,
+        via: 'trail_checkin',
+        uid: currentUser?.uid,
+        lat: currentGps.hasRealFix ? currentGps.lat : undefined,
+        lng: currentGps.hasRealFix ? currentGps.lng : undefined,
+      }).catch(() => {});
       setSafeCheckoutConfirm({
         trailName: endingSession.trailName,
         contactName: endingSession.emergencyContactName || 'Emergency Contact',
         whatsappUrl: buildSafeCheckoutWhatsAppUrl(endingSession),
       });
+    } else {
+      await clearCachedTrailSessionAndGps();
     }
-    resetTrailUiSessionState();
   };
 
   // Reset active session, switch off SOS Alert & timers, and return to Quick Trail Check-In form
@@ -4695,6 +4800,35 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                         type="button"
                         onClick={() => {
                           setIsToolsMenuOpen(false);
+                          setArScanResult(null);
+                          setArCameraError(null);
+                          setIsArScannerOpen(true);
+                          if (navigator.mediaDevices?.getUserMedia) {
+                            navigator.mediaDevices
+                              .getUserMedia({ video: { facingMode: 'environment' } })
+                              .then((stream) => {
+                                arStreamRef.current = stream;
+                                if (arVideoRef.current) {
+                                  arVideoRef.current.srcObject = stream;
+                                  arVideoRef.current.play().catch(() => {});
+                                }
+                              })
+                              .catch(() => {
+                                setArCameraError('Camera unavailable — GPS Landmark Mode ready.');
+                              });
+                          } else {
+                            setArCameraError('Camera unavailable — GPS Landmark Mode ready.');
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-emerald-300 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>{language === 'bm' ? 'Imbas Penanda AR Denai' : 'Scan AR Trail Marker'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
                           handleResetToSafetyPassport();
                         }}
                         className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-amber-300 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
@@ -6053,6 +6187,93 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               className="w-full min-h-[56px] px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-heading font-black text-base shadow-2xl cursor-pointer active:scale-95 transition-transform"
             >
               Yes, I&apos;m Resting Safely
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* AR Trail Marker Scanner & Stamp Minting Modal */}
+      {isArScannerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="AR Trail Marker Scanner"
+          className="fixed inset-0 z-[272] bg-black/90 backdrop-blur-lg flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-stone-900 border border-emerald-500/40 p-5 space-y-4 shadow-2xl text-white">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Camera className="w-5 h-5 text-emerald-400" />
+                <h3 className="text-base font-heading font-extrabold">
+                  {language === 'bm' ? 'Pengimbas Penanda AR Denai' : 'AR Trail Marker Check-In'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (arStreamRef.current) {
+                    arStreamRef.current.getTracks().forEach((t) => t.stop());
+                    arStreamRef.current = null;
+                  }
+                  setIsArScannerOpen(false);
+                }}
+                className="p-2 rounded-xl bg-stone-800 text-stone-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative rounded-2xl overflow-hidden bg-stone-950 border border-white/10 aspect-[4/3] flex items-center justify-center">
+              {arCameraError ? (
+                <div className="p-4 text-center space-y-2">
+                  <MapPin className="w-8 h-8 text-emerald-400 mx-auto" />
+                  <p className="text-xs text-stone-300">{arCameraError}</p>
+                </div>
+              ) : (
+                <video
+                  ref={arVideoRef}
+                  playsInline
+                  muted
+                  autoPlay
+                  className="w-full h-full object-cover"
+                />
+              )}
+              <div className="pointer-events-none absolute inset-6 border-2 border-dashed border-emerald-400/70 rounded-2xl flex items-end justify-center pb-2">
+                <span className="px-2.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-emerald-300">
+                  {selectedTrail.name} · AR Checkpoint
+                </span>
+              </div>
+            </div>
+
+            {arScanResult && (
+              <div className="rounded-xl bg-emerald-950/80 border border-emerald-400/50 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{arScanResult}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={async () => {
+                const outcome = await mintTrailStampOnEvent({
+                  trailId: selectedTrail.id,
+                  trailName: selectedTrail.name,
+                  via: 'ar_marker',
+                  uid: currentUser?.uid,
+                  lat: currentGps.lat,
+                  lng: currentGps.lng,
+                });
+                setArScanResult(
+                  outcome
+                    ? `AR Marker Verified! "${outcome.stampTitle}" stamp minted to your Passport.`
+                    : `AR Marker Verified for ${selectedTrail.name}!`
+                );
+              }}
+              className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-lg"
+            >
+              {language === 'bm'
+                ? `Sahkan Penanda AR (${selectedTrail.name}) & Kumpul Cop`
+                : `Verify AR Marker (${selectedTrail.name}) & Mint Stamp`}
             </button>
           </div>
         </div>

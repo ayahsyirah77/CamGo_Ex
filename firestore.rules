@@ -66,6 +66,21 @@ service cloud.firestore {
         && (!('updatedBy' in request.resource.data) || (request.resource.data.updatedBy is string && request.resource.data.updatedBy.size() <= 200));
     }
 
+    function isValidSpendingBenchmarkPayload() {
+      return request.resource.data.keys().hasAll(['id', 'township', 'days', 'paxCount', 'travelTier', 'totalRm', 'categoryTotals', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['id', 'township', 'days', 'paxCount', 'travelTier', 'totalRm', 'categoryTotals', 'createdAt'])
+        && request.resource.data.id is string
+        && request.resource.data.id.size() > 0 && request.resource.data.id.size() <= 80
+        && request.resource.data.township is string
+        && request.resource.data.township.size() > 0 && request.resource.data.township.size() <= 40
+        && request.resource.data.days is number && request.resource.data.days >= 1 && request.resource.data.days <= 30
+        && request.resource.data.paxCount is number && request.resource.data.paxCount >= 1 && request.resource.data.paxCount <= 20
+        && request.resource.data.travelTier in ['Budget', 'Family', 'Leisure']
+        && request.resource.data.totalRm is number && request.resource.data.totalRm > 0 && request.resource.data.totalRm <= 50000
+        && request.resource.data.categoryTotals is map
+        && request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 64;
+    }
+
     // 1. User Profile & Customizable Dashboard Preferences
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
@@ -326,6 +341,17 @@ service cloud.firestore {
     match /safety_sessions/{sessionId} {
       allow read, write: if true;
       match /{allSubpaths=**} { allow read, write: if true; }
+    }
+
+    // 8. Anonymized Zero-PII Predictive Budget Benchmarks
+    match /analytics/spending_benchmarks {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /analytics/spending_benchmarks/entries/{entryId} {
+      allow read: if true;
+      allow create: if isValidSpendingBenchmarkPayload();
+      allow update, delete: if isAdmin();
     }
 
     // Default deny for unmatched documents

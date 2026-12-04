@@ -229,7 +229,10 @@ export interface Place {
   includeInPlanner?: boolean;
   totalBays?: number;
   availableBays?: number;
+  isFree?: boolean;
   createdAt?: string;
+  updatedAt?: string;
+  updatedByAdmin?: boolean;
   reviews?: PlaceReview[];
 }
 
@@ -669,20 +672,33 @@ export interface EmergencyDispatchRecord {
 
 export interface FarmTicket {
   id: string;
+  attraction: string;
+  detailedLocation: string;
+  lat: number;
+  lng: number;
+  township: Township | string;
+  mainCategory: string;
+  subCategory: string;
+  freeAdmission: boolean;
+  adultPrice: string | number;
+  childPrice: string | number;
+  seniorPrice: string | number;
+  notesAndCitizenshipTiers: string;
+  // Compatibility aliases & optional display fields
   name: string;
   nameBm?: string;
-  township: Township;
+  location?: string;
   isFree: boolean;
   adultPriceRm: number;
   childPriceRm: number;
-  operatingHours: OperatingHours;
-  inclusions: string[];
-  description: string;
+  seniorPriceRm?: number;
+  operatingHours?: OperatingHours;
+  inclusions?: string[];
+  description?: string;
   descriptionBm?: string;
-  category: MainCategory | 'attraction' | 'farm' | 'tea_plantation' | 'museum' | string;
-  subCategory?: SubCategory | string;
+  category?: MainCategory | string;
   imageUrl?: string;
-  location?: string;
+  updatedAt?: string;
 }
 
 // Vendor Self-Service Management Interfaces
@@ -1371,4 +1387,153 @@ export interface MobileHomeCard {
   size?: 'half' | 'full' | 'wide';
   isActive: boolean;
   bgGradient?: string;
+}
+
+// ============================================================================
+// High-Level Trip Journal, Expense Predictor & Gamified Stamp Passport Types
+// ============================================================================
+
+export type TripTravelTier = 'Budget' | 'Family' | 'Leisure';
+
+export type HighlandExpenseCategory =
+  | 'Fuel & Toll'
+  | 'Accommodation'
+  | 'Food & Steamboat'
+  | 'Farm & Attraction Tickets'
+  | 'Taxi & Transport'
+  | 'Produce & Souvenirs';
+
+export type StampCategoryBucket = 'Trails' | 'Tea Estates' | 'Farms' | 'Heritage';
+
+export type ExplorerRankId =
+  | 'valley_newcomer'
+  | 'tea_trail_wanderer'
+  | 'mossy_cloud_explorer'
+  | 'titiwangsa_ranger'
+  | 'cameron_legend';
+
+export interface ExplorerRankInfo {
+  id: ExplorerRankId;
+  titleEn: string;
+  titleBm: string;
+  minStamps: number;
+  nextThreshold: number | null;
+  perkEn: string;
+  perkBm: string;
+  tierTone: 'emerald' | 'bronze' | 'silver' | 'gold' | 'royal';
+}
+
+export type TripStopSlot = 'morning' | 'midday' | 'afternoon' | 'evening';
+
+export interface TripStop {
+  id: string;
+  title: string;
+  township: Township | string;
+  dayNumber: number; // 1-indexed
+  slot: TripStopSlot;
+  timeLabel?: string; // e.g. "09:00"
+  category: 'Attraction' | 'Tea Estate' | 'Homestay' | 'Market' | 'Trail' | 'Dining';
+  isOutdoor: boolean;
+  lat: number;
+  lng: number;
+  placeId?: string;
+  stampId?: string;
+  estimatedCostRm?: number;
+  checkedInAt?: string | null;
+  checkInMethod?: 'gps_proximity' | 'manual' | 'trail_checkin' | 'ar_marker' | null;
+  distanceMetersAtCheckIn?: number | null;
+}
+
+export interface TripExpense {
+  id: string;
+  tripId: string;
+  title: string;
+  merchant?: string;
+  category: HighlandExpenseCategory;
+  customTag?: string; // Unlocked at Tea Trail Wanderer (3+ stamps)
+  amountRm: number;
+  date: string; // YYYY-MM-DD or ISO
+  notes?: string;
+  sourceModule?: 'manual' | 'receipt_ocr' | 'tickets' | 'taxi';
+  ocrConfidence?: number;
+  createdAt: string;
+}
+
+export interface PendingReceiptOcr {
+  id: string;
+  tripId: string;
+  imageBase64: string;
+  mimeType: string;
+  capturedAt: string;
+  status: 'queued' | 'processing' | 'failed';
+  errorMessage?: string;
+  retryCount: number;
+}
+
+export interface TripCapsule {
+  id: string;
+  uid?: string;
+  title: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  paxCount: number;
+  travelTier: TripTravelTier;
+  township: Township | string;
+  status: 'active' | 'completed' | 'archived';
+  stops: TripStop[];
+  expenses: TripExpense[];
+  predictedBudgetMinRm?: number;
+  predictedBudgetMaxRm?: number;
+  stampsEarnedIds: string[];
+  shareAnonymizedBenchmark?: boolean;
+  benchmarkSubmittedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PassportStampRecord {
+  id: string;
+  title: string;
+  titleBm?: string;
+  zone: 'Ringlet' | 'Tanah Rata' | 'Brinchang' | 'Kea Farm' | 'Tringkap / Kampung Raja';
+  townshipLabel: string;
+  bucket: StampCategoryBucket;
+  subLabel: string;
+  lat: number;
+  lng: number;
+  trailId?: string;
+  collectedAt: number | null;
+  collectedVia?: 'passport_tap' | 'trip_gps' | 'trip_manual' | 'trail_checkin' | 'ar_marker' | null;
+}
+
+export interface PassportCloudState {
+  stamps: Record<string, { collectedAt: number; collectedVia?: string }>;
+  totalCollected: number;
+  rankId: ExplorerRankId;
+  mossyThemeUnlocked: boolean;
+  mossyThemeEnabled: boolean;
+  updatedAt: number;
+}
+
+export interface SpendingBenchmarkEntry {
+  id: string;
+  township: string;
+  days: number;
+  paxCount: number;
+  travelTier: TripTravelTier;
+  totalRm: number;
+  categoryTotals: Record<HighlandExpenseCategory, number>;
+  createdAt: string;
+}
+
+export interface PredictiveBudgetResult {
+  minRm: number;
+  maxRm: number;
+  midpointRm: number;
+  perPersonMidpointRm: number;
+  byCategory: Record<HighlandExpenseCategory, number>;
+  confidenceLabel: string;
+  sampleCount: number;
+  usedPersonalHistory: boolean;
 }

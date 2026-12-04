@@ -32,6 +32,7 @@ import {
   Navigation,
   Pin,
   Plus,
+  Receipt,
   RotateCcw,
   Route,
   Save,
@@ -43,6 +44,7 @@ import {
   Sun,
   Thermometer,
   Trash2,
+  TrendingUp,
   Upload,
   User,
   X,
@@ -51,9 +53,13 @@ import {
   CamgoHazard,
   HazardAlert,
   Language,
+  PassportCloudState,
+  PendingReceiptOcr,
   Place,
+  SpendingBenchmarkEntry,
   Township,
   TrafficAlert,
+  TripCapsule,
   WeatherData,
 } from '../types';
 import { UserProfile, firebaseService } from '../services/firebase';
@@ -78,9 +84,29 @@ import {
   LocalLingoTerm,
   subscribeLocalLingo,
 } from '../services/localLingoService';
+import {
+  PASSPORT_STAMP_CATALOG,
+  computeExplorerRank,
+  fetchCommunitySpendingBenchmarks,
+  flushPendingReceiptOcrQueue,
+  getPendingReceiptOcrQueue,
+  loadCachedBenchmarks,
+  loadPassportStateLocal,
+  loadTripsLocal,
+  syncTripsAndPassportWithCloud,
+} from '../services/tripJournalService';
+import {
+  ExpensePredictorTabView,
+  PassportRanksTabView,
+  TripJournalTabView,
+} from './TripJournalPassportTabs';
+import { TripRecapCardModal } from './TripRecapCardModal';
 
 export type UserDashboardTab =
   | 'dashboard'
+  | 'trip-journal'
+  | 'expenses'
+  | 'passport'
   | 'bookmarks'
   | 'local-lingo'
   | 'profile'
@@ -427,6 +453,76 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       unsub();
     };
   }, []);
+
+  // Offline-first Highland Trip Journal, Expense Predictor & Digital Stamp Passport State
+  const [journalTrips, setJournalTrips] = useState<TripCapsule[]>(() =>
+    loadTripsLocal(currentUser?.uid)
+  );
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [passportCloudState, setPassportCloudState] = useState<PassportCloudState>(() =>
+    loadPassportStateLocal(currentUser?.uid)
+  );
+  const [benchmarks, setBenchmarks] = useState<SpendingBenchmarkEntry[]>(() =>
+    loadCachedBenchmarks()
+  );
+  const [pendingOcrQueue, setPendingOcrQueue] = useState<PendingReceiptOcr[]>([]);
+  const [recapTrip, setRecapTrip] = useState<TripCapsule | null>(null);
+
+  const refreshJournalAndPassportState = () => {
+    setJournalTrips(loadTripsLocal(currentUser?.uid));
+    setPassportCloudState(loadPassportStateLocal(currentUser?.uid));
+    getPendingReceiptOcrQueue(currentUser?.uid).then(setPendingOcrQueue).catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshJournalAndPassportState();
+    syncTripsAndPassportWithCloud(currentUser?.uid)
+      .then(({ trips, passport }) => {
+        setJournalTrips(trips);
+        setPassportCloudState(passport);
+      })
+      .catch(() => {});
+    fetchCommunitySpendingBenchmarks()
+      .then((rows) => {
+        if (rows.length > 0) setBenchmarks(rows);
+      })
+      .catch(() => {});
+    flushPendingReceiptOcrQueue(currentUser?.uid)
+      .then((count) => {
+        if (count > 0) refreshJournalAndPassportState();
+      })
+      .catch(() => {});
+
+    const onTripsEvt = () => setJournalTrips(loadTripsLocal(currentUser?.uid));
+    const onPassportEvt = () => setPassportCloudState(loadPassportStateLocal(currentUser?.uid));
+    const onOnlineEvt = () => {
+      flushPendingReceiptOcrQueue(currentUser?.uid)
+        .then(() => refreshJournalAndPassportState())
+        .catch(() => {});
+      syncTripsAndPassportWithCloud(currentUser?.uid)
+        .then(({ trips, passport }) => {
+          setJournalTrips(trips);
+          setPassportCloudState(passport);
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('camgo-trips-updated', onTripsEvt);
+    window.addEventListener('camgo-passport-updated', onPassportEvt);
+    window.addEventListener('online', onOnlineEvt);
+    return () => {
+      window.removeEventListener('camgo-trips-updated', onTripsEvt);
+      window.removeEventListener('camgo-passport-updated', onPassportEvt);
+      window.removeEventListener('online', onOnlineEvt);
+    };
+  }, [currentUser?.uid]);
+
+  const liveExplorerRank = useMemo(
+    () => computeExplorerRank(passportCloudState.totalCollected),
+    [passportCloudState.totalCollected]
+  );
+  const isMistyFernActive =
+    !isNight && passportCloudState.mossyThemeUnlocked && passportCloudState.mossyThemeEnabled;
 
   // Local Lingo & Slang Real-Time Firestore Subscription (1 doc: app_settings/local_lingo + camgo_local_lingo_cache)
   const [localLingoTerms, setLocalLingoTerms] = useState<LocalLingoTerm[]>([]);
@@ -969,15 +1065,21 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     }
   };
 
-  // Theme surface classes (Dark Mode vs Night Mode)
+  // Theme surface classes (Dark Mode vs Night Mode vs Misty Fern Accent)
   const shellBgClass = isNight
     ? 'bg-[#030508] text-[#f2ece1] night-mode-shell'
+    : isMistyFernActive
+    ? 'bg-[#041410] text-emerald-50'
     : 'bg-slate-950 text-stone-100';
   const cardSurfaceClass = isNight
     ? 'bg-[#080c12]/90 border-amber-500/20 night-mode-card'
+    : isMistyFernActive
+    ? 'bg-[#071f19]/88 border-emerald-400/25'
     : 'bg-stone-900/80 border-white/10';
   const innerTileClass = isNight
     ? 'bg-[#05080d] border-amber-500/15'
+    : isMistyFernActive
+    ? 'bg-[#041612]/90 border-emerald-500/20'
     : 'bg-stone-950/80 border-white/10';
   const mutedTextClass = isNight ? 'text-[#a8a092]' : 'text-stone-400';
 
@@ -1851,7 +1953,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     {currentUser?.displayName || (isBm ? 'Tetamu CamGo' : 'CamGo Guest')}
                   </h3>
                   <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-extrabold">
-                    {passportStats.rankTitle}
+                    {isBm ? liveExplorerRank.titleBm : liveExplorerRank.titleEn}
                   </span>
                   {currentUser?.role === 'admin' && (
                     <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-mono font-bold">
@@ -1904,22 +2006,30 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   {highlandWeather.temp}°C
                 </div>
               </div>
-              <div className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center`}>
+              <button
+                type="button"
+                onClick={() => setActiveTab('passport')}
+                className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center cursor-pointer hover:border-amber-400/50 transition-colors`}
+              >
                 <div className="text-[10px] font-mono uppercase text-stone-400">
                   {isBm ? 'Cop' : 'Stamps'}
                 </div>
                 <div className="text-sm sm:text-base font-heading font-extrabold text-amber-300 tabular-nums">
-                  {passportStats.collected}/{passportStats.total}
+                  {passportCloudState.totalCollected}/{PASSPORT_STAMP_CATALOG.length}
                 </div>
-              </div>
-              <div className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center`}>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('trip-journal')}
+                className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center cursor-pointer hover:border-emerald-400/50 transition-colors`}
+              >
                 <div className="text-[10px] font-mono uppercase text-stone-400">
-                  {isBm ? 'Jadual' : 'Stops'}
+                  {isBm ? 'Trip' : 'Trips'}
                 </div>
                 <div className="text-sm sm:text-base font-heading font-extrabold text-emerald-300 tabular-nums">
-                  {itineraryStats.done}/{itineraryStats.total}
+                  {journalTrips.length}
                 </div>
-              </div>
+              </button>
             </div>
           </div>
 
@@ -1933,7 +2043,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className={`order-3 sm:order-1 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-1 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'dashboard'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
@@ -1943,11 +2053,59 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <span>{isBm ? 'Hab Saya' : 'My Highland Hub'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setActiveTab('trip-journal')}
+              className={`order-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'trip-journal'
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                  : `${cardSurfaceClass} text-emerald-200 hover:text-white`
+              }`}
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>
+                {isBm ? 'Jurnal Trip' : 'Trip Journal'} ({journalTrips.length})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('expenses')}
+              className={`order-3 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'expenses'
+                  ? 'bg-amber-600 text-white border-amber-500 shadow'
+                  : `${cardSurfaceClass} text-amber-200 hover:text-white`
+              }`}
+            >
+              <Receipt className="w-4 h-4 shrink-0" />
+              <span>{isBm ? 'Perbelanjaan & OCR' : 'Expense Predictor'}</span>
+              {pendingOcrQueue.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 text-[10px] font-mono font-extrabold">
+                  {pendingOcrQueue.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('passport')}
+              className={`order-4 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'passport'
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                  : `${cardSurfaceClass} text-amber-200 hover:text-white`
+              }`}
+            >
+              <Award className="w-4 h-4 shrink-0" />
+              <span>
+                {isBm ? 'Pasport & Pangkat' : 'Passport & Ranks'} ({passportCloudState.totalCollected})
+              </span>
+            </button>
+
             {!isLocalUser ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('bookmarks')}
-                className={`order-4 sm:order-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                className={`order-5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                   activeTab === 'bookmarks'
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                     : `${cardSurfaceClass} text-stone-300 hover:text-white`
@@ -1960,7 +2118,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               </button>
             ) : (
               <div
-                className="order-4 sm:order-2 min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-bold flex items-center gap-1.5 opacity-60 whitespace-nowrap shrink-0 cursor-not-allowed"
+                className="order-5 min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-bold flex items-center gap-1.5 opacity-60 whitespace-nowrap shrink-0 cursor-not-allowed"
                 title="Visitor mode only"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-500" />
@@ -1971,7 +2129,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('emergency-card')}
-              className={`order-2 sm:order-3 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-6 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'emergency-card'
                   ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-red-500 shadow'
                   : `${cardSurfaceClass} text-rose-300 hover:text-white`
@@ -1984,7 +2142,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              className={`order-1 sm:order-4 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-7 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'profile'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
@@ -1997,7 +2155,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('local-lingo')}
-              className={`order-5 sm:order-5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-8 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'local-lingo'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
@@ -2011,7 +2169,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('online-payment')}
-                className={`order-6 sm:order-6 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                className={`order-9 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                   activeTab === 'online-payment'
                     ? 'bg-cyan-600 text-white border-cyan-500 shadow'
                     : `${cardSurfaceClass} text-cyan-300 hover:text-white`
@@ -2780,9 +2938,91 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               </div>
             </div>
           )}
+
+          {/* TAB 6: TRIP JOURNAL & WEATHER/TRAFFIC ITINERARY MANAGER */}
+          {activeTab === 'trip-journal' && (
+            <TripJournalTabView
+              uid={currentUser?.uid}
+              language={language}
+              trips={journalTrips}
+              selectedTripId={selectedTripId}
+              onSelectTripId={setSelectedTripId}
+              passportState={passportCloudState}
+              benchmarks={benchmarks}
+              pendingOcrQueue={pendingOcrQueue}
+              onRefreshState={refreshJournalAndPassportState}
+              places={places}
+              weatherList={weatherList}
+              trafficAlerts={trafficAlerts}
+              hazards={hazards}
+              camgoHazards={camgoHazards}
+              onOpenRecapModal={(trip) => setRecapTrip(trip)}
+              onJumpToExpenses={(tripId) => {
+                setSelectedTripId(tripId);
+                setActiveTab('expenses');
+              }}
+              cardSurfaceClass={cardSurfaceClass}
+              innerTileClass={innerTileClass}
+              mutedTextClass={mutedTextClass}
+            />
+          )}
+
+          {/* TAB 7: EXPENSE TRACKER, RECEIPT OCR & PREDICTIVE BUDGET ENGINE */}
+          {activeTab === 'expenses' && (
+            <ExpensePredictorTabView
+              uid={currentUser?.uid}
+              language={language}
+              trips={journalTrips}
+              selectedTripId={selectedTripId}
+              onSelectTripId={setSelectedTripId}
+              passportState={passportCloudState}
+              benchmarks={benchmarks}
+              pendingOcrQueue={pendingOcrQueue}
+              onRefreshState={refreshJournalAndPassportState}
+              cardSurfaceClass={cardSurfaceClass}
+              innerTileClass={innerTileClass}
+              mutedTextClass={mutedTextClass}
+            />
+          )}
+
+          {/* TAB 8: GAMIFIED DIGITAL PASSPORT, EXPLORER RANKS & PERKS */}
+          {activeTab === 'passport' && (
+            <PassportRanksTabView
+              uid={currentUser?.uid}
+              language={language}
+              trips={journalTrips}
+              selectedTripId={selectedTripId}
+              onSelectTripId={setSelectedTripId}
+              passportState={passportCloudState}
+              benchmarks={benchmarks}
+              pendingOcrQueue={pendingOcrQueue}
+              onRefreshState={refreshJournalAndPassportState}
+              onOpenRecapOrLatest={() => {
+                if (journalTrips[0]) {
+                  setRecapTrip(journalTrips[0]);
+                } else {
+                  setActiveTab('trip-journal');
+                }
+              }}
+              cardSurfaceClass={cardSurfaceClass}
+              innerTileClass={innerTileClass}
+              mutedTextClass={mutedTextClass}
+            />
+          )}
         </div>
       </div>
       </div>
+
+      {/* Shareable Trip Recap & Expense Split Card Modal */}
+      {recapTrip && (
+        <TripRecapCardModal
+          isOpen={Boolean(recapTrip)}
+          onClose={() => setRecapTrip(null)}
+          trip={recapTrip}
+          passportState={passportCloudState}
+          language={language}
+        />
+      )}
 
       {/* Full-Page Scrollable Widget Overlay View */}
       {activeWidgetOverlay && (

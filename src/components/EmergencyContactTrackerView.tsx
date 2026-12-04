@@ -192,11 +192,21 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
       .catch(() => {});
   }, []);
 
-  // Live 1-second clock tick for Elapsed Trail Time, Countdown & Last Seen
+  const isCompletedCheck = Boolean(
+    session &&
+      (session.status === 'completed' ||
+        (session.status as string) === 'safe' ||
+        session.isActive === false ||
+        Boolean(session.completedAt) ||
+        Boolean(session.checkedOutAt))
+  );
+
+  // Live 1-second clock tick for Elapsed Trail Time, Countdown & Last Seen (halts when completed)
   useEffect(() => {
+    if (isCompletedCheck) return;
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [isCompletedCheck]);
 
   // Real-time Firestore listener on safety_sessions/{sessionId}
   useEffect(() => {
@@ -309,11 +319,21 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     ? expectedReturnMs - nowMs
     : 0;
 
-  const isCompleted = session?.status === 'completed';
-  const isSos = session?.status === 'sos';
+  const isCompleted = Boolean(
+    session &&
+      (session.status === 'completed' ||
+        (session.status as string) === 'safe' ||
+        session.isActive === false ||
+        Boolean(session.completedAt) ||
+        Boolean(session.checkedOutAt))
+  );
+  const isSos = Boolean(session && !isCompleted && session.status === 'sos');
   const isPastExpectedReturn =
     Boolean(session) &&
     !isCompleted &&
+    session?.status === 'active' &&
+    session?.isActive === true &&
+    !session?.completedAt &&
     Number.isFinite(expectedReturnMs) &&
     nowMs > expectedReturnMs;
   const isOverdue =
@@ -327,6 +347,45 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     !isSos &&
     !isOverdue &&
     (session?.telemetry?.isOnline === false || staleSeconds >= 150);
+
+  // When onSnapshot detects completion, immediately cancel active vibration & alarm states
+  useEffect(() => {
+    if (!isCompleted) return;
+    setAlarmSilenced(true);
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(0);
+      }
+    } catch {
+      // ignore vibration reset errors
+    }
+  }, [isCompleted]);
+
+  const completedTimeLabel = useMemo(() => {
+    const rawCompleted = session?.completedAt ?? session?.checkedOutAt ?? session?.updatedAt;
+    if (!rawCompleted) return '';
+    try {
+      let dateObj: Date | null = null;
+      if (typeof rawCompleted === 'string' || typeof rawCompleted === 'number') {
+        dateObj = new Date(rawCompleted);
+      } else if (typeof rawCompleted === 'object') {
+        const tsLike = rawCompleted as { toDate?: () => Date; seconds?: number };
+        if (typeof tsLike.toDate === 'function') {
+          dateObj = tsLike.toDate();
+        } else if (typeof tsLike.seconds === 'number') {
+          dateObj = new Date(tsLike.seconds * 1000);
+        }
+      }
+      if (!dateObj || Number.isNaN(dateObj.getTime())) return '';
+      return dateObj.toLocaleTimeString('en-MY', {
+        timeZone: 'Asia/Kuala_Lumpur',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  }, [session?.completedAt, session?.checkedOutAt, session?.updatedAt]);
 
   const isLowBatterySurvival =
     Boolean(session) &&
@@ -942,11 +1001,17 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
       };
     }
     if (isCompleted) {
+      const timeSuffix = completedTimeLabel
+        ? ` at ${completedTimeLabel}`
+        : '';
+      const timeSuffixBm = completedTimeLabel
+        ? ` pada ${completedTimeLabel}`
+        : '';
       return {
         label:
           language === 'bm'
-            ? 'DAFTAR KELUAR SELAMAT SELESAI'
-            : 'SAFE CHECK-OUT COMPLETED',
+            ? `DAFTAR KELUAR SELAMAT SELESAI${timeSuffixBm}`
+            : `SAFE CHECK-OUT COMPLETED${timeSuffix}`,
         bannerClass: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
         pillClass: 'bg-emerald-600 text-white border-emerald-400',
       };

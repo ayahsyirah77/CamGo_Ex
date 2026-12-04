@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   CarTaxiFront,
+  Check,
   Clock,
   Info,
   MapPin,
   Minus,
   Navigation,
   Plus,
+  Receipt,
   Users,
   X,
 } from 'lucide-react';
@@ -18,6 +20,8 @@ import {
   TAXI_POINT_TO_POINT_ROUTES,
 } from '../data/busSchedules';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { firebaseService } from '../services/firebase';
+import { logExternalExpenseToTrip } from '../services/tripJournalService';
 
 export type TaxiCalculatorMode = 'point_to_point' | 'hourly_charter';
 
@@ -56,6 +60,7 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
   const [isRoundtrip, setIsRoundtrip] = useState<boolean>(false);
   const [hours, setHours] = useState<number>(TAXI_HOURLY_CHARTER_CONFIG.minHours);
   const [pax, setPax] = useState<1 | 2 | 3 | 4>(2);
+  const [taxiLogged, setTaxiLogged] = useState<boolean>(false);
 
   const selectedRoute = useMemo(
     () =>
@@ -433,6 +438,49 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
               ? 'Dibahagi sama rata untuk 1 kereta (maks. 4 pax)'
               : 'Split evenly across 1 standard taxi (max 4 pax)'}
           </p>
+        </div>
+
+        <div className="sm:col-span-2 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-stone-400">
+            {isBm
+              ? 'Log terus anggaran tambang ini ke Jurnal Perjalanan anda.'
+              : 'Track this ride cost directly inside your Trip Journal.'}
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              const midpoint = Math.round((fareCalculation.totalMin + fareCalculation.totalMax) / 2);
+              const user = firebaseService.getCurrentUser();
+              await logExternalExpenseToTrip({
+                uid: user?.uid,
+                title: isBm ? fareCalculation.tripSummaryBm : fareCalculation.tripSummaryEn,
+                merchant: 'Tanah Rata Freesia Taxi',
+                category: 'Taxi & Transport',
+                amountRm: midpoint,
+                notes: `${pax} Pax split (~${fareCalculation.perPaxText}/pax)`,
+                sourceModule: 'taxi',
+              }).catch(() => {});
+              setTaxiLogged(true);
+              window.setTimeout(() => setTaxiLogged(false), 2400);
+            }}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              taxiLogged
+                ? 'bg-emerald-600 text-white'
+                : 'bg-amber-500 hover:bg-amber-400 text-stone-950'
+            }`}
+          >
+            {taxiLogged ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>{isBm ? 'Dilogar ke Trip!' : 'Logged to Trip!'}</span>
+              </>
+            ) : (
+              <>
+                <Receipt className="w-3.5 h-3.5" />
+                <span>+ Log to Trip Expense (RM {Math.round((fareCalculation.totalMin + fareCalculation.totalMax) / 2)})</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 

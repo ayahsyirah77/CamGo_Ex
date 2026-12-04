@@ -285,5 +285,6 @@ export function usePersistentGeolocation({
     keepAwakeEnabled,
     setKeepAwakeEnabled,
     forceRefreshFix,
+    stopWatcher: clearWatcher,
   };
 }

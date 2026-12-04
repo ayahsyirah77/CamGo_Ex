@@ -53,6 +53,14 @@ import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sec
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
+import { TicketMapPinPicker } from './TicketMapPinPicker';
+import {
+  normalizeFarmTicket,
+  TICKET_MAIN_CATEGORIES,
+  TICKET_SUB_CATEGORIES_BY_MAIN,
+  ALL_TICKET_SUB_CATEGORIES,
+  TICKET_TOWNSHIP_CENTERS,
+} from '../data/farmTicketsData';
 import { TrailSafetySession } from '../services/trailSafetyService';
 import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
 import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
@@ -1880,100 +1888,141 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     addActivity('Reset mobile glass cards to defaults');
   };
 
-  // Farm Ticket Management States
-  const [farmTickets, setFarmTickets] = useState<FarmTicket[]>(() => firebaseService.getFarmTickets());
-  const [editingTicketId, setEditingTicketId] = useState<string | null>(null);
-  const [ticketForm, setTicketForm] = useState<Partial<FarmTicket>>({
+  // Ticket Management States
+  const createDefaultTicketForm = (): Partial<FarmTicket> => ({
+    attraction: '',
     name: '',
+    detailedLocation: '',
+    location: '',
+    lat: 4.4926,
+    lng: 101.3887,
     township: 'Brinchang',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
     isFree: false,
+    adultPrice: '',
+    childPrice: '',
+    seniorPrice: '',
     adultPriceRm: 0,
     childPriceRm: 0,
+    seniorPriceRm: 0,
+    notesAndCitizenshipTiers: '',
+    description: '',
     operatingHours: {
       from: '09:00',
       to: '18:00',
       isOpen: true,
-      weeklySchedule: DEFAULT_WEEKLY_SCHEDULE.map(d => ({ ...d, from: '09:00', to: '18:00' }))
+      weeklySchedule: DEFAULT_WEEKLY_SCHEDULE.map((d) => ({ ...d, from: '09:00', to: '18:00' })),
     },
     inclusions: [],
-    description: '',
-    category: 'travel_tourism',
-    subCategory: 'attractions_sightseeing'
   });
+
+  const [farmTickets, setFarmTickets] = useState<FarmTicket[]>(() =>
+    firebaseService.getFarmTickets().map((t) => normalizeFarmTicket(t))
+  );
+  const [editingTicketId, setEditingTicketId] = useState<string | null>(null);
+  const [ticketForm, setTicketForm] = useState<Partial<FarmTicket>>(createDefaultTicketForm);
+
+  useEffect(() => {
+    const syncTickets = (e: Event) => {
+      const detail = (e as CustomEvent<FarmTicket[]>)?.detail;
+      if (Array.isArray(detail) && detail.length > 0) {
+        setFarmTickets(detail.map((t) => normalizeFarmTicket(t)));
+      } else {
+        setFarmTickets(firebaseService.getFarmTickets().map((t) => normalizeFarmTicket(t)));
+      }
+    };
+    window.addEventListener('farm-tickets-updated', syncTickets);
+    return () => window.removeEventListener('farm-tickets-updated', syncTickets);
+  }, []);
 
   const handleOpenAddTicket = () => {
     setEditingTicketId(null);
-    setTicketForm({
-      name: '',
-      township: 'Brinchang',
-      isFree: false,
-      adultPriceRm: 0,
-      childPriceRm: 0,
-      operatingHours: {
-        from: '09:00',
-        to: '18:00',
-        isOpen: true,
-        weeklySchedule: DEFAULT_WEEKLY_SCHEDULE.map(d => ({ ...d, from: '09:00', to: '18:00' }))
-      },
-      inclusions: [],
-      description: '',
-      category: 'travel_tourism',
-      subCategory: 'attractions_sightseeing'
-    });
+    setTicketForm(createDefaultTicketForm());
   };
 
   const handleOpenEditTicket = (ticket: FarmTicket) => {
     setEditingTicketId(ticket.id);
-    const finalTicket = { ...ticket };
-    if (!finalTicket.operatingHours.weeklySchedule) {
-      finalTicket.operatingHours.weeklySchedule = DEFAULT_WEEKLY_SCHEDULE.map(d => ({
+    const normalized = normalizeFarmTicket(ticket);
+    const hours = normalized.operatingHours || { from: '09:00', to: '18:00', isOpen: true };
+    if (!hours.weeklySchedule) {
+      hours.weeklySchedule = DEFAULT_WEEKLY_SCHEDULE.map((d) => ({
         ...d,
-        from: finalTicket.operatingHours.from || '09:00',
-        to: finalTicket.operatingHours.to || '18:00',
-        isOpen: finalTicket.operatingHours.isOpen ?? true
+        from: hours.from || '09:00',
+        to: hours.to || '18:00',
+        isOpen: hours.isOpen ?? true,
       }));
     }
-    if (!finalTicket.subCategory) {
-      const subOpts = subCategoryOptions[(finalTicket.category as MainCategory) || 'travel_tourism'];
-      finalTicket.subCategory = subOpts && subOpts.length > 0 ? subOpts[0].key : 'attractions_sightseeing';
-    }
-    setTicketForm(finalTicket);
+    setTicketForm({
+      ...normalized,
+      operatingHours: hours,
+    });
   };
 
   const handleSaveTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = editingTicketId || 'ticket-' + Date.now().toString(36);
-    const newTicket: FarmTicket = {
-      ...ticketForm as FarmTicket,
+    const attractionTitle = String(ticketForm.attraction || ticketForm.name || '').trim();
+    if (!attractionTitle) return;
+
+    const id =
+      editingTicketId ||
+      `ticket-${attractionTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 42)}-${Date.now().toString(36)}`;
+
+    const newTicket = normalizeFarmTicket({
+      ...ticketForm,
       id,
-      inclusions: Array.isArray(ticketForm.inclusions) ? ticketForm.inclusions : []
-    };
+      attraction: attractionTitle,
+      name: attractionTitle,
+      detailedLocation: String(ticketForm.detailedLocation || ticketForm.location || '').trim(),
+      location: String(ticketForm.detailedLocation || ticketForm.location || '').trim(),
+      lat: Number(ticketForm.lat),
+      lng: Number(ticketForm.lng),
+      freeAdmission: Boolean(ticketForm.freeAdmission),
+      isFree: Boolean(ticketForm.freeAdmission),
+      adultPrice:
+        ticketForm.adultPrice !== undefined && ticketForm.adultPrice !== ''
+          ? ticketForm.adultPrice
+          : ticketForm.freeAdmission
+          ? 'Free'
+          : 'RM0',
+      childPrice:
+        ticketForm.childPrice !== undefined && ticketForm.childPrice !== ''
+          ? ticketForm.childPrice
+          : ticketForm.freeAdmission
+          ? 'Free'
+          : 'Free',
+      seniorPrice:
+        ticketForm.seniorPrice !== undefined && ticketForm.seniorPrice !== ''
+          ? ticketForm.seniorPrice
+          : ticketForm.freeAdmission
+          ? 'Free'
+          : ticketForm.adultPrice || 'RM0',
+      notesAndCitizenshipTiers: String(
+        ticketForm.notesAndCitizenshipTiers || ticketForm.description || ''
+      ).trim(),
+      inclusions: Array.isArray(ticketForm.inclusions) ? ticketForm.inclusions : [],
+    });
+
     const updated = await firebaseService.saveFarmTicket(newTicket);
     setFarmTickets(updated);
-    addActivity(`Saved ticket: ${newTicket.name}`);
+    addActivity(`Saved ticket: ${newTicket.attraction}`);
     setEditingTicketId(null);
-    setTicketForm({
-      name: '',
-      township: 'Brinchang',
-      isFree: false,
-      adultPriceRm: 0,
-      childPriceRm: 0,
-      operatingHours: {
-        from: '09:00',
-        to: '18:00',
-        isOpen: true,
-        weeklySchedule: DEFAULT_WEEKLY_SCHEDULE.map(d => ({ ...d, from: '09:00', to: '18:00' }))
-      },
-      inclusions: [],
-      description: '',
-      category: 'travel_tourism',
-      subCategory: 'attractions_sightseeing'
-    });
+    setTicketForm(createDefaultTicketForm());
+  };
+
+  const handleSeedDefaultTickets = async () => {
+    const updated = await firebaseService.seedDefaultFarmTickets(true);
+    setFarmTickets(updated);
+    addActivity('Synced 2026 verified ticket catalog to Firestore');
   };
 
   const handleDeleteTicket = async (id: string) => {
     const updated = await firebaseService.deleteFarmTicket(id);
     setFarmTickets(updated);
+    if (editingTicketId === id) {
+      handleOpenAddTicket();
+    }
     addActivity(`Deleted ticket pricing: ${id}`);
   };
 
@@ -2224,13 +2273,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         if (placeCheckOut) rawPlace.checkOut = placeCheckOut;
       }
 
-      // 🔥 STRIP OUT ANY ACCIDENTAL UNDEFINED VALUES SO FIRESTORE NEVER REJECTS IT 🔥
-      const savedPlace = Object.fromEntries(
-        Object.entries(rawPlace).filter(([_, v]) => v !== undefined)
-      );
+      // Strip out undefined values before Firestore write
+      const savedPlace = JSON.parse(JSON.stringify(rawPlace));
 
-      // Save via firebaseService to ensure local cache updates immediately
-      await firebaseService.savePlace(savedPlace as unknown as Place, false);
+      // Save via firebaseService to persist in Firestore places/{id} and refresh directory
+      await firebaseService.savePlace(savedPlace as unknown as Place, true);
       addActivity(`Saved place to cloud: ${savedPlace.name} (${savedPlace.township})`);
       onRefreshData();
       setShowAddPlaceModal(false);
@@ -3174,8 +3221,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         },
         {
           id: 'tickets',
-          label: 'Farm Pass & Ticket Matrix',
-          subtitle: 'Pricing & pass comparisons',
+          label: 'Ticket & Attraction Matrix',
+          subtitle: '2026 entry fees & tiered passes',
           icon: Ticket,
           iconClass: 'text-rose-400',
           badge: farmTickets.length,
@@ -3358,7 +3405,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="p-4 rounded-2xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-300 font-bold text-xs flex flex-col items-center gap-2 transition-all cursor-pointer"
         >
           <Ticket className="w-5 h-5" />
-          <span>Manage Farm Tickets</span>
+          <span>Manage Tickets</span>
         </button>
 
         <button
@@ -4557,7 +4604,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {activeAdminSection === 'tickets' && (
-          /* Farm Pass & Ticket Comparison Matrix */
+          /* Ticket & Attraction Comparison Matrix */
           <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-emerald-950/75 via-teal-950/60 to-stone-900 border border-emerald-500/40 shadow-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="p-3 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
@@ -4566,19 +4613,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/30 font-bold">
-                    ADMIN PRICING &amp; INCLUSIONS
+                    2026 TICKET RATES &amp; COORDINATES
                   </span>
                   <span className="text-[11px] text-stone-300">
-                    Flora Park • Sheep Sanctuary • Lavender • BOH Tea ({farmTickets.length} Entries)
+                    Flora Park • BOH Tea • Mossy Forest • Lavender ({farmTickets.length} Entries)
                   </span>
                 </div>
                 <h4 className="text-base sm:text-lg font-heading font-extrabold text-stone-100 tracking-tight mt-0.5">
-                  {language === 'bm' ? 'Matriks Perbandingan Tiket & Pass Ladang' : 'Farm Pass & Ticket Comparison Matrix'}
+                  {language === 'bm' ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
                 </h4>
                 <p className="text-xs text-stone-300">
                   {language === 'bm'
-                    ? 'Semak harga terus, waktu operasi, kemasukan percuma / berbayar, dan bandingkan semua pass ladang dari paparan pentadbir.'
-                    : 'Inspect direct pricing, opening hours, free vs paid admission status, and compare all farm passes directly from Admin Control Room.'}
+                    ? 'Urus harga dewasa/kanak-kanak/warga emas, koordinat GPS, nota kewarganegaraan, dan waktu operasi terus ke Firestore.'
+                    : 'Manage Adult/Child/Senior tiers, GPS coordinates, citizenship notes, and free entry badges synced to Firestore.'}
                 </p>
               </div>
             </div>
@@ -4598,7 +4645,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-emerald-950 cursor-pointer transition-all active:scale-95"
               >
                 <Sparkles className="w-4 h-4 text-emerald-200" />
-                <span>Open Ticket Comparison Matrix</span>
+                <span>Open Ticket Matrix</span>
               </button>
             </div>
           </div>
@@ -9065,7 +9112,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-      {/* Farm Ticket Pricing Manager Modal */}
+      {/* Ticket & Attraction Pricing Manager Modal */}
       {showFarmTicketModal &&
         renderModal(
           <div
@@ -9073,22 +9120,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onClick={() => setShowFarmTicketModal(false)}
           >
             <div
-              className="w-full max-w-5xl rounded-3xl bg-stone-900 border border-rose-500/40 shadow-2xl flex flex-col max-h-[95vh] relative"
+              className="w-full max-w-6xl rounded-3xl bg-stone-900 border border-rose-500/40 shadow-2xl flex flex-col max-h-[95vh] relative"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between p-5 border-b border-white/10 bg-stone-900/90 backdrop-blur-md sticky top-0 z-10">
+              <div className="flex items-center justify-between p-5 border-b border-white/10 bg-stone-900/95 backdrop-blur-md sticky top-0 z-10 rounded-t-3xl">
                 <div className="flex items-center gap-3">
                   <div className="p-3 rounded-2xl bg-rose-500/20 text-rose-400">
                     <Ticket className="w-6 h-6" />
                   </div>
                   <div>
                     <h3 className="text-xl font-heading font-extrabold text-stone-100">
-                      Farm & Attraction Ticket Manager
+                      Ticket &amp; Attraction Manager
                     </h3>
-                    <p className="text-xs text-stone-400">Manage entry pricing for itinerary cost calculator</p>
+                    <p className="text-xs text-stone-400">
+                      Manage 2026 entry fees, GPS pins, categories, and citizenship notes in Firestore
+                    </p>
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowFarmTicketModal(false)}
                   className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer"
                 >
@@ -9096,227 +9146,446 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-1 space-y-4">
-                  <div className="p-4 rounded-2xl bg-stone-950/70 border border-white/5 space-y-4">
-                    <h4 className="text-xs font-bold text-stone-400 uppercase tracking-wider">
-                      {editingTicketId ? 'Edit Ticket Pricing' : 'Add New Ticket'}
-                    </h4>
-                    
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Attraction Name</label>
-                        <input
-                          type="text"
-                          value={ticketForm.name}
-                          onChange={(e) => setTicketForm({ ...ticketForm, name: e.target.value })}
-                          className="w-full px-4 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-sm text-stone-100 outline-none focus:border-rose-500 transition-colors"
-                          placeholder="e.g. Cameron Flora Park"
-                        />
-                      </div>
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <form onSubmit={handleSaveTicket} className="lg:col-span-5 space-y-4">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-stone-950/75 border border-white/10 space-y-3.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold text-stone-300 uppercase tracking-wider">
+                        {editingTicketId ? 'Edit Ticket Record' : 'Add New Attraction Ticket'}
+                      </h4>
+                      {editingTicketId && (
+                        <button
+                          type="button"
+                          onClick={handleOpenAddTicket}
+                          className="text-[11px] font-bold text-rose-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          + New Entry
+                        </button>
+                      )}
+                    </div>
 
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Detailed Location / GPS</label>
-                        <input
-                          type="text"
-                          value={ticketForm.location || ''}
-                          onChange={(e) => setTicketForm({ ...ticketForm, location: e.target.value })}
-                          className="w-full px-4 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-sm text-stone-100 outline-none focus:border-rose-500 transition-colors"
-                          placeholder="e.g. Lot 191, Kea Farm"
-                        />
-                      </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                        Attraction Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={ticketForm.attraction ?? ticketForm.name ?? ''}
+                        onChange={(e) =>
+                          setTicketForm({
+                            ...ticketForm,
+                            attraction: e.target.value,
+                            name: e.target.value,
+                          })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-sm text-stone-100 outline-none focus:border-rose-500 transition-colors"
+                        placeholder="e.g. Cameron Highlands Flora Park"
+                      />
+                    </div>
 
+                    <div>
+                      <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                        Detailed Location / Street / KM Landmark *
+                      </label>
+                      <input
+                        type="text"
+                        value={ticketForm.detailedLocation ?? ticketForm.location ?? ''}
+                        onChange={(e) =>
+                          setTicketForm({
+                            ...ticketForm,
+                            detailedLocation: e.target.value,
+                            location: e.target.value,
+                          })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 transition-colors"
+                        placeholder="e.g. Lot 191, Jalan Kea Farm, 39100 Brinchang"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Township</label>
+                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                          Township
+                        </label>
                         <select
-                          value={ticketForm.township}
-                          onChange={(e) => setTicketForm({ ...ticketForm, township: e.target.value as Township })}
+                          value={ticketForm.township || 'Brinchang'}
+                          onChange={(e) => {
+                            const nextTown = e.target.value as Township;
+                            const center = TICKET_TOWNSHIP_CENTERS[nextTown];
+                            setTicketForm({
+                              ...ticketForm,
+                              township: nextTown,
+                              ...(center && !editingTicketId ? { lat: center.lat, lng: center.lng } : {}),
+                            });
+                          }}
                           className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 transition-colors"
                         >
-                          {ALL_9_TOWNSHIPS.map(t => <option key={t} value={t}>{t}</option>)}
+                          {ALL_9_TOWNSHIPS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Main Category</label>
-                          <select
-                            value={ticketForm.category || 'travel_tourism'}
-                            onChange={(e) => {
-                              const newCat = e.target.value as MainCategory;
-                              const availableSubs = subCategoryOptions[newCat] || [];
-                              const firstSub = availableSubs.length > 0 ? availableSubs[0].key : 'attractions_sightseeing';
-                              setTicketForm({
-                                ...ticketForm,
-                                category: newCat,
-                                subCategory: firstSub
-                              });
-                            }}
-                            className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 transition-colors"
-                          >
-                            <option value="travel_tourism">Travel & Highland Tourism</option>
-                            <option value="attraction">Attraction & Sightseeing</option>
-                            <option value="food">Food & Beverage</option>
-                            <option value="accommodation">Accommodation</option>
-                            <option value="shopping">Shopping & Local Produce</option>
-                            <option value="transport">Transport & Mobility</option>
-                            <option value="local_services">Local Services, Amenities & Parking</option>
-                            <option value="services_utilities">Services & Utilities</option>
-                            <option value="business">Business & Produce</option>
-                            <option value="masjid_surau">Masjid & Surau</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Sub-Category</label>
-                          <select
-                            value={ticketForm.subCategory || ''}
-                            onChange={(e) => setTicketForm({ ...ticketForm, subCategory: e.target.value as SubCategory })}
-                            className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 transition-colors"
-                          >
-                            {(subCategoryOptions[(ticketForm.category as MainCategory) || 'travel_tourism'] || []).map((sub) => (
-                              <option key={sub.key} value={sub.key}>
-                                {sub.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3 p-3 rounded-xl bg-stone-900/50 border border-white/5">
-                        <input
-                          type="checkbox"
-                          id="isFree"
-                          checked={ticketForm.isFree}
-                          onChange={(e) => setTicketForm({ ...ticketForm, isFree: e.target.checked })}
-                          className="w-4 h-4 rounded border-white/10 text-rose-600 focus:ring-rose-500 cursor-pointer"
-                        />
-                        <label htmlFor="isFree" className="text-xs font-bold text-stone-200 cursor-pointer select-none">Free Admission</label>
-                      </div>
-
-                      {!ticketForm.isFree && (
-                        <div className="grid grid-cols-2 gap-3 animate-in slide-in-from-top-2">
-                          <div>
-                            <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Adult Price (RM)</label>
-                            <input
-                              type="number"
-                              value={ticketForm.adultPriceRm}
-                              onChange={(e) => setTicketForm({ ...ticketForm, adultPriceRm: Number(e.target.value) })}
-                              className="w-full px-4 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-sm text-stone-100 outline-none focus:border-rose-500 transition-colors"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">Child Price (RM)</label>
-                            <input
-                              type="number"
-                              value={ticketForm.childPriceRm}
-                              onChange={(e) => setTicketForm({ ...ticketForm, childPriceRm: Number(e.target.value) })}
-                              className="w-full px-4 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-sm text-stone-100 outline-none focus:border-rose-500 transition-colors"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="pt-2 flex gap-2">
+                      <div className="flex items-end">
                         <button
-                          onClick={handleSaveTicket}
-                          disabled={!ticketForm.name}
-                          className="flex-1 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg transition-all flex items-center justify-center gap-2"
+                          type="button"
+                          onClick={() => {
+                            const center =
+                              TICKET_TOWNSHIP_CENTERS[String(ticketForm.township || 'Brinchang')] ||
+                              { lat: 4.4926, lng: 101.3887 };
+                            setTicketForm({
+                              ...ticketForm,
+                              lat: center.lat,
+                              lng: center.lng,
+                            });
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold cursor-pointer transition-colors"
                         >
-                          <Save className="w-4 h-4" />
-                          <span>{editingTicketId ? 'Update Record' : 'Create Record'}</span>
+                          Use {ticketForm.township || 'Town'} Center Pin
                         </button>
-                        {editingTicketId && (
-                          <button
-                            onClick={handleOpenAddTicket}
-                            className="px-4 py-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-bold transition-all"
-                          >
-                            Cancel
-                          </button>
-                        )}
                       </div>
                     </div>
+
+                    {/* GPS Coordinates + Interactive Pin Picker */}
+                    <div className="p-3 rounded-xl bg-stone-900/70 border border-white/10 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 uppercase">
+                            Latitude (lat)
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={ticketForm.lat ?? 4.4926}
+                            onChange={(e) =>
+                              setTicketForm({
+                                ...ticketForm,
+                                lat: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg bg-stone-950 border border-white/10 text-xs font-mono text-stone-100 outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-stone-400 mb-1 uppercase">
+                            Longitude (lng)
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={ticketForm.lng ?? 101.3887}
+                            onChange={(e) =>
+                              setTicketForm({
+                                ...ticketForm,
+                                lng: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg bg-stone-950 border border-white/10 text-xs font-mono text-stone-100 outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
+                      <TicketMapPinPicker
+                        lat={Number(ticketForm.lat ?? 4.4926)}
+                        lng={Number(ticketForm.lng ?? 101.3887)}
+                        onChange={({ lat, lng }) =>
+                          setTicketForm((prev) => ({
+                            ...prev,
+                            lat,
+                            lng,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    {/* Main Category & Sub-Category */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                          Main Category
+                        </label>
+                        <select
+                          value={ticketForm.mainCategory || 'Floral & Gardens'}
+                          onChange={(e) => {
+                            const nextMain = e.target.value;
+                            const subs = TICKET_SUB_CATEGORIES_BY_MAIN[nextMain] || [];
+                            setTicketForm({
+                              ...ticketForm,
+                              mainCategory: nextMain,
+                              subCategory: subs[0] || ticketForm.subCategory || 'Flower Park',
+                            });
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 transition-colors"
+                        >
+                          {TICKET_MAIN_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                          Sub-Category
+                        </label>
+                        <select
+                          value={ticketForm.subCategory || 'Flower Park'}
+                          onChange={(e) =>
+                            setTicketForm({
+                              ...ticketForm,
+                              subCategory: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 transition-colors"
+                        >
+                          {Array.from(
+                            new Set([
+                              ...(TICKET_SUB_CATEGORIES_BY_MAIN[
+                                ticketForm.mainCategory || 'Floral & Gardens'
+                              ] || []),
+                              ...ALL_TICKET_SUB_CATEGORIES,
+                            ])
+                          ).map((sub) => (
+                            <option key={sub} value={sub}>
+                              {sub}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Free Admission Checkbox */}
+                    <label className="flex items-center gap-3 p-3 rounded-xl bg-stone-900/60 border border-white/10 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(ticketForm.freeAdmission)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setTicketForm({
+                            ...ticketForm,
+                            freeAdmission: checked,
+                            isFree: checked,
+                            adultPrice: checked && !ticketForm.adultPrice ? 'Free' : ticketForm.adultPrice,
+                            childPrice: checked && !ticketForm.childPrice ? 'Free' : ticketForm.childPrice,
+                            seniorPrice: checked && !ticketForm.seniorPrice ? 'Free' : ticketForm.seniorPrice,
+                          });
+                        }}
+                        className="w-4 h-4 rounded border-white/10 text-emerald-500 focus:ring-emerald-500 cursor-pointer"
+                      />
+                      <span className="text-xs font-bold text-stone-100">
+                        Free Admission (Displays FREE ENTRY badge)
+                      </span>
+                    </label>
+
+                    {/* Tiered Pricing: Adult, Child, Senior */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                          Adult Price
+                        </label>
+                        <input
+                          type="text"
+                          value={ticketForm.adultPrice ?? ''}
+                          onChange={(e) =>
+                            setTicketForm({ ...ticketForm, adultPrice: e.target.value })
+                          }
+                          placeholder="e.g. RM50 or Free"
+                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                          Child Price
+                        </label>
+                        <input
+                          type="text"
+                          value={ticketForm.childPrice ?? ''}
+                          onChange={(e) =>
+                            setTicketForm({ ...ticketForm, childPrice: e.target.value })
+                          }
+                          placeholder="e.g. RM10 (4–11 yrs)"
+                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                          Senior Price
+                        </label>
+                        <input
+                          type="text"
+                          value={ticketForm.seniorPrice ?? ''}
+                          onChange={(e) =>
+                            setTicketForm({ ...ticketForm, seniorPrice: e.target.value })
+                          }
+                          placeholder="e.g. RM40 (with ID)"
+                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Citizenship Tiers & Notes */}
+                    <div>
+                      <label className="block text-[10px] font-bold text-stone-400 mb-1 ml-1 uppercase">
+                        Notes &amp; Citizenship Tiers (MyKad / Non-Citizen / Closures)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={ticketForm.notesAndCitizenshipTiers ?? ''}
+                        onChange={(e) =>
+                          setTicketForm({
+                            ...ticketForm,
+                            notesAndCitizenshipTiers: e.target.value,
+                            description: e.target.value,
+                          })
+                        }
+                        placeholder="e.g. Same rate for MyKad & Non-Citizens. Closed Mondays."
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-rose-500 resize-y"
+                      />
+                    </div>
+
+                    <div className="pt-2 flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={!String(ticketForm.attraction || ticketForm.name || '').trim()}
+                        className="flex-1 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>{editingTicketId ? 'Update Ticket' : 'Create Ticket'}</span>
+                      </button>
+                      {editingTicketId && (
+                        <button
+                          type="button"
+                          onClick={handleOpenAddTicket}
+                          className="px-4 py-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-bold transition-all cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </form>
 
-                <div className="lg:col-span-2 space-y-4">
-                   <div className="flex items-center justify-between">
-                     <h4 className="text-sm font-bold text-stone-100 flex items-center gap-2">
-                       <Layers className="w-4 h-4 text-rose-400" />
-                       <span>Current Ticket Records ({farmTickets.length})</span>
-                     </h4>
-                   </div>
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-stone-100 flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-rose-400" />
+                      <span>Current Ticket Records ({farmTickets.length})</span>
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={handleSeedDefaultTickets}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      Sync 2026 Verified Defaults
+                    </button>
+                  </div>
 
-                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                     {farmTickets.length === 0 ? (
-                       <div className="col-span-full py-12 text-center bg-stone-950/50 rounded-3xl border border-dashed border-white/10">
-                         <Ticket className="w-10 h-10 text-stone-700 mx-auto mb-3 opacity-20" />
-                         <p className="text-sm text-stone-500 italic">No ticket records found. Create one on the left.</p>
-                       </div>
-                     ) : (
-                       farmTickets.map((ticket) => (
-                         <div 
-                           key={ticket.id} 
-                           className={`p-4 rounded-2xl border transition-all ${
-                             editingTicketId === ticket.id 
-                               ? 'bg-rose-950/20 border-rose-500/50 shadow-lg shadow-rose-950/20' 
-                               : 'bg-stone-950/70 border-white/10 hover:border-white/20'
-                           }`}
-                         >
-                           <div className="flex justify-between items-start mb-3">
-                             <div>
-                               <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                                 <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${ticket.isFree ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
-                                   {ticket.isFree ? 'FREE' : 'PAID'}
-                                 </span>
-                                 {ticket.category && (
-                                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 uppercase">
-                                     {ticket.category.replace(/_/g, ' ')}
-                                   </span>
-                                 )}
-                                 {ticket.subCategory && (
-                                   <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20 uppercase">
-                                     {ticket.subCategory.replace(/_/g, ' ')}
-                                   </span>
-                                 )}
-                               </div>
-                               <h5 className="text-sm font-bold text-stone-100 leading-tight">{ticket.name}</h5>
-                               <p className="text-[10px] text-stone-400 flex items-center gap-1 mt-0.5">
-                                 <MapPin className="w-3 h-3" />
-                                 {ticket.township}
-                               </p>
-                             </div>
-                             <div className="text-right">
-                               {!ticket.isFree && (
-                                 <div className="text-[10px] font-mono text-amber-400 font-bold">
-                                   RM{ticket.adultPriceRm} / RM{ticket.childPriceRm}
-                                 </div>
-                               )}
-                               <div className="flex items-center gap-1 mt-2">
-                                 <button
-                                   onClick={() => handleOpenEditTicket(ticket)}
-                                   className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-white transition-colors"
-                                 >
-                                   <Edit3 className="w-3 h-3" />
-                                 </button>
-                                 <button
-                                   onClick={() => handleDeleteTicket(ticket.id)}
-                                   className="p-1.5 rounded-lg bg-stone-800 hover:bg-rose-900/40 text-stone-400 hover:text-rose-400 transition-colors"
-                                 >
-                                   <Trash2 className="w-3 h-3" />
-                                 </button>
-                               </div>
-                             </div>
-                           </div>
-                         </div>
-                       ))
-                     )}
-                   </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {farmTickets.length === 0 ? (
+                      <div className="col-span-full py-12 text-center bg-stone-950/50 rounded-3xl border border-dashed border-white/10">
+                        <Ticket className="w-10 h-10 text-stone-700 mx-auto mb-3 opacity-20" />
+                        <p className="text-sm text-stone-500 italic">
+                          No ticket records found. Create one on the left or sync 2026 defaults.
+                        </p>
+                      </div>
+                    ) : (
+                      farmTickets.map((rawTicket) => {
+                        const ticket = normalizeFarmTicket(rawTicket);
+                        return (
+                          <div
+                            key={ticket.id}
+                            className={`p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 ${
+                              editingTicketId === ticket.id
+                                ? 'bg-rose-950/20 border-rose-500/50 shadow-lg shadow-rose-950/20'
+                                : 'bg-stone-950/70 border-white/10 hover:border-white/20'
+                            }`}
+                          >
+                            <div className="space-y-2">
+                              <div className="flex justify-between items-start gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                                    <span
+                                      className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
+                                        ticket.freeAdmission
+                                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                      }`}
+                                    >
+                                      {ticket.freeAdmission ? 'FREE ENTRY' : 'PAID'}
+                                    </span>
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+                                      {ticket.mainCategory}
+                                    </span>
+                                    <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                                      {ticket.subCategory}
+                                    </span>
+                                  </div>
+                                  <h5 className="text-sm font-bold text-stone-100 leading-tight">
+                                    {ticket.attraction}
+                                  </h5>
+                                  <p className="text-[10px] text-stone-400 flex items-center gap-1 mt-0.5">
+                                    <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                                    <span className="truncate">
+                                      {ticket.township} · {ticket.lat.toFixed(4)}, {ticket.lng.toFixed(4)}
+                                    </span>
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditTicket(ticket)}
+                                    className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white transition-colors cursor-pointer"
+                                    title="Edit Ticket"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTicket(ticket.id)}
+                                    className="p-1.5 rounded-lg bg-stone-800 hover:bg-rose-900/40 text-stone-400 hover:text-rose-400 transition-colors cursor-pointer"
+                                    title="Delete Ticket"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="text-[11px] text-stone-300 space-y-0.5 bg-stone-900/70 rounded-xl p-2.5 border border-white/5">
+                                <div>
+                                  <span className="text-stone-400">Adult:</span>{' '}
+                                  <strong className="text-amber-300">{ticket.adultPrice}</strong>
+                                </div>
+                                <div>
+                                  <span className="text-stone-400">Child:</span>{' '}
+                                  <span className="text-stone-200">{ticket.childPrice}</span>
+                                </div>
+                                <div>
+                                  <span className="text-stone-400">Senior:</span>{' '}
+                                  <span className="text-stone-200">{ticket.seniorPrice}</span>
+                                </div>
+                              </div>
+
+                              {ticket.notesAndCitizenshipTiers && (
+                                <p className="text-[10px] text-stone-400 line-clamp-2 leading-relaxed">
+                                  {ticket.notesAndCitizenshipTiers}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="p-4 border-t border-white/10 bg-stone-950/60 flex justify-end sticky bottom-0">
+              <div className="p-4 border-t border-white/10 bg-stone-950/60 flex justify-end sticky bottom-0 rounded-b-3xl">
                 <button
+                  type="button"
                   onClick={() => setShowFarmTicketModal(false)}
                   className="px-6 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold transition-all cursor-pointer border border-white/5"
                 >
@@ -10355,7 +10624,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-      {/* Farm Pass & Ticket Comparison Matrix Modal (Admin View) */}
+      {/* Ticket & Attraction Matrix Modal (Admin View) */}
       {showFarmMatrixModal &&
         renderModal(
           <FarmTicketMatrixModal

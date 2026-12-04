@@ -1,69 +1,266 @@
-import { MainCategory, OperatingHours, SubCategory, Township } from '../types';
+import { FarmTicket, OperatingHours, Township } from '../types';
 
-export interface FarmTicketInfo {
-  id: string;
-  name: string;
-  township: Township;
-  isFree: boolean;
-  adultPriceRm: number;
-  childPriceRm: number;
-  operatingHours: OperatingHours;
-  inclusions: string[];
-  description: string;
-  category: MainCategory | 'attraction' | 'farm' | 'tea_plantation' | 'museum' | string;
-  subCategory?: SubCategory | string;
+export const TICKET_MAIN_CATEGORIES = [
+  'Floral & Gardens',
+  'Tea Plantations',
+  'Animal Farms',
+  'Museums & Indoor',
+  'Forest & Trails',
+  'Markets & Temples',
+] as const;
+
+export const TICKET_SUB_CATEGORIES_BY_MAIN: Record<string, string[]> = {
+  'Floral & Gardens': ['Flower Park', 'Agro Park', 'Strawberry Farm', 'Cactus & Nursery'],
+  'Tea Plantations': ['Tea Estate', 'Tea Factory & Café'],
+  'Animal Farms': ['Petting Zoo', 'Bee Farm', 'Butterfly Garden'],
+  'Museums & Indoor': ['Heritage Museum', 'Art & 3D Gallery'],
+  'Forest & Trails': ['Eco Park', 'Jungle Trail & Waterfall'],
+  'Markets & Temples': ['Morning Market', 'Night Market', 'Temple & Shrine'],
+};
+
+export const ALL_TICKET_SUB_CATEGORIES = [
+  'Flower Park',
+  'Agro Park',
+  'Strawberry Farm',
+  'Tea Estate',
+  'Petting Zoo',
+  'Eco Park',
+  'Heritage Museum',
+  'Butterfly Garden',
+  'Bee Farm',
+  'Cactus & Nursery',
+  'Morning Market',
+  'Temple & Shrine',
+] as const;
+
+export const TICKET_TOWNSHIP_CENTERS: Record<string, { lat: number; lng: number }> = {
+  Ringlet: { lat: 4.4143, lng: 101.3831 },
+  Habu: { lat: 4.4426, lng: 101.3894 },
+  'Tanah Rata': { lat: 4.4721, lng: 101.3772 },
+  Brinchang: { lat: 4.4926, lng: 101.3887 },
+  'Kea Farm': { lat: 4.5028, lng: 101.4081 },
+  Tringkap: { lat: 4.5348, lng: 101.4056 },
+  'Kuala Terla': { lat: 4.5441, lng: 101.4162 },
+  'Kg Raja': { lat: 4.5653, lng: 101.4108 },
+  'Kampung Raja': { lat: 4.5653, lng: 101.4108 },
+  'Lembah Bertam': { lat: 4.4178, lng: 101.3941 },
+  'Blue Valley': { lat: 4.5812, lng: 101.4255 },
+};
+
+export function parseRmPriceValue(price: string | number | undefined): number {
+  if (typeof price === 'number' && Number.isFinite(price)) return Math.max(0, price);
+  if (!price) return 0;
+  const text = String(price).trim();
+  if (/^free$/i.test(text) || /^rm\s*0(\.0+)?$/i.test(text)) return 0;
+  const matches = text.match(/RM\s*(\d+(?:\.\d+)?)/i) || text.match(/(\d+(?:\.\d+)?)/);
+  if (!matches) return 0;
+  const parsed = Number.parseFloat(matches[1]);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export const POPULAR_FARM_TICKETS: FarmTicketInfo[] = [
-  {
+const DEFAULT_HOURS: OperatingHours = {
+  from: '09:00',
+  to: '18:00',
+  isOpen: true,
+};
+
+export function normalizeFarmTicket(raw: Partial<FarmTicket> & Record<string, any>): FarmTicket {
+  const township = (raw.township || 'Brinchang') as Township | string;
+  const center = TICKET_TOWNSHIP_CENTERS[String(township)] || { lat: 4.4926, lng: 101.3887 };
+
+  const attraction = String(raw.attraction || raw.name || 'Cameron Highlands Attraction').trim();
+  const detailedLocation = String(
+    raw.detailedLocation || raw.location || `${township}, Cameron Highlands, Pahang`
+  ).trim();
+
+  const rawLat = Number(raw.lat);
+  const rawLng = Number(raw.lng);
+  const lat = Number.isFinite(rawLat) && rawLat !== 0 ? rawLat : center.lat;
+  const lng = Number.isFinite(rawLng) && rawLng !== 0 ? rawLng : center.lng;
+
+  const freeAdmission = Boolean(
+    raw.freeAdmission !== undefined ? raw.freeAdmission : raw.isFree
+  );
+
+  const adultPrice =
+    raw.adultPrice !== undefined && raw.adultPrice !== ''
+      ? raw.adultPrice
+      : freeAdmission
+      ? 'Free'
+      : raw.adultPriceRm !== undefined
+      ? `RM${raw.adultPriceRm}`
+      : 'Free';
+
+  const childPrice =
+    raw.childPrice !== undefined && raw.childPrice !== ''
+      ? raw.childPrice
+      : freeAdmission
+      ? 'Free'
+      : raw.childPriceRm !== undefined
+      ? `RM${raw.childPriceRm}`
+      : 'Free';
+
+  const seniorPrice =
+    raw.seniorPrice !== undefined && raw.seniorPrice !== ''
+      ? raw.seniorPrice
+      : freeAdmission
+      ? 'Free'
+      : adultPrice;
+
+  const notesAndCitizenshipTiers = String(
+    raw.notesAndCitizenshipTiers || raw.description || ''
+  ).trim();
+
+  const mainCategory = String(raw.mainCategory || raw.category || 'Floral & Gardens')
+    .replace('travel_tourism', 'Floral & Gardens')
+    .trim();
+
+  const subCategory = String(raw.subCategory || 'Flower Park')
+    .replace('attractions_sightseeing', 'Flower Park')
+    .replace('agrotourism_farms', 'Agro Park')
+    .replace('outdoor_adventure', 'Eco Park')
+    .trim();
+
+  const adultPriceRm =
+    typeof raw.adultPriceRm === 'number' ? raw.adultPriceRm : parseRmPriceValue(adultPrice);
+  const childPriceRm =
+    typeof raw.childPriceRm === 'number' ? raw.childPriceRm : parseRmPriceValue(childPrice);
+  const seniorPriceRm =
+    typeof raw.seniorPriceRm === 'number' ? raw.seniorPriceRm : parseRmPriceValue(seniorPrice);
+
+  return {
+    id: String(raw.id || `ticket-${attraction.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`),
+    attraction,
+    detailedLocation,
+    lat: Number(lat.toFixed(5)),
+    lng: Number(lng.toFixed(5)),
+    township,
+    mainCategory,
+    subCategory,
+    freeAdmission,
+    adultPrice,
+    childPrice,
+    seniorPrice,
+    notesAndCitizenshipTiers,
+    // Compatibility aliases
+    name: attraction,
+    location: detailedLocation,
+    isFree: freeAdmission,
+    adultPriceRm,
+    childPriceRm,
+    seniorPriceRm,
+    operatingHours: raw.operatingHours || DEFAULT_HOURS,
+    inclusions: Array.isArray(raw.inclusions) ? raw.inclusions : [],
+    description: notesAndCitizenshipTiers || raw.description || '',
+    category: mainCategory,
+    imageUrl: raw.imageUrl,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export const POPULAR_FARM_TICKETS: FarmTicket[] = [
+  normalizeFarmTicket({
     id: 'cameron-flora-park',
-    name: 'Cameron Flora Park',
-    township: 'Brinchang',
-    isFree: false,
-    adultPriceRm: 50,
-    childPriceRm: 25,
-    operatingHours: { from: '09:00', to: '19:00', isOpen: true },
-    inclusions: ['Scenic Flower Terraces', 'Hobbit House Photo Zones', 'Café Access', 'Walking Trails'],
-    description: 'Vast hilltop flower garden with panoramic valley views and floral stairways.',
-    category: 'travel_tourism',
-    subCategory: 'attractions_sightseeing',
-  },
-  {
-    id: 'sheep-sanctuary',
-    name: 'The Sheep Sanctuary Kea Farm',
+    attraction: 'Cameron Highlands Flora Park',
+    detailedLocation: 'Lot 191, Jalan Kea Farm, 39100 Brinchang (Hilltop above Kea Farm)',
+    lat: 4.5042,
+    lng: 101.4095,
     township: 'Kea Farm',
-    isFree: false,
-    adultPriceRm: 10,
-    childPriceRm: 5,
-    operatingHours: { from: '09:00', to: '17:30', isOpen: true },
-    inclusions: ['1x Animal Feed Pack', 'Pen Interaction', 'Highland Meadow Views', 'Souvenir Counter'],
-    description: 'Interactive sheep farm located right next to Kea Farm market square.',
-    category: 'travel_tourism',
-    subCategory: 'agrotourism_farms',
-  },
-  {
-    id: 'lavender-garden',
-    name: 'Cameron Lavender Garden',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
+    adultPrice: 'RM50',
+    childPrice: 'RM10 (4–11 yrs / 100cm+)',
+    seniorPrice: 'RM40 (with ID)',
+    notesAndCitizenshipTiers:
+      'Same rate for MyKad & Non-Citizens. Under 4 free. Hobbiton Village requires private afternoon tea/workshop booking.',
+    operatingHours: { from: '09:30', to: '19:00', isOpen: true },
+    inclusions: ['Flower Terraces', 'Hobbiton Photo Zones', 'Garden Picnic Deck', 'Shuttle Transfer'],
+  }),
+  normalizeFarmTicket({
+    id: 'agro-market-flower-park',
+    attraction: 'Agro Market (Flower Park)',
+    detailedLocation: 'Jalan Gunung Brinchang, Kea Farm, 39100 Brinchang',
+    lat: 4.5015,
+    lng: 101.4072,
+    township: 'Kea Farm',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
+    adultPrice: 'RM25',
+    childPrice: 'RM10 (3–12 yrs)',
+    seniorPrice: 'RM25',
+    notesAndCitizenshipTiers:
+      "Under 3 free. Farmers' Market area & parking are FREE. Flat rate for all visitors.",
+    operatingHours: { from: '08:30', to: '18:30', isOpen: true },
+    inclusions: ['Themed Floral Park', 'Bird Aviary', 'Santorini Photo Deck', 'Free Market & Parking'],
+  }),
+  normalizeFarmTicket({
+    id: 'cameron-lavender-garden',
+    attraction: 'Cameron Lavender Garden',
+    detailedLocation: 'Taman Tringkap, 59km Jalan Kuala Terla–Brinchang, 39100 Tringkap',
+    lat: 4.5348,
+    lng: 101.4056,
     township: 'Tringkap',
-    isFree: false,
-    adultPriceRm: 15,
-    childPriceRm: 10,
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
+    adultPrice: 'RM20',
+    childPrice: 'RM10 (5–12 yrs)',
+    seniorPrice: 'RM20',
+    notesAndCitizenshipTiers:
+      'Under 5 free. Cash only at gate. Same rate for MyKad & Non-Citizens.',
     operatingHours: { from: '09:00', to: '18:00', isOpen: true },
-    inclusions: ['Lavender Fields Walk', 'Strawberry Picking Access', 'Photo Props', 'Souvenir & Ice Cream Shop'],
-    description: 'Colorful terraced garden featuring lavender fields and honey bee exhibits.',
-    category: 'travel_tourism',
-    subCategory: 'agrotourism_farms',
-  },
-  {
-    id: 'boh-tea-centre',
-    name: 'BOH Tea Centre Sungai Palas',
+    inclusions: ['Lavender Terraces', 'Daisy Hill', 'Mini Carousel & Props', 'Souvenir & Ice Cream'],
+  }),
+  normalizeFarmTicket({
+    id: 'mardi-agro-technology-park',
+    attraction: 'MARDI Agro Technology Park',
+    detailedLocation: 'Jalan Persiaran Dayang Endah, Taman Agro Teknologi MARDI, 39000 Tanah Rata',
+    lat: 4.4697,
+    lng: 101.3854,
+    township: 'Tanah Rata',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Agro Park',
+    freeAdmission: false,
+    adultPrice: 'RM5 (MyKad) / RM30 (Non-Citizen)',
+    childPrice: 'RM2.50 (MyKad) / RM25 (Non-Citizen)',
+    seniorPrice: 'RM2.50 (MyKad) / RM30 (Non-Citizen)',
+    notesAndCitizenshipTiers: 'Closed Mondays & lunch break 12:45 PM – 2:00 PM.',
+    operatingHours: {
+      from: '08:30',
+      to: '16:45',
+      isOpen: true,
+      weeklySchedule: [
+        { day: 'Monday', isOpen: false, from: '08:30', to: '16:45' },
+        { day: 'Tuesday', isOpen: true, from: '08:30', to: '16:45' },
+        { day: 'Wednesday', isOpen: true, from: '08:30', to: '16:45' },
+        { day: 'Thursday', isOpen: true, from: '08:30', to: '16:45' },
+        { day: 'Friday', isOpen: true, from: '08:30', to: '16:45' },
+        { day: 'Saturday', isOpen: true, from: '08:30', to: '16:45' },
+        { day: 'Sunday', isOpen: true, from: '08:30', to: '16:45' },
+      ],
+    },
+    inclusions: ['English Rose Garden', 'Hydroponic Greenhouses', 'Heritage Tea Plot', 'Fruit Nursery'],
+  }),
+  normalizeFarmTicket({
+    id: 'boh-sungei-palas-tea-centre',
+    attraction: 'BOH Sungei Palas Tea Centre',
+    detailedLocation: 'Jalan Gunung Brinchang, Sungai Palas, 39100 Brinchang',
+    lat: 4.5156,
+    lng: 101.4147,
     township: 'Brinchang',
-    isFree: true,
-    adultPriceRm: 0,
-    childPriceRm: 0,
-    operatingHours: { 
-      from: '08:30', 
-      to: '16:30', 
+    mainCategory: 'Tea Plantations',
+    subCategory: 'Tea Estate',
+    freeAdmission: true,
+    adultPrice: 'Free (Tours RM50–RM100 + 6% tax)',
+    childPrice: 'Free',
+    seniorPrice: 'Free',
+    notesAndCitizenshipTiers:
+      'General garden, gallery & café entry is free. Closed Mondays (except school/public holidays).',
+    operatingHours: {
+      from: '08:30',
+      to: '16:30',
       isOpen: true,
       weeklySchedule: [
         { day: 'Monday', isOpen: false, from: '08:30', to: '16:30' },
@@ -73,63 +270,96 @@ export const POPULAR_FARM_TICKETS: FarmTicketInfo[] = [
         { day: 'Friday', isOpen: true, from: '08:30', to: '16:30' },
         { day: 'Saturday', isOpen: true, from: '08:30', to: '16:30' },
         { day: 'Sunday', isOpen: true, from: '08:30', to: '16:30' },
-      ]
+      ],
     },
-    inclusions: ['Tea Factory Exhibition', 'Cliffside Café Balcony', 'Scenic Plantation Walkway'],
-    description: 'Iconic mountaintop tea plantation and heritage interpretation center.',
-    category: 'travel_tourism',
-    subCategory: 'agrotourism_farms',
-  },
-  {
-    id: 'cactus-valley',
-    name: 'Cactus Valley Brinchang',
-    township: 'Brinchang',
-    isFree: false,
-    adultPriceRm: 10,
-    childPriceRm: 5,
-    operatingHours: { from: '08:00', to: '18:00', isOpen: true },
-    inclusions: ['Extensive Cactus & Succulent Collection', 'Flower Nursery', 'Orchard Walk'],
-    description: 'Multilevel hilltop garden housing thousands of cacti and tropical plants.',
-    category: 'travel_tourism',
-    subCategory: 'agrotourism_farms',
-  },
-  {
-    id: 'time-tunnel-museum',
-    name: 'Time Tunnel Museum',
-    township: 'Brinchang',
-    isFree: false,
-    adultPriceRm: 8,
-    childPriceRm: 5,
-    operatingHours: { from: '09:00', to: '18:00', isOpen: true },
-    inclusions: ['Retro Memorabilia Galleries', 'Old Cameron Highlands Photo Exhibits', 'Vintage Toy Displays'],
-    description: 'First memorabilia museum showcasing local history and nostalgic artifacts.',
-    category: 'travel_tourism',
-    subCategory: 'attractions_sightseeing',
-  },
-  {
-    id: 'mossy-forest',
-    name: 'Mossy Forest Boardwalk',
-    township: 'Brinchang',
-    isFree: false,
-    adultPriceRm: 30,
-    childPriceRm: 15,
-    operatingHours: { from: '08:00', to: '16:00', isOpen: true },
-    inclusions: ['Elevated Wooden Boardwalk', 'Guided Eco Interpretation', 'Cloud Forest Summit View'],
-    description: 'Prehistoric tropical cloud forest blanketed in thick moss and mist.',
-    category: 'travel_tourism',
-    subCategory: 'outdoor_adventure',
-  },
-  {
-    id: 'parit-waterfall',
-    name: 'Parit Waterfall & Trails 1-14',
+    inclusions: ['Cliffside Café Balcony', 'Tea Factory Viewing Gallery', 'Plantation Walk'],
+  }),
+  normalizeFarmTicket({
+    id: 'cameron-valley-tea-bharat',
+    attraction: 'Cameron Valley Tea (Bharat)',
+    detailedLocation: 'Batu 34, Jalan Besar (FT59 Tanah Rata–Ringlet), 39000 Tanah Rata',
+    lat: 4.4552,
+    lng: 101.3688,
     township: 'Tanah Rata',
-    isFree: true,
-    adultPriceRm: 0,
-    childPriceRm: 0,
-    operatingHours: { from: '00:00', to: '23:59', isOpen: true, isOpen24Hours: true },
-    inclusions: ['Self-Guided Jungle Trekking', 'Waterfall Access', 'Stream Crossings'],
-    description: 'Historic public recreation park and trailhead nexus for local hiking routes.',
-    category: 'travel_tourism',
-    subCategory: 'outdoor_adventure',
-  },
+    mainCategory: 'Tea Plantations',
+    subCategory: 'Tea Estate',
+    freeAdmission: false,
+    adultPrice: 'RM4 Walk-in / RM20 Buggy',
+    childPrice: 'Free Walk-in (≤12) / RM12 Buggy (4–12)',
+    seniorPrice: 'RM4 Walk-in / RM20 Buggy',
+    notesAndCitizenshipTiers:
+      'Located along FT59 Tanah Rata–Ringlet road. Same rate for MyKad & Non-Citizens.',
+    operatingHours: { from: '08:30', to: '18:00', isOpen: true },
+    inclusions: ['Tea Valley Trail', 'Waterfall Access (Buggy)', 'Tea House Terrace'],
+  }),
+  normalizeFarmTicket({
+    id: 'the-sheep-sanctuary',
+    attraction: 'The Sheep Sanctuary',
+    detailedLocation: 'Pasar Pagi Kea Farm, Jalan Besar Kea Farm, 39100 Brinchang',
+    lat: 4.5028,
+    lng: 101.4081,
+    township: 'Kea Farm',
+    mainCategory: 'Animal Farms',
+    subCategory: 'Petting Zoo',
+    freeAdmission: false,
+    adultPrice: 'RM12 (incl. 1 feed box)',
+    childPrice: 'RM7 (3–12 yrs, incl. feed)',
+    seniorPrice: 'RM12',
+    notesAndCitizenshipTiers: 'Under 3 free. Same rate for MyKad & Non-Citizens.',
+    operatingHours: { from: '09:00', to: '17:30', isOpen: true },
+    inclusions: ['1x Feed Box Included', 'Sheep Petting Pen', 'Alpaca Photo Deck'],
+  }),
+  normalizeFarmTicket({
+    id: 'mossy-forest-eco-park',
+    attraction: 'Mossy Forest Eco Park',
+    detailedLocation: 'Gunung Brinchang Summit Road, 39100 Brinchang (2,032m ASL)',
+    lat: 4.5245,
+    lng: 101.3812,
+    township: 'Brinchang',
+    mainCategory: 'Forest & Trails',
+    subCategory: 'Eco Park',
+    freeAdmission: false,
+    adultPrice: 'RM10 (MyKad) / RM30 (Non-Citizen)',
+    childPrice: 'RM5 (MyKad) / RM15 (Non-Citizen)',
+    seniorPrice: 'RM5 (MyKad) / RM30 (Non-Citizen)',
+    notesAndCitizenshipTiers:
+      'Check status before visiting (extended maintenance & Nov–Feb monsoon closures). Excludes 4WD Land Rover transport.',
+    operatingHours: { from: '08:00', to: '16:00', isOpen: true },
+    inclusions: ['Cloud Forest Boardwalk', 'Canopy Viewing Tower', 'Forestry Permit'],
+  }),
+  normalizeFarmTicket({
+    id: 'big-red-strawberry-farm',
+    attraction: 'Big Red Strawberry Farm',
+    detailedLocation: 'Brinchang Hilltop (above Star Regency Hotel), 39100 Brinchang',
+    lat: 4.4926,
+    lng: 101.3887,
+    township: 'Brinchang',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Strawberry Farm',
+    freeAdmission: true,
+    adultPrice: 'Free',
+    childPrice: 'Free',
+    seniorPrice: 'Free',
+    notesAndCitizenshipTiers:
+      'Free entry; pay only for self-picking strawberries by weight or café items.',
+    operatingHours: { from: '09:00', to: '18:00', isOpen: true },
+    inclusions: ['Free Farm Admission', 'Hydroponic Lettuce & Cactus Walk', 'Strawberry Café'],
+  }),
+  normalizeFarmTicket({
+    id: 'time-tunnel-museum',
+    attraction: 'Time Tunnel Museum',
+    detailedLocation: 'UT/MR/F-255, Jalan Sungai Burong (Kok Lim Strawberry Farm complex), 39100 Brinchang',
+    lat: 4.4962,
+    lng: 101.3948,
+    township: 'Brinchang',
+    mainCategory: 'Museums & Indoor',
+    subCategory: 'Heritage Museum',
+    freeAdmission: false,
+    adultPrice: 'RM8',
+    childPrice: 'RM6 (≤12 yrs)',
+    seniorPrice: 'RM8',
+    notesAndCitizenshipTiers: 'Same rate for MyKad & Non-Citizens.',
+    operatingHours: { from: '09:00', to: '18:00', isOpen: true },
+    inclusions: ['Cameron Memorabilia Galleries', 'Jim Thompson Exhibit', 'Vintage Kopitiam Set'],
+  }),
 ];

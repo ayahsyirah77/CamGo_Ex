@@ -25,6 +25,10 @@ import { hazardFeedService } from './services/hazardFeedService';
 import { fetchLiveWebHazards } from './services/webHazardFetcher';
 import { pushNotificationService } from './services/pushNotificationService';
 import { flushPendingTrailSessions } from './services/trailSafetyService';
+import {
+  flushPendingReceiptOcrQueue,
+  syncTripsAndPassportWithCloud,
+} from './services/tripJournalService';
 import { getTranslation } from './services/i18n';
 
 import { SplashScreen } from './components/SplashScreen';
@@ -73,6 +77,7 @@ import { MenuTranslatorModal } from './components/MenuTranslatorModal';
 import { BusScheduleModal } from './components/BusScheduleModal';
 import { TaxiFareCalculator } from './components/TaxiFareCalculator';
 import { VendorBookingAlertModal } from './components/VendorBookingAlertModal';
+import { SmartTripPredictorCard } from './components/SmartTripPredictorCard';
 import { WeatherWidget } from './components/WeatherWidget';
 import { TrafficWidget } from './components/TrafficWidget';
 import { HazardWidget } from './components/HazardWidget';
@@ -103,6 +108,7 @@ import {
   Compass,
   ArrowRightLeft,
   Briefcase,
+  TrendingUp,
 } from 'lucide-react';
 
 function checkIsVendorRoute(): boolean {
@@ -306,6 +312,12 @@ export default function App() {
   const [selectedSubCategory, setSelectedSubCategory] = useState<SubCategory | undefined>(undefined);
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
+  const [isTripPredictorOpen, setIsTripPredictorOpen] = useState(false);
+  const [journalToast, setJournalToast] = useState<{
+    title: string;
+    subtitle: string;
+    tab: UserDashboardTab;
+  } | null>(null);
 
   // Helper to filter alerts for currently signed-in vendor (or all for admin)
   const getScopedVendorAlerts = useCallback((user: UserProfile | null): VendorBookingAlert[] => {
@@ -340,7 +352,7 @@ export default function App() {
       document.body.style.paddingRight = '';
       return;
     }
-    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen;
+    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen || isTripPredictorOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -353,7 +365,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [trailTrackParams?.sessionId, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen]);
+  }, [trailTrackParams?.sessionId, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -503,13 +515,47 @@ export default function App() {
       if (res.length > 0) setWeatherList(res);
     });
 
+    const activeUid = firebaseService.getCurrentUser()?.uid;
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       flushPendingTrailSessions().catch(() => {});
+      flushPendingReceiptOcrQueue(activeUid).catch(() => {});
+      syncTripsAndPassportWithCloud(activeUid).catch(() => {});
     }
     const handleOnlineFlushTrails = () => {
+      const uidNow = firebaseService.getCurrentUser()?.uid;
       flushPendingTrailSessions().catch(() => {});
+      flushPendingReceiptOcrQueue(uidNow).catch(() => {});
+      syncTripsAndPassportWithCloud(uidNow).catch(() => {});
     };
     window.addEventListener('online', handleOnlineFlushTrails);
+
+    let toastTimer: number | null = null;
+    const handleStampToast = (e: Event) => {
+      const detail = (e as CustomEvent<any>)?.detail;
+      if (!detail) return;
+      if (toastTimer) window.clearTimeout(toastTimer);
+      setJournalToast({
+        title: detail.rankedUp
+          ? `Rank Up: ${detail.newRank?.titleEn || 'Explorer'}!`
+          : `Passport Stamp Collected: ${detail.stampTitle}`,
+        subtitle: `${detail.totalCollected || 1} stamps earned — Tap to view Passport`,
+        tab: 'passport',
+      });
+      toastTimer = window.setTimeout(() => setJournalToast(null), 5000);
+    };
+    const handleExpenseToast = (e: Event) => {
+      const detail = (e as CustomEvent<any>)?.detail;
+      if (!detail?.expense) return;
+      if (toastTimer) window.clearTimeout(toastTimer);
+      setJournalToast({
+        title: `Logged RM ${Number(detail.expense.amountRm || 0).toFixed(2)} to Trip Journal`,
+        subtitle: `${detail.expense.title} (${detail.expense.category})`,
+        tab: 'expenses',
+      });
+      toastTimer = window.setTimeout(() => setJournalToast(null), 4500);
+    };
+    window.addEventListener('camgo-stamp-unlocked', handleStampToast);
+    window.addEventListener('camgo-expense-logged', handleExpenseToast);
 
     const handleHazardsUpdated = (e: any) => {
       if (Array.isArray(e?.detail)) {
@@ -519,6 +565,11 @@ export default function App() {
       }
     };
     window.addEventListener('hazard-alerts-updated', handleHazardsUpdated);
+
+    const handlePlacesUpdated = () => {
+      setPlaces(firebaseService.getPlaces());
+    };
+    window.addEventListener('places-updated', handlePlacesUpdated);
 
     const handleEventsUpdated = (e: any) => {
       if (Array.isArray(e?.detail)) {
@@ -591,6 +642,10 @@ export default function App() {
 
     const handleOpenTaxiCalculator = () => setIsTaxiCalculatorOpen(true);
     window.addEventListener('open-taxi-calculator', handleOpenTaxiCalculator);
+
+    const handleOpenTicketMatrix = () => setIsFarmMatrixOpen(true);
+    window.addEventListener('open-ticket-matrix', handleOpenTicketMatrix);
+    window.addEventListener('open-farm-tickets', handleOpenTicketMatrix);
 
     const handleOpenClassifieds = () => setIsClassifiedsModalOpen(true);
     window.addEventListener('open-classifieds-modal', handleOpenClassifieds);
@@ -680,15 +735,21 @@ export default function App() {
       window.removeEventListener('open-bus-schedule', handleOpenBusSchedule);
       window.removeEventListener('open-bus-schedules', handleOpenBusSchedule);
       window.removeEventListener('open-taxi-calculator', handleOpenTaxiCalculator);
+      window.removeEventListener('open-ticket-matrix', handleOpenTicketMatrix);
+      window.removeEventListener('open-farm-tickets', handleOpenTicketMatrix);
       window.removeEventListener('open-classifieds-modal', handleOpenClassifieds);
       window.removeEventListener('open-township-directory', handleOpenTownshipDirectory);
       window.removeEventListener('popstate', handleLocationChange);
       window.removeEventListener('hashchange', handleLocationChange);
       window.removeEventListener('hazard-alerts-updated', handleHazardsUpdated);
+      window.removeEventListener('places-updated', handlePlacesUpdated);
       window.removeEventListener('events-updated', handleEventsUpdated);
       document.removeEventListener('visibilitychange', handleVisibilityPruneEvents);
       window.clearInterval(eventExpiryInterval);
       window.removeEventListener('online', handleOnlineFlushTrails);
+      window.removeEventListener('camgo-stamp-unlocked', handleStampToast);
+      window.removeEventListener('camgo-expense-logged', handleExpenseToast);
+      if (toastTimer) window.clearTimeout(toastTimer);
       unsubUser();
     };
   }, []);
@@ -1275,6 +1336,7 @@ export default function App() {
           onOpenTranslator={() => setIsTranslatorOpen(true)}
           onOpenBusSchedule={() => setIsBusScheduleOpen(true)}
           onOpenTaxiCalculator={() => setIsTaxiCalculatorOpen(true)}
+          onOpenTickets={() => setIsFarmMatrixOpen(true)}
           onSelectTownshipOnMap={(town) => {
             const match = places.find((p) => p.township === town);
             if (match) setSelectedPlaceForMap(match);
@@ -1321,7 +1383,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
             {/* Card 1: Currency Converter */}
             <button
               type="button"
@@ -1370,6 +1432,32 @@ export default function App() {
                 </div>
               </div>
               <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-emerald-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </button>
+
+            {/* Card 3: Smart Trip Cost Predictor & Recommended Itinerary */}
+            <button
+              type="button"
+              onClick={() => setIsTripPredictorOpen(true)}
+              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-teal-400/35 hover:border-teal-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+            >
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-teal-500/15 border border-teal-400/35 text-teal-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-teal-200 transition-colors truncate">
+                    {language === 'bm' ? 'Peramal Bajet & Jadual Trip' : 'Trip Cost Predictor'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                    {language === 'bm'
+                      ? 'Anggaran kos percutian 2026 & cadangan hentian pintar.'
+                      : '2026 Highland predictive budget & weather-smart itinerary.'}
+                  </p>
+                </div>
+              </div>
+              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-teal-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
                 <ArrowRight className="w-4 h-4" />
               </span>
             </button>
@@ -1501,12 +1589,37 @@ export default function App() {
         onOpenVendorDashboard={handleOpenVendorPortal}
       />
       
-      {/* Farm Matrix Modal */}
+      {/* Ticket Pricing Matrix Modal */}
       <AnimatedModalMount isOpen={isFarmMatrixOpen}>
         <FarmTicketMatrixModal
           isOpen={isFarmMatrixOpen}
           onClose={() => setIsFarmMatrixOpen(false)}
           language={language}
+          onNavigateToPin={(ticket) => {
+            setIsFarmMatrixOpen(false);
+            const syntheticPlace = {
+              id: ticket.id,
+              name: ticket.attraction || ticket.name || 'Cameron Highlands Attraction',
+              nameBm: ticket.attraction || ticket.name || 'Tarikan Cameron Highlands',
+              category: 'travel_tourism' as const,
+              subCategory: 'attractions_sightseeing' as const,
+              township: (ticket.township || 'Brinchang') as Township,
+              location: ticket.detailedLocation || ticket.location || 'Cameron Highlands',
+              contact: '',
+              description: ticket.notesAndCitizenshipTiers || ticket.description || '',
+              descriptionBm: ticket.notesAndCitizenshipTiers || ticket.description || '',
+              operatingHours: ticket.operatingHours || { from: '09:00', to: '18:00', isOpen: true },
+              coordinates: { lat: Number(ticket.lat), lng: Number(ticket.lng) },
+              elevation: '1,540 m',
+              tags: [ticket.mainCategory, ticket.subCategory].filter(Boolean) as string[],
+              priceRange: ticket.freeAdmission ? 'FREE' : String(ticket.adultPrice || ''),
+              rating: 4.8,
+              reviewsCount: 1,
+              imageUrl: ticket.imageUrl || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80',
+              isFree: Boolean(ticket.freeAdmission),
+            };
+            handleSelectPlaceForMap(syntheticPlace as any);
+          }}
         />
       </AnimatedModalMount>
       
@@ -1607,6 +1720,57 @@ export default function App() {
           }}
         />
       </AnimatedModalMount>
+
+      {/* Full-Page View: Smart Trip Cost Predictor & Recommended Itinerary */}
+      <AnimatedFullPageShell
+        isOpen={isTripPredictorOpen}
+        modalId="global"
+        zIndexClass="z-[135]"
+        ariaLabel={language === 'bm' ? 'Peramal Kos & Jadual Trip' : 'Smart Trip Cost Predictor'}
+      >
+        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsTripPredictorOpen(false)}
+              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+              {language === 'bm' ? 'Peramal Kos & Jadual Trip' : 'Smart Trip Cost Predictor & Itinerary'}
+            </h3>
+          </div>
+          <button
+            onClick={() => setIsTripPredictorOpen(false)}
+            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="max-w-4xl mx-auto">
+            <SmartTripPredictorCard
+              language={language}
+              currentUser={currentUser}
+              places={places}
+              onApplyTripToJournal={() => {
+                setIsTripPredictorOpen(false);
+                setUserDashboardInitialTab('trip-journal');
+                setIsUserDashboardOpen(true);
+              }}
+            />
+          </div>
+        </div>
+      </AnimatedFullPageShell>
 
       {/* Live Community Rolling Marquee Ticker */}
       <CommunityTicker
@@ -2014,6 +2178,34 @@ export default function App() {
         language={language}
         onOpenChat={() => setIsChatOpen(true)}
       />
+      {journalToast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[320] w-[92%] max-w-md pointer-events-auto animate-in fade-in slide-in-from-top-3 duration-200">
+          <div className="rounded-2xl bg-stone-900/95 backdrop-blur-xl border border-emerald-400/60 shadow-2xl px-4 py-3 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setUserDashboardInitialTab(journalToast.tab);
+                setIsUserDashboardOpen(true);
+                setJournalToast(null);
+              }}
+              className="text-left min-w-0 flex-1 cursor-pointer"
+            >
+              <div className="text-xs font-extrabold text-emerald-300 truncate">
+                {journalToast.title}
+              </div>
+              <div className="text-[11px] text-stone-300 truncate">{journalToast.subtitle}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setJournalToast(null)}
+              aria-label="Dismiss notification"
+              className="p-1.5 rounded-lg text-stone-400 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

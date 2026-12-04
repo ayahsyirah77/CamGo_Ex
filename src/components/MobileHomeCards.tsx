@@ -28,6 +28,7 @@ import {
   ScanText,
   Bus,
   CarTaxiFront,
+  Ticket,
 } from 'lucide-react';
 import {
   MobileHomeCard,
@@ -67,6 +68,7 @@ interface MobileHomeCardsProps {
   onOpenTranslator?: () => void;
   onOpenBusSchedule?: () => void;
   onOpenTaxiCalculator?: () => void;
+  onOpenTickets?: () => void;
   onSelectTownshipOnMap?: (town: Township) => void;
   weatherList?: WeatherData[];
   trafficAlerts?: TrafficAlert[];
@@ -96,6 +98,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   onOpenTranslator,
   onOpenBusSchedule,
   onOpenTaxiCalculator,
+  onOpenTickets,
   onSelectTownshipOnMap,
   weatherList = [],
   hazards = [],
@@ -293,12 +296,21 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
     },
     {
       id: 'taxi',
-      label: language === 'bm' ? 'Teksi' : 'Taxi Calc',
+      label: language === 'bm' ? 'Teksi' : 'Taxi',
       icon: <CarTaxiFront className="w-5 h-5 text-amber-400" />,
       onClick: () =>
         onOpenTaxiCalculator
           ? onOpenTaxiCalculator()
           : window.dispatchEvent(new CustomEvent('open-taxi-calculator')),
+    },
+    {
+      id: 'ticket',
+      label: language === 'bm' ? 'Tiket' : 'Ticket',
+      icon: <Ticket className="w-5 h-5 text-emerald-400" />,
+      onClick: () =>
+        onOpenTickets
+          ? onOpenTickets()
+          : window.dispatchEvent(new CustomEvent('open-ticket-matrix')),
     },
     {
       id: 'hospital-fee',
@@ -425,7 +437,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </span>
           </button>
 
-          {/* 4. Taxi Calculator */}
+          {/* 4. Taxi */}
           <button
             type="button"
             onClick={() =>
@@ -433,17 +445,35 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 ? onOpenTaxiCalculator()
                 : window.dispatchEvent(new CustomEvent('open-taxi-calculator'))
             }
-            className="col-span-3 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-amber-500/25 hover:border-amber-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
+            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-amber-500/25 hover:border-amber-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
           >
             <span className="w-7 h-7 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
               <CarTaxiFront className="w-4 h-4 text-amber-400" />
             </span>
             <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              {language === 'bm' ? 'Teksi' : 'Taxi Calc'}
+              {language === 'bm' ? 'Teksi' : 'Taxi'}
             </span>
           </button>
 
-          {/* 5. Non-Citizen Hospital Fee */}
+          {/* 5. Ticket */}
+          <button
+            type="button"
+            onClick={() =>
+              onOpenTickets
+                ? onOpenTickets()
+                : window.dispatchEvent(new CustomEvent('open-ticket-matrix'))
+            }
+            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-emerald-500/25 hover:border-emerald-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
+          >
+            <span className="w-7 h-7 rounded-full bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
+              <Ticket className="w-4 h-4 text-emerald-400" />
+            </span>
+            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
+              {language === 'bm' ? 'Tiket' : 'Ticket'}
+            </span>
+          </button>
+
+          {/* 6. Non-Citizen Hospital Fee */}
           <button
             type="button"
             onClick={() =>
@@ -451,7 +481,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 ? onOpenHospitalFee()
                 : window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges'))
             }
-            className="col-span-3 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-white/15 hover:border-rose-400/50 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
+            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-white/15 hover:border-rose-400/50 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
           >
             <span className="w-7 h-7 rounded-full bg-rose-500/15 border border-rose-400/35 flex items-center justify-center shrink-0">
               <Hospital className="w-4 h-4 text-rose-400" />
@@ -948,7 +978,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
          ===================================================================== */}
       <div className="hidden sm:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-10 space-y-6">
         {/* PC Quick-Launch Utility Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-2">
           {quickDockItems.map((item) => (
             <button
               key={item.id}

@@ -27,6 +27,7 @@ import {
 } from '../types';
 import { camgoHazardsService } from '../services/camgoHazardsService';
 import { firebaseService } from '../services/firebase';
+import { loadPassportStateLocal } from '../services/tripJournalService';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface CommunityReportModalProps {
@@ -249,6 +250,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
 
   const currentUser = firebaseService.getCurrentUser();
   const isVerifiedAdmin = currentUser?.role === 'admin';
+  const isTitiwangsaRanger = loadPassportStateLocal(currentUser?.uid).totalCollected >= 13;
 
   const selectedCorridor = useMemo(
     () => CORRIDOR_CHIPS.find((c) => c.id === selectedCorridorId) || CORRIDOR_CHIPS[0],
@@ -382,6 +384,8 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
 
       const sourceLabel = isVerifiedAdmin
         ? `CamGo Verified Notice • ${author}`
+        : isTitiwangsaRanger
+        ? `Titiwangsa Ranger Verified • ${author}`
         : `Community Report • ${author}`;
 
       const newHazard: CamgoHazard = {
@@ -409,8 +413,12 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
         lng: safeLng,
         source: sourceLabel,
         sourceName: sourceLabel,
-        verified: isVerifiedAdmin,
-        verifiedBy: isVerifiedAdmin ? 'admin' : 'community',
+        verified: isVerifiedAdmin || isTitiwangsaRanger,
+        verifiedBy: isVerifiedAdmin
+          ? 'admin'
+          : isTitiwangsaRanger
+          ? 'titiwangsa_ranger'
+          : 'community',
         active: true,
         status: 'active',
         stillThereVotes: 1,
@@ -475,6 +483,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                 {isVerifiedAdmin && (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono font-bold text-emerald-300 uppercase">
                     Verified Admin
+                  </span>
+                )}
+                {!isVerifiedAdmin && isTitiwangsaRanger && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300 uppercase">
+                    Titiwangsa Ranger · Verified Reporter
                   </span>
                 )}
               </div>

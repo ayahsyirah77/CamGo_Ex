@@ -1,19 +1,28 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Ticket,
   Clock,
   CheckCircle2,
   X,
-  Sparkles,
   MapPin,
   Tag,
-  ArrowRight,
-  ShieldCheck,
   Check,
+  Navigation,
+  Compass,
+  Filter,
+  Search,
+  Sparkles,
+  Info,
 } from 'lucide-react';
 import { formatOperatingHours } from '../utils/highlandLogic';
 import { Language, FarmTicket } from '../types';
 import { firebaseService } from '../services/firebase';
+import { logExternalExpenseToTrip } from '../services/tripJournalService';
+import {
+  normalizeFarmTicket,
+  parseRmPriceValue,
+  TICKET_MAIN_CATEGORIES,
+} from '../data/farmTicketsData';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface FarmTicketMatrixModalProps {
@@ -21,44 +30,149 @@ interface FarmTicketMatrixModalProps {
   onClose: () => void;
   language: Language;
   onAddAttractionCost?: (item: FarmTicket) => void;
+  onNavigateToPin?: (item: FarmTicket) => void;
 }
+
+const DEFAULT_TOWNSHIP_FILTERS = [
+  'Ringlet',
+  'Habu',
+  'Tanah Rata',
+  'Brinchang',
+  'Kea Farm',
+  'Tringkap',
+  'Kuala Terla',
+  'Kampung Raja',
+  'Kg Raja',
+];
 
 export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
   isOpen,
   onClose,
   language,
   onAddAttractionCost,
+  onNavigateToPin,
 }) => {
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
-  const [filterType, setFilterType] = useState<'all' | 'free' | 'paid'>('all');
+  const [selectedTownship, setSelectedTownship] = useState<string>('All');
+  const [selectedMainCategory, setSelectedMainCategory] = useState<string>('All');
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string>('All');
+  const [freeAdmissionOnly, setFreeAdmissionOnly] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [addedItemIds, setAddedItemIds] = useState<Record<string, boolean>>({});
-  const [tickets, setTickets] = React.useState<FarmTicket[]>(() => firebaseService.getFarmTickets());
+  const [tickets, setTickets] = React.useState<FarmTicket[]>(() =>
+    firebaseService.getFarmTickets().map((t) => normalizeFarmTicket(t))
+  );
 
   React.useEffect(() => {
-    const handleUpdate = (e: any) => {
-      if (e.detail) setTickets(e.detail);
-      else setTickets(firebaseService.getFarmTickets());
+    setTickets(firebaseService.getFarmTickets().map((t) => normalizeFarmTicket(t)));
+    const handleUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FarmTicket[]>)?.detail;
+      if (Array.isArray(detail) && detail.length > 0) {
+        setTickets(detail.map((t) => normalizeFarmTicket(t)));
+      } else {
+        setTickets(firebaseService.getFarmTickets().map((t) => normalizeFarmTicket(t)));
+      }
     };
     window.addEventListener('farm-tickets-updated', handleUpdate);
     return () => window.removeEventListener('farm-tickets-updated', handleUpdate);
   }, []);
 
+  const townshipOptions = useMemo(() => {
+    const existing = new Set(tickets.map((t) => String(t.township || '').trim()).filter(Boolean));
+    DEFAULT_TOWNSHIP_FILTERS.forEach((town) => {
+      if (existing.has(town) || town !== 'Kg Raja') {
+        existing.add(town);
+      }
+    });
+    return ['All', ...Array.from(existing)];
+  }, [tickets]);
+
+  const mainCategoryOptions = useMemo(() => {
+    const set = new Set<string>(TICKET_MAIN_CATEGORIES);
+    tickets.forEach((t) => {
+      if (t.mainCategory) set.add(t.mainCategory);
+    });
+    return ['All', ...Array.from(set)];
+  }, [tickets]);
+
+  const subCategoryOptions = useMemo(() => {
+    const source =
+      selectedMainCategory === 'All'
+        ? tickets
+        : tickets.filter((t) => t.mainCategory === selectedMainCategory);
+    const set = new Set<string>(source.map((t) => t.subCategory).filter(Boolean));
+    return ['All', ...Array.from(set)];
+  }, [tickets, selectedMainCategory]);
+
+  const filteredTickets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tickets.filter((t) => {
+      if (freeAdmissionOnly && !t.freeAdmission) return false;
+      if (selectedTownship !== 'All') {
+        const ticketTown = String(t.township || '').toLowerCase();
+        const targetTown = selectedTownship.toLowerCase();
+        const isKgRajaAlias =
+          (targetTown === 'kampung raja' && ticketTown === 'kg raja') ||
+          (targetTown === 'kg raja' && ticketTown === 'kampung raja');
+        if (ticketTown !== targetTown && !isKgRajaAlias) return false;
+      }
+      if (selectedMainCategory !== 'All' && t.mainCategory !== selectedMainCategory) {
+        return false;
+      }
+      if (selectedSubCategory !== 'All' && t.subCategory !== selectedSubCategory) {
+        return false;
+      }
+      if (q) {
+        const haystack = [
+          t.attraction,
+          t.detailedLocation,
+          t.township,
+          t.mainCategory,
+          t.subCategory,
+          t.notesAndCitizenshipTiers,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [tickets, freeAdmissionOnly, selectedTownship, selectedMainCategory, selectedSubCategory, searchQuery]);
+
   if (!shouldRender) return null;
 
-  const filteredTickets = tickets.filter((t) => {
-    if (filterType === 'free') return t.isFree;
-    if (filterType === 'paid') return !t.isFree;
-    return true;
-  });
+  const isBm = language === 'bm';
 
-  const handleAddBudget = (ticket: FarmTicket) => {
+  const handleAddBudget = async (ticket: FarmTicket) => {
     if (onAddAttractionCost) {
       onAddAttractionCost(ticket);
     }
+    const baseRm = parseRmPriceValue(ticket.adultPrice);
+    const amountRm = ticket.freeAdmission && baseRm === 0 ? 0 : baseRm;
+    const activeUser = firebaseService.getCurrentUser();
+    await logExternalExpenseToTrip({
+      uid: activeUser?.uid,
+      title: `${ticket.attraction || ticket.name || 'Highland Attraction'} Ticket`,
+      merchant: ticket.attraction || ticket.name,
+      category: 'Farm & Attraction Tickets',
+      amountRm,
+      notes: `${ticket.township || 'Cameron Highlands'} · Adult entry`,
+      sourceModule: 'tickets',
+    }).catch(() => {});
+
     setAddedItemIds((prev) => ({ ...prev, [ticket.id]: true }));
     setTimeout(() => {
       setAddedItemIds((prev) => ({ ...prev, [ticket.id]: false }));
-    }, 2000);
+    }, 2200);
+  };
+
+  const handleResetFilters = () => {
+    setSelectedTownship('All');
+    setSelectedMainCategory('All');
+    setSelectedSubCategory('All');
+    setFreeAdmissionOnly(false);
+    setSearchQuery('');
   };
 
   return (
@@ -66,22 +180,23 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
       <FullPageModalBackdrop modalId="tickets" />
       <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
         {/* Sticky Header */}
-        <div className="sticky top-0 z-30 flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+        <div className="sticky top-0 z-30 flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-slate-950/75 backdrop-blur-md">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
               <Ticket className="w-6 h-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/30 font-bold">
-                BUDGET &amp; PRICING MATRIX
+                2026 ENTRY &amp; TIERED PRICING GUIDE
               </span>
-              <h2 className="text-xl sm:text-2xl font-heading font-black text-stone-100 tracking-tight">
-                {language === 'bm' ? 'Matriks Perbandingan Tiket & Ladang' : 'Farm Pass & Ticket Comparison Matrix'}
+              <h2 className="text-lg sm:text-2xl font-heading font-black text-stone-100 tracking-tight truncate">
+                {isBm ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
               </h2>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
@@ -90,148 +205,353 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
           </button>
         </div>
 
-        {/* Toolbar & Filter Tabs */}
-        <div className="p-4 border-b border-white/10 bg-stone-950/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-bold">
+        {/* Filter Toolbar */}
+        <div className="p-3.5 sm:p-4 border-b border-white/10 bg-stone-950/75 backdrop-blur-md space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-center">
+            {/* Search */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isBm ? 'Cari tarikan atau lokasi...' : 'Search attraction or road...'}
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 placeholder:text-stone-500 outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            {/* Township Filter */}
+            <div>
+              <select
+                value={selectedTownship}
+                onChange={(e) => setSelectedTownship(e.target.value)}
+                aria-label="Filter by Township"
+                className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs font-semibold text-stone-100 outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                {townshipOptions.map((town) => (
+                  <option key={town} value={town}>
+                    {town === 'All' ? (isBm ? 'Semua Pekan (Township)' : 'All Townships') : town}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Main Category Filter */}
+            <div>
+              <select
+                value={selectedMainCategory}
+                onChange={(e) => {
+                  setSelectedMainCategory(e.target.value);
+                  setSelectedSubCategory('All');
+                }}
+                aria-label="Filter by Main Category"
+                className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs font-semibold text-stone-100 outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                {mainCategoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'All' ? (isBm ? 'Semua Kategori Utama' : 'All Main Categories') : cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Sub-Category Filter */}
+            <div>
+              <select
+                value={selectedSubCategory}
+                onChange={(e) => setSelectedSubCategory(e.target.value)}
+                aria-label="Filter by Sub-Category"
+                className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs font-semibold text-stone-100 outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                {subCategoryOptions.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub === 'All' ? (isBm ? 'Semua Sub-Kategori' : 'All Sub-Categories') : sub}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Free Admission Only Toggle */}
             <button
-              onClick={() => setFilterType('all')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                filterType === 'all'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'bg-stone-900 text-stone-300 hover:text-white border border-white/5'
+              type="button"
+              onClick={() => setFreeAdmissionOnly((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                freeAdmissionOnly
+                  ? 'bg-emerald-500 text-stone-950 border-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.35)]'
+                  : 'bg-stone-900 text-stone-200 border-white/10 hover:border-emerald-400/50'
               }`}
             >
-              All Spots ({tickets.length})
-            </button>
-            <button
-              onClick={() => setFilterType('free')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                filterType === 'free'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'bg-stone-900 text-stone-300 hover:text-white border border-white/5'
-              }`}
-            >
-              Free Admission ({tickets.filter((t) => t.isFree).length})
-            </button>
-            <button
-              onClick={() => setFilterType('paid')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                filterType === 'paid'
-                  ? 'bg-amber-600 text-white shadow-md'
-                  : 'bg-stone-900 text-stone-300 hover:text-white border border-white/5'
-              }`}
-            >
-              Paid Entry ({tickets.filter((t) => !t.isFree).length})
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{isBm ? 'Kemasukan Percuma Sahaja' : 'Free Admission Only'}</span>
             </button>
           </div>
 
-          <span className="text-xs text-stone-400">
-            Click <strong className="text-emerald-400">"Add to Itinerary"</strong> to include pricing in your itinerary cost calculator.
-          </span>
+          {/* Active summary & reset */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400">
+            <div className="flex items-center gap-2">
+              <Filter className="w-3.5 h-3.5 text-emerald-400" />
+              <span>
+                Showing <strong className="text-stone-100">{filteredTickets.length}</strong> of{' '}
+                <strong className="text-stone-100">{tickets.length}</strong> attractions
+                {' · '}
+                <span className="text-emerald-400 font-semibold">
+                  {tickets.filter((t) => t.freeAdmission).length} Free Entry
+                </span>
+              </span>
+            </div>
+            {(selectedTownship !== 'All' ||
+              selectedMainCategory !== 'All' ||
+              selectedSubCategory !== 'All' ||
+              freeAdmissionOnly ||
+              searchQuery.trim() !== '') && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-emerald-400 hover:text-emerald-300 font-bold underline cursor-pointer"
+              >
+                {isBm ? 'Tetapkan Semula Penapis' : 'Reset Filters'}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Matrix Grid Content */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 pb-20 space-y-4"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 pb-24 space-y-4"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredTickets.map((ticket) => (
-              <div
-                key={ticket.id}
-                className="glass-panel p-4 sm:p-5 rounded-2xl border border-white/10 hover:border-emerald-500/30 transition-all flex flex-col justify-between space-y-4"
+          {filteredTickets.length === 0 ? (
+            <div className="max-w-md mx-auto py-14 px-6 rounded-3xl bg-stone-900/80 border border-dashed border-white/15 text-center space-y-3">
+              <Ticket className="w-10 h-10 text-stone-600 mx-auto" />
+              <h3 className="text-base font-bold text-stone-200">
+                {isBm ? 'Tiada tiket sepadan ditemui' : 'No matching tickets found'}
+              </h3>
+              <p className="text-xs text-stone-400">
+                {isBm
+                  ? 'Cuba tukar pekan, kategori, atau matikan penapis Kemasukan Percuma.'
+                  : 'Try selecting another township, category, or toggling off Free Admission Only.'}
+              </p>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                            ticket.isFree
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                          }`}
-                        >
-                          {ticket.isFree ? 'FREE ADMISSION' : 'PAID ENTRY'}
-                        </span>
-                        <span className="text-[10px] font-mono text-stone-400 flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-emerald-400" />
-                          {ticket.township}
-                        </span>
+                {isBm ? 'Papar Semua Tiket' : 'Show All Tickets'}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-7xl mx-auto">
+              {filteredTickets.map((ticket) => {
+                const baseAdultRm = parseRmPriceValue(ticket.adultPrice);
+                const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${ticket.lat},${ticket.lng}`;
+                const wazeUrl = `https://waze.com/ul?ll=${ticket.lat},${ticket.lng}&navigate=yes`;
+
+                return (
+                  <div
+                    key={ticket.id}
+                    className={`glass-panel p-4 sm:p-5 rounded-3xl border transition-all flex flex-col justify-between space-y-4 ${
+                      ticket.freeAdmission
+                        ? 'border-emerald-500/35 hover:border-emerald-400/60 bg-stone-900/85'
+                        : 'border-white/10 hover:border-amber-500/35 bg-stone-900/85'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      {/* Badges Row */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${
+                              ticket.freeAdmission
+                                ? 'bg-emerald-500/25 text-emerald-300 border-emerald-400/50'
+                                : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                            }`}
+                          >
+                            {ticket.freeAdmission ? 'FREE ENTRY' : 'PAID ENTRY'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-stone-800 text-stone-200 border border-white/10 text-[10px] font-bold flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-emerald-400" />
+                            {ticket.township}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 text-[10px] font-semibold">
+                            {ticket.mainCategory}
+                          </span>
+                          {ticket.subCategory && (
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-[10px] font-semibold">
+                              {ticket.subCategory}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <h3 className="text-base sm:text-lg font-extrabold text-stone-100">{ticket.name}</h3>
-                      {ticket.location && (
-                        <p className="text-[10px] text-stone-500 font-medium mt-0.5">{ticket.location}</p>
+
+                      {/* Title + Detailed Location + Coordinates */}
+                      <div>
+                        <h3 className="text-base sm:text-lg font-heading font-black text-stone-100 leading-snug">
+                          {ticket.attraction}
+                        </h3>
+                        <p className="text-xs text-stone-300 mt-1 leading-relaxed">
+                          {ticket.detailedLocation}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[10px] font-mono text-stone-400">
+                          <span>
+                            GPS: {Number(ticket.lat).toFixed(4)}, {Number(ticket.lng).toFixed(4)}
+                          </span>
+                          {ticket.operatingHours && (
+                            <span className="flex items-center gap-1 text-stone-300">
+                              <Clock className="w-3 h-3 text-emerald-400" />
+                              {formatOperatingHours(ticket.operatingHours)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Adult / Child / Senior Pricing Breakdown */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                            {isBm ? 'Dewasa' : 'Adult'}
+                          </div>
+                          <div
+                            className={`text-xs sm:text-sm font-extrabold mt-0.5 leading-snug ${
+                              ticket.freeAdmission && String(ticket.adultPrice).toLowerCase() === 'free'
+                                ? 'text-emerald-400'
+                                : 'text-amber-300'
+                            }`}
+                          >
+                            {ticket.adultPrice}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                            {isBm ? 'Kanak-kanak' : 'Child'}
+                          </div>
+                          <div
+                            className={`text-xs sm:text-sm font-extrabold mt-0.5 leading-snug ${
+                              String(ticket.childPrice).toLowerCase().startsWith('free')
+                                ? 'text-emerald-400'
+                                : 'text-stone-100'
+                            }`}
+                          >
+                            {ticket.childPrice}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                            {isBm ? 'Warga Emas' : 'Senior'}
+                          </div>
+                          <div
+                            className={`text-xs sm:text-sm font-extrabold mt-0.5 leading-snug ${
+                              String(ticket.seniorPrice).toLowerCase().startsWith('free')
+                                ? 'text-emerald-400'
+                                : 'text-stone-100'
+                            }`}
+                          >
+                            {ticket.seniorPrice}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Citizenship Tiers & Notes */}
+                      {ticket.notesAndCitizenshipTiers && (
+                        <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2 text-xs text-amber-100/90 leading-relaxed">
+                          <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                          <span>{ticket.notesAndCitizenshipTiers}</span>
+                        </div>
                       )}
-                    </div>
 
-
-                    <div className="text-right shrink-0 font-mono">
-                      {ticket.isFree ? (
-                        <div className="text-emerald-400 font-black text-sm">FREE</div>
-                      ) : (
-                        <div>
-                          <div className="text-amber-300 font-extrabold text-sm">Adult: RM{ticket.adultPriceRm}</div>
-                          <div className="text-stone-400 text-[10px]">Child: RM{ticket.childPriceRm}</div>
+                      {/* Optional Inclusions */}
+                      {Array.isArray(ticket.inclusions) && ticket.inclusions.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {ticket.inclusions.map((inc, i) => (
+                            <span
+                              key={i}
+                              className="px-2 py-0.5 rounded-lg bg-stone-950 text-stone-300 text-[10px] border border-white/5 flex items-center gap-1"
+                            >
+                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                              <span>{inc}</span>
+                            </span>
+                          ))}
                         </div>
                       )}
                     </div>
-                  </div>
 
-                  <p className="text-xs text-stone-300 leading-relaxed">{ticket.description}</p>
-                </div>
+                    {/* Action Footer: Navigate (Pin) + Map Links + Add Budget */}
+                    <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onNavigateToPin ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToPin(ticket)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer transition-all active:scale-95"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>{isBm ? 'Navigasi (Pin)' : 'Navigate (Pin)'}</span>
+                          </button>
+                        ) : (
+                          <a
+                            href={gmapsUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-all"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>{isBm ? 'Navigasi (Pin)' : 'Navigate (Pin)'}</span>
+                          </a>
+                        )}
 
-                {/* Opening Hours & Inclusions */}
-                <div className="space-y-2.5 pt-3 border-t border-white/10 text-xs">
-                  <div className="flex items-center gap-2 text-stone-300 font-mono">
-                    <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>{formatOperatingHours(ticket.operatingHours)}</span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="text-[10px] font-bold text-stone-400 uppercase">Entry Inclusions:</div>
-                    <div className="flex flex-wrap gap-1">
-                      {ticket.inclusions.map((inc, i) => (
-                        <span
-                          key={i}
-                          className="px-2 py-0.5 rounded-lg bg-stone-950 text-stone-300 text-[10px] border border-white/5 flex items-center gap-1"
+                        <a
+                          href={gmapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-sky-300 border border-white/10 text-[11px] font-bold flex items-center gap-1 transition-colors"
                         >
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                          <span>{inc}</span>
-                        </span>
-                      ))}
+                          <Compass className="w-3 h-3" />
+                          <span>Maps</span>
+                        </a>
+
+                        <a
+                          href={wazeUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-indigo-300 border border-white/10 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                        >
+                          <Compass className="w-3 h-3" />
+                          <span>Waze</span>
+                        </a>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleAddBudget(ticket)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          addedItemIds[ticket.id]
+                            ? 'bg-emerald-600 text-white shadow-lg'
+                            : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35'
+                        }`}
+                      >
+                        {addedItemIds[ticket.id] ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{isBm ? 'Dilogar ke Trip!' : 'Logged to Trip!'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Tag className="w-3.5 h-3.5 text-amber-400" />
+                            <span>
+                              {ticket.freeAdmission && baseAdultRm === 0
+                                ? '+ Log Trip (FREE)'
+                                : `+ Log to Trip (RM ${baseAdultRm})`}
+                            </span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
-                </div>
-
-                {/* Action Footer */}
-                <div className="pt-2 flex items-center justify-end">
-                  <button
-                    onClick={() => handleAddBudget(ticket)}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                      addedItemIds[ticket.id]
-                        ? 'bg-emerald-600 text-white shadow-lg'
-                        : ticket.isFree
-                        ? 'bg-stone-800 hover:bg-stone-700 text-stone-200 border border-white/10'
-                        : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md shadow-emerald-950'
-                    }`}
-                  >
-                    {addedItemIds[ticket.id] ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Added to Itinerary Budget!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Tag className="w-3.5 h-3.5" />
-                        <span>Add to Itinerary Budget (RM {ticket.adultPriceRm})</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

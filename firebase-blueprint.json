@@ -335,6 +335,58 @@
         "updatedBy": { "type": "string" }
       },
       "required": ["terms"]
+    },
+    "TripCapsule": {
+      "title": "TripCapsule",
+      "description": "Offline-first user Highland Trip Journal capsule with stops, expenses, and earned stamps",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "paxCount": { "type": "number" },
+        "travelTier": { "type": "string", "enum": ["Budget", "Family", "Leisure"] },
+        "township": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "completed", "archived"] },
+        "stops": { "type": "array" },
+        "expenses": { "type": "array" },
+        "stampsEarnedIds": { "type": "array" },
+        "shareAnonymizedBenchmark": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "startDate", "endDate", "paxCount", "travelTier", "status"]
+    },
+    "PassportState": {
+      "title": "PassportState",
+      "description": "User Gamified Highland Passport stamps, explorer rank, and unlocked theme settings",
+      "type": "object",
+      "properties": {
+        "stamps": { "type": "object" },
+        "totalCollected": { "type": "number" },
+        "currentRankId": { "type": "string" },
+        "mistyFernThemeEnabled": { "type": "boolean" },
+        "customExpenseTags": { "type": "array" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["stamps", "totalCollected", "currentRankId"]
+    },
+    "SpendingBenchmarkEntry": {
+      "title": "SpendingBenchmarkEntry",
+      "description": "Strictly anonymized, zero-PII community spending benchmark entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "township": { "type": "string" },
+        "days": { "type": "number" },
+        "paxCount": { "type": "number" },
+        "travelTier": { "type": "string", "enum": ["Budget", "Family", "Leisure"] },
+        "totalRm": { "type": "number" },
+        "categoryTotals": { "type": "object" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "township", "days", "paxCount", "travelTier", "totalRm", "categoryTotals", "createdAt"]
     }
   },
   "firestore": {
@@ -429,6 +481,18 @@
     "app_settings/{settingId}": {
       "schema": { "$ref": "ModalThemesConfig" },
       "description": "Global application settings including modal_themes, splash_config, and local_lingo"
+    },
+    "users/{userId}/trips/{tripId}": {
+      "schema": { "$ref": "TripCapsule" },
+      "description": "Owner-scoped Trip Journal capsules stored under user profile"
+    },
+    "users/{userId}/passport/{docId}": {
+      "schema": { "$ref": "PassportState" },
+      "description": "Owner-scoped Digital Stamp Passport & Explorer Rank state"
+    },
+    "analytics/spending_benchmarks/entries/{entryId}": {
+      "schema": { "$ref": "SpendingBenchmarkEntry" },
+      "description": "Anonymized zero-PII Highland trip spending averages for predictive budgeting"
     }
   }
 }

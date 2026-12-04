@@ -1,6 +1,6 @@
 import { openDB, IDBPDatabase } from 'idb';
 import { db, auth } from '../lib/firebase';
-import { collection, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { EmergencyCard } from '../types';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from './offlineSosQueue';
 
@@ -82,10 +82,13 @@ export interface TrailSafetySession {
   emergencyContactPhone?: string;
   expectedHours: number;
   status: 'active' | 'completed' | 'overdue' | 'sos';
+  isActive?: boolean;
+  alertArmed?: boolean;
   startedAt: string;
   recordingStartedAt?: string;
   expectedReturnAt: string;
   checkedOutAt?: string;
+  completedAt?: unknown;
   overdueTriggeredAt?: string;
   overdueAlertSent?: boolean;
   sosTriggeredAt?: string;
@@ -878,15 +881,31 @@ export async function flushPendingTrailSessions(): Promise<number> {
     let flushed = 0;
     for (const item of pending) {
       try {
+        const isDone =
+          item.status === 'completed' ||
+          (item.status as string) === 'safe' ||
+          item.isActive === false ||
+          Boolean(item.checkedOutAt);
         const normalized = syncTrailSessionDerivedFields(
           {
             ...item,
+            ...(isDone
+              ? {
+                  status: 'completed',
+                  isActive: false,
+                  alertArmed: false,
+                  overdueAlertSent: true,
+                }
+              : {}),
             breadcrumbs: mergeTrailBreadcrumbs([], item.breadcrumbs || []),
           },
           item.updatedAt || new Date().toISOString()
         );
         const cleanItem: Record<string, unknown> = { ...normalized };
         delete cleanItem.queuedAt;
+        if (isDone) {
+          cleanItem.completedAt = item.completedAt || serverTimestamp();
+        }
         if (!isValidGpsCoord(normalized.lastKnownLat, normalized.lastKnownLng)) {
           delete cleanItem.lastKnownLat;
           delete cleanItem.lastKnownLng;
@@ -1383,6 +1402,7 @@ export async function triggerOverdueTrailAlert(
   telemetry: DeviceTelemetrySnapshot,
   emergencyCard?: EmergencyCard
 ): Promise<{
+  aborted?: boolean;
   sosOutcome: SosDispatchOutcome;
   smsUrl: string;
   whatsappUrl: string;
@@ -1390,6 +1410,33 @@ export async function triggerOverdueTrailAlert(
   alertMessage: string;
 }> {
   const trackingUrl = buildTrailTrackingUrl(session.id, session.trackingToken);
+  const currentStatus = session.status as string;
+
+  // STRICT OVERDUE GUARD: Abort immediately if session is completed/safe, inactive, disarmed, or already checked out
+  if (
+    currentStatus === 'completed' ||
+    currentStatus === 'safe' ||
+    currentStatus !== 'active' ||
+    session.isActive !== true ||
+    session.alertArmed === false ||
+    Boolean(session.completedAt) ||
+    Boolean(session.checkedOutAt)
+  ) {
+    return {
+      aborted: true,
+      sosOutcome: {
+        id: `aborted-${session.id}`,
+        synced: false,
+        queuedOffline: false,
+        channel: 'Aborted (Session already completed/safe)',
+      } as unknown as SosDispatchOutcome,
+      smsUrl: '',
+      whatsappUrl: '',
+      trackingUrl,
+      alertMessage: '',
+    };
+  }
+
   const mapsUrl = `https://www.google.com/maps?q=${latestGps.lat},${latestGps.lng}`;
   const alertMessage = [
     `🚨 CAMGO OVERDUE HIKER ALERT 🚨`,
@@ -1493,6 +1540,10 @@ export async function triggerOverdueTrailAlert(
           body: JSON.stringify({
             sessionId: session.id,
             eventType: 'overdue_timer',
+            status: session.status,
+            isActive: session.isActive,
+            alertArmed: session.alertArmed,
+            completedAt: session.completedAt || null,
             hikerName: session.hikerName,
             trailName: session.trailName,
             emergencyContact: session.emergencyContact,
@@ -1596,22 +1647,42 @@ export async function markTrailSessionCheckedOut(session: TrailSafetySession): P
     {
       ...session,
       status: 'completed',
+      isActive: false,
+      alertArmed: false,
+      overdueAlertSent: true,
       checkedOutAt: nowIso,
+      completedAt: nowIso,
       updatedAt: nowIso,
       lastUpdatedAt: nowIso,
     },
     nowIso
   );
+
+  // Immediately clear local active session & breadcrumbs so no stale resume/timer fires
   saveCachedActiveTrailSession(null);
 
   if (db && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
     try {
-      await updateDoc(doc(db, 'safety_sessions', session.id), {
-        status: 'completed',
-        checkedOutAt: completed.checkedOutAt,
-        updatedAt: completed.updatedAt,
-        lastUpdatedAt: completed.lastUpdatedAt,
-      });
+      await setDoc(
+        doc(db, 'safety_sessions', session.id),
+        {
+          status: 'completed',
+          isActive: false,
+          alertArmed: false,
+          overdueAlertSent: true,
+          checkedOutAt: nowIso,
+          completedAt: serverTimestamp(),
+          updatedAt: nowIso,
+          lastUpdatedAt: nowIso,
+        },
+        { merge: true }
+      );
+      try {
+        const idb = await getTelemetryDb();
+        await idb.delete(STORE_SESSION_OUTBOX, session.id);
+      } catch {
+        // ignore idb cleanup error
+      }
       dispatchTrailSessionSubscriberPush(completed, 'safe_checkout').catch(() => {});
       return;
     } catch (err) {

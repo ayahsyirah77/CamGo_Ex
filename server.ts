@@ -10,6 +10,7 @@ import { processAndIngestHazard } from './server/hazardIngestion';
 import rssHandler from './api/rss';
 import hazardsHandler from './api/hazards';
 import translateHandler from './api/translate';
+import parseReceiptHandler from './api/parse-receipt';
 import chatHandler from './api/chat';
 import extractSpatialIntentHandler from './api/ai/extract-spatial-intent';
 import generateItineraryHandler from './api/ai/generate-itinerary';
@@ -164,7 +165,23 @@ async function startServer() {
         trailName,
         triggerSource,
         telemetry,
-      } = req.body;
+        sessionId,
+        trailSessionId,
+      } = req.body || {};
+
+      if (triggerSource === 'overdue_timer') {
+        const eligible = await checkTrailSessionOverdueEligible(
+          sessionId || trailSessionId,
+          req.body
+        );
+        if (!eligible.allowed) {
+          return res.status(200).json({
+            success: false,
+            aborted: true,
+            reason: eligible.reason,
+          });
+        }
+      }
       const timestamp = new Date().toISOString();
       const mapsUrl = coordinates
         ? `https://www.google.com/maps?q=${coordinates.lat},${coordinates.lng}`
@@ -370,6 +387,69 @@ async function startServer() {
     }
   };
 
+  const checkTrailSessionOverdueEligible = async (
+    sessionIdInput: unknown,
+    bodyPayload?: Record<string, any>
+  ): Promise<{ allowed: boolean; reason?: string }> => {
+    const bodyStatus = typeof bodyPayload?.status === 'string' ? bodyPayload.status : undefined;
+    if (bodyStatus === 'completed' || bodyStatus === 'safe') {
+      return { allowed: false, reason: `Session status is ${bodyStatus}` };
+    }
+    if (bodyPayload?.isActive === false || bodyPayload?.alertArmed === false) {
+      return { allowed: false, reason: 'Session inactive or disarmed in payload' };
+    }
+    if (bodyPayload?.completedAt || bodyPayload?.checkedOutAt) {
+      return { allowed: false, reason: 'Session already has completion timestamp' };
+    }
+
+    const sid = sessionIdInput ? String(sessionIdInput).trim() : '';
+    const projectId = resolveFirebaseProjectId();
+    if (sid && projectId) {
+      try {
+        const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          projectId
+        )}/databases/(default)/documents/safety_sessions/${encodeURIComponent(sid)}`;
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 4000);
+        const resp = await fetch(endpoint, { signal: controller.signal });
+        clearTimeout(tid);
+        if (resp.ok) {
+          const docJson = (await resp.json()) as { fields?: Record<string, any> };
+          const fields = docJson?.fields || {};
+          const docStatus = fields.status?.stringValue;
+          const docIsActive = fields.isActive?.booleanValue;
+          const docAlertArmed = fields.alertArmed?.booleanValue;
+          const hasCompletedAt = Boolean(
+            fields.completedAt?.timestampValue ||
+              fields.completedAt?.stringValue ||
+              fields.checkedOutAt?.stringValue
+          );
+
+          if (docStatus === 'completed' || docStatus === 'safe' || hasCompletedAt) {
+            return { allowed: false, reason: 'Firestore session already marked completed/safe' };
+          }
+          if (docStatus !== 'active' || docIsActive !== true || docAlertArmed === false) {
+            return {
+              allowed: false,
+              reason: `Firestore session guard failed (status=${docStatus}, isActive=${docIsActive})`,
+            };
+          }
+        }
+      } catch {
+        // Fallback to payload flags if Firestore REST check times out
+      }
+    }
+
+    if (bodyStatus && bodyStatus !== 'active') {
+      return { allowed: false, reason: `Session status is ${bodyStatus}` };
+    }
+    if ('isActive' in (bodyPayload || {}) && bodyPayload?.isActive !== true) {
+      return { allowed: false, reason: 'Session isActive is not true' };
+    }
+
+    return { allowed: true };
+  };
+
   // Offline PWA Background Sync & Live SOS Endpoint (/api/sos)
   app.post('/api/sos', async (req, res) => {
     try {
@@ -392,6 +472,16 @@ async function startServer() {
       const trailName = body.trailName ? String(body.trailName) : undefined;
       const trailSessionId = body.trailSessionId ? String(body.trailSessionId) : undefined;
       const triggerSource = body.triggerSource ? String(body.triggerSource) : 'manual_smart_sos';
+      if (triggerSource === 'overdue_timer') {
+        const eligible = await checkTrailSessionOverdueEligible(trailSessionId, body);
+        if (!eligible.allowed) {
+          return res.status(200).json({
+            success: false,
+            aborted: true,
+            reason: eligible.reason,
+          });
+        }
+      }
       const coordSource = body.coordSource ? String(body.coordSource) : undefined;
       const telemetry = body.telemetry || undefined;
       const queuedOffline = Boolean(body.queuedOffline);
@@ -520,6 +610,26 @@ async function startServer() {
         telemetry,
         message,
       } = req.body || {};
+
+      if (
+        eventType === 'overdue_timer' ||
+        eventType === 'inactivity_warning_15m' ||
+        eventType === 'inactivity_critical_30m' ||
+        eventType === 'inactivity_incapacitated' ||
+        eventType === 'trail_auto_start_5m'
+      ) {
+        const eligible = await checkTrailSessionOverdueEligible(sessionId, req.body);
+        if (!eligible.allowed) {
+          return res.status(200).json({
+            success: false,
+            aborted: true,
+            reason: eligible.reason,
+            pushSent: 0,
+            sessionId,
+            eventType,
+          });
+        }
+      }
 
       let channel = 'Cloud Trail Alert + Live Footprint Tracker';
       let realSmsDelivered = false;
@@ -1500,6 +1610,7 @@ Only return valid JSON without markdown wrapping.`;
   app.all('/api/rss', (req, res) => rssHandler(req as any, res as any));
   app.all('/api/hazards', (req, res) => hazardsHandler(req as any, res as any));
   app.all('/api/translate', (req, res) => translateHandler(req as any, res as any));
+  app.all('/api/parse-receipt', (req, res) => parseReceiptHandler(req as any, res as any));
 
   // Neural TTS Turn-by-Turn Navigation Proxy Endpoint (/api/tts/navigate)
   app.post('/api/tts/navigate', async (req, res) => {
