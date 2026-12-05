@@ -9,7 +9,7 @@ import {
   INITIAL_HAZARDS,
 } from '../data/initialData';
 import { INITIAL_MOBILE_HOME_CARDS } from '../data/initialHomeCards';
-import { POPULAR_FARM_TICKETS, normalizeFarmTicket } from '../data/farmTicketsData';
+import { POPULAR_FARM_TICKETS, cacheFarmTicketsOffline, normalizeFarmTicket } from '../data/farmTicketsData';
 import { INITIAL_MOTORBIKE_PARTNERS } from '../data/initialMotorbikeData';
 import {
   INITIAL_VENDOR_LISTINGS,
@@ -2841,18 +2841,26 @@ class FirebaseStorageService {
   }
 
   public getFarmTickets(): FarmTicket[] {
+    const baseline = POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
     const saved = localStorage.getItem(STORAGE_KEYS.TICKETS);
     if (saved) {
       try {
         const parsed: FarmTicket[] = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((item) => normalizeFarmTicket(item));
+          const normalizedSaved = parsed.map((item) => normalizeFarmTicket(item));
+          const savedIds = new Set(normalizedSaved.map((t) => t.id));
+          const missingBaseline = baseline.filter((b) => !savedIds.has(b.id));
+          const merged = [...normalizedSaved, ...missingBaseline];
+          cacheFarmTicketsOffline(merged);
+          return merged;
         }
       } catch {
-        return POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
+        cacheFarmTicketsOffline(baseline);
+        return baseline;
       }
     }
-    return POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
+    cacheFarmTicketsOffline(baseline);
+    return baseline;
   }
 
   public async seedDefaultFarmTickets(overwrite: boolean = false): Promise<FarmTicket[]> {

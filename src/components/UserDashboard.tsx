@@ -2982,6 +2982,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               cardSurfaceClass={cardSurfaceClass}
               innerTileClass={innerTileClass}
               mutedTextClass={mutedTextClass}
+              places={places}
             />
           )}
 

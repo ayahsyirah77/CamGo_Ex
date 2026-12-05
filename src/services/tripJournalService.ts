@@ -33,6 +33,12 @@ import {
   WeatherData,
 } from '../types';
 import { evaluateSpatialTemporalNetwork } from './cameronTrafficModel';
+import { CrowdsourcedAveragesResult } from './tripBenchmarkService';
+import {
+  calculateAttractionTicketEstimate,
+  matchFarmTicketByName,
+  POPULAR_FARM_TICKETS,
+} from '../data/farmTicketsData';
 
 export const HIGHLAND_EXPENSE_CATEGORIES: HighlandExpenseCategory[] = [
   'Fuel & Toll',
@@ -1234,6 +1240,22 @@ export async function deleteTripCapsule(
   const nextList = loadTripsLocal(uid).filter((t) => t.id !== tripId);
   persistTripsLocal(nextList, uid);
 
+  // Also ensure guest fallback storage does not resurrect a deleted trip
+  if (uid && typeof window !== 'undefined') {
+    try {
+      const guestRaw = localStorage.getItem(getTripsStorageKey('guest'));
+      if (guestRaw) {
+        const guestParsed = JSON.parse(guestRaw);
+        if (Array.isArray(guestParsed)) {
+          const guestFiltered = guestParsed.filter((t: any) => t?.id !== tripId);
+          localStorage.setItem(getTripsStorageKey('guest'), JSON.stringify(guestFiltered));
+        }
+      }
+    } catch {
+      // ignore guest cleanup error
+    }
+  }
+
   try {
     const idb = await getJournalDb();
     if (idb) {
@@ -1988,24 +2010,92 @@ export function computePredictiveBudget(params: {
   paxCount: number;
   travelTier: TripTravelTier;
   township: Township | string;
+  citizenshipTier?: 'mykad' | 'non_citizen' | 'mixed';
+  partyBreakdown?: { adults: number; children: number; seniors: number };
+  plannedStops?: TripStop[];
   userTrips?: TripCapsule[];
   communityBenchmarks?: SpendingBenchmarkEntry[];
+  crowdsourcedAverages?: CrowdsourcedAveragesResult | null;
 }): PredictiveBudgetResult {
-  const days = Math.max(1, Math.min(10, Math.round(params.days || 2)));
+  const days = Math.max(1, Math.min(14, Math.round(params.days || 2)));
   const nights = Math.max(0, days - 1);
-  const pax = Math.max(1, Math.min(16, Math.round(params.paxCount || 2)));
+  const pax = Math.max(1, Math.min(30, Math.round(params.paxCount || 2)));
+  const citizenshipTier = params.citizenshipTier || 'mykad';
   const townFactor = TOWNSHIP_PRICE_FACTOR[String(params.township)] ?? 1.0;
   const base = BASELINE_2026_PER_DAY[params.travelTier] || BASELINE_2026_PER_DAY.Family;
+  const citizenshipAttractionFactor =
+    citizenshipTier === 'non_citizen' ? 1.45 : citizenshipTier === 'mixed' ? 1.22 : 1.0;
 
   const roomsMultiplier = Math.max(1, Math.ceil(pax / 4));
   const baselineByCategory: Record<HighlandExpenseCategory, number> = {
     'Fuel & Toll': Math.round(base.fuelFixedTrip * (1 + Math.max(0, days - 2) * 0.12)),
     Accommodation: Math.round(nights * base.accommodationPerNight * roomsMultiplier * townFactor),
     'Food & Steamboat': Math.round(days * pax * base.foodPerPaxDay * townFactor),
-    'Farm & Attraction Tickets': Math.round(days * pax * base.ticketsPerPaxDay * townFactor),
-    'Taxi & Transport': Math.round(days * base.transportPerDay * townFactor),
+    'Farm & Attraction Tickets': Math.round(
+      days * pax * base.ticketsPerPaxDay * townFactor * citizenshipAttractionFactor
+    ),
+    'Taxi & Transport': Math.round(days * base.transportPerDay * townFactor * (pax > 4 ? 1.35 : 1)),
     'Produce & Souvenirs': Math.round(base.producePerTrip * (1 + (pax - 1) * 0.18)),
   };
+
+  // Blend planned itinerary attraction stops matched against 22-attraction Farm Tickets rates
+  if (params.plannedStops && params.plannedStops.length > 0) {
+    let plannedTicketsTotal = 0;
+    let matchedCount = 0;
+    for (const stop of params.plannedStops) {
+      if (stop.category === 'Attraction' || stop.category === 'Tea Estate' || stop.category === 'Trail') {
+        const matched = matchFarmTicketByName(stop.title, POPULAR_FARM_TICKETS);
+        if (matched) {
+          const calc = calculateAttractionTicketEstimate(matched, {
+            paxCount: pax,
+            citizenshipTier,
+            adults: params.partyBreakdown?.adults,
+            children: params.partyBreakdown?.children,
+            seniors: params.partyBreakdown?.seniors,
+          });
+          plannedTicketsTotal += calc.totalRm;
+          matchedCount += 1;
+        } else if (typeof stop.estimatedCostRm === 'number' && stop.estimatedCostRm > 0) {
+          plannedTicketsTotal += stop.estimatedCostRm;
+          matchedCount += 1;
+        }
+      }
+    }
+    if (matchedCount > 0) {
+      baselineByCategory['Farm & Attraction Tickets'] = Math.max(
+        Math.round(plannedTicketsTotal),
+        Math.round(baselineByCategory['Farm & Attraction Tickets'] * 0.35 + plannedTicketsTotal * 0.65)
+      );
+    }
+  }
+
+  // Blend crowdsourced trip_benchmarks averages if available
+  const blendedByCategory: Record<HighlandExpenseCategory, number> = { ...baselineByCategory };
+  const cs = params.crowdsourcedAverages;
+  if (cs && cs.sampleSize > 0) {
+    const scaleFactor = (pax / 2) * (days / 2);
+    if (cs.avgFood > 0) {
+      blendedByCategory['Food & Steamboat'] = Math.round(
+        blendedByCategory['Food & Steamboat'] * 0.65 + cs.avgFood * scaleFactor * 0.35
+      );
+    }
+    if (cs.avgAttractions > 0) {
+      blendedByCategory['Farm & Attraction Tickets'] = Math.round(
+        blendedByCategory['Farm & Attraction Tickets'] * 0.65 +
+          cs.avgAttractions * scaleFactor * citizenshipAttractionFactor * 0.35
+      );
+    }
+    if (nights > 0 && cs.avgStays > 0) {
+      blendedByCategory.Accommodation = Math.round(
+        blendedByCategory.Accommodation * 0.65 + cs.avgStays * (nights / 1) * roomsMultiplier * 0.35
+      );
+    }
+    if (cs.avgTransport > 0) {
+      blendedByCategory['Fuel & Toll'] = Math.round(
+        blendedByCategory['Fuel & Toll'] * 0.7 + cs.avgTransport * 0.3
+      );
+    }
+  }
 
   // Blend in community benchmarks matching tier or township if available
   const benchmarks = params.communityBenchmarks || loadCachedBenchmarks();
@@ -2013,7 +2103,6 @@ export function computePredictiveBudget(params: {
     (b) => b.travelTier === params.travelTier || b.township === params.township
   );
 
-  const blendedByCategory: Record<HighlandExpenseCategory, number> = { ...baselineByCategory };
   if (matchingBench.length > 0) {
     for (const cat of HIGHLAND_EXPENSE_CATEGORIES) {
       let sumNormalized = 0;
@@ -2021,7 +2110,6 @@ export function computePredictiveBudget(params: {
       for (const b of matchingBench) {
         const val = Number(b.categoryTotals?.[cat] || 0);
         if (val > 0 && b.days > 0 && b.paxCount > 0) {
-          // Scale benchmark sample proportionally to target days & pax
           const scale =
             cat === 'Accommodation'
               ? (nights / Math.max(1, b.days - 1 || 1)) * (roomsMultiplier / Math.max(1, Math.ceil(b.paxCount / 4)))
@@ -2039,7 +2127,7 @@ export function computePredictiveBudget(params: {
     }
   }
 
-  // Blend user's personal rolling average across logged trips (40% personal weight when available)
+  // Blend user's personal rolling average across logged trips (35% personal weight when available)
   const historyTrips = (params.userTrips || []).filter((t) => (t.expenses || []).length > 0);
   let usedPersonalHistory = false;
   if (historyTrips.length > 0) {
@@ -2066,7 +2154,7 @@ export function computePredictiveBudget(params: {
       if (hitCount > 0) {
         usedPersonalHistory = true;
         const personalAvg = sumScaled / hitCount;
-        blendedByCategory[cat] = Math.round(blendedByCategory[cat] * 0.6 + personalAvg * 0.4);
+        blendedByCategory[cat] = Math.round(blendedByCategory[cat] * 0.65 + personalAvg * 0.35);
       }
     }
   }
@@ -2077,6 +2165,7 @@ export function computePredictiveBudget(params: {
   );
   const minRm = Math.max(40, Math.round((midpointRm * 0.87) / 10) * 10);
   const maxRm = Math.max(minRm + 40, Math.round((midpointRm * 1.13) / 10) * 10);
+  const csCount = cs?.sampleSize || 0;
 
   return {
     minRm,
@@ -2085,11 +2174,13 @@ export function computePredictiveBudget(params: {
     perPersonMidpointRm: Math.round(midpointRm / pax),
     byCategory: blendedByCategory,
     confidenceLabel: usedPersonalHistory
-      ? 'Personalized (Your History + 2026 Highland Index)'
+      ? `Synced to ${pax} Pax · Trip History + Highland Index`
+      : csCount > 0
+      ? `Crowdsourced (${csCount} Highland Trips · ${pax} Pax)`
       : matchingBench.length > 0
-      ? `Community Blended (${matchingBench.length} Highland Trips)`
-      : '2026 Highland Baseline Model',
-    sampleCount: historyTrips.length + matchingBench.length,
+      ? `Community Blended (${matchingBench.length} Trips · ${pax} Pax)`
+      : `Dynamic ${pax} Pax Highland Model`,
+    sampleCount: historyTrips.length + matchingBench.length + csCount,
     usedPersonalHistory,
   };
 }

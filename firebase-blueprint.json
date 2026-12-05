@@ -387,6 +387,41 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "township", "days", "paxCount", "travelTier", "totalRm", "categoryTotals", "createdAt"]
+    },
+    "TripBenchmark": {
+      "title": "TripBenchmark",
+      "description": "Strictly anonymized, zero-PII crowdsourced Highland trip spending benchmark",
+      "type": "object",
+      "properties": {
+        "paxCount": { "type": "number" },
+        "nights": { "type": "number" },
+        "days": { "type": "number" },
+        "citizenshipTier": { "type": "string", "enum": ["mykad", "non_citizen", "mixed"] },
+        "groupType": { "type": "string", "enum": ["solo", "couple", "family", "group"] },
+        "budgetTier": { "type": "string", "enum": ["budget", "mid_range", "premium"] },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "food": { "type": "number" },
+            "attractions": { "type": "number" },
+            "stays": { "type": "number" },
+            "transport": { "type": "number" },
+            "overall": { "type": "number" }
+          }
+        },
+        "perPaxPerDay": { "type": "number" },
+        "selectedDirectoryIds": {
+          "type": "object",
+          "properties": {
+            "food": { "type": "array", "items": { "type": "string" } },
+            "attractions": { "type": "array", "items": { "type": "string" } },
+            "stays": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "ocrVerifiedCount": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["paxCount", "nights", "days", "citizenshipTier", "groupType", "budgetTier", "totals", "perPaxPerDay", "selectedDirectoryIds", "ocrVerifiedCount", "createdAt"]
     }
   },
   "firestore": {
@@ -497,6 +532,10 @@
     "analytics/place_spending_averages/entries/{entryId}": {
       "schema": { "$ref": "SpendingBenchmarkEntry" },
       "description": "Anonymized per-place spending averages for Highland attractions, stays and dining"
+    },
+    "trip_benchmarks/{benchmarkId}": {
+      "schema": { "$ref": "TripBenchmark" },
+      "description": "Immutable, zero-PII crowdsourced trip benchmarks for Smart Expense Predictor and Suggest Trip by Budget"
     }
   }
 }

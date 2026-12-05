@@ -47,11 +47,13 @@ export const TICKET_TOWNSHIP_CENTERS: Record<string, { lat: number; lng: number 
   'Blue Valley': { lat: 4.5812, lng: 101.4255 },
 };
 
+export const FARM_TICKETS_OFFLINE_CACHE_KEY = 'camgo_farm_tickets_22_cache_v1';
+
 export function parseRmPriceValue(price: string | number | undefined): number {
   if (typeof price === 'number' && Number.isFinite(price)) return Math.max(0, price);
   if (!price) return 0;
   const text = String(price).trim();
-  if (/^free$/i.test(text) || /^rm\s*0(\.0+)?$/i.test(text)) return 0;
+  if (/^free$/i.test(text) || /^free\b/i.test(text) || /^rm\s*0(\.0+)?$/i.test(text)) return 0;
   const matches = text.match(/RM\s*(\d+(?:\.\d+)?)/i) || text.match(/(\d+(?:\.\d+)?)/);
   if (!matches) return 0;
   const parsed = Number.parseFloat(matches[1]);
@@ -191,6 +193,7 @@ export function normalizeFarmTicket(raw: Partial<FarmTicket> & Record<string, an
   };
 }
 
+// Complete 22-Attraction Cameron Highlands Ticket Dataset (Offline-Ready)
 export const POPULAR_FARM_TICKETS: FarmTicket[] = [
   normalizeFarmTicket({
     id: 'cameron-flora-park',
@@ -202,11 +205,14 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Floral & Gardens',
     subCategory: 'Flower Park',
     freeAdmission: false,
-    adultPrice: 'RM50',
-    childPrice: 'RM10 (4–11 yrs / 100cm+)',
-    seniorPrice: 'RM40 (with ID)',
+    adultPriceCitizen: 'RM50',
+    adultPriceNonCitizen: 'RM50',
+    childPriceCitizen: 'RM10',
+    childPriceNonCitizen: 'RM10',
+    seniorPriceCitizen: 'RM40',
+    seniorPriceNonCitizen: 'RM40',
     notesAndCitizenshipTiers:
-      'Same rate for MyKad & Non-Citizens. Under 4 free. Hobbiton Village requires private afternoon tea/workshop booking.',
+      'Same flat rate for MyKad & Non-Citizens. Children 4–11 yrs RM10; under 4 free.',
     operatingHours: { from: '09:30', to: '19:00', isOpen: true },
     inclusions: ['Flower Terraces', 'Hobbiton Photo Zones', 'Garden Picnic Deck', 'Shuttle Transfer'],
   }),
@@ -220,9 +226,12 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Floral & Gardens',
     subCategory: 'Flower Park',
     freeAdmission: false,
-    adultPrice: 'RM25',
-    childPrice: 'RM10 (3–12 yrs)',
-    seniorPrice: 'RM25',
+    adultPriceCitizen: 'RM25',
+    adultPriceNonCitizen: 'RM25',
+    childPriceCitizen: 'RM10',
+    childPriceNonCitizen: 'RM10',
+    seniorPriceCitizen: 'RM25',
+    seniorPriceNonCitizen: 'RM25',
     notesAndCitizenshipTiers:
       "Under 3 free. Farmers' Market area & parking are FREE. Flat rate for all visitors.",
     operatingHours: { from: '08:30', to: '18:30', isOpen: true },
@@ -238,11 +247,14 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Floral & Gardens',
     subCategory: 'Flower Park',
     freeAdmission: false,
-    adultPrice: 'RM20',
-    childPrice: 'RM10 (5–12 yrs)',
-    seniorPrice: 'RM20',
+    adultPriceCitizen: 'RM20',
+    adultPriceNonCitizen: 'RM20',
+    childPriceCitizen: 'RM10',
+    childPriceNonCitizen: 'RM10',
+    seniorPriceCitizen: 'RM20',
+    seniorPriceNonCitizen: 'RM20',
     notesAndCitizenshipTiers:
-      'Under 5 free. Cash only at gate. Same rate for MyKad & Non-Citizens.',
+      'Under 5 free. Flat rate for MyKad & Non-Citizens.',
     operatingHours: { from: '09:00', to: '18:00', isOpen: true },
     inclusions: ['Lavender Terraces', 'Daisy Hill', 'Mini Carousel & Props', 'Souvenir & Ice Cream'],
   }),
@@ -256,10 +268,13 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Floral & Gardens',
     subCategory: 'Agro Park',
     freeAdmission: false,
-    adultPrice: 'RM5 (MyKad) / RM30 (Non-Citizen)',
-    childPrice: 'RM2.50 (MyKad) / RM25 (Non-Citizen)',
-    seniorPrice: 'RM2.50 (MyKad) / RM30 (Non-Citizen)',
-    notesAndCitizenshipTiers: 'Closed Mondays & lunch break 12:45 PM – 2:00 PM.',
+    adultPriceCitizen: 'RM5',
+    adultPriceNonCitizen: 'RM30',
+    childPriceCitizen: 'RM2.50',
+    childPriceNonCitizen: 'RM25',
+    seniorPriceCitizen: 'RM2.50',
+    seniorPriceNonCitizen: 'RM30',
+    notesAndCitizenshipTiers: 'Tiered MyKad vs Non-Citizen rates. Closed Mondays & lunch break 12:45 PM – 2:00 PM.',
     operatingHours: {
       from: '08:30',
       to: '16:45',
@@ -286,11 +301,14 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Tea Plantations',
     subCategory: 'Tea Estate',
     freeAdmission: true,
-    adultPrice: 'Free (Tours RM50–RM100 + 6% tax)',
-    childPrice: 'Free',
-    seniorPrice: 'Free',
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
     notesAndCitizenshipTiers:
-      'General garden, gallery & café entry is free. Closed Mondays (except school/public holidays).',
+      'General garden, gallery & café entry is FREE. Closed Mondays (except school/public holidays).',
     operatingHours: {
       from: '08:30',
       to: '16:30',
@@ -317,11 +335,14 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Tea Plantations',
     subCategory: 'Tea Estate',
     freeAdmission: false,
-    adultPrice: 'RM4 Walk-in / RM20 Buggy',
-    childPrice: 'Free Walk-in (≤12) / RM12 Buggy (4–12)',
-    seniorPrice: 'RM4 Walk-in / RM20 Buggy',
+    adultPriceCitizen: 'RM4',
+    adultPriceNonCitizen: 'RM4',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'RM4',
+    seniorPriceNonCitizen: 'RM4',
     notesAndCitizenshipTiers:
-      'Located along FT59 Tanah Rata–Ringlet road. Same rate for MyKad & Non-Citizens.',
+      'RM4 walk-in valley pass (optional RM20 buggy ride). Same rate for MyKad & Non-Citizens.',
     operatingHours: { from: '08:30', to: '18:00', isOpen: true },
     inclusions: ['Tea Valley Trail', 'Waterfall Access (Buggy)', 'Tea House Terrace'],
   }),
@@ -335,10 +356,13 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Animal Farms',
     subCategory: 'Petting Zoo',
     freeAdmission: false,
-    adultPrice: 'RM12 (incl. 1 feed box)',
-    childPrice: 'RM7 (3–12 yrs, incl. feed)',
-    seniorPrice: 'RM12',
-    notesAndCitizenshipTiers: 'Under 3 free. Same rate for MyKad & Non-Citizens.',
+    adultPriceCitizen: 'RM12',
+    adultPriceNonCitizen: 'RM12',
+    childPriceCitizen: 'RM7',
+    childPriceNonCitizen: 'RM7',
+    seniorPriceCitizen: 'RM12',
+    seniorPriceNonCitizen: 'RM12',
+    notesAndCitizenshipTiers: 'Includes 1 feed box. Under 3 free. Same flat rate for MyKad & Non-Citizens.',
     operatingHours: { from: '09:00', to: '17:30', isOpen: true },
     inclusions: ['1x Feed Box Included', 'Sheep Petting Pen', 'Alpaca Photo Deck'],
   }),
@@ -352,11 +376,14 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Forest & Trails',
     subCategory: 'Eco Park',
     freeAdmission: false,
-    adultPrice: 'RM10 (MyKad) / RM30 (Non-Citizen)',
-    childPrice: 'RM5 (MyKad) / RM15 (Non-Citizen)',
-    seniorPrice: 'RM5 (MyKad) / RM30 (Non-Citizen)',
+    adultPriceCitizen: 'RM10',
+    adultPriceNonCitizen: 'RM30',
+    childPriceCitizen: 'RM5',
+    childPriceNonCitizen: 'RM15',
+    seniorPriceCitizen: 'RM5',
+    seniorPriceNonCitizen: 'RM30',
     notesAndCitizenshipTiers:
-      'Check status before visiting (extended maintenance & Nov–Feb monsoon closures). Excludes 4WD Land Rover transport.',
+      'Tiered entry: MyKad RM10 Adult / RM5 Child & Senior; Non-Citizen RM30 Adult & Senior / RM15 Child. Excludes 4WD Land Rover transport.',
     operatingHours: { from: '08:00', to: '16:00', isOpen: true },
     inclusions: ['Cloud Forest Boardwalk', 'Canopy Viewing Tower', 'Forestry Permit'],
   }),
@@ -370,9 +397,12 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Floral & Gardens',
     subCategory: 'Strawberry Farm',
     freeAdmission: true,
-    adultPrice: 'Free',
-    childPrice: 'Free',
-    seniorPrice: 'Free',
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
     notesAndCitizenshipTiers:
       'Free entry; pay only for self-picking strawberries by weight or café items.',
     operatingHours: { from: '09:00', to: '18:00', isOpen: true },
@@ -388,11 +418,418 @@ export const POPULAR_FARM_TICKETS: FarmTicket[] = [
     mainCategory: 'Museums & Indoor',
     subCategory: 'Heritage Museum',
     freeAdmission: false,
-    adultPrice: 'RM8',
-    childPrice: 'RM6 (≤12 yrs)',
-    seniorPrice: 'RM8',
-    notesAndCitizenshipTiers: 'Same rate for MyKad & Non-Citizens.',
+    adultPriceCitizen: 'RM8',
+    adultPriceNonCitizen: 'RM8',
+    childPriceCitizen: 'RM6',
+    childPriceNonCitizen: 'RM6',
+    seniorPriceCitizen: 'RM8',
+    seniorPriceNonCitizen: 'RM8',
+    notesAndCitizenshipTiers: 'Flat rate for MyKad & Non-Citizens.',
     operatingHours: { from: '09:00', to: '18:00', isOpen: true },
     inclusions: ['Cameron Memorabilia Galleries', 'Jim Thompson Exhibit', 'Vintage Kopitiam Set'],
   }),
+  normalizeFarmTicket({
+    id: 'cactus-valley',
+    attraction: 'Cactus Valley',
+    detailedLocation: 'Pekan Brinchang (Hilltop beside Big Red), 39100 Brinchang',
+    lat: 4.4932,
+    lng: 101.3865,
+    township: 'Brinchang',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Cactus & Nursery',
+    freeAdmission: false,
+    adultPriceCitizen: 'RM10',
+    adultPriceNonCitizen: 'RM10',
+    childPriceCitizen: 'RM5',
+    childPriceNonCitizen: 'RM5',
+    seniorPriceCitizen: 'RM10',
+    seniorPriceNonCitizen: 'RM10',
+    notesAndCitizenshipTiers: 'Flat rate for MyKad & Non-Citizens.',
+    operatingHours: { from: '08:00', to: '18:00', isOpen: true },
+    inclusions: ['60-Year Giant Cacti', 'Ornamental Succulents', 'Covered Greenhouses'],
+  }),
+  normalizeFarmTicket({
+    id: 'or-garden-cameron',
+    attraction: 'O&R Garden',
+    detailedLocation: 'Brinchang / Kea Farm Corridor, 39100 Brinchang',
+    lat: 4.4992,
+    lng: 101.4018,
+    township: 'Kea Farm',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
+    adultPriceCitizen: 'RM25',
+    adultPriceNonCitizen: 'RM25',
+    childPriceCitizen: 'RM15',
+    childPriceNonCitizen: 'RM15',
+    seniorPriceCitizen: 'RM25',
+    seniorPriceNonCitizen: 'RM25',
+    notesAndCitizenshipTiers: 'Flat rate for MyKad & Non-Citizens.',
+    operatingHours: { from: '09:00', to: '18:00', isOpen: true },
+    inclusions: ['Orchid & Rose Conservatory', 'Terraced Garden Views'],
+  }),
+  normalizeFarmTicket({
+    id: 'zoomania-butterfly-farm',
+    attraction: 'ZooMania Butterfly Farm',
+    detailedLocation: 'Batu 43, Jalan Besar Kea Farm, 39100 Brinchang',
+    lat: 4.5059,
+    lng: 101.4106,
+    township: 'Kea Farm',
+    mainCategory: 'Animal Farms',
+    subCategory: 'Butterfly Garden',
+    freeAdmission: false,
+    adultPriceCitizen: 'RM15',
+    adultPriceNonCitizen: 'RM15',
+    childPriceCitizen: 'RM8',
+    childPriceNonCitizen: 'RM8',
+    seniorPriceCitizen: 'RM15',
+    seniorPriceNonCitizen: 'RM15',
+    notesAndCitizenshipTiers: 'Flat rate for MyKad & Non-Citizens. Includes butterfly enclosure & reptile house.',
+    operatingHours: { from: '09:00', to: '18:00', isOpen: true },
+    inclusions: ['Rajah Brooke Birdwing Sanctuary', 'Reptile & Insectarium', 'Mini Petting Corner'],
+  }),
+  normalizeFarmTicket({
+    id: 'boh-tea-plantation-habu',
+    attraction: 'BOH Tea Plantation (Habu)',
+    detailedLocation: 'Jalan Boh, Ringlet / Habu, 39200 Cameron Highlands',
+    lat: 4.4426,
+    lng: 101.3894,
+    township: 'Habu',
+    mainCategory: 'Tea Plantations',
+    subCategory: 'Tea Estate',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Original 1929 BOH Estate. Free admission to plantation grounds & tea shop.',
+    operatingHours: { from: '09:00', to: '16:30', isOpen: true },
+    inclusions: ['Heritage Factory Tour', 'Tea Tasting Shop', 'Scenic Estate Drive'],
+  }),
+  normalizeFarmTicket({
+    id: 'rajus-hill-strawberry-farm',
+    attraction: "Raju's Hill Strawberry Farm",
+    detailedLocation: 'Jalan Kea Farm (Opposite Copthorne Hotel), 39100 Brinchang',
+    lat: 4.5034,
+    lng: 101.4073,
+    township: 'Kea Farm',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Strawberry Farm',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Free entry; optional pay-by-weight strawberry self-picking.',
+    operatingHours: { from: '08:30', to: '18:30', isOpen: true },
+    inclusions: ['Free Farm Admission', 'Strawberry Café', 'Organic Vegetable Plots'],
+  }),
+  normalizeFarmTicket({
+    id: 'ee-feng-gu-bee-farm',
+    attraction: 'Ee Feng Gu Honey Bee Farm',
+    detailedLocation: '75, Batu 43, Green Cow, Kea Farm, 39100 Brinchang',
+    lat: 4.5072,
+    lng: 101.4122,
+    township: 'Kea Farm',
+    mainCategory: 'Animal Farms',
+    subCategory: 'Bee Farm',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Free admission to apiary walk, wishing maze, and raw highland honey tasting.',
+    operatingHours: { from: '08:00', to: '19:00', isOpen: true },
+    inclusions: ['Apiary Bee Hives Walk', 'Honey Tasting Hall', 'Green Cow Garden Maze'],
+  }),
+  normalizeFarmTicket({
+    id: 'cameron-highlands-rose-centre',
+    attraction: 'Cameron Highlands Rose Centre',
+    detailedLocation: 'Kea Farm Valley Slope, 39100 Brinchang',
+    lat: 4.5046,
+    lng: 101.4055,
+    township: 'Kea Farm',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
+    adultPriceCitizen: 'RM8',
+    adultPriceNonCitizen: 'RM8',
+    childPriceCitizen: 'RM5',
+    childPriceNonCitizen: 'RM5',
+    seniorPriceCitizen: 'RM8',
+    seniorPriceNonCitizen: 'RM8',
+    notesAndCitizenshipTiers: 'Flat rate for MyKad & Non-Citizens across all hillside rose terraces.',
+    operatingHours: { from: '08:30', to: '18:00', isOpen: true },
+    inclusions: ['Hilltop Rose Terraces', 'Valley Lookout Point', 'Bonsai Garden'],
+  }),
+  normalizeFarmTicket({
+    id: 'rose-valley-tringkap',
+    attraction: 'Rose Valley Tringkap',
+    detailedLocation: 'Tringkap Valley Road, 39100 Tringkap',
+    lat: 4.5138,
+    lng: 101.4241,
+    township: 'Tringkap',
+    mainCategory: 'Floral & Gardens',
+    subCategory: 'Flower Park',
+    freeAdmission: false,
+    adultPriceCitizen: 'RM10',
+    adultPriceNonCitizen: 'RM10',
+    childPriceCitizen: 'RM5',
+    childPriceNonCitizen: 'RM5',
+    seniorPriceCitizen: 'RM10',
+    seniorPriceNonCitizen: 'RM10',
+    notesAndCitizenshipTiers: 'Flat rate for MyKad & Non-Citizens. Over 450 rose varieties.',
+    operatingHours: { from: '08:30', to: '18:00', isOpen: true },
+    inclusions: ['450+ Rose Varieties', 'Floral Walkways'],
+  }),
+  normalizeFarmTicket({
+    id: 'kea-farm-agro-market',
+    attraction: 'Kea Farm Morning Agro Market',
+    detailedLocation: 'Jalan Kea Farm, 39100 Brinchang',
+    lat: 4.5045,
+    lng: 101.4079,
+    township: 'Kea Farm',
+    mainCategory: 'Markets & Temples',
+    subCategory: 'Morning Market',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Free open-air highland market street; pay only for produce & snacks.',
+    operatingHours: { from: '08:00', to: '18:00', isOpen: true },
+    inclusions: ['Pearl Sweet Corn', 'Strawberries & Vegetables', 'Highland Street Snacks'],
+  }),
+  normalizeFarmTicket({
+    id: 'robinson-falls-trail',
+    attraction: 'Robinson Falls & Trail 9',
+    detailedLocation: 'Jalan Persiaran Dayang Endah, 39000 Tanah Rata',
+    lat: 4.4631,
+    lng: 101.3866,
+    township: 'Tanah Rata',
+    mainCategory: 'Forest & Trails',
+    subCategory: 'Jungle Trail & Waterfall',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Free public rainforest waterfall trail; wear grippy footwear.',
+    operatingHours: { from: '07:00', to: '17:30', isOpen: true },
+    inclusions: ['Cascading Waterfall', 'Trail 9 Forest Walk'],
+  }),
+  normalizeFarmTicket({
+    id: 'parit-falls-recreation-park',
+    attraction: 'Parit Waterfall & Trail 4',
+    detailedLocation: 'Taman Rekreasi Air Terjun Parit, 39000 Tanah Rata',
+    lat: 4.4775,
+    lng: 101.3849,
+    township: 'Tanah Rata',
+    mainCategory: 'Forest & Trails',
+    subCategory: 'Jungle Trail & Waterfall',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Free entry forest canopy walk near Century Pines Resort.',
+    operatingHours: { from: '07:30', to: '18:00', isOpen: true },
+    inclusions: ['Suspension Bridge Walk', 'Parit Stream Cascade'],
+  }),
+  normalizeFarmTicket({
+    id: 'sam-poh-temple-brinchang',
+    attraction: 'Sam Poh Temple Brinchang',
+    detailedLocation: 'Jalan Pecah Batu, 39100 Brinchang',
+    lat: 4.4875,
+    lng: 101.3911,
+    township: 'Brinchang',
+    mainCategory: 'Markets & Temples',
+    subCategory: 'Temple & Shrine',
+    freeAdmission: true,
+    adultPriceCitizen: 'Free',
+    adultPriceNonCitizen: 'Free',
+    childPriceCitizen: 'Free',
+    childPriceNonCitizen: 'Free',
+    seniorPriceCitizen: 'Free',
+    seniorPriceNonCitizen: 'Free',
+    notesAndCitizenshipTiers: 'Free hillside Buddhist temple overlooking Brinchang valley.',
+    operatingHours: { from: '08:00', to: '18:00', isOpen: true },
+    inclusions: ['Hilltop Temple Courtyard', 'Valley Panorama'],
+  }),
 ];
+
+export interface AttractionRateCalculationInput {
+  paxCount: number;
+  citizenshipTier?: 'mykad' | 'non_citizen' | 'mixed';
+  adults?: number;
+  children?: number;
+  seniors?: number;
+}
+
+export interface AttractionRateCalculationResult {
+  totalRm: number;
+  isFreeEntry: boolean;
+  isTieredRate: boolean;
+  perAdultRm: number;
+  perChildRm: number;
+  perSeniorRm: number;
+  breakdownLabel: string;
+}
+
+export function cacheFarmTicketsOffline(tickets: FarmTicket[]): void {
+  if (typeof window === 'undefined' || !Array.isArray(tickets) || tickets.length === 0) return;
+  try {
+    localStorage.setItem(FARM_TICKETS_OFFLINE_CACHE_KEY, JSON.stringify(tickets));
+  } catch {
+    // ignore storage limits
+  }
+}
+
+export function getOfflineCachedFarmTickets(): FarmTicket[] {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(FARM_TICKETS_OFFLINE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length >= 10) {
+          return parsed.map((item) => normalizeFarmTicket(item));
+        }
+      }
+    } catch {}
+  }
+  return POPULAR_FARM_TICKETS;
+}
+
+export function matchFarmTicketByName(
+  placeName: string,
+  tickets: FarmTicket[] = POPULAR_FARM_TICKETS
+): FarmTicket | null {
+  const q = String(placeName || '').trim().toLowerCase();
+  if (!q) return null;
+
+  // Merge cloud/passed tickets with full 22-attraction baseline so nothing is ever missing
+  const mergedMap = new Map<string, FarmTicket>();
+  for (const t of POPULAR_FARM_TICKETS) {
+    mergedMap.set(t.attraction.toLowerCase(), t);
+  }
+  for (const t of tickets) {
+    const norm = normalizeFarmTicket(t);
+    mergedMap.set(norm.attraction.toLowerCase(), norm);
+  }
+  const pool = Array.from(mergedMap.values());
+
+  const exact = pool.find(
+    (t) =>
+      t.attraction.toLowerCase() === q ||
+      t.id.toLowerCase() === q ||
+      t.name.toLowerCase() === q
+  );
+  if (exact) return exact;
+
+  // Smart fuzzy aliases for common CamGo directory names
+  const cleanTokens = q
+    .replace(/cameron highlands|cameron|the |nature reserve|eco park|boardwalk|trail/gi, '')
+    .trim();
+
+  return (
+    pool.find((t) => {
+      const target = t.attraction.toLowerCase();
+      return (
+        target.includes(q) ||
+        q.includes(target) ||
+        (cleanTokens.length >= 4 && target.includes(cleanTokens))
+      );
+    }) || null
+  );
+}
+
+export function calculateAttractionTicketEstimate(
+  ticket: FarmTicket,
+  party: AttractionRateCalculationInput
+): AttractionRateCalculationResult {
+  const paxCount = Math.max(1, Math.round(party.paxCount || 1));
+  const tier = party.citizenshipTier || 'mykad';
+
+  if (ticket.freeAdmission || ticket.isFree) {
+    return {
+      totalRm: 0,
+      isFreeEntry: true,
+      isTieredRate: false,
+      perAdultRm: 0,
+      perChildRm: 0,
+      perSeniorRm: 0,
+      breakdownLabel: 'Free Entry',
+    };
+  }
+
+  const adultMyKad = parseRmPriceValue(ticket.adultPriceCitizen);
+  const adultNon = parseRmPriceValue(ticket.adultPriceNonCitizen);
+  const childMyKad = parseRmPriceValue(ticket.childPriceCitizen);
+  const childNon = parseRmPriceValue(ticket.childPriceNonCitizen);
+  const seniorMyKad = parseRmPriceValue(ticket.seniorPriceCitizen);
+  const seniorNon = parseRmPriceValue(ticket.seniorPriceNonCitizen);
+
+  const isTieredRate =
+    adultMyKad !== adultNon || childMyKad !== childNon || seniorMyKad !== seniorNon;
+
+  const perAdultRm =
+    tier === 'non_citizen'
+      ? adultNon
+      : tier === 'mixed'
+      ? Number(((adultMyKad + adultNon) / 2).toFixed(2))
+      : adultMyKad;
+
+  const perChildRm =
+    tier === 'non_citizen'
+      ? childNon
+      : tier === 'mixed'
+      ? Number(((childMyKad + childNon) / 2).toFixed(2))
+      : childMyKad;
+
+  const perSeniorRm =
+    tier === 'non_citizen'
+      ? seniorNon
+      : tier === 'mixed'
+      ? Number(((seniorMyKad + seniorNon) / 2).toFixed(2))
+      : seniorMyKad;
+
+  let adults = Number(party.adults ?? paxCount);
+  let children = Number(party.children ?? 0);
+  let seniors = Number(party.seniors ?? 0);
+
+  if (adults + children + seniors !== paxCount || adults < 0 || children < 0 || seniors < 0) {
+    adults = paxCount;
+    children = 0;
+    seniors = 0;
+  }
+
+  const totalRm = Number((adults * perAdultRm + children * perChildRm + seniors * perSeniorRm).toFixed(2));
+  const isFreeEntry = totalRm === 0;
+
+  const parts: string[] = [];
+  if (adults > 0) parts.push(`${adults} Adult × RM${perAdultRm}`);
+  if (children > 0) parts.push(`${children} Child × RM${perChildRm}`);
+  if (seniors > 0) parts.push(`${seniors} Senior × RM${perSeniorRm}`);
+
+  return {
+    totalRm,
+    isFreeEntry,
+    isTieredRate,
+    perAdultRm,
+    perChildRm,
+    perSeniorRm,
+    breakdownLabel: parts.join(' + ') || `${paxCount} Pax`,
+  };
+}

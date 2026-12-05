@@ -20,8 +20,10 @@ import {
 } from '../types';
 import { UserProfile, firebaseService } from '../services/firebase';
 import {
+  computeTripDays,
   fetchPlaceSpendingAverages,
   loadCachedPlaceAverages,
+  loadTripsLocal,
   PlaceSpendingAverageEntry,
   upsertTripCapsule,
 } from '../services/tripJournalService';
@@ -56,7 +58,7 @@ export const SmartTripPredictorCard: React.FC<SmartTripPredictorCardProps> = ({
 }) => {
   const isBm = language === 'bm';
   const [days, setDays] = useState<number>(2);
-  const [paxCount, setPaxCount] = useState<number>(4);
+  const [paxCount, setPaxCount] = useState<number>(2);
   const [travelTier, setTravelTier] = useState<TripTravelTier>('Family');
   const [township, setTownship] = useState<Township>('Brinchang');
   const [tripTitle, setTripTitle] = useState<string>('My Highland Trip');
@@ -65,6 +67,33 @@ export const SmartTripPredictorCard: React.FC<SmartTripPredictorCardProps> = ({
   );
   const [savingTrip, setSavingTrip] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
+
+  // Sync with user's active trip journal if present
+  useEffect(() => {
+    try {
+      const existing = loadTripsLocal(currentUser?.uid);
+      const active =
+        existing.find(
+          (t) =>
+            t.status === 'active' &&
+            !t.title?.toLowerCase().includes('family escape') &&
+            !t.title?.toLowerCase().includes('2d1n family escape')
+        ) ||
+        existing.find(
+          (t) =>
+            !t.title?.toLowerCase().includes('family escape') &&
+            !t.title?.toLowerCase().includes('2d1n family escape')
+        );
+      if (active) {
+        if (active.paxCount && active.paxCount > 0) setPaxCount(active.paxCount);
+        if (active.title) setTripTitle(active.title);
+        if (active.township) setTownship(active.township as Township);
+        if (active.travelTier) setTravelTier(active.travelTier);
+        const computed = computeTripDays(active.startDate, active.endDate);
+        if (computed > 0) setDays(Math.min(4, computed));
+      }
+    } catch {}
+  }, [currentUser?.uid]);
 
   useEffect(() => {
     let mounted = true;
@@ -271,8 +300,8 @@ export const SmartTripPredictorCard: React.FC<SmartTripPredictorCardProps> = ({
             <Users className="w-3.5 h-3.5 text-sky-400" />
             <span>{isBm ? 'Bilangan Ahli (Pax)' : 'Group Size (Pax)'}</span>
           </div>
-          <div className="grid grid-cols-4 gap-1">
-            {[1, 2, 4, 6].map((p) => (
+          <div className="grid grid-cols-5 gap-1">
+            {[1, 2, 3, 4, 6].map((p) => (
               <button
                 key={p}
                 type="button"

@@ -354,6 +354,41 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // 9. Crowdsourced Zero-PII Trip Benchmarks (Immutable Anonymous Records)
+    match /trip_benchmarks/{benchmarkId} {
+      allow list: if request.query.limit != null && request.query.limit <= 100;
+      allow get: if false;
+      allow create: if isSignedIn()
+        && !('userId' in request.resource.data)
+        && !('email' in request.resource.data)
+        && !('name' in request.resource.data)
+        && !('userName' in request.resource.data)
+        && !('userPhone' in request.resource.data)
+        && !('privateNotes' in request.resource.data)
+        && !('uid' in request.resource.data)
+        && request.resource.data.paxCount is number
+        && request.resource.data.paxCount > 0 && request.resource.data.paxCount <= 50
+        && request.resource.data.nights is number
+        && request.resource.data.nights >= 0 && request.resource.data.nights <= 30
+        && request.resource.data.days is number
+        && request.resource.data.days >= 1 && request.resource.data.days <= 31
+        && request.resource.data.citizenshipTier in ['mykad', 'non_citizen', 'mixed']
+        && request.resource.data.groupType in ['solo', 'couple', 'family', 'group']
+        && request.resource.data.budgetTier in ['budget', 'mid_range', 'premium']
+        && request.resource.data.totals is map
+        && request.resource.data.totals.food is number
+        && request.resource.data.totals.attractions is number
+        && request.resource.data.totals.stays is number
+        && request.resource.data.totals.transport is number
+        && request.resource.data.totals.overall is number
+        && request.resource.data.totals.overall >= 0
+        && request.resource.data.perPaxPerDay is number
+        && request.resource.data.selectedDirectoryIds is map
+        && request.resource.data.ocrVerifiedCount is number
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // Default deny for unmatched documents
     match /{document=**} {
       allow read, write: if false;

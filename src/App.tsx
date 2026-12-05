@@ -77,7 +77,6 @@ import { MenuTranslatorModal } from './components/MenuTranslatorModal';
 import { BusScheduleModal } from './components/BusScheduleModal';
 import { TaxiFareCalculator } from './components/TaxiFareCalculator';
 import { VendorBookingAlertModal } from './components/VendorBookingAlertModal';
-import { SmartTripPredictorCard } from './components/SmartTripPredictorCard';
 import { WeatherWidget } from './components/WeatherWidget';
 import { TrafficWidget } from './components/TrafficWidget';
 import { HazardWidget } from './components/HazardWidget';
@@ -108,7 +107,6 @@ import {
   Compass,
   ArrowRightLeft,
   Briefcase,
-  TrendingUp,
 } from 'lucide-react';
 
 function checkIsVendorRoute(): boolean {
@@ -312,7 +310,6 @@ export default function App() {
   const [selectedSubCategory, setSelectedSubCategory] = useState<SubCategory | undefined>(undefined);
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
-  const [isTripPredictorOpen, setIsTripPredictorOpen] = useState(false);
   const [journalToast, setJournalToast] = useState<{
     title: string;
     subtitle: string;
@@ -352,7 +349,7 @@ export default function App() {
       document.body.style.paddingRight = '';
       return;
     }
-    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen || isTripPredictorOpen;
+    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -1383,7 +1380,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
             {/* Card 1: Currency Converter */}
             <button
               type="button"
@@ -1432,32 +1429,6 @@ export default function App() {
                 </div>
               </div>
               <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-emerald-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
-                <ArrowRight className="w-4 h-4" />
-              </span>
-            </button>
-
-            {/* Card 3: Smart Trip Cost Predictor & Recommended Itinerary */}
-            <button
-              type="button"
-              onClick={() => setIsTripPredictorOpen(true)}
-              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-teal-400/35 hover:border-teal-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
-            >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-teal-500/15 border border-teal-400/35 text-teal-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-teal-200 transition-colors truncate">
-                    {language === 'bm' ? 'Peramal Bajet & Jadual Trip' : 'Trip Cost Predictor'}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
-                    {language === 'bm'
-                      ? 'Anggaran kos percutian 2026 & cadangan hentian pintar.'
-                      : '2026 Highland predictive budget & weather-smart itinerary.'}
-                  </p>
-                </div>
-              </div>
-              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-teal-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
                 <ArrowRight className="w-4 h-4" />
               </span>
             </button>
@@ -1720,57 +1691,6 @@ export default function App() {
           }}
         />
       </AnimatedModalMount>
-
-      {/* Full-Page View: Smart Trip Cost Predictor & Recommended Itinerary */}
-      <AnimatedFullPageShell
-        isOpen={isTripPredictorOpen}
-        modalId="global"
-        zIndexClass="z-[135]"
-        ariaLabel={language === 'bm' ? 'Peramal Kos & Jadual Trip' : 'Smart Trip Cost Predictor'}
-      >
-        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsTripPredictorOpen(false)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
-              {language === 'bm' ? 'Peramal Kos & Jadual Trip' : 'Smart Trip Cost Predictor & Itinerary'}
-            </h3>
-          </div>
-          <button
-            onClick={() => setIsTripPredictorOpen(false)}
-            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        <div
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
-          style={{ WebkitOverflowScrolling: 'touch' }}
-        >
-          <div className="max-w-4xl mx-auto">
-            <SmartTripPredictorCard
-              language={language}
-              currentUser={currentUser}
-              places={places}
-              onApplyTripToJournal={() => {
-                setIsTripPredictorOpen(false);
-                setUserDashboardInitialTab('trip-journal');
-                setIsUserDashboardOpen(true);
-              }}
-            />
-          </div>
-        </div>
-      </AnimatedFullPageShell>
 
       {/* Live Community Rolling Marquee Ticker */}
       <CommunityTicker

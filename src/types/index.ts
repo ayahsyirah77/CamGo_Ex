@@ -1483,6 +1483,12 @@ export interface TripCapsule {
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   paxCount: number;
+  citizenshipTier?: 'mykad' | 'non_citizen' | 'mixed';
+  partyBreakdown?: {
+    adults: number;
+    children: number;
+    seniors: number;
+  };
   travelTier: TripTravelTier;
   township: Township | string;
   status: 'active' | 'completed' | 'archived';
