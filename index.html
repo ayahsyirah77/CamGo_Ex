@@ -63,11 +63,17 @@
         var path = (window.location.pathname || '').toLowerCase();
         var search = (window.location.search || '').toLowerCase();
         var hash = (window.location.hash || '').toLowerCase();
-        if (path.indexOf('/vendor') === 0 || search.indexOf('vendor=true') !== -1 || hash === '#vendor') {
+        var isVendor = path.indexOf('/vendor') === 0 || search.indexOf('vendor=true') !== -1 || hash === '#vendor';
+        var isTrails = path.indexOf('/trails') === 0;
+        var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+        if (isVendor) {
           var manifestEl = document.getElementById('camgo-manifest-link');
           if (manifestEl) manifestEl.setAttribute('href', '/manifest-vendor.json');
           var appleTitleEl = document.getElementById('camgo-apple-title');
           if (appleTitleEl) appleTitleEl.setAttribute('content', 'CamGo Vendor');
+        }
+        if (isStandalone) {
+          document.title = isVendor ? 'CamGo Vendor' : (isTrails ? 'CamGo Trails' : 'CamGo');
         }
       })();
     </script>

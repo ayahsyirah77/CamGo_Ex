@@ -166,8 +166,12 @@ class PushNotificationService {
     let fcmReg: ServiceWorkerRegistration | null = this.fcmSwRegistration;
 
     try {
-      pwaReg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      pwaReg = await navigator.serviceWorker.register('/sw.js', {
+        scope: '/',
+        updateViaCache: 'none',
+      });
       this.swRegistration = pwaReg;
+      pwaReg.update().catch(() => {});
     } catch (err) {
       console.warn('[PUSH SERVICE] Main PWA SW registration note:', err);
       try {
