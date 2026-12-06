@@ -6203,7 +6203,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   <button
                     type="button"
                     onClick={() => setTrafficLegendOpen(true)}
-                    className="rounded-full bg-stone-950/82 backdrop-blur-xl border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.35)] px-2.5 py-1 flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-[9.5px] sm:text-[10px] font-semibold text-stone-200 hover:bg-stone-900/90 transition-colors cursor-pointer"
+                    className="rounded-full bg-stone-950/82 backdrop-blur-xl border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.35)] px-3 py-1 flex items-center gap-3 text-[10px] font-semibold text-stone-200 hover:bg-stone-900/90 transition-colors cursor-pointer"
                     title={
                       language === 'bm'
                         ? 'Petunjuk Warna Laluan Trafik'
@@ -6212,80 +6212,22 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   >
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <span className="w-2 h-2 rounded-full bg-[#10b981] shrink-0" />
-                      <span>{language === 'bm' ? 'Hijau: Laju' : 'Green: Fast'}</span>
+                      <span>{language === 'bm' ? 'Laju' : 'Fast'}</span>
                     </span>
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <span className="w-2 h-2 rounded-full bg-[#f59e0b] shrink-0" />
-                      <span>{language === 'bm' ? 'Kuning: Sederhana' : 'Amber: Moderate'}</span>
+                      <span>{language === 'bm' ? 'Sederhana' : 'Moderate'}</span>
                     </span>
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <span className="w-2 h-2 rounded-full bg-[#ef4444] shrink-0" />
-                      <span>{language === 'bm' ? 'Merah: Perlahan' : 'Red: Slow'}</span>
+                      <span>{language === 'bm' ? 'Perlahan' : 'Slow'}</span>
                     </span>
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <span className="w-2 h-2 rounded-full bg-[#dc2626] shrink-0 ring-1 ring-white/25" />
-                      <span>{language === 'bm' ? 'Merah Gelap: Sesak' : 'Dark Red: Jam'}</span>
+                      <span className="w-2 h-2 rounded-full bg-[#dc2626] shrink-0" />
+                      <span>{language === 'bm' ? 'Sesak' : 'Jam'}</span>
                     </span>
                   </button>
                 )}
-
-                <div className="rounded-full bg-stone-950/78 backdrop-blur-xl border border-white/15 shadow-[0_8px_24px_rgba(0,0,0,0.35)] p-1 flex items-center gap-1">
-                  {isTrafficOverlayActive && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setTrafficLegendOpen(true)}
-                        className="px-2.5 py-1.5 rounded-full hover:bg-white/10 text-[10.5px] font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer transition-colors"
-                        title={
-                          language === 'bm'
-                            ? 'Trafik Pintar & Legenda Kelajuan'
-                            : 'Smart Traffic & Speed Legend'
-                        }
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor: incidentAdjustedSegments.some(
-                              (s) => s.corridor === 'central' && (s.condition === 'gridlock' || s.condition === 'heavy')
-                            )
-                              ? '#ef4444'
-                              : incidentAdjustedSegments.some(
-                                    (s) => s.corridor === 'central' && s.condition === 'moderate'
-                                  )
-                                ? '#f59e0b'
-                                : '#10b981',
-                          }}
-                        />
-                        <span className="truncate">
-                          {language === 'bm' ? 'Trafik' : 'Traffic'}
-                          {predictiveDepartureProfile !== 'live'
-                            ? predictiveDepartureProfile === 'weekend_peak'
-                              ? ' · Wknd'
-                              : predictiveDepartureProfile === 'evening_market'
-                                ? ' · Mkt'
-                                : ' · Night'
-                            : ''}
-                        </span>
-                        {predictiveFlowStats && (
-                          <span className="no-mobile-clamp font-mono text-amber-300 tabular-nums shrink-0">
-                            {predictiveFlowStats.avgSpeedKmh} km/h
-                          </span>
-                        )}
-                      </button>
-                      <span className="h-3.5 w-px bg-white/15 shrink-0" aria-hidden="true" />
-                    </>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleScrollToForecaster}
-                    className="px-2.5 py-1.5 rounded-full hover:bg-white/10 text-[10.5px] font-semibold text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-                    title={language === 'bm' ? 'Ramalan Koridor Lebuh Raya' : 'Highway Corridor Forecaster'}
-                  >
-                    <Car className="w-3.5 h-3.5 shrink-0" />
-                    <span>{language === 'bm' ? 'Ramalan' : 'Forecaster'}</span>
-                  </button>
-                </div>
               </div>
             )}
           </div>
