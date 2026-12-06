@@ -14,6 +14,8 @@ import {
 } from '../services/splashService';
 import { audioService } from '../services/audioService';
 
+let hasPlayedSplashDropIn = false;
+
 interface SplashScreenProps {
   language: Language;
   onStartExit?: () => void;
@@ -43,6 +45,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     return isPreviewMode
       ? initialCfg.audioEnabledByDefault
       : getUserAudioPreference(initialCfg.audioEnabledByDefault);
+  });
+
+  const [shouldAnimateLogo] = useState<boolean>(() => {
+    if (isPreviewMode || hasPlayedSplashDropIn) return false;
+    hasPlayedSplashDropIn = true;
+    return true;
   });
 
   const activeConfig = previewConfig ?? liveConfig;
@@ -198,6 +206,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             size={isPreviewMode ? 'md' : 'xl'}
             variant="light"
             showTagline={true}
+            animateDropIn={shouldAnimateLogo}
           />
         </div>
 

@@ -47,6 +47,8 @@ import {
   ChatChannel,
   DirectMessageThread,
   ChatMessage,
+  FcmNotificationPrefs,
+  CommunityNotificationMode,
 } from '../types/chatLounge';
 import { chatLoungeService } from '../services/chatLoungeService';
 import { pushNotificationService } from '../services/pushNotificationService';
@@ -93,13 +95,25 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
 
-  // Push Notification States
+  // Push Notification & FCM States
   const [pushPermission, setPushPermission] = useState<NotificationPermission>('default');
   const [pushTestCountdown, setPushTestCountdown] = useState<number | null>(null);
   const [pushTestNotice, setPushTestNotice] = useState<string | null>(null);
   const [pushErrorMessage, setPushErrorMessage] = useState<string | null>(null);
   const [showPushModal, setShowPushModal] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<FcmNotificationPrefs>(() =>
+    pushNotificationService.getNotificationPrefs()
+  );
+  const [fcmStatus, setFcmStatus] = useState(() => pushNotificationService.getFcmStatus());
+  const [isPushBannerDismissed, setIsPushBannerDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('camgo_push_banner_dismissed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // PWA Add to Home Screen States & Hook
   const { isInstalled, installPWA, isStandalone, isInstallable } = usePWAInstall();
@@ -155,15 +169,40 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
 
     if (pushNotificationService.isSupported()) {
       setPushPermission(pushNotificationService.getPermission());
+      setFcmStatus(pushNotificationService.getFcmStatus());
     }
+    const unsubPrefs = pushNotificationService.subscribePrefs(setNotifPrefs);
+    const unsubToken = pushNotificationService.subscribeTokenStatus(() => {
+      setFcmStatus(pushNotificationService.getFcmStatus());
+      setPushPermission(pushNotificationService.getPermission());
+    });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      unsubPrefs();
+      unsubToken();
+    };
   }, [activeChannelId, activeDmThreadId]);
 
-  // Scroll to bottom when messages update
+  // Sync active foreground thread for FCM background push suppression
   useEffect(() => {
+    chatLoungeService.setActiveForegroundThread(activeDmThreadId || activeChannelId);
+    return () => {
+      chatLoungeService.setActiveForegroundThread(null);
+    };
+  }, [activeChannelId, activeDmThreadId]);
+
+  // Scroll to highlighted deep-link message or bottom when messages update
+  useEffect(() => {
+    if (highlightedMsgId && typeof document !== 'undefined') {
+      const el = document.getElementById(`chat-msg-${highlightedMsgId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, highlightedMsgId]);
 
   // Mark active view as read
   useEffect(() => {
@@ -174,19 +213,58 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
     }
   }, [activeChannelId, activeDmThreadId, messages.length]);
 
-  // Handle URL hash changes (#chat, #dms)
+  // Handle URL query params & hash changes (?dm=, ?dmUser=, ?channel=, ?msg=, #chat, #dms)
   useEffect(() => {
-    const handleHash = () => {
-      if (window.location.hash === '#dms') {
+    const handleRouteSync = () => {
+      const params = new URLSearchParams(window.location.search);
+      const dmParam = params.get('dm')?.trim();
+      const dmUserParam = params.get('dmUser')?.trim();
+      const chanParam = params.get('channel')?.trim();
+      const msgParam = params.get('msg')?.trim();
+
+      if (dmParam) {
+        setActiveDmThreadId(dmParam);
+        setActiveTab('dms');
+        setIsMobileSidebarOpen(false);
+      } else if (dmUserParam) {
+        const user = chatLoungeService.getCommunityUsers().find((u) => u.id === dmUserParam) || {
+          id: dmUserParam,
+          name: 'Highland Member',
+          handle: `@member_${dmUserParam.substring(0, 6)}`,
+          avatar: DEFAULT_AVATAR_IMAGE,
+          role: 'member' as const,
+          status: 'online' as const,
+        };
+        const thread = chatLoungeService.getOrCreateDmThread(user);
+        setActiveDmThreadId(thread.id);
+        setActiveTab('dms');
+        setIsMobileSidebarOpen(false);
+      } else if (chanParam) {
+        setActiveChannelId(chanParam);
+        setActiveDmThreadId(null);
+        setActiveTab('channels');
+        setIsMobileSidebarOpen(false);
+      }
+
+      if (msgParam) {
+        setHighlightedMsgId(msgParam);
+        window.setTimeout(() => setHighlightedMsgId(null), 5000);
+      }
+
+      if (window.location.hash === '#dms' && !dmParam && !dmUserParam) {
         setActiveTab('dms');
         setIsMobileSidebarOpen(true);
       } else if (window.location.hash === '#alerts') {
         setShowPushModal(true);
       }
     };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    return () => window.removeEventListener('hashchange', handleHash);
+    handleRouteSync();
+    window.addEventListener('hashchange', handleRouteSync);
+    window.addEventListener('popstate', handleRouteSync);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteSync);
+      window.removeEventListener('popstate', handleRouteSync);
+    };
   }, []);
 
   // Active channel / DM definitions
@@ -299,16 +377,54 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
     }
   };
 
-  // Request Native Push Notification Permission
+  // Request Native Push Notification Permission & Sync FCM Token
   const handleEnablePushNotifications = async () => {
     setPushErrorMessage(null);
-    const res = await pushNotificationService.requestPermission();
+    const res = await pushNotificationService.requestPermission(myChatUser?.id);
     setPushPermission(res.permission);
+    setFcmStatus(pushNotificationService.getFcmStatus());
     if (res.success) {
-      setPushTestNotice('Push notifications enabled! Lock your phone screen to test alerts below.');
+      setPushTestNotice(
+        res.token
+          ? 'FCM push alerts activated! Lock your screen to receive DMs and @mentions.'
+          : res.error || 'Push notifications enabled! Lock your phone screen to test alerts below.'
+      );
       setTimeout(() => setPushTestNotice(null), 5000);
     } else {
       setPushErrorMessage(res.error || 'Permission was denied or not supported on this browser.');
+    }
+  };
+
+  const handleRefreshFcmToken = async () => {
+    setPushErrorMessage(null);
+    const res = await pushNotificationService.syncFcmToken(myChatUser?.id);
+    setFcmStatus(pushNotificationService.getFcmStatus());
+    if (res.token) {
+      setPushTestNotice(
+        res.syncedToFirestore
+          ? 'Device FCM token synced with CamGo backend.'
+          : 'FCM token refreshed locally.'
+      );
+    } else {
+      setPushErrorMessage(res.warning || 'Unable to sync FCM token.');
+    }
+    setTimeout(() => setPushTestNotice(null), 4000);
+  };
+
+  const handleUpdateCommunityMode = async (mode: CommunityNotificationMode) => {
+    await pushNotificationService.saveNotificationPrefs({ communityMode: mode }, myChatUser?.id);
+  };
+
+  const handleToggleDmsMute = async () => {
+    await pushNotificationService.saveNotificationPrefs({ dmsMuted: !notifPrefs.dmsMuted }, myChatUser?.id);
+  };
+
+  const handleDismissPushBanner = () => {
+    setIsPushBannerDismissed(true);
+    try {
+      localStorage.setItem('camgo_push_banner_dismissed_v1', 'true');
+    } catch {
+      // ignore
     }
   };
 
@@ -316,7 +432,7 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
   const handleSimulateLockscreenPush = async () => {
     setPushErrorMessage(null);
     if (pushPermission !== 'granted') {
-      const res = await pushNotificationService.requestPermission();
+      const res = await pushNotificationService.requestPermission(myChatUser?.id);
       setPushPermission(res.permission);
       if (!res.success) {
         setPushErrorMessage(res.error || 'Please allow notification permissions first.');
@@ -331,8 +447,11 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
       {
         title: 'Sarah Tan (CamGo Lounge)',
         body: 'Salam! Steamboat spots in Kea Farm are filling up quickly tonight. Check the live updates! 🍲',
-        icon: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-        url: '/#dms',
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/icon-192x192.png',
+        tag: 'camgo-dm-preview',
+        type: 'dm',
+        url: '/chat#dms',
       },
       3,
       (count) => {
@@ -365,17 +484,10 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
       return;
     }
     const savedUrl = localStorage.getItem('camgo_original_website_url');
-    if (savedUrl) {
-      window.location.href = savedUrl;
+    if (savedUrl && savedUrl.trim().length > 1) {
+      window.location.href = savedUrl.trim();
     } else {
-      const url = prompt(
-        'Enter your original website URL (e.g. https://yourwebsite.com):',
-        'https://'
-      );
-      if (url && url.trim().length > 7) {
-        localStorage.setItem('camgo_original_website_url', url.trim());
-        window.location.href = url.trim();
-      }
+      window.location.href = '/';
     }
   };
 
@@ -881,6 +993,42 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
               </div>
             )}
 
+            {/* Push Notification Opt-In Banner */}
+            {pushPermission === 'default' && !isPushBannerDismissed && (
+              <div className="max-w-xl mx-auto p-3.5 rounded-2xl bg-gradient-to-r from-stone-900 via-emerald-950/70 to-stone-900 border border-emerald-500/40 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0">
+                    <BellRing className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white">
+                      Turn on lock-screen alerts for DMs &amp; mentions
+                    </p>
+                    <p className="text-[11px] text-stone-300 mt-0.5">
+                      Get notified even when CamGo is closed or your phone is locked.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={handleEnablePushNotifications}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer transition-colors"
+                  >
+                    Enable Alerts
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissPushBanner}
+                    className="p-1.5 rounded-lg text-stone-400 hover:text-white cursor-pointer"
+                    aria-label="Dismiss notification prompt"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Conversation Introduction Header Banner */}
             <div className="text-center py-6 border-b border-stone-800/80 mb-4 max-w-md mx-auto space-y-2">
               <div className="w-12 h-12 rounded-2xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto shadow-inner">
@@ -910,13 +1058,15 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
             {displayedMessages.map((msg) => {
               const isMe = msg.senderId === myChatUser.id;
               const senderUser = communityUsers.find((u) => u.id === msg.senderId);
+              const isHighlighted = highlightedMsgId === msg.id;
 
               return (
                 <div
                   key={msg.id}
-                  className={`flex items-start gap-2.5 group ${
+                  id={`chat-msg-${msg.id}`}
+                  className={`flex items-start gap-2.5 group rounded-2xl transition-all duration-300 ${
                     isMe ? 'flex-row-reverse' : 'flex-row'
-                  }`}
+                  } ${isHighlighted ? 'ring-2 ring-emerald-400/80 bg-emerald-500/10 p-1.5' : ''}`}
                 >
                   {/* Sender Avatar */}
                   <button
@@ -1374,28 +1524,47 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
               {/* Scrollable Body */}
               <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 text-xs text-stone-300">
                 {/* Status Card */}
-                <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-white block">Current Status</span>
-                    <span className="text-[11px] text-stone-400">
-                      {pushPermission === 'granted'
-                        ? 'Active and receiving lockscreen push alerts'
-                        : pushPermission === 'denied'
-                        ? 'Blocked in browser site settings'
-                        : 'Not yet granted'}
+                <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-white block">Lock-Screen FCM Push</span>
+                      <span className="text-[11px] text-stone-400">
+                        {pushPermission === 'granted'
+                          ? fcmStatus.hasToken
+                            ? `Device registered (${fcmStatus.tokenPreview})`
+                            : 'Browser alerts allowed — sync device token below'
+                          : pushPermission === 'denied'
+                          ? 'Blocked in browser site settings'
+                          : 'Not yet granted'}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase shrink-0 ${
+                        pushPermission === 'granted'
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                          : pushPermission === 'denied'
+                          ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
+                          : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                      }`}
+                    >
+                      {pushPermission}
                     </span>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
-                      pushPermission === 'granted'
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                        : pushPermission === 'denied'
-                        ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-                        : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
-                    }`}
-                  >
-                    {pushPermission}
-                  </span>
+
+                  {pushPermission === 'granted' && (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-800/80 text-[11px]">
+                      <span className="text-stone-400">
+                        {fcmStatus.hasToken ? 'FCM background delivery synced' : 'Token pending sync'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRefreshFcmToken}
+                        className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-emerald-300 font-bold cursor-pointer"
+                      >
+                        Refresh Token
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Error Banner */}
@@ -1405,6 +1574,60 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
                     <span>{pushErrorMessage}</span>
                   </div>
                 )}
+
+                {/* Per-Channel Mute & Mentions Controls */}
+                <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 space-y-3">
+                  <div>
+                    <span className="font-bold text-white block">Community Chat Lounge</span>
+                    <span className="text-[11px] text-stone-400">
+                      Choose which public room messages trigger alerts
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5 mt-2">
+                      {(
+                        [
+                          { id: 'all', label: 'All Messages' },
+                          { id: 'mentions', label: 'Mentions Only' },
+                          { id: 'muted', label: 'Mute Community' },
+                        ] as { id: CommunityNotificationMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleUpdateCommunityMode(opt.id)}
+                          className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                            notifPrefs.communityMode === opt.id
+                              ? 'bg-emerald-600/25 border-emerald-500 text-emerald-300'
+                              : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-stone-800/80 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-white block">Direct Messages (DMs)</span>
+                      <span className="text-[11px] text-stone-400">
+                        {notifPrefs.dmsMuted
+                          ? 'Direct message lock-screen alerts muted'
+                          : 'High-priority alerts for 1-on-1 DMs'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleDmsMute}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer shrink-0 ${
+                        notifPrefs.dmsMuted
+                          ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                          : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      }`}
+                    >
+                      {notifPrefs.dmsMuted ? 'Muted' : 'Active'}
+                    </button>
+                  </div>
+                </div>
 
                 {/* Enable Button */}
                 {pushPermission !== 'granted' ? (

@@ -6,6 +6,7 @@ interface CamLogoProps {
   showTagline?: boolean;
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'hero';
   logoSrc?: string;
+  animateDropIn?: boolean;
   onClick?: () => void;
 }
 
@@ -15,6 +16,7 @@ export const CamLogo: React.FC<CamLogoProps> = ({
   showTagline = true,
   size = 'md',
   logoSrc,
+  animateDropIn = false,
   onClick,
 }) => {
   const [hasImgError, setHasImgError] = useState(false);
@@ -45,8 +47,8 @@ export const CamLogo: React.FC<CamLogoProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`inline-flex flex-col items-center select-none cursor-pointer bg-transparent border-none shadow-none p-0 transition-transform duration-200 active:scale-95 shrink-0 ${className}`}
-      title="CamGo - Explore the Highlands"
+      className={`inline-flex flex-col items-center select-none cursor-pointer bg-transparent border-none shadow-none p-0 transition-transform duration-200 active:scale-95 shrink-0 ${animateDropIn ? 'camgo-logo-drop-in' : ''} ${className}`}
+      title="CamGo - Cameron Highlands, Pahang Darul Makmur"
     >
       <div className={`flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap ${sizeClasses[size]}`}>
         {logoSrc && !hasImgError ? (
@@ -115,13 +117,22 @@ export const CamLogo: React.FC<CamLogoProps> = ({
       </div>
 
       {showTagline && (
-        <span
-          className={`text-[7px] sm:text-[10px] md:text-[11px] font-bold tracking-[0.2em] uppercase mt-0.5 whitespace-nowrap ${
-            isDark ? 'text-stone-700' : 'text-white'
-          }`}
-        >
-          EXPLORE THE HIGHLANDS
-        </span>
+        <div className="flex flex-col items-center leading-tight mt-0.5">
+          <span
+            className={`text-[7px] sm:text-[9.5px] md:text-[10.5px] font-bold tracking-[0.18em] uppercase whitespace-nowrap ${
+              isDark ? 'text-stone-700' : 'text-white'
+            }`}
+          >
+            CAMERON HIGHLANDS
+          </span>
+          <span
+            className={`text-[6.5px] sm:text-[8.5px] md:text-[9px] font-semibold tracking-[0.16em] uppercase whitespace-nowrap mt-0.5 ${
+              isDark ? 'text-stone-500' : 'text-emerald-300/90'
+            }`}
+          >
+            PAHANG DARUL MAKMUR
+          </span>
+        </div>
       )}
     </div>
   );

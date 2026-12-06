@@ -1,4 +1,4 @@
-import { CamgoHazard, Language } from '../types';
+import { CamgoHazard, Language, TrafficAlert } from '../types';
 import {
   evaluateSpatialTemporalNetwork,
   evaluateIntraHighlandIncidentAdvisory,
@@ -124,21 +124,21 @@ export function classifyTrafficSpeed(
 } {
   const ratio = freeFlowSpeedKmh > 0 ? speedKmh / freeFlowSpeedKmh : 1;
 
-  if (speedKmh < 15 || ratio < 0.28) {
+  if (speedKmh <= 12 || ratio < 0.28) {
     return {
       condition: 'gridlock',
       color: '#dc2626',
       statusLabel: 'Critical Gridlock',
     };
   }
-  if (speedKmh < 28 || ratio < 0.48) {
+  if (ratio < 0.50 || speedKmh < 18 || (freeFlowSpeedKmh >= 50 && speedKmh < 24)) {
     return {
       condition: 'heavy',
       color: '#ef4444',
       statusLabel: 'Heavy Delays',
     };
   }
-  if (speedKmh < 44 || ratio < 0.72) {
+  if (ratio < 0.74 || (freeFlowSpeedKmh >= 60 && speedKmh < 44)) {
     return {
       condition: 'moderate',
       color: '#f59e0b',
@@ -152,77 +152,130 @@ export function classifyTrafficSpeed(
   };
 }
 
+function getMalaysiaDateParts(targetDate: Date): {
+  hour: number;
+  day: number;
+  timeStr: string;
+} {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kuala_Lumpur',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(targetDate);
+    const weekdayStr = parts.find((p) => p.type === 'weekday')?.value || 'Mon';
+    const hourVal = Number(parts.find((p) => p.type === 'hour')?.value || 12) % 24;
+    const minVal = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+    const dayMap: Record<string, number> = {
+      Sun: 0,
+      Mon: 1,
+      Tue: 2,
+      Wed: 3,
+      Thu: 4,
+      Fri: 5,
+      Sat: 6,
+    };
+    return {
+      hour: hourVal + minVal / 60,
+      day: dayMap[weekdayStr] ?? targetDate.getDay(),
+      timeStr: `${String(hourVal).padStart(2, '0')}:${String(minVal).padStart(2, '0')}`,
+    };
+  } catch {
+    const hourVal = targetDate.getHours();
+    const minVal = targetDate.getMinutes();
+    return {
+      hour: hourVal + minVal / 60,
+      day: targetDate.getDay(),
+      timeStr: `${String(hourVal).padStart(2, '0')}:${String(minVal).padStart(2, '0')}`,
+    };
+  }
+}
+
 /**
  * Deterministic time-of-day & day-of-week historical traffic speed profile
  * calibrated for Cameron Highlands expressways, mountain passes, town strips,
- * and sparse rural plantation/interior roads (Kea Farm, Boh Estate, Tringkap, Habu).
+ * and sparse rural plantation/interior roads (Kea Farm, Boh Estate, Tringkap, Habu) in MYT.
  */
 export function evaluateHistoricalSegmentFlow(
   segment: PredictiveTrafficSegment,
   targetDate: Date = new Date()
 ): PredictiveTrafficSegment {
-  const hour = targetDate.getHours() + targetDate.getMinutes() / 60;
-  const day = targetDate.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
+  const { hour, day, timeStr } = getMalaysiaDateParts(targetDate); // 0 = Sun, 5 = Fri, 6 = Sat
   const isWeekend = day === 0 || day === 6;
   const isFridayEvening = day === 5 && hour >= 16;
+  const isPasarMalamNight = (day === 5 || day === 6) && hour >= 17.0 && hour <= 21.5;
 
   let loadFactor = 1.0; // 1.0 = free-flow historical average, <1.0 = slower speed
 
-  if (hour >= 22.5 || hour < 6.0) {
-    // Late night / pre-dawn: consistently clear across corridors & rural roads
-    loadFactor = 0.96;
+  if (hour >= 22.0 || hour < 6.0) {
+    // Night / pre-dawn: consistently clear across corridors & towns
+    loadFactor = 0.95;
   } else if (segment.roadClass === 'rural_plantation') {
-    // Rural interior stretches (Boh Sg Palas, Kea Farm Farm-to-Market, Habu, Brinchang Ridge):
-    // Harvest lorry movements (07:30-10:30) and tourist farm peaks (10:00-16:00)
-    if (isWeekend && hour >= 9.5 && hour <= 16.5) {
-      loadFactor = segment.id.includes('kea') ? 0.34 : 0.54;
+    // Rural interior stretches (Boh Sg Palas, Kea Farm Agro Spur, Habu, Brinchang Ridge):
+    if (hour >= 17.5 || hour < 7.0) {
+      loadFactor = 0.92; // Tourist attractions closed by late afternoon
+    } else if (isWeekend && hour >= 10.0 && hour <= 16.5) {
+      loadFactor = segment.id.includes('kea') ? 0.52 : 0.68;
     } else if (hour >= 7.5 && hour <= 11.0) {
-      loadFactor = 0.68; // Vegetable/tea estate transport & farm deliveries
+      loadFactor = 0.78;
     } else if (hour >= 11.0 && hour <= 16.5) {
-      loadFactor = 0.72;
+      loadFactor = 0.80;
     } else {
-      loadFactor = 0.92;
+      loadFactor = 0.90;
     }
   } else if (segment.roadClass === 'town_strip') {
     // Tanah Rata, Golden Hills Night Market, Brinchang & Kea Farm spine
-    if (isWeekend && hour >= 10.0 && hour <= 17.5) {
-      loadFactor = segment.id.includes('kea') ? 0.24 : 0.36;
-    } else if ((isWeekend || isFridayEvening) && hour >= 17.0 && hour <= 21.5) {
-      // Golden Hills Pasar Malam & dinner rush
-      loadFactor = segment.id.includes('golden-hills') ? 0.30 : 0.46;
+    if (hour >= 18.0) {
+      // Kea Farm Agro Market closes around 5:30-6:00 PM; Golden Hills busy Fri/Sat Pasar Malam
+      if (segment.id.includes('kea')) {
+        loadFactor = 0.88;
+      } else if (segment.id.includes('golden-hills') && isPasarMalamNight) {
+        loadFactor = 0.62;
+      } else {
+        loadFactor = 0.84;
+      }
+    } else if (isWeekend && hour >= 10.0 && hour <= 17.0) {
+      loadFactor = segment.id.includes('kea')
+        ? 0.42
+        : segment.id.includes('golden-hills') || segment.id.includes('brinchang')
+          ? 0.56
+          : 0.68;
     } else if (hour >= 11.5 && hour <= 14.5) {
-      loadFactor = 0.56; // Lunch & checkout rush
+      loadFactor = 0.72;
     } else if (hour >= 8.0 && hour <= 10.0) {
-      loadFactor = 0.68; // Morning market / school run
+      loadFactor = 0.80;
     } else {
       loadFactor = 0.88;
     }
   } else if (segment.roadClass === 'mountain_pass') {
     // FT 59 Tapah / Lata Iskandar & FT 185 Pos Slim ascent
-    if (isWeekend && hour >= 9.0 && hour <= 15.5) {
-      loadFactor = segment.corridor === 'tapah' ? 0.44 : 0.62;
+    if (hour >= 18.5) {
+      loadFactor = 0.90;
+    } else if (isWeekend && hour >= 9.5 && hour <= 16.0) {
+      loadFactor = segment.corridor === 'tapah' ? 0.60 : 0.76;
     } else if (isFridayEvening && hour >= 16.5 && hour <= 20.5) {
-      loadFactor = 0.64;
+      loadFactor = 0.74;
     } else if (hour >= 6.5 && hour <= 9.5) {
-      loadFactor = 0.74; // Heavy uphill/downhill agro trucks
+      loadFactor = 0.80;
     } else {
       loadFactor = 0.90;
     }
   } else {
     // Expressway / Central Spine approaches
     if ((isWeekend || isFridayEvening) && hour >= 9.5 && hour <= 17.0) {
-      loadFactor = 0.84;
+      loadFactor = 0.88;
     } else {
       loadFactor = 0.95;
     }
   }
 
   const predictedSpeed = Math.max(
-    7,
+    8,
     Math.min(segment.freeFlowSpeedKmh, Math.round(segment.freeFlowSpeedKmh * loadFactor))
   );
 
-  // Estimate delay in minutes over an ~8-12km reference stretch
   const referenceDistKm =
     segment.roadClass === 'town_strip'
       ? 3.8
@@ -239,13 +292,10 @@ export function evaluateHistoricalSegmentFlow(
   );
 
   const dayTypeLabel = isWeekend
-    ? 'Weekend / Peak'
+    ? 'Weekend'
     : isFridayEvening
-      ? 'Fri Evening Surge'
+      ? 'Fri Evening'
       : 'Weekday';
-  const hourInt = targetDate.getHours();
-  const minuteStr = String(targetDate.getMinutes()).padStart(2, '0');
-  const timeStr = `${String(hourInt).padStart(2, '0')}:${minuteStr}`;
 
   return {
     ...segment,
@@ -258,8 +308,8 @@ export function evaluateHistoricalSegmentFlow(
     dataSource: 'historical_predictive',
     fallbackReason:
       segment.roadClass === 'rural_plantation'
-        ? `Sparse live probe telemetry — using historical ${dayTypeLabel} (${timeStr}) plantation/agro speed profile`
-        : `Historical ${dayTypeLabel} (${timeStr}) statistical speed profile`,
+        ? `Historical ${dayTypeLabel} (${timeStr} MYT) rural plantation speed profile`
+        : `Historical ${dayTypeLabel} (${timeStr} MYT) statistical speed profile`,
   };
 }
 
@@ -1061,6 +1111,143 @@ function minDistanceToSegmentKm(
   return minKm;
 }
 
+const SEGMENT_TO_LIVE_ALERT_ID: Record<string, string> = {
+  'central-kea-farm-gridlock': 'alert-kea-farm-gridlock',
+  'interior-kea-farm-agro-spur': 'alert-kea-farm-gridlock',
+  'central-golden-hills-brinchang': 'alert-golden-hills-pasarmalam',
+  'central-tanah-rata-town': 'alert-tanah-rata-roundabout',
+  'central-ringlet-tanah-rata': 'alert-tanah-rata-roundabout',
+  'ft59-tapah-lowland': 'alert-tapah-lata-iskandar',
+  'ft59-lata-iskandar-approach': 'alert-tapah-lata-iskandar',
+  'ft59-lata-iskandar-choke': 'alert-tapah-lata-iskandar',
+  'ft59-ascent-ringlet': 'alert-tapah-lata-iskandar',
+  'ft185-flatland': 'alert-simpang-pulai-pos-slim',
+  'ft185-pos-slim': 'alert-simpang-pulai-pos-slim',
+  'ft185-blue-valley': 'alert-blue-valley-merge',
+  'central-terla-raja': 'alert-blue-valley-merge',
+  'ft102-csr-expressway': 'alert-sg-koyan-csr',
+  'ft102-mountain-sweep': 'alert-sg-koyan-csr',
+};
+
+/**
+ * Synchronizes map traffic segments with live /api/traffic-live telemetry alerts
+ * so map polyline colors reflect real synced corridor status rather than stale defaults.
+ */
+export function applyLiveTrafficAlertsToSegments(
+  segments: PredictiveTrafficSegment[],
+  alerts: TrafficAlert[]
+): PredictiveTrafficSegment[] {
+  if (!Array.isArray(alerts) || alerts.length === 0) return segments;
+  const hasLiveSynced = alerts.some((a) => Boolean(a?.source));
+  if (!hasLiveSynced) return segments;
+
+  const alertsById = new Map<string, TrafficAlert>();
+  alerts.forEach((a) => {
+    if (a?.id) alertsById.set(a.id, a);
+  });
+
+  return segments.map((seg) => {
+    // Keep verified TomTom live probe data if already active
+    if (seg.dataSource === 'tomtom_live_flow') return seg;
+
+    const alertId = SEGMENT_TO_LIVE_ALERT_ID[seg.id];
+    const alert = alertId ? alertsById.get(alertId) : undefined;
+    if (!alert || !alert.source) return seg;
+
+    // Only propagate Tanah Rata commercial delays to Ringlet valley stretch when severe
+    if (
+      seg.id === 'central-ringlet-tanah-rata' &&
+      alert.status !== 'heavy' &&
+      alert.status !== 'congested' &&
+      alert.status !== 'closed'
+    ) {
+      const clearSpeed = Math.round(seg.freeFlowSpeedKmh * 0.9);
+      return {
+        ...seg,
+        speedKmh: clearSpeed,
+        delayMins: 0,
+        condition: 'clear',
+        color: '#10b981',
+        statusLabel: 'Free Flow',
+        confidence: 0.9,
+        fallbackReason: `Synced via ${alert.source} (${alert.reportedTime || 'Live MYT'})`,
+      };
+    }
+
+    // Foothill / ascent buffer segments step down one level from waterfall choke unless closed/heavy
+    if (
+      (seg.id === 'ft59-tapah-lowland' || seg.id === 'ft59-ascent-ringlet') &&
+      alert.status === 'moderate'
+    ) {
+      const clearSpeed = Math.round(seg.freeFlowSpeedKmh * 0.88);
+      return {
+        ...seg,
+        speedKmh: clearSpeed,
+        delayMins: 1,
+        condition: 'clear',
+        color: '#10b981',
+        statusLabel: 'Free Flow',
+        confidence: 0.9,
+        fallbackReason: `Synced via ${alert.source} (${alert.reportedTime || 'Live MYT'})`,
+      };
+    }
+
+    const freeFlow = Math.max(18, seg.freeFlowSpeedKmh);
+    let speedKmh = seg.speedKmh;
+    let delayMins = Math.max(0, Number(alert.delayMinutes || 0));
+    let condition: TrafficCondition = 'clear';
+    let color = '#10b981';
+    let statusLabel = 'Free Flow';
+
+    if (alert.status === 'closed') {
+      speedKmh = alert.speedKmh && alert.speedKmh > 0 ? alert.speedKmh : 8;
+      delayMins = Math.max(30, delayMins || 35);
+      condition = 'gridlock';
+      color = '#dc2626';
+      statusLabel = 'Road Disruption / Gridlock';
+    } else if (alert.status === 'heavy' || alert.status === 'congested') {
+      speedKmh =
+        alert.speedKmh && alert.speedKmh > 0
+          ? alert.speedKmh
+          : Math.max(14, Math.round(freeFlow * 0.38));
+      delayMins = Math.max(10, delayMins || 16);
+      condition = speedKmh <= 12 ? 'gridlock' : 'heavy';
+      color = condition === 'gridlock' ? '#dc2626' : '#ef4444';
+      statusLabel = condition === 'gridlock' ? 'Critical Gridlock' : 'Heavy Delays';
+    } else if (alert.status === 'moderate') {
+      speedKmh =
+        alert.speedKmh && alert.speedKmh > 0
+          ? alert.speedKmh
+          : Math.max(22, Math.round(freeFlow * 0.62));
+      delayMins = Math.max(4, delayMins || 8);
+      condition = 'moderate';
+      color = '#f59e0b';
+      statusLabel = 'Moderate Crawl';
+    } else {
+      speedKmh =
+        alert.speedKmh && alert.speedKmh > 0
+          ? Math.min(freeFlow, Math.max(Math.round(freeFlow * 0.78), alert.speedKmh))
+          : Math.round(freeFlow * 0.9);
+      delayMins = 0;
+      condition = 'clear';
+      color = '#10b981';
+      statusLabel = 'Free Flow';
+    }
+
+    return {
+      ...seg,
+      speedKmh,
+      delayMins,
+      condition,
+      color,
+      statusLabel,
+      confidence: 0.91,
+      advisory: alert.message ? `${alert.message}` : seg.advisory,
+      fallbackReason: `Synced via ${alert.source}${alert.reportedTime ? ` (${alert.reportedTime})` : ''}`,
+    };
+  });
+}
+
 /**
  * Dynamically adjusts road segments whenever active community/admin/telemetry incidents exist
  * near a highland stretch, turning affected routes amber/red/gridlock in real time.
@@ -1070,7 +1257,12 @@ export function applyHazardImpactToSegments(
   hazards: CamgoHazard[]
 ): HazardImpactedSegment[] {
   const activeHazards = hazards.filter(
-    (h) => h && h.status !== 'cleared' && Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng))
+    (h) =>
+      h &&
+      h.status !== 'cleared' &&
+      !(h.corridorStatus === 'monitored' && h.severity === 'low') &&
+      Number.isFinite(Number(h.lat)) &&
+      Number.isFinite(Number(h.lng))
   );
   if (activeHazards.length === 0) return segments;
 

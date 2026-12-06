@@ -9,6 +9,7 @@ import {
   Place,
   RainyDayAlternative,
   Township,
+  TrafficAlert,
   TravelerMode,
 } from '../types';
 import { calculateDistanceKm, calculateTravelTimeMins } from './highlandLogic';
@@ -338,10 +339,179 @@ export function formatMinutesAsTimeSlot(totalMins: number): string {
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
+export interface DisruptionAdvisoryItem {
+  corridor: string;
+  incidentTitle: string;
+  severity: 'critical' | 'high' | 'moderate';
+  delayEstimate: string;
+  saferAlternativeRoute: string;
+  saferAlternativeAttraction?: string;
+  advisoryText: string;
+}
+
+export interface HazardContextInput {
+  title: string;
+  corridor: string;
+  severity: string;
+  delayMinutes?: number;
+  alternativeRoute?: string;
+  status?: string;
+  location?: string;
+}
+
+export interface LiveTrafficInput {
+  roadName?: string;
+  route?: string;
+  location?: string;
+  status?: string;
+  delayMinutes?: number;
+  message?: string;
+  alternativeRoute?: string;
+}
+
+function getSafeAlternativeRouteForBlob(blob: string, entryCorridor: CorridorGateway, exitCorridor: CorridorGateway): string {
+  const b = blob.toLowerCase();
+  if (b.includes('lojing') || b.includes('gua musang') || b.includes('84.15') || b.includes('blue valley')) {
+    return 'Use FT102 Sungai Koyan – Ringlet (Central Spine Road) or FT185 Simpang Pulai – Pos Slim Pass.';
+  }
+  if (b.includes('tapah') || b.includes('ft59') || b.includes('ft 59') || b.includes('lata iskandar') || b.includes('batu ')) {
+    if (entryCorridor === 'FT102_SUNGAI_KOYAN' || exitCorridor === 'FT102_SUNGAI_KOYAN') {
+      return 'Switch to FT102 Sungai Koyan – Ringlet (wide modern dual-carriageway) or FT185 Simpang Pulai.';
+    }
+    return 'Switch to FT185 Simpang Pulai – Pos Slim Pass (wider multi-lane highway) or FT102 Sungai Koyan.';
+  }
+  if (b.includes('simpang pulai') || b.includes('ft185') || b.includes('ft 185') || b.includes('pos slim')) {
+    return 'Detour via FT102 Sungai Koyan – Ringlet (CSR) or FT59 Tapah during daylight hours (before 4:00 PM).';
+  }
+  if (b.includes('koyan') || b.includes('ft102') || b.includes('ft 102') || b.includes('betau')) {
+    return 'Use FT185 Simpang Pulai – Pos Slim Pass or FT59 Tapah – Ringlet.';
+  }
+  if (b.includes('kea farm') || b.includes('brinchang') || b.includes('golden hills')) {
+    return 'Reach Kea Farm/Brinchang before 09:00 AM along FT59, or stage from Tanah Rata (no Sungai Palas estate shortcuts).';
+  }
+  if (b.includes('tanah rata') || b.includes('habu') || b.includes('ringlet')) {
+    return 'Adjust arrival outside 12:00 PM–02:30 PM peak along FT59 and stage stops near Habu or Tringkap.';
+  }
+  return entryCorridor === 'FT59_TAPAH'
+    ? 'Switch entry/exit to FT185 Simpang Pulai or FT102 Sungai Koyan.'
+    : 'Build 25–40 mins buffer along FT59 Central Spine or shift stops earlier in the morning.';
+}
+
+function getSafeAlternativeAttractionForBlob(blob: string, mode: TravelerMode): string | undefined {
+  const b = blob.toLowerCase();
+  if (b.includes('kea farm') || b.includes('mossy') || b.includes('brinchang') || b.includes('tringkap') || b.includes('blue valley') || b.includes('lojing')) {
+    if (mode === 'halal_friendly') {
+      return 'Abang Strawberry Café (Kg. Taman Sedia), MARDI Agro Tech Park & BOH Tea Centre (Habu) in Tanah Rata/Habu.';
+    }
+    if (mode === 'family_kids') {
+      return 'MARDI Agro Technology Park (Tanah Rata), Time Tunnel Museum (sheltered) & Cameron Valley Tea House 1 (Habu).';
+    }
+    return 'BOH Tea Centre (Habu), Cameron Valley Tea House 1 & 2 (Habu/Tanah Rata), or MARDI Agro Tech Park.';
+  }
+  if (b.includes('tanah rata') || b.includes('habu') || b.includes('ringlet')) {
+    return 'Cameron Lavender Garden (Tringkap), Kuala Terla cafés & early-morning BOH Sungai Palas terrace.';
+  }
+  return undefined;
+}
+
+function estimateDelayLabel(sev: 'critical' | 'high' | 'moderate', explicitDelayMins?: number, statusText?: string): string {
+  if (typeof explicitDelayMins === 'number' && explicitDelayMins >= 5) {
+    const lo = Math.max(5, Math.round(explicitDelayMins));
+    const hi = lo + (lo >= 30 ? 20 : 15);
+    return `+${lo}–${hi} mins est. delay`;
+  }
+  const s = (statusText || '').toLowerCase();
+  if (sev === 'critical' || s.includes('closed') || s.includes('ditutup')) {
+    return '+45–90 mins (detour required)';
+  }
+  if (sev === 'high' || s.includes('heavy') || s.includes('single_lane') || s.includes('satu lorong')) {
+    return '+25–45 mins est. delay';
+  }
+  return '+10–25 mins est. delay';
+}
+
+export function buildDisruptionAdvisories(params: {
+  activeHazards?: HazardContextInput[];
+  liveTrafficAlerts?: LiveTrafficInput[];
+  entryCorridor: CorridorGateway;
+  exitCorridor: CorridorGateway;
+  travelerMode: TravelerMode;
+}): DisruptionAdvisoryItem[] {
+  const items: DisruptionAdvisoryItem[] = [];
+  const seen = new Set<string>();
+
+  for (const h of params.activeHazards || []) {
+    if (!h?.title) continue;
+    const rawSev = String(h.severity || 'moderate').toLowerCase();
+    const severity: 'critical' | 'high' | 'moderate' =
+      rawSev === 'critical' ? 'critical' : rawSev === 'high' ? 'high' : 'moderate';
+    const blob = `${h.title} ${h.corridor || ''} ${h.location || ''} ${h.status || ''}`;
+    const key = `${h.corridor}-${h.title}`.toLowerCase().slice(0, 72);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const delayEstimate = estimateDelayLabel(severity, h.delayMinutes, h.status);
+    const saferAlternativeRoute =
+      h.alternativeRoute && h.alternativeRoute.length > 8
+        ? h.alternativeRoute
+        : getSafeAlternativeRouteForBlob(blob, params.entryCorridor, params.exitCorridor);
+    const saferAlternativeAttraction = getSafeAlternativeAttractionForBlob(blob, params.travelerMode);
+
+    items.push({
+      corridor: h.corridor || 'Cameron Highlands Corridor',
+      incidentTitle: h.title,
+      severity,
+      delayEstimate,
+      saferAlternativeRoute,
+      saferAlternativeAttraction,
+      advisoryText: `${h.title} (${delayEstimate}). Route via: ${saferAlternativeRoute}${
+        saferAlternativeAttraction ? ` Safer stop alternative: ${saferAlternativeAttraction}` : ''
+      }`,
+    });
+  }
+
+  for (const t of params.liveTrafficAlerts || []) {
+    const st = String(t?.status || 'smooth').toLowerCase();
+    const delayMins = Number(t?.delayMinutes || 0);
+    if (st === 'smooth' && delayMins < 10) continue;
+
+    const severity: 'critical' | 'high' | 'moderate' =
+      st === 'closed' ? 'critical' : st === 'heavy' || st === 'congested' || delayMins >= 20 ? 'high' : 'moderate';
+    const title = t.location || t.roadName || 'Highland Segment Congestion';
+    const corridor = t.route || t.roadName || 'FT 59 Central Spine';
+    const blob = `${title} ${corridor} ${t.message || ''}`;
+    const key = `${corridor}-${title}`.toLowerCase().slice(0, 72);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const delayEstimate = estimateDelayLabel(severity, delayMins, st);
+    const saferAlternativeRoute =
+      t.alternativeRoute && t.alternativeRoute.length > 8
+        ? t.alternativeRoute
+        : getSafeAlternativeRouteForBlob(blob, params.entryCorridor, params.exitCorridor);
+    const saferAlternativeAttraction = getSafeAlternativeAttractionForBlob(blob, params.travelerMode);
+
+    items.push({
+      corridor,
+      incidentTitle: `${title} (${st === 'closed' ? 'Closed' : st === 'heavy' || st === 'congested' ? 'Heavy Queue' : 'Slow Crawl'})`,
+      severity,
+      delayEstimate,
+      saferAlternativeRoute,
+      saferAlternativeAttraction,
+      advisoryText: `${t.message || title} (${delayEstimate}). Recommended bypass: ${saferAlternativeRoute}${
+        saferAlternativeAttraction ? ` Alternative stop: ${saferAlternativeAttraction}` : ''
+      }`,
+    });
+  }
+
+  return items.slice(0, 6);
+}
+
 export function buildCorridorSafetyAdvisory(
   entryCorridor: CorridorGateway,
   exitCorridor: CorridorGateway,
-  departureTime: string
+  departureTime: string,
+  disruptionAdvisories: DisruptionAdvisoryItem[] = []
 ): string[] {
   const advisories: string[] = [];
   const depHour = parseTimeSlotToHour24(departureTime);
@@ -353,6 +523,12 @@ export function buildCorridorSafetyAdvisory(
     exitCorridor === 'FT185_LOJING_GUA_MUSANG';
   const usesSgKoyan =
     entryCorridor === 'FT102_SUNGAI_KOYAN' || exitCorridor === 'FT102_SUNGAI_KOYAN';
+
+  for (const dis of disruptionAdvisories.slice(0, 3)) {
+    advisories.push(
+      `Road Disruption (${dis.corridor} • ${dis.delayEstimate}): ${dis.incidentTitle}. Alternative: ${dis.saferAlternativeRoute}`
+    );
+  }
 
   if (depHour >= 16) {
     if (usesTapah) {
@@ -382,6 +558,7 @@ export function buildCorridorSafetyAdvisory(
  * 2. Spine clustering (South->North or North->South based on entry corridor) without backtracking
  * 3. Friday/Saturday Pasar Malam check in Asia/Kuala_Lumpur (substituting Sun-Thu evenings)
  * 4. Rainy-day swap & opening hours hydration
+ * 5. Active road incident / hazard delay buffering & stop-level advisories
  */
 export function enforceHighlandDomainRules(
   days: DayItinerary[],
@@ -391,19 +568,34 @@ export function enforceHighlandDomainRules(
     exitCorridor: CorridorGateway;
     departureTime: string;
     travelerMode: TravelerMode;
+    activeHazards?: HazardContextInput[];
+    liveTrafficAlerts?: LiveTrafficInput[];
   }
-): { days: DayItinerary[]; safetyAdvisories: string[] } {
+): {
+  days: DayItinerary[];
+  safetyAdvisories: string[];
+  disruptionAdvisories: DisruptionAdvisoryItem[];
+} {
   const preferNorthToSouth =
     options.entryCorridor === 'FT185_SIMPANG_PULAI' ||
     options.entryCorridor === 'FT185_LOJING_GUA_MUSANG';
+
+  const disruptionAdvisories = buildDisruptionAdvisories({
+    activeHazards: options.activeHazards,
+    liveTrafficAlerts: options.liveTrafficAlerts,
+    entryCorridor: options.entryCorridor,
+    exitCorridor: options.exitCorridor,
+    travelerMode: options.travelerMode,
+  });
 
   const normalizedDays: DayItinerary[] = days.map((day, dayIdx) => {
     const dayDate = day.date || addDaysToIsoDate(options.startDate, dayIdx);
     const weekday = getKLWeekdayInfo(dayDate);
 
-    // 1. Apply Friday/Saturday Pasar Malam check
+    // 1. Apply Friday/Saturday Pasar Malam check & active road disruption notes
     let activities = (day.activities || []).map((act): ItineraryActivity => {
       const lowerTitle = (act.title || '').toLowerCase();
+      const lowerTown = (act.township || '').toLowerCase();
       const isPasarMalam =
         lowerTitle.includes('pasar malam') ||
         lowerTitle.includes('night market') ||
@@ -432,6 +624,23 @@ export function enforceHighlandDomainRules(
           updated.notes ||
           `${weekday.weekdayLong} night market open! Park before 5:00 PM or walk from Golden Hills to skip FT59 gridlock.`;
         updated.openingHours = '04:30 PM – 11:00 PM (Fri & Sat / Public Holidays)';
+      }
+
+      const matchingDisruption = disruptionAdvisories.find((d) => {
+        const hay = `${d.corridor} ${d.incidentTitle} ${d.advisoryText}`.toLowerCase();
+        return (
+          (lowerTown && hay.includes(lowerTown)) ||
+          (lowerTitle.includes('kea farm') && hay.includes('kea farm')) ||
+          (lowerTitle.includes('mossy') && (hay.includes('brinchang') || hay.includes('mossy')))
+        );
+      });
+
+      if (matchingDisruption && !updated.safetyAdvisory) {
+        updated.safetyAdvisory = `${matchingDisruption.delayEstimate}: ${matchingDisruption.incidentTitle}${
+          matchingDisruption.saferAlternativeAttraction
+            ? ` · Backup: ${matchingDisruption.saferAlternativeAttraction}`
+            : ''
+        }`;
       }
 
       const isTrail = isHighElevationCloudWindowSpot(updated.title);
@@ -475,13 +684,22 @@ export function enforceHighlandDomainRules(
 
     const sequenced = [...morningTrails, ...middleStops, ...eveningStops];
 
-    // 3. Enforce realistic non-overlapping time slots honoring 07:00–10:30 morning window
+    // 3. Enforce realistic non-overlapping time slots honoring 07:00–10:30 morning window + disruption buffer
+    const disruptionHopBufferMins =
+      disruptionAdvisories.some((d) => d.severity === 'critical')
+        ? 20
+        : disruptionAdvisories.some((d) => d.severity === 'high')
+          ? 12
+          : disruptionAdvisories.length > 0
+            ? 5
+            : 0;
+
     let cursorMins = morningTrails.length > 0 ? 7 * 60 + 30 : 9 * 60;
     const retimed: ItineraryActivity[] = sequenced.map((act, idx) => {
       if (idx > 0) {
         const prev = sequenced[idx - 1];
         const distKm = calculateDistanceKm(prev.coordinates, act.coordinates);
-        const hopMins = calculateTravelTimeMins(distKm);
+        const hopMins = calculateTravelTimeMins(distKm) + disruptionHopBufferMins;
         const stayMins = prev.isHighElevationTrail ? 105 : 75;
         cursorMins += stayMins + hopMins;
       }
@@ -520,10 +738,11 @@ export function enforceHighlandDomainRules(
   const safetyAdvisories = buildCorridorSafetyAdvisory(
     options.entryCorridor,
     options.exitCorridor,
-    options.departureTime
+    options.departureTime,
+    disruptionAdvisories
   );
 
-  return { days: normalizedDays, safetyAdvisories };
+  return { days: normalizedDays, safetyAdvisories, disruptionAdvisories };
 }
 
 /**
@@ -644,6 +863,7 @@ export interface CorridorHazardMatch {
   severity: 'critical' | 'high' | 'moderate';
   status: string;
   alternativeRoute?: string;
+  delayMinutes?: number;
 }
 
 const CORRIDOR_MATCH_KEYWORDS: Record<CorridorGateway, string[]> = {
@@ -657,7 +877,8 @@ export function findActiveCorridorHazards(
   camgoHazards: CamgoHazard[],
   feedHazards: HazardAlert[],
   entryCorridor: CorridorGateway,
-  exitCorridor: CorridorGateway
+  exitCorridor: CorridorGateway,
+  trafficAlerts: TrafficAlert[] = []
 ): CorridorHazardMatch[] {
   const activeKeywords = new Set<string>([
     ...CORRIDOR_MATCH_KEYWORDS[entryCorridor],
@@ -665,6 +886,7 @@ export function findActiveCorridorHazards(
     'tanah rata',
     'brinchang',
     'kea farm',
+    'tringkap',
   ]);
 
   const seen = new Set<string>();
@@ -723,6 +945,34 @@ export function findActiveCorridorHazards(
       severity: sev,
       status: a.status || 'Active Incident',
       alternativeRoute: a.actionTaken,
+    });
+  }
+
+  for (const t of trafficAlerts) {
+    if (!t) continue;
+    const st = String(t.status || 'smooth').toLowerCase();
+    const delayMins = Number(t.delayMinutes || 0);
+    if (st === 'smooth' && delayMins < 10) continue;
+    const blob = `${t.roadName || ''} ${t.route || ''} ${t.location || ''} ${t.message || ''}`.toLowerCase();
+    const hits = Array.from(activeKeywords).some((kw) => blob.includes(kw));
+    if (!hits) continue;
+
+    const sev: 'critical' | 'high' | 'moderate' =
+      st === 'closed' ? 'critical' : st === 'heavy' || st === 'congested' || delayMins >= 20 ? 'high' : 'moderate';
+    const title = t.location || t.roadName || 'Highland Traffic Disruption';
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    matches.push({
+      id: t.id,
+      title: `${title}${t.message ? ` — ${t.message.slice(0, 90)}` : ''}`,
+      corridor: t.route || t.roadName || 'FT59 Central Spine',
+      location: t.location || 'Cameron Highlands',
+      severity: sev,
+      status: st,
+      alternativeRoute: t.alternativeRoute,
+      delayMinutes: delayMins,
     });
   }
 
@@ -875,6 +1125,18 @@ export function formatItineraryForWhatsApp(plan: ItineraryPlan): string {
     lines.push('');
   }
 
+  if (plan.disruptionAdvisories && plan.disruptionAdvisories.length > 0) {
+    lines.push('*Road Disruption & Alternative Route Advisories:*');
+    plan.disruptionAdvisories.forEach((dis) => {
+      lines.push(`- [${dis.severity.toUpperCase()}] ${dis.corridor} (${dis.delayEstimate}): ${dis.incidentTitle}`);
+      lines.push(`  Alternative Route: ${dis.saferAlternativeRoute}`);
+      if (dis.saferAlternativeAttraction) {
+        lines.push(`  Safer Stop Option: ${dis.saferAlternativeAttraction}`);
+      }
+    });
+    lines.push('');
+  }
+
   if (plan.safetyAdvisories && plan.safetyAdvisories.length > 0) {
     lines.push('*Corridor Safety Advisories:*');
     plan.safetyAdvisories.forEach((adv) => lines.push(`- ${adv}`));
@@ -901,6 +1163,8 @@ export function buildDeterministicSmartItinerary(params: {
   exitCorridor: CorridorGateway;
   departureTime: string;
   travelerMode: TravelerMode;
+  activeHazards?: HazardContextInput[];
+  liveTrafficAlerts?: LiveTrafficInput[];
   places: Place[];
 }): ItineraryPlan {
   const numDays = Math.max(1, Math.min(4, params.numDays || 2));
@@ -1045,6 +1309,8 @@ export function buildDeterministicSmartItinerary(params: {
     exitCorridor: params.exitCorridor,
     departureTime: params.departureTime,
     travelerMode: mode,
+    activeHazards: params.activeHazards,
+    liveTrafficAlerts: params.liveTrafficAlerts,
   });
 
   return {
@@ -1061,5 +1327,6 @@ export function buildDeterministicSmartItinerary(params: {
     exitCorridor: params.exitCorridor,
     departureTime: params.departureTime,
     safetyAdvisories: enforced.safetyAdvisories,
+    disruptionAdvisories: enforced.disruptionAdvisories,
   };
 }

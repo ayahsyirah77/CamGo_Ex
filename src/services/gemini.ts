@@ -344,7 +344,23 @@ class GeminiHighlandService {
     departureTime: string;
     travelerMode: import('../types').TravelerMode;
     weatherSummary: string;
-    activeHazards: Array<{ title: string; corridor: string; severity: string }>;
+    activeHazards: Array<{
+      title: string;
+      corridor: string;
+      severity: string;
+      delayMinutes?: number;
+      alternativeRoute?: string;
+      status?: string;
+    }>;
+    liveTrafficAlerts?: Array<{
+      roadName?: string;
+      route?: string;
+      location?: string;
+      status?: string;
+      delayMinutes?: number;
+      message?: string;
+      alternativeRoute?: string;
+    }>;
     places: Place[];
   }): Promise<{
     plan: ItineraryPlan;
@@ -438,6 +454,43 @@ class GeminiHighlandService {
               exitCorridor: params.exitCorridor,
               departureTime: params.departureTime,
               travelerMode: params.travelerMode,
+              activeHazards: params.activeHazards,
+              liveTrafficAlerts: params.liveTrafficAlerts,
+            });
+
+            const aiDisruptions: NonNullable<ItineraryPlan['disruptionAdvisories']> = Array.isArray(
+              data.plan.disruptionAdvisories
+            )
+              ? data.plan.disruptionAdvisories
+                  .filter((item: any) => item?.incidentTitle && item?.saferAlternativeRoute)
+                  .map((item: any) => ({
+                    corridor: String(item.corridor || 'Cameron Highlands Corridor'),
+                    incidentTitle: String(item.incidentTitle),
+                    severity:
+                      item.severity === 'critical'
+                        ? 'critical'
+                        : item.severity === 'high'
+                          ? 'high'
+                          : 'moderate',
+                    delayEstimate: String(item.delayEstimate || '+20–35 mins est. delay'),
+                    saferAlternativeRoute: String(item.saferAlternativeRoute),
+                    saferAlternativeAttraction: item.saferAlternativeAttraction
+                      ? String(item.saferAlternativeAttraction)
+                      : undefined,
+                    advisoryText: String(
+                      item.advisoryText || `${item.incidentTitle} (${item.delayEstimate || 'Delay likely'}).`
+                    ),
+                  }))
+              : [];
+
+            const mergedDisruptions = [...aiDisruptions];
+            enforced.disruptionAdvisories.forEach((d) => {
+              const dup = mergedDisruptions.some(
+                (existing) =>
+                  existing.corridor.toLowerCase() === d.corridor.toLowerCase() ||
+                  existing.incidentTitle.toLowerCase().slice(0, 24) === d.incidentTitle.toLowerCase().slice(0, 24)
+              );
+              if (!dup) mergedDisruptions.push(d);
             });
 
             return {
@@ -455,6 +508,7 @@ class GeminiHighlandService {
                 exitCorridor: params.exitCorridor,
                 departureTime: params.departureTime,
                 safetyAdvisories: enforced.safetyAdvisories,
+                disruptionAdvisories: mergedDisruptions,
               },
               source: 'ai',
               model: data.model,

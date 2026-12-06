@@ -279,6 +279,10 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const circlesRef = useRef<{ [key: string]: L.Circle }>({});
   const navPolylineRef = useRef<L.Polyline | null>(null);
+  const assemblePolylinesRef = useRef<L.Polyline[]>([]);
+  const assembleRingRef = useRef<L.Circle | null>(null);
+  const assembleAutoFittedRef = useRef<string | null>(null);
+  const [togglingAssemble, setTogglingAssemble] = useState<boolean>(false);
   const watchIdRef = useRef<number | null>(null);
   const lastSyncTimestampRef = useRef<number>(0);
   const sessionUnsubRef = useRef<Unsubscribe | null>(null);
@@ -293,6 +297,12 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       if (navPolylineRef.current) {
         navPolylineRef.current.remove();
         navPolylineRef.current = null;
+      }
+      assemblePolylinesRef.current.forEach((line) => line.remove());
+      assemblePolylinesRef.current = [];
+      if (assembleRingRef.current) {
+        assembleRingRef.current.remove();
+        assembleRingRef.current = null;
       }
     };
   }, []);
@@ -1091,6 +1101,12 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
   // Clean up map when modal closes or session clears
   useEffect(() => {
     if ((!isOpen || !session?.code) && mapInstanceRef.current) {
+      assemblePolylinesRef.current.forEach((line) => line.remove());
+      assemblePolylinesRef.current = [];
+      if (assembleRingRef.current) {
+        assembleRingRef.current.remove();
+        assembleRingRef.current = null;
+      }
       mapInstanceRef.current.remove();
       mapInstanceRef.current = null;
       markersRef.current = {};
@@ -1270,6 +1286,75 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       }).addTo(map);
     }
 
+    // Host "Assemble" ("Come to Me"): draw converging lines from every active member to Host beacon
+    assemblePolylinesRef.current.forEach((line) => line.remove());
+    assemblePolylinesRef.current = [];
+    if (assembleRingRef.current) {
+      assembleRingRef.current.remove();
+      assembleRingRef.current = null;
+    }
+
+    const assembleActive = Boolean(session?.assembleRequest?.active);
+    if (
+      map &&
+      assembleActive &&
+      hostMember &&
+      Number.isFinite(hostMember.latitude) &&
+      Number.isFinite(hostMember.longitude)
+    ) {
+      const hostLatLng: [number, number] = [hostMember.latitude, hostMember.longitude];
+      assembleRingRef.current = L.circle(hostLatLng, {
+        radius: 80,
+        color: '#f59e0b',
+        fillColor: '#fbbf24',
+        fillOpacity: 0.18,
+        weight: 2.5,
+        dashArray: '5, 6',
+      }).addTo(map);
+
+      const convergeBoundsPoints: [number, number][] = [hostLatLng];
+      activeList.forEach((member) => {
+        if (
+          member.id !== hostMember.id &&
+          member.isSharing !== false &&
+          Number.isFinite(member.latitude) &&
+          Number.isFinite(member.longitude)
+        ) {
+          const memberLatLng: [number, number] = [member.latitude, member.longitude];
+          convergeBoundsPoints.push(memberLatLng);
+          const distM = calculateHaversineDistance(
+            member.latitude,
+            member.longitude,
+            hostMember.latitude,
+            hostMember.longitude
+          );
+          const line = L.polyline([memberLatLng, hostLatLng], {
+            color: '#f59e0b',
+            weight: 4,
+            dashArray: '7, 8',
+            opacity: 0.94,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(map);
+          line.bindTooltip(`${member.name} → Host (${formatDistance(distM)})`, {
+            sticky: true,
+            direction: 'center',
+          });
+          assemblePolylinesRef.current.push(line);
+        }
+      });
+
+      const triggerKey = session?.assembleRequest?.triggeredAt || 'active';
+      if (assembleAutoFittedRef.current !== triggerKey && convergeBoundsPoints.length > 1) {
+        assembleAutoFittedRef.current = triggerKey;
+        try {
+          map.fitBounds(L.latLngBounds(convergeBoundsPoints), { padding: [55, 55], maxZoom: 17 });
+        } catch {}
+      }
+    } else if (!assembleActive) {
+      assembleAutoFittedRef.current = null;
+    }
+
     // Cleanup departed members
     Object.keys(markersRef.current).forEach((existingId) => {
       if (!currentMemberIds.has(existingId)) {
@@ -1281,7 +1366,7 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
         }
       }
     });
-  }, [designatedMembers, myCoords, activeTab, memberId, memberName, avatarColor, session?.createdBy, routePoints, routeTravelMode]);
+  }, [designatedMembers, myCoords, activeTab, memberId, memberName, avatarColor, session?.createdBy, session?.assembleRequest, routePoints, routeTravelMode]);
 
   // Identify Beacon Creator / Host
   const creatorId = session?.createdBy;
@@ -1366,6 +1451,38 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
           ]);
     mapInstanceRef.current.fitBounds(boundsToUse, { padding: [60, 60], maxZoom: 17 });
     setSelectedCompanionId(creatorMember.id);
+  };
+
+  const handleToggleAssemble = async () => {
+    if (!session?.code || !isMeCreator || togglingAssemble) return;
+    const nextActive = !Boolean(session.assembleRequest?.active);
+    setTogglingAssemble(true);
+    try {
+      const updated = await beaconService.toggleAssembleRequest(
+        session.code,
+        nextActive,
+        memberId,
+        memberName || creatorName
+      );
+      setSession((prev) => (prev ? { ...prev, assembleRequest: updated } : prev));
+      setLocateToast(
+        nextActive
+          ? language === 'bm'
+            ? '📣 Panggilan Berkumpul (Come to Me) diaktifkan untuk semua ahli!'
+            : '📣 Assemble (Come to Me) active — converging lines drawn to your beacon!'
+          : language === 'bm'
+            ? 'Panggilan Berkumpul ditamatkan.'
+            : 'Assemble rally ended.'
+      );
+      setTimeout(() => setLocateToast(null), 4000);
+    } catch (err) {
+      console.error('Error toggling assemble:', err);
+      setErrorMsg(
+        language === 'bm' ? 'Gagal mengemaskini isyarat berkumpul.' : 'Failed to update Assemble signal.'
+      );
+    } finally {
+      setTogglingAssemble(false);
+    }
   };
 
   // Selected companion calculations
@@ -2024,6 +2141,42 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                 </div>
               )}
 
+              {session?.assembleRequest?.active && (
+                <div className="mx-3 mt-1.5 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/70 text-amber-100 shadow flex items-center justify-between gap-2 shrink-0 text-xs font-bold">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Radio className="w-4 h-4 text-amber-300 animate-pulse shrink-0" />
+                    <span className="truncate">
+                      {isMeCreator
+                        ? language === 'bm'
+                          ? `Berkumpul Aktif · Garis menuju ke suar anda (${designatedMembers.filter((m) => m.id !== creatorId && m.isSharing !== false).length} ahli)`
+                          : `Assemble Active · Converging ${designatedMembers.filter((m) => m.id !== creatorId && m.isSharing !== false).length} member(s) to your beacon`
+                        : language === 'bm'
+                          ? `Datang ke Hos · ${creatorName} memanggil kumpulan berkumpul`
+                          : `Come to Host · ${creatorName} triggered Assemble! Follow line to host`}
+                    </span>
+                  </div>
+                  {isMeCreator ? (
+                    <button
+                      type="button"
+                      onClick={handleToggleAssemble}
+                      disabled={togglingAssemble}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer shrink-0"
+                    >
+                      {language === 'bm' ? 'Tamat' : 'Stop'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleNavigateToHost('google')}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer shrink-0 flex items-center gap-1"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>{language === 'bm' ? 'Pergi' : 'Go'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Middle Flex-1 Container: Full-Height Map above the permanently docked PTT bar */}
               <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
                 {/* TAB 1: LIVE MAP WITH DESIGNATED PINS */}
@@ -2033,8 +2186,32 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                     className="w-full h-full relative z-10"
                   />
 
-                  {/* Top-Right Quick Map Controls (Fit Route, Fullscreen) Overlaid cleanly on Map */}
-                  <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5 flex-wrap justify-end max-w-[70%]">
+                  {/* Top-Right Quick Map Controls (Assemble, Fit Route, Fullscreen) Overlaid cleanly on Map */}
+                  <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5 flex-wrap justify-end max-w-[75%]">
+                    {isMeCreator && (
+                      <button
+                        type="button"
+                        onClick={handleToggleAssemble}
+                        disabled={togglingAssemble}
+                        className={`min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer text-xs font-black shadow-lg active:scale-95 transition-all border ${
+                          session?.assembleRequest?.active
+                            ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 border-amber-200 ring-2 ring-amber-300/60'
+                            : 'bg-amber-500/95 hover:bg-amber-400 text-stone-950 border-amber-300/70'
+                        }`}
+                        title="Assemble — Come to Me"
+                      >
+                        <Radio className={`w-3.5 h-3.5 shrink-0 ${session?.assembleRequest?.active ? 'animate-ping' : ''}`} />
+                        <span>
+                          {session?.assembleRequest?.active
+                            ? language === 'bm'
+                              ? 'Batal Berkumpul'
+                              : 'Cancel Assemble'
+                            : language === 'bm'
+                              ? 'Berkumpul'
+                              : 'Assemble'}
+                        </span>
+                      </button>
+                    )}
                     {!isMeCreator && creatorMember && (
                       <button
                         type="button"

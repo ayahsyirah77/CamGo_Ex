@@ -229,6 +229,14 @@ export interface Place {
   includeInPlanner?: boolean;
   totalBays?: number;
   availableBays?: number;
+  evChargers?: Array<{
+    type: string;
+    powerKw: number;
+    total?: number;
+    available?: number;
+    operator?: string;
+    plugType?: string;
+  }>;
   isFree?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -289,6 +297,10 @@ export interface TrafficAlert {
   alternativeRouteBm?: string;
   delayMinutes?: number;
   reportedTime?: string;
+  source?: string;
+  speedKmh?: number;
+  coordinates?: { lat: number; lng: number };
+  groundingSources?: Array<{ title: string; url: string }>;
 }
 
 export type CorridorLaneState =
@@ -631,6 +643,15 @@ export interface ItineraryPlan {
   exitCorridor?: CorridorGateway;
   departureTime?: string;
   safetyAdvisories?: string[];
+  disruptionAdvisories?: Array<{
+    corridor: string;
+    incidentTitle: string;
+    severity: 'critical' | 'high' | 'moderate';
+    delayEstimate: string;
+    saferAlternativeRoute: string;
+    saferAlternativeAttraction?: string;
+    advisoryText: string;
+  }>;
   offlineSavedAt?: string;
 }
 
@@ -1130,6 +1151,12 @@ export interface BeaconSession {
   messages?: BeaconChatMessage[];
   latestVoiceDispatch?: BeaconVoiceDispatch;
   liveRadioSpeaker?: BeaconRadioSpeaker;
+  assembleRequest?: {
+    active: boolean;
+    triggeredAt: string;
+    triggeredBy: string;
+    hostName: string;
+  } | null;
 }
 
 export type MotorbikeFleetStatus = 'high' | 'medium' | 'limited' | 'low' | 'sold_out' | 'not_applicable';

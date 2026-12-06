@@ -422,6 +422,79 @@
         "createdAt": { "type": "string" }
       },
       "required": ["paxCount", "nights", "days", "citizenshipTier", "groupType", "budgetTier", "totals", "perPaxPerDay", "selectedDirectoryIds", "ocrVerifiedCount", "createdAt"]
+    },
+    "FcmToken": {
+      "title": "FcmToken",
+      "description": "FCM Web Push device registration token stored under user profile",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 512 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "platform": { "type": "string", "maxLength": 64 },
+        "userAgent": { "type": "string", "maxLength": 512 },
+        "standalone": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["token", "userId", "active", "updatedAt"]
+    },
+    "NotificationPrefs": {
+      "title": "NotificationPrefs",
+      "description": "Per-channel mute settings and active foreground thread presence for FCM suppression",
+      "type": "object",
+      "properties": {
+        "communityMode": { "type": "string", "enum": ["all", "mentions", "muted"] },
+        "dmsMuted": { "type": "boolean" },
+        "activeThreadId": { "type": ["string", "null"] },
+        "isForeground": { "type": "boolean" },
+        "lastSeenAt": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["communityMode", "dmsMuted"]
+    },
+    "CommunityChatMessage": {
+      "title": "CommunityChatMessage",
+      "description": "Community Chat Lounge message document triggering FCM multicast push",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "channelId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatar": { "type": "string" },
+        "text": { "type": "string", "maxLength": 4000 },
+        "mentions": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "channelId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "DirectMessageThreadDoc": {
+      "title": "DirectMessageThreadDoc",
+      "description": "1-on-1 Direct Message thread metadata containing participant IDs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "participantIds": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "participantIds"]
+    },
+    "DirectMessageItem": {
+      "title": "DirectMessageItem",
+      "description": "Direct Message subcollection item triggering FCM push to recipient",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dmThreadId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatar": { "type": "string" },
+        "recipientIds": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "dmThreadId", "senderId", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -536,6 +609,26 @@
     "trip_benchmarks/{benchmarkId}": {
       "schema": { "$ref": "TripBenchmark" },
       "description": "Immutable, zero-PII crowdsourced trip benchmarks for Smart Expense Predictor and Suggest Trip by Budget"
+    },
+    "users/{userId}/fcmTokens/{tokenId}": {
+      "schema": { "$ref": "FcmToken" },
+      "description": "Owner-scoped registered FCM device tokens with device metadata"
+    },
+    "users/{userId}/notificationPrefs/{prefId}": {
+      "schema": { "$ref": "NotificationPrefs" },
+      "description": "Owner-scoped mute preferences and foreground thread tracking"
+    },
+    "community_chat/{msgId}": {
+      "schema": { "$ref": "CommunityChatMessage" },
+      "description": "Community Chat Lounge messages triggering background FCM notifications"
+    },
+    "dms/{threadId}": {
+      "schema": { "$ref": "DirectMessageThreadDoc" },
+      "description": "Direct message thread metadata for 1-on-1 conversations"
+    },
+    "dms/{threadId}/messages/{msgId}": {
+      "schema": { "$ref": "DirectMessageItem" },
+      "description": "Direct message subcollection triggering background FCM notifications"
     }
   }
 }

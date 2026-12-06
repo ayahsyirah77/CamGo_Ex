@@ -15,6 +15,7 @@ import chatHandler from './api/chat';
 import extractSpatialIntentHandler from './api/ai/extract-spatial-intent';
 import generateItineraryHandler from './api/ai/generate-itinerary';
 import prayerTimesHandler from './api/prayer-times';
+import trafficLiveHandler from './api/traffic-live';
 import { runCamGoAI, stripMarkdownCodeFences } from './api/aiRouter';
 
 
@@ -1848,6 +1849,9 @@ Use Google Search grounding to find accurate, up-to-date answers from the live w
 
   // Live Cameron Highlands JAKIM e-Solat Prayer Times Endpoint (shared with Vercel /api/prayer-times)
   app.all('/api/prayer-times', (req, res) => prayerTimesHandler(req as any, res as any));
+
+  // Live Highland Traffic Telemetry Endpoint (TomTom + Grounded AI + Regional Feeds)
+  app.all('/api/traffic-live', (req, res) => trafficLiveHandler(req as any, res as any));
 
   app.use(express.static(path.resolve(__dirname, 'public')));
 

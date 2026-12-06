@@ -2462,24 +2462,28 @@ class FirebaseStorageService {
   }
 
   public getTrafficAlerts(): TrafficAlert[] {
-    const refreshTimestamps = (alerts: TrafficAlert[]) => {
-      return alerts.map((a, i) => ({
-        ...a,
-        reportedTime: `Live • ${i * 3 + 2} mins ago`,
-        updatedAt: new Date().toISOString()
-      }));
-    };
-
     const saved = localStorage.getItem(STORAGE_KEYS.TRAFFIC);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return refreshTimestamps(parsed);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch {
-        return refreshTimestamps(INITIAL_TRAFFIC);
+        return INITIAL_TRAFFIC;
       }
     }
-    return refreshTimestamps(INITIAL_TRAFFIC);
+    return INITIAL_TRAFFIC;
+  }
+
+  public replaceTrafficAlerts(alerts: TrafficAlert[]): TrafficAlert[] {
+    const cleanList = Array.isArray(alerts) && alerts.length > 0 ? alerts : this.getTrafficAlerts();
+    try {
+      localStorage.setItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(cleanList));
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('traffic-alerts-updated', { detail: cleanList }));
+    }
+    this.notify();
+    return cleanList;
   }
 
   public async saveTrafficAlert(alert: TrafficAlert): Promise<TrafficAlert[]> {

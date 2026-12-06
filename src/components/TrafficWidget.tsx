@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { TrafficAlert, Language } from '../types';
+import { firebaseService } from '../services/firebase';
 import {
   evaluateSpatialTemporalNetwork,
   evaluateIntraHighlandIncidentAdvisory,
@@ -334,22 +335,78 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
   const [selectedAlertPopup, setSelectedAlertPopup] = useState<TrafficAlert | null>(null);
   const [selectedCorridorGatewayPopup, setSelectedCorridorGatewayPopup] = useState<CorridorGatewayInfo | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastRefreshedTime, setLastRefreshedTime] = useState<string>('Just now');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [liveSourceBadge, setLiveSourceBadge] = useState<string | null>(null);
+  const [groundingSources, setGroundingSources] = useState<Array<{ title: string; url: string }>>([]);
+  const [gatewayUpdates, setGatewayUpdates] = useState<
+    Record<
+      string,
+      {
+        delayMins?: number;
+        status?: 'smooth' | 'moderate' | 'heavy';
+        ascentSpeed?: string;
+        roadConditionEn?: string;
+        roadConditionBm?: string;
+      }
+    >
+  >({});
+  const [lastSyncedIso, setLastSyncedIso] = useState<string | null>(() => {
+    const latest = alerts.reduce<string | null>((best, item) => {
+      if (!item?.updatedAt) return best;
+      if (!best) return item.updatedAt;
+      return new Date(item.updatedAt).getTime() > new Date(best).getTime() ? item.updatedAt : best;
+    }, null);
+    return latest;
+  });
   const [isTomTomKeyActive, setIsTomTomKeyActive] = useState<boolean>(() => {
     return Boolean(localStorage.getItem('tomtom_api_key'));
   });
 
   const isBm = language === 'bm';
 
+  const lastRefreshedLabel = useMemo(() => {
+    if (!lastSyncedIso) return isBm ? 'Segerak' : 'Sync Live';
+    try {
+      const parsed = new Date(lastSyncedIso);
+      if (Number.isNaN(parsed.getTime())) return isBm ? 'Segerak' : 'Sync Live';
+      const timeStr = parsed.toLocaleTimeString('en-MY', {
+        timeZone: 'Asia/Kuala_Lumpur',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      return `${timeStr} MYT`;
+    } catch {
+      return isBm ? 'Segerak' : 'Sync Live';
+    }
+  }, [lastSyncedIso, isBm]);
+
+  const effectiveCorridors = useMemo(() => {
+    return CORRIDOR_GATEWAYS.map((gateway) => {
+      const livePatch = gatewayUpdates[gateway.id];
+      if (!livePatch) return gateway;
+      return {
+        ...gateway,
+        delayMins: typeof livePatch.delayMins === 'number' ? livePatch.delayMins : gateway.delayMins,
+        status: livePatch.status || gateway.status,
+        ascentSpeed: livePatch.ascentSpeed || gateway.ascentSpeed,
+        roadConditionEn: livePatch.roadConditionEn || gateway.roadConditionEn,
+        roadConditionBm: livePatch.roadConditionBm || gateway.roadConditionBm,
+      };
+    });
+  }, [gatewayUpdates]);
+
   const spatialTemporalModel = useMemo(() => {
     return evaluateSpatialTemporalNetwork({
       targetDate: new Date(),
     });
-  }, [lastRefreshedTime]);
+  }, [lastSyncedIso]);
 
   const selectedAlertAdvisory = useMemo(() => {
     if (!selectedAlertPopup) return null;
-    const coords = ALERT_COORDINATES[selectedAlertPopup.id];
+    const rawCoords = selectedAlertPopup.coordinates || ALERT_COORDINATES[selectedAlertPopup.id];
+    const latVal = Array.isArray(rawCoords) ? rawCoords[0] : rawCoords?.lat ?? 4.48;
+    const lngVal = Array.isArray(rawCoords) ? rawCoords[1] : rawCoords?.lng ?? 101.39;
     const titleVal = selectedAlertPopup.roadName || selectedAlertPopup.location || 'FT59 Highland Corridor';
     return evaluateIntraHighlandIncidentAdvisory({
       title: titleVal,
@@ -361,26 +418,85 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
       severity: selectedAlertPopup.status === 'heavy' ? 'high' : 'moderate',
       location: selectedAlertPopup.location || titleVal,
       corridor: selectedAlertPopup.route || selectedAlertPopup.roadName || 'FT59',
-      lat: coords ? coords[0] : 4.48,
-      lng: coords ? coords[1] : 101.39,
+      lat: latVal,
+      lng: lngVal,
       description: selectedAlertPopup.message || '',
     });
   }, [selectedAlertPopup]);
 
+  const fetchLiveTrafficTelemetry = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setSyncError(null);
+    try {
+      const storedTomTomKey = (localStorage.getItem('tomtom_api_key') || '').trim();
+      const resp = await fetch('/api/traffic-live', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(storedTomTomKey ? { 'x-tomtom-key': storedTomTomKey } : {}),
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok || !Array.isArray(data?.alerts)) {
+        throw new Error(data?.error || `HTTP ${resp.status}`);
+      }
+
+      firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+      if (data.gatewayUpdates && typeof data.gatewayUpdates === 'object') {
+        setGatewayUpdates(data.gatewayUpdates);
+      }
+      if (Array.isArray(data.groundingSources)) {
+        setGroundingSources(data.groundingSources);
+      }
+      setLastSyncedIso(data.syncedAt || new Date().toISOString());
+      setLiveSourceBadge(
+        data.tomtomActive
+          ? '🟢 TomTom + Grounded AI'
+          : data.source === 'live_rss'
+            ? '📡 Live Road Feeds'
+            : `⚡ ${data.model || 'Smart Model'} Live`
+      );
+    } catch (err: any) {
+      setSyncError(
+        err?.message ||
+          (isBm
+            ? 'Gagal menyegerak telemetri trafik semasa.'
+            : 'Unable to sync live traffic updates right now.')
+      );
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     const handleKeyUpdated = () => {
-      setIsTomTomKeyActive(Boolean(localStorage.getItem('tomtom_api_key')));
+      const hasKey = Boolean(localStorage.getItem('tomtom_api_key'));
+      setIsTomTomKeyActive(hasKey);
+      if (hasKey) {
+        fetchLiveTrafficTelemetry();
+      }
     };
     window.addEventListener('tomtom-key-updated', handleKeyUpdated);
     return () => window.removeEventListener('tomtom-key-updated', handleKeyUpdated);
   }, []);
 
+  // Automatically fetch real telemetry if data has never been synced or is > 3 mins old
+  useEffect(() => {
+    const hasRecentSync =
+      lastSyncedIso &&
+      !Number.isNaN(new Date(lastSyncedIso).getTime()) &&
+      Date.now() - new Date(lastSyncedIso).getTime() < 3 * 60 * 1000 &&
+      alerts.some((a) => Boolean(a.source));
+    if (!hasRecentSync) {
+      fetchLiveTrafficTelemetry();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleRefreshAlerts = () => {
-    setIsRefreshing(true);
-    setTimeout(() => {
-      setIsRefreshing(false);
-      setLastRefreshedTime(isBm ? 'Baru sahaja' : 'Just now');
-    }, 600);
+    fetchLiveTrafficTelemetry();
   };
 
   const handleCopyAdvisory = (alert: TrafficAlert) => {
@@ -414,13 +530,20 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     return true;
   });
 
-  const heavyCount = alerts.filter((a) => a.status === 'heavy' || a.status === 'congested').length;
+  const heavyCount = alerts.filter((a) => a.status === 'heavy' || a.status === 'congested' || a.status === 'closed').length;
   const moderateCount = alerts.filter((a) => a.status === 'moderate').length;
   const smoothCount = alerts.filter((a) => a.status === 'smooth').length;
   const totalDelayMins = alerts.reduce((acc, curr) => acc + (curr.delayMinutes || 0), 0);
 
   const getStatusBadge = (status: TrafficAlert['status']) => {
     switch (status) {
+      case 'closed':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600/30 text-rose-300 border border-rose-500/50 text-xs font-bold animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+            <span className="truncate">{isBm ? 'Laluan Ditutup' : 'Road Closed'}</span>
+          </span>
+        );
       case 'heavy':
       case 'congested':
         return (
@@ -462,7 +585,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                 {isBm ? 'SIARAN LANGSUNG KESESAKAN' : 'LIVE ROAD TELEMETRY'}
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 border border-white/10 shrink-0">
-                {isTomTomKeyActive ? '🟢 TomTom Live' : '⚡ Smart Model'}
+                {liveSourceBadge || (isTomTomKeyActive ? '🟢 TomTom Live' : '⚡ Smart Model')}
               </span>
             </div>
 
@@ -475,11 +598,13 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
             <button
               onClick={handleRefreshAlerts}
               disabled={isRefreshing}
-              className="p-2 sm:px-3 sm:py-2 rounded-xl bg-stone-800/90 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
-              title={isBm ? 'Segar semula telemetri' : 'Refresh telemetry'}
+              className="p-2 sm:px-3 sm:py-2 rounded-xl bg-stone-800/90 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md disabled:opacity-60"
+              title={isBm ? 'Segar semula telemetri langsung' : 'Sync live road telemetry'}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
-              <span className="hidden sm:inline">{lastRefreshedTime}</span>
+              <span className="hidden sm:inline">
+                {isRefreshing ? (isBm ? 'Menyegerak...' : 'Syncing...') : lastRefreshedLabel}
+              </span>
             </button>
             <button
               onClick={() => onSelectRouteOnMap?.('Main Routes', [4.48, 101.39])}
@@ -490,6 +615,19 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
             </button>
           </div>
         </div>
+
+        {syncError && (
+          <div className="mt-3 p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between gap-2">
+            <span className="truncate">{syncError}</span>
+            <button
+              type="button"
+              onClick={handleRefreshAlerts}
+              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-bold text-[11px] shrink-0 cursor-pointer"
+            >
+              {isBm ? 'Cuba Lagi' : 'Retry'}
+            </button>
+          </div>
+        )}
 
         {/* 2. Key Metrics Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 lg:gap-1.5 pt-3.5">
@@ -598,6 +736,26 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
             ))}
           </div>
         </div>
+
+        {groundingSources.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-white/10 flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span className="font-mono uppercase tracking-wider text-stone-400 mr-1">
+              {isBm ? 'Sumber:' : 'Sources:'}
+            </span>
+            {groundingSources.map((src, idx) => (
+              <a
+                key={`${src.url}-${idx}`}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-900 hover:bg-stone-800 border border-white/10 text-emerald-300 hover:text-emerald-200 max-w-[200px] truncate transition-colors"
+              >
+                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate">{src.title}</span>
+              </a>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 3. 4-Corridor Gateway Comparison */}
@@ -613,7 +771,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
 
         {/* Mobile View: Clean 2x2 Grid for 4 Gateways */}
         <div className="grid sm:hidden no-mobile-clamp grid-cols-2 gap-2">
-          {CORRIDOR_GATEWAYS.map((corridor) => (
+          {effectiveCorridors.map((corridor) => (
             <div
               key={corridor.id}
               onClick={() => setSelectedCorridorGatewayPopup(corridor)}
@@ -667,7 +825,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
 
         {/* Desktop View: Full Corridor Comparison Cards */}
         <div className="hidden sm:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {CORRIDOR_GATEWAYS.map((corridor) => (
+          {effectiveCorridors.map((corridor) => (
             <div
               key={corridor.id}
               className={`p-3.5 sm:p-4 rounded-2xl bg-stone-900/90 border transition-all space-y-2 flex flex-col justify-between ${
@@ -908,12 +1066,22 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {typeof alert.speedKmh === 'number' && alert.speedKmh > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-stone-800 text-cyan-300 border border-white/10 text-[11px] font-mono font-bold">
+                            {alert.speedKmh} km/h
+                          </span>
+                        )}
                         {alert.delayMinutes ? (
                           <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[11px] font-mono font-bold">
                             +{alert.delayMinutes}m
                           </span>
                         ) : null}
+                        {alert.reportedTime && (
+                          <span className="text-[10px] font-mono text-stone-400">
+                            {alert.reportedTime}
+                          </span>
+                        )}
                       </div>
                     </div>
 

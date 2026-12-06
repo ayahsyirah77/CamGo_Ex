@@ -6,7 +6,7 @@ if (typeof window !== 'undefined') {
   (window as any).L = L;
 }
 
-import { Place, Township, MainCategory, Language, PlaceReview, CamgoHazard } from '../types';
+import { Place, Township, MainCategory, Language, PlaceReview, CamgoHazard, TrafficAlert } from '../types';
 import { firebaseService } from '../services/firebase';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { getTranslation } from '../services/i18n';
@@ -93,6 +93,7 @@ import {
   HazardTrafficImpactPrediction,
   evaluateHistoricalSegmentFlow,
   enrichSegmentsWithPredictiveFlow,
+  applyLiveTrafficAlertsToSegments,
   applyHazardImpactToSegments,
   predictHazardTrafficImpact,
   fetchTomTomPredictiveRoute,
@@ -1324,10 +1325,66 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     handleSetMapVoiceLang(nextLang);
   };
 
-  const [trafficSegments, setTrafficSegments] = useState<TrafficPolylineSegment[]>(() =>
-    HIGHWAY_TRAFFIC_SEGMENTS.map((seg) => evaluateHistoricalSegmentFlow(seg, new Date()))
+  const [liveTrafficAlerts, setLiveTrafficAlerts] = useState<TrafficAlert[]>(() =>
+    firebaseService.getTrafficAlerts()
   );
-  const [congestionHotspots, setCongestionHotspots] = useState<CongestionHotspotPoint[]>(CONGESTION_HOTSPOTS);
+  const liveTrafficAlertsRef = useRef<TrafficAlert[]>(liveTrafficAlerts);
+  useEffect(() => {
+    liveTrafficAlertsRef.current = liveTrafficAlerts;
+  }, [liveTrafficAlerts]);
+
+  const [trafficSegments, setTrafficSegments] = useState<TrafficPolylineSegment[]>(() =>
+    applyLiveTrafficAlertsToSegments(
+      HIGHWAY_TRAFFIC_SEGMENTS.map((seg) => evaluateHistoricalSegmentFlow(seg, new Date())),
+      firebaseService.getTrafficAlerts()
+    )
+  );
+
+  // Listen for live traffic alert updates (e.g. from TrafficHub or background sync)
+  useEffect(() => {
+    const syncAlertsFromStore = () => {
+      setLiveTrafficAlerts(firebaseService.getTrafficAlerts());
+    };
+    window.addEventListener('traffic-alerts-updated', syncAlertsFromStore);
+    window.addEventListener('storage', syncAlertsFromStore);
+    return () => {
+      window.removeEventListener('traffic-alerts-updated', syncAlertsFromStore);
+      window.removeEventListener('storage', syncAlertsFromStore);
+    };
+  }, []);
+
+  // Silently fetch fresh live Cameron Highlands road updates from /api/traffic-live on mount & every 4 mins
+  useEffect(() => {
+    let cancelled = false;
+    const syncLiveRoadUpdates = async () => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        const tomtomKey = getTomTomApiKey();
+        if (tomtomKey) {
+          headers['x-tomtom-key'] = tomtomKey;
+        }
+        const res = await fetch('/api/traffic-live', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({}),
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data?.alerts) && data.alerts.length > 0) {
+          firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+        }
+      } catch {
+        // Silent background sync: keep existing local/historical flow on offline errors
+      }
+    };
+
+    syncLiveRoadUpdates();
+    const interval = window.setInterval(syncLiveRoadUpdates, 1000 * 240);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const getPredictiveTargetDate = (
     profile: 'live' | 'weekend_peak' | 'evening_market' | 'night_clear'
@@ -1352,7 +1409,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     return preview;
   };
 
-  // Enrich highway corridors & rural highland plantation stretches using TomTom Live + Historical Fallback
+  // Enrich highway corridors & rural highland plantation stretches using TomTom Live + /api/traffic-live + Historical Fallback
   useEffect(() => {
     let isMounted = true;
     const controller = new AbortController();
@@ -1370,42 +1427,21 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
       if (!isMounted || controller.signal.aborted) return;
 
-      setTrafficSegments(segments);
-      setPredictiveFlowStats(stats);
+      const syncedSegments =
+        predictiveDepartureProfile === 'live'
+          ? applyLiveTrafficAlertsToSegments(segments, liveTrafficAlerts)
+          : segments;
 
-      const hour = targetDate.getHours();
-      const isWeekend = targetDate.getDay() === 0 || targetDate.getDay() === 6;
-
-      setCongestionHotspots(
-        CONGESTION_HOTSPOTS.map((hot) => {
-          let delayMult = 1.0;
-          if (hour >= 20 || hour <= 7) {
-            delayMult = 0.12;
-          } else if (isWeekend && hour >= 9 && hour <= 17) {
-            delayMult = 1.25;
-          } else if (hour >= 10 && hour <= 15) {
-            delayMult = 0.72;
-          } else {
-            delayMult = 0.45;
-          }
-
-          const predictedDelay = Math.max(1, Math.round(hot.delayMins * delayMult));
-          const predictedSpeed = Math.max(
-            6,
-            Math.min(62, Math.round(hot.speedKmh / Math.max(0.25, delayMult)))
-          );
-          const severity: 'gridlock' | 'heavy' | 'moderate' =
-            predictedDelay >= 20 ? 'gridlock' : predictedDelay >= 10 ? 'heavy' : 'moderate';
-
-          return {
-            ...hot,
-            speedKmh: predictedSpeed,
-            delayMins: predictedDelay,
-            severity,
-            color: severity === 'gridlock' ? '#dc2626' : severity === 'heavy' ? '#ef4444' : '#f59e0b',
-          };
-        })
+      const syncedAvgSpeed = Math.round(
+        syncedSegments.reduce((acc, s) => acc + s.speedKmh, 0) /
+          Math.max(1, syncedSegments.length)
       );
+
+      setTrafficSegments(syncedSegments);
+      setPredictiveFlowStats({
+        ...stats,
+        avgSpeedKmh: syncedAvgSpeed,
+      });
     };
 
     refreshPredictiveFlow();
@@ -1418,7 +1454,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       window.clearInterval(interval);
       window.removeEventListener('tomtom-key-updated', refreshPredictiveFlow);
     };
-  }, [predictiveDepartureProfile]);
+  }, [predictiveDepartureProfile, liveTrafficAlerts]);
 
   // Real-Time Distance & Mountain Driving Time Calculator (Haversine Formula)
   const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
@@ -3259,6 +3295,43 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     () => applyHazardImpactToSegments(trafficSegments, combinedActiveHazards),
     [trafficSegments, combinedActiveHazards]
   );
+
+  // Derive active congestion hotspot markers strictly from synced/incident-adjusted segments
+  // so clear green stretches do not display misleading red gridlock beacons.
+  const congestionHotspots: CongestionHotspotPoint[] = useMemo(() => {
+    const hotspotToSegmentId: Record<string, string> = {
+      'hotspot-kea-farm': 'central-kea-farm-gridlock',
+      'hotspot-lata-iskandar': 'ft59-lata-iskandar-choke',
+      'hotspot-golden-hills': 'central-golden-hills-brinchang',
+      'hotspot-pos-slim': 'ft185-pos-slim',
+      'hotspot-blue-valley': 'ft185-blue-valley',
+      'hotspot-tanah-rata-roundabout': 'central-tanah-rata-town',
+    };
+
+    return CONGESTION_HOTSPOTS.flatMap((hot) => {
+      const segId = hotspotToSegmentId[hot.id];
+      const seg = incidentAdjustedSegments.find((s) => s.id === segId);
+      if (!seg || seg.condition === 'clear') {
+        return [];
+      }
+      const severity: 'gridlock' | 'heavy' | 'moderate' =
+        seg.condition === 'gridlock'
+          ? 'gridlock'
+          : seg.condition === 'heavy'
+            ? 'heavy'
+            : 'moderate';
+      return [
+        {
+          ...hot,
+          speedKmh: seg.speedKmh,
+          delayMins: Math.max(1, seg.delayMins),
+          severity,
+          color: seg.color,
+          cause: seg.advisory || hot.cause,
+        },
+      ];
+    });
+  }, [incidentAdjustedSegments]);
 
   const selectedHazardImpact: HazardTrafficImpactPrediction | null = useMemo(() => {
     if (!selectedHazardModal) return null;
@@ -6038,9 +6111,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           </div>
         )}
 
-        {/* Bottom-Left Sleek Translucent Traffic & Forecaster Pill */}
+        {/* Bottom-Left Sleek Translucent Traffic & Forecaster Pill + Route Color Legend Capsule */}
         {!activeRoute && !selectedPlace && !selectedTownshipHubModal && !selectedHazardModal && (
-          <div className="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-4 z-[35] pointer-events-auto max-w-[calc(100vw-72px)] sm:max-w-xs">
+          <div className="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-4 z-[35] pointer-events-auto max-w-[calc(100vw-72px)] sm:max-w-md">
             {isTrafficOverlayActive && trafficLegendOpen ? (
               <div className="rounded-2xl bg-stone-950/88 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 text-stone-100 space-y-2.5 animate-in fade-in duration-150">
                 <div className="flex items-center justify-between gap-2">
@@ -6064,19 +6137,19 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 <div className="grid grid-cols-2 gap-1 text-[10px] font-semibold">
                   <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
                     <span className="w-2 h-2 rounded-full bg-[#10b981] shrink-0" />
-                    <span>≥44 km/h Clear</span>
+                    <span>{language === 'bm' ? 'Hijau: Laju / Lancar' : 'Green: Fast / Clear'}</span>
                   </div>
                   <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
                     <span className="w-2 h-2 rounded-full bg-[#f59e0b] shrink-0" />
-                    <span>28–43 Moderate</span>
+                    <span>{language === 'bm' ? 'Kuning: Sederhana' : 'Amber: Moderate'}</span>
                   </div>
                   <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
                     <span className="w-2 h-2 rounded-full bg-[#ef4444] shrink-0" />
-                    <span>15–27 Heavy</span>
+                    <span>{language === 'bm' ? 'Merah: Perlahan' : 'Red: Slow'}</span>
                   </div>
                   <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
                     <span className="w-2 h-2 rounded-full bg-[#dc2626] shrink-0" />
-                    <span>&lt;15 Gridlock</span>
+                    <span>{language === 'bm' ? 'Merah Gelap: Sesak' : 'Dark Red: Jam'}</span>
                   </div>
                 </div>
 
@@ -6125,49 +6198,94 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="rounded-full bg-stone-950/78 backdrop-blur-xl border border-white/15 shadow-[0_8px_24px_rgba(0,0,0,0.35)] p-1 flex items-center gap-1">
+              <div className="flex flex-col items-start gap-1.5">
                 {isTrafficOverlayActive && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setTrafficLegendOpen(true)}
-                      className="px-2.5 py-1.5 rounded-full hover:bg-white/10 text-[10.5px] font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer transition-colors"
-                      title={
-                        language === 'bm'
-                          ? 'Trafik Pintar & Legenda Kelajuan'
-                          : 'Smart Traffic & Speed Legend'
-                      }
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                      <span className="truncate">
-                        {language === 'bm' ? 'Trafik' : 'Traffic'}
-                        {predictiveDepartureProfile !== 'live'
-                          ? predictiveDepartureProfile === 'weekend_peak'
-                            ? ' · Wknd'
-                            : predictiveDepartureProfile === 'evening_market'
-                              ? ' · Mkt'
-                              : ' · Night'
-                          : ''}
-                      </span>
-                      {predictiveFlowStats && (
-                        <span className="no-mobile-clamp font-mono text-amber-300 tabular-nums shrink-0">
-                          {predictiveFlowStats.avgSpeedKmh} km/h
-                        </span>
-                      )}
-                    </button>
-                    <span className="h-3.5 w-px bg-white/15 shrink-0" aria-hidden="true" />
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => setTrafficLegendOpen(true)}
+                    className="rounded-full bg-stone-950/82 backdrop-blur-xl border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.35)] px-2.5 py-1 flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-[9.5px] sm:text-[10px] font-semibold text-stone-200 hover:bg-stone-900/90 transition-colors cursor-pointer"
+                    title={
+                      language === 'bm'
+                        ? 'Petunjuk Warna Laluan Trafik'
+                        : 'Route Color Traffic Legend'
+                    }
+                  >
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-[#10b981] shrink-0" />
+                      <span>{language === 'bm' ? 'Hijau: Laju' : 'Green: Fast'}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-[#f59e0b] shrink-0" />
+                      <span>{language === 'bm' ? 'Kuning: Sederhana' : 'Amber: Moderate'}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-[#ef4444] shrink-0" />
+                      <span>{language === 'bm' ? 'Merah: Perlahan' : 'Red: Slow'}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-[#dc2626] shrink-0 ring-1 ring-white/25" />
+                      <span>{language === 'bm' ? 'Merah Gelap: Sesak' : 'Dark Red: Jam'}</span>
+                    </span>
+                  </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleScrollToForecaster}
-                  className="px-2.5 py-1.5 rounded-full hover:bg-white/10 text-[10.5px] font-semibold text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-                  title={language === 'bm' ? 'Ramalan Koridor Lebuh Raya' : 'Highway Corridor Forecaster'}
-                >
-                  <Car className="w-3.5 h-3.5 shrink-0" />
-                  <span>{language === 'bm' ? 'Ramalan' : 'Forecaster'}</span>
-                </button>
+                <div className="rounded-full bg-stone-950/78 backdrop-blur-xl border border-white/15 shadow-[0_8px_24px_rgba(0,0,0,0.35)] p-1 flex items-center gap-1">
+                  {isTrafficOverlayActive && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setTrafficLegendOpen(true)}
+                        className="px-2.5 py-1.5 rounded-full hover:bg-white/10 text-[10.5px] font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer transition-colors"
+                        title={
+                          language === 'bm'
+                            ? 'Trafik Pintar & Legenda Kelajuan'
+                            : 'Smart Traffic & Speed Legend'
+                        }
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: incidentAdjustedSegments.some(
+                              (s) => s.corridor === 'central' && (s.condition === 'gridlock' || s.condition === 'heavy')
+                            )
+                              ? '#ef4444'
+                              : incidentAdjustedSegments.some(
+                                    (s) => s.corridor === 'central' && s.condition === 'moderate'
+                                  )
+                                ? '#f59e0b'
+                                : '#10b981',
+                          }}
+                        />
+                        <span className="truncate">
+                          {language === 'bm' ? 'Trafik' : 'Traffic'}
+                          {predictiveDepartureProfile !== 'live'
+                            ? predictiveDepartureProfile === 'weekend_peak'
+                              ? ' · Wknd'
+                              : predictiveDepartureProfile === 'evening_market'
+                                ? ' · Mkt'
+                                : ' · Night'
+                            : ''}
+                        </span>
+                        {predictiveFlowStats && (
+                          <span className="no-mobile-clamp font-mono text-amber-300 tabular-nums shrink-0">
+                            {predictiveFlowStats.avgSpeedKmh} km/h
+                          </span>
+                        )}
+                      </button>
+                      <span className="h-3.5 w-px bg-white/15 shrink-0" aria-hidden="true" />
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleScrollToForecaster}
+                    className="px-2.5 py-1.5 rounded-full hover:bg-white/10 text-[10.5px] font-semibold text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                    title={language === 'bm' ? 'Ramalan Koridor Lebuh Raya' : 'Highway Corridor Forecaster'}
+                  >
+                    <Car className="w-3.5 h-3.5 shrink-0" />
+                    <span>{language === 'bm' ? 'Ramalan' : 'Forecaster'}</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>

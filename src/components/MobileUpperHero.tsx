@@ -25,9 +25,12 @@ import { safeSrc, DEFAULT_PLACE_IMAGE, DEFAULT_AVATAR_IMAGE } from '../utils/saf
 import { WebSearchResultsBlock, useWebSearch } from './WebSearchResultsBlock';
 import { CamLogo } from './CamLogo';
 
+let hasPlayedHeroEntrance = false;
+
 interface MobileUpperHeroProps {
   language: Language;
   currentUser: UserProfile | null;
+  hasEnteredApp?: boolean;
   places: Place[];
   events: EventNotification[];
   trafficAlerts: TrafficAlert[];
@@ -63,6 +66,7 @@ const ALL_TOWNSHIPS: Township[] = [
 export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   language,
   currentUser,
+  hasEnteredApp = true,
   places,
   events,
   trafficAlerts,
@@ -82,6 +86,8 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   onSelectEvent,
   onSelectTownship,
 }) => {
+  const [playHeroEntrance, setPlayHeroEntrance] = useState(false);
+  const [heroAlreadySettled] = useState<boolean>(() => hasPlayedHeroEntrance);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -134,12 +140,26 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (hasEnteredApp && !hasPlayedHeroEntrance) {
+      hasPlayedHeroEntrance = true;
+      setPlayHeroEntrance(true);
+    }
+  }, [hasEnteredApp]);
+
   const isBm = language === 'bm';
   const isRegisteredVendor = currentUser?.role === 'vendor';
 
   const rawProfileName =
     currentUser?.displayName?.trim() || currentUser?.fullName?.trim() || '';
-  const greetingName = rawProfileName || (isBm ? 'Tetamu' : 'Explorer');
+  const greetingName = rawProfileName || (isBm ? 'Tetamu Tanah Tinggi' : 'Highland Explorer');
+  const greetingTitleText = `Hi, ${greetingName}!`;
+  const greetingSubtitleText = isBm ? 'Ke mana anda ingin pergi?' : 'Tell us where you want to go';
+  const pahangOverlayClass = heroAlreadySettled
+    ? 'pahang-flag-text-settled'
+    : playHeroEntrance
+    ? 'pahang-flag-text-animate'
+    : '';
 
   const handleLogoAction = () => {
     const now = Date.now();
@@ -285,7 +305,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
               className="flex flex-col items-start gap-0.5 bg-transparent border-none shadow-none p-0 text-left cursor-pointer active:scale-95 transition-transform shrink-0 min-w-0"
               title="CamGo — Explore The Highlands"
             >
-              <CamLogo size="hero" showTagline={false} className="pointer-events-none bg-transparent border-none shadow-none p-0" />
+              <CamLogo
+                size="hero"
+                showTagline={false}
+                animateDropIn={playHeroEntrance}
+                className="pointer-events-none bg-transparent border-none shadow-none p-0"
+              />
               <div className="flex flex-col items-start gap-0.5 pl-0.5">
                 <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.12em] uppercase text-stone-200/95">
                   Cameron Highlands
@@ -401,14 +426,30 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
             </div>
           </div>
 
-          {/* Personalized Greeting */}
+          {/* Personalized Greeting with Pahang Flag Left-to-Right Swipe */}
           <div className="pt-3 flex items-end justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h1 className="no-mobile-clamp text-[24px] leading-[1.15] font-heading font-black text-white tracking-tight truncate">
-                Hi, {greetingName}!
+              <h1 className="no-mobile-clamp text-[22px] leading-[1.15] font-heading font-black tracking-tight truncate">
+                <span className="pahang-flag-text-wrap max-w-full truncate align-bottom">
+                  <span className="text-white/95">{greetingTitleText}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`pahang-flag-text-overlay ${pahangOverlayClass} truncate`}
+                  >
+                    {greetingTitleText}
+                  </span>
+                </span>
               </h1>
-              <p className="text-[13px] font-medium text-stone-200/95 leading-snug mt-0.5">
-                {isBm ? 'Ke mana anda ingin pergi?' : 'Tell us where you want to go'}
+              <p className="text-[13px] font-bold leading-snug mt-0.5">
+                <span className="pahang-flag-text-wrap">
+                  <span className="text-stone-200/95">{greetingSubtitleText}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`pahang-flag-text-overlay pahang-flag-text-sub ${pahangOverlayClass}`}
+                  >
+                    {greetingSubtitleText}
+                  </span>
+                </span>
               </p>
             </div>
 

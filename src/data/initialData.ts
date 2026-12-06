@@ -300,8 +300,6 @@ export const INITIAL_PLACES: Place[] = [
     tags: ['Pengecas EV', 'Stesen Minyak 24j', 'Ringlet', 'EV Charging'],
     imageUrl: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=800&q=80',
     includeInPlanner: true,
-    totalBays: 15,
-    availableBays: 4,
   },
   {
     id: 'mdch-multistorey-parking-brinchang',
@@ -322,8 +320,6 @@ export const INITIAL_PLACES: Place[] = [
     tags: ['Smart Parking', 'Public Parking Complex', 'Brinchang'],
     imageUrl: 'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80',
     includeInPlanner: false,
-    totalBays: 450,
-    availableBays: 65,
   },
   {
     id: 'kea-farm-parking-agro-bazaar',
@@ -342,8 +338,6 @@ export const INITIAL_PLACES: Place[] = [
     reviewsCount: 85,
     tags: ['Smart Parking', 'Kea Farm', 'Pasar'],
     imageUrl: 'https://images.unsplash.com/photo-1590674899484-13da0d1b58f5?auto=format&fit=crop&w=800&q=80',
-    totalBays: 120,
-    availableBays: 12,
   },
   {
     id: 'gentari-ev-tanah-rata',
@@ -362,8 +356,6 @@ export const INITIAL_PLACES: Place[] = [
     reviewsCount: 42,
     tags: ['EV Charging', 'EV Fast Charger', 'Tanah Rata'],
     imageUrl: 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=800&q=80',
-    totalBays: 6,
-    availableBays: 2,
   },
   {
     id: 'mdch-tanah-rata-parking',
@@ -382,8 +374,6 @@ export const INITIAL_PLACES: Place[] = [
     reviewsCount: 110,
     tags: ['Smart Parking', 'Public Parking Complex', 'Tanah Rata'],
     imageUrl: 'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80',
-    totalBays: 200,
-    availableBays: 35,
   },
   {
     id: 'shell-recharge-ringlet',
@@ -402,8 +392,6 @@ export const INITIAL_PLACES: Place[] = [
     reviewsCount: 28,
     tags: ['EV Charging', 'Shell Recharge', 'Ringlet'],
     imageUrl: 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=800&q=80',
-    totalBays: 4,
-    availableBays: 1,
   },
   {
     id: 'tnb-electron-kampung-raja',
@@ -422,8 +410,6 @@ export const INITIAL_PLACES: Place[] = [
     reviewsCount: 15,
     tags: ['EV Charging', 'EV Fast Charger', 'Kampung Raja'],
     imageUrl: 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=800&q=80',
-    totalBays: 4,
-    availableBays: 1,
   },
 
   // 5. Local Services & Amenities
@@ -546,8 +532,6 @@ export const INITIAL_PLACES: Place[] = [
     reviewsCount: 56,
     tags: ['Smart Parking', 'Flora Park', 'Kea Farm'],
     imageUrl: 'https://images.unsplash.com/photo-1590674899484-13da0d1b58f5?auto=format&fit=crop&w=800&q=80',
-    totalBays: 80,
-    availableBays: 0, // To make the sum exactly 120 (4+65+12+2+35+1+1+0)
   },
   {
     id: 'kea-farm-vegetable-market',

@@ -16,7 +16,6 @@ import {
   Compass,
   Zap,
   Sparkles,
-  ShieldAlert,
   MessageSquare,
   ChevronLeft,
   ChevronRight,
@@ -313,13 +312,13 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           : window.dispatchEvent(new CustomEvent('open-ticket-matrix')),
     },
     {
-      id: 'hospital-fee',
-      label: language === 'bm' ? 'Fi Hospital' : 'Hospital Fee',
-      icon: <Hospital className="w-5 h-5 text-rose-400" />,
+      id: 'explore',
+      label: language === 'bm' ? 'Teroka' : 'Explore',
+      icon: <Compass className="w-5 h-5 text-emerald-400" />,
       onClick: () =>
-        onOpenHospitalFee
-          ? onOpenHospitalFee()
-          : window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges')),
+        onOpenDirectories
+          ? onOpenDirectories()
+          : window.dispatchEvent(new CustomEvent('open-directories-modal')),
     },
     {
       id: 'trail',
@@ -347,13 +346,6 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
       label: 'CamGo AI',
       icon: <Sparkles className="w-5 h-5 text-teal-300" />,
       onClick: () => onOpenAi && onOpenAi(),
-    },
-    {
-      id: 'sos',
-      label: 'SOS 999',
-      icon: <ShieldAlert className="w-5 h-5 text-rose-400" />,
-      danger: true,
-      onClick: onOpenSos,
     },
   ];
 
@@ -977,8 +969,8 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           Mirrors Mobile View's glassmorphism & cards, elevated for desktop!
          ===================================================================== */}
       <div className="hidden sm:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-10 space-y-6">
-        {/* PC Quick-Launch Utility Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-2">
+        {/* PC Quick-Launch Utility Bar (10 items in 5x2 grid) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           {quickDockItems.map((item) => (
             <button
               key={item.id}
@@ -987,8 +979,6 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
               className={`group flex flex-col items-center justify-center p-2.5 rounded-2xl backdrop-blur-xl transition-all duration-200 cursor-pointer min-h-[68px] hover:-translate-y-0.5 active:scale-95 ${
                 item.highlight
                   ? 'bg-emerald-500/15 border-2 border-emerald-400/75 shadow-[0_0_18px_rgba(52,211,153,0.22)] hover:border-emerald-300'
-                  : item.danger
-                  ? 'bg-rose-950/40 border border-rose-500/40 hover:border-rose-400 hover:bg-rose-950/60 shadow-lg'
                   : 'bg-stone-900/75 border border-white/10 hover:border-emerald-400/50 hover:bg-stone-800/80 shadow-lg'
               }`}
             >
@@ -999,8 +989,6 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 className={`text-[11px] font-bold tracking-tight mt-1 whitespace-nowrap truncate max-w-full px-1 ${
                   item.highlight
                     ? 'text-emerald-300'
-                    : item.danger
-                    ? 'text-rose-300'
                     : 'text-stone-200 group-hover:text-white'
                 }`}
               >

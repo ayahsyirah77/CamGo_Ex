@@ -104,6 +104,7 @@ class ChatLoungeService {
   private typingMap: Map<string, string[]> = new Map(); // id -> userNames[]
   private isInitialFirestoreSnapshotDone = false;
   private expiryTimer: ReturnType<typeof setInterval> | null = null;
+  private activeForegroundThreadId: string | null = null;
 
   constructor() {
     this.currentChatUser = this.loadCurrentUser();
@@ -115,6 +116,38 @@ class ChatLoungeService {
     this.initPresence();
     this.initTypingListener();
     this.startExpirySweep();
+    this.initVisibilityPresence();
+  }
+
+  private initVisibilityPresence(): void {
+    if (typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', () => {
+      const isVisible = document.visibilityState === 'visible';
+      void pushNotificationService.syncForegroundThreadState(
+        isVisible ? this.activeForegroundThreadId : null,
+        isVisible,
+        this.currentChatUser?.id
+      );
+    });
+  }
+
+  public setActiveForegroundThread(threadOrChannelId: string | null): void {
+    this.activeForegroundThreadId = threadOrChannelId;
+    const isVisible =
+      typeof document === 'undefined' ? true : document.visibilityState === 'visible';
+    void pushNotificationService.syncForegroundThreadState(
+      isVisible ? threadOrChannelId : null,
+      Boolean(threadOrChannelId && isVisible),
+      this.currentChatUser?.id
+    );
+  }
+
+  private extractMentions(text: string): string[] {
+    if (!text) return [];
+    const matches = text.match(/@([a-zA-Z0-9_\-.]+)/g) || [];
+    return Array.from(
+      new Set(matches.map((m) => m.slice(1).toLowerCase()).filter(Boolean))
+    ).slice(0, 20);
   }
 
   private loadCurrentUser(): ChatUser {
@@ -207,6 +240,10 @@ class ChatLoungeService {
     }
 
     this.initPresence();
+    void pushNotificationService.loadRemoteNotificationPrefs(user.uid);
+    if (pushNotificationService.getPermission() === 'granted') {
+      void pushNotificationService.syncFcmToken(user.uid);
+    }
     this.notifySubscribers();
   }
 
@@ -393,11 +430,20 @@ class ChatLoungeService {
                   }
                 }
 
-                // 3. Trigger alert if this is a live incoming message, sent by another user, and intended for this user
+                // 3. Trigger alert if this is a live incoming message, sent by another user, intended for this user, and allowed by mute/foreground settings
                 const isDmForMe = !data.dmThreadId || this.isUserInDmThread(data.dmThreadId, this.currentChatUser.id);
                 const isLiveIncoming = this.isInitialFirestoreSnapshotDone || (data.createdAt || 0) >= (Date.now() - 15000);
+                const targetThreadOrChan = data.dmThreadId || data.channelId || 'general';
+                const allowedByPrefs = pushNotificationService.shouldNotifyIncoming({
+                  isDm: Boolean(data.dmThreadId),
+                  threadOrChannelId: targetThreadOrChan,
+                  text: data.text || '',
+                  mentions: data.mentions || [],
+                  currentUserHandle: this.currentChatUser.handle,
+                  currentUserName: this.currentChatUser.name,
+                });
 
-                if (data.senderId !== this.currentChatUser.id && isDmForMe && isLiveIncoming) {
+                if (data.senderId !== this.currentChatUser.id && isDmForMe && isLiveIncoming && allowedByPrefs) {
                   const ch = this.channels.find((c) => c.id === data.channelId);
                   const channelLabel = ch ? ch.label : 'Chat Lounge';
                   const notifTitle = data.dmThreadId
@@ -406,7 +452,6 @@ class ChatLoungeService {
 
                   // Audio alert: Web Audio synthesized chime & HTML5 audio
                   audioService.playTestChime();
-                  pushNotificationService.playChime('incoming');
 
                   // In-App Notification Center Banner Popup
                   if (typeof window !== 'undefined') {
@@ -432,17 +477,24 @@ class ChatLoungeService {
                     );
                   }
 
-                  // Background push notification
-                  pushNotificationService.dispatchNotification({
+                  // Background / Lock-Screen push notification
+                  void pushNotificationService.dispatchNotification({
                     title: notifTitle,
                     body: data.text || 'Shared an attachment',
-                    icon: data.senderAvatar,
-                    tag: data.dmThreadId ? `dm-${data.senderId}` : `channel-${data.channelId}`,
+                    icon: '/icons/icon-192x192.png',
+                    badge: '/icons/icon-192x192.png',
+                    tag: data.dmThreadId
+                      ? `camgo-dm-${data.dmThreadId}`
+                      : `camgo-community-${data.channelId || 'general'}`,
+                    type: data.dmThreadId ? 'dm' : 'community',
                     threadId: data.dmThreadId,
                     channelId: data.channelId,
+                    messageId: data.id,
                     senderId: data.senderId,
                     senderName: data.senderName,
-                    url: data.dmThreadId ? `/chat#dms` : `/chat`,
+                    url: data.dmThreadId
+                      ? `/chat?dm=${encodeURIComponent(data.dmThreadId)}&dmUser=${encodeURIComponent(data.senderId)}&msg=${encodeURIComponent(data.id)}#dms`
+                      : `/chat?channel=${encodeURIComponent(data.channelId || 'general')}&msg=${encodeURIComponent(data.id)}#chat`,
                   });
                 }
               }
@@ -676,6 +728,7 @@ class ChatLoungeService {
     attachment?: ChatMessage['attachment'];
     replyTo?: ChatMessage['replyTo'];
   }): Promise<ChatMessage> {
+    const extractedMentions = this.extractMentions(params.text);
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       channelId: params.channelId,
@@ -689,6 +742,7 @@ class ChatLoungeService {
       attachment: params.attachment,
       replyTo: params.replyTo,
       reactions: {},
+      mentions: extractedMentions,
       status: 'sent',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       createdAt: Date.now(),
@@ -732,8 +786,58 @@ class ChatLoungeService {
       try {
         const sanitized = this.sanitizeObject(newMsg);
         console.log('[ChatLoungeService] Persisting message to Firestore:', newMsg.id, sanitized);
-        setDoc(doc(db, 'chat_lounge_messages', newMsg.id), sanitized);
-        setDoc(doc(db, 'chat_lounge_archive', newMsg.id), this.sanitizeObject(archivedEntry)).catch(() => {});
+        void setDoc(doc(db, 'chat_lounge_messages', newMsg.id), sanitized);
+        void setDoc(doc(db, 'chat_lounge_archive', newMsg.id), this.sanitizeObject(archivedEntry)).catch(() => {});
+
+        // Mirror to structured FCM Cloud Function collections:
+        // - dms/{threadId}/messages/{msgId} for 1-on-1 Direct Messages
+        // - community_chat/{msgId} for Community Chat Lounge channels
+        const safeMsgId = newMsg.id.replace(/[^a-zA-Z0-9_\-.]/g, '_').slice(0, 120);
+        if (params.dmThreadId) {
+          const safeThreadId = params.dmThreadId.replace(/[^a-zA-Z0-9_\-.]/g, '_').slice(0, 150);
+          const pair = ChatLoungeService.parseDmUserIds(params.dmThreadId);
+          const participantIds = pair
+            ? Array.from(new Set(pair)).slice(0, 2)
+            : [this.currentChatUser.id];
+          const recipientIds = participantIds.filter((id) => id !== this.currentChatUser.id);
+
+          void setDoc(
+            doc(db, 'dms', safeThreadId),
+            {
+              id: safeThreadId,
+              participantIds,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          ).catch(() => {});
+
+          void setDoc(
+            doc(db, 'dms', safeThreadId, 'messages', safeMsgId),
+            {
+              id: safeMsgId,
+              dmThreadId: safeThreadId,
+              senderId: this.currentChatUser.id.slice(0, 120),
+              senderName: this.currentChatUser.name.slice(0, 110),
+              senderAvatar: this.currentChatUser.avatar || '',
+              recipientIds,
+              text: (newMsg.text || (newMsg.imageUrl ? 'Sent a photo' : 'Shared an attachment')).slice(0, 3900),
+              mentions: extractedMentions,
+              createdAt: newMsg.createdAt,
+            }
+          ).catch(() => {});
+        } else if (params.channelId) {
+          const safeChannelId = params.channelId.replace(/[^a-zA-Z0-9_\-.]/g, '_').slice(0, 75);
+          void setDoc(doc(db, 'community_chat', safeMsgId), {
+            id: safeMsgId,
+            channelId: safeChannelId,
+            senderId: this.currentChatUser.id.slice(0, 120),
+            senderName: this.currentChatUser.name.slice(0, 110),
+            senderAvatar: this.currentChatUser.avatar || '',
+            text: (newMsg.text || (newMsg.imageUrl ? 'Sent a photo' : 'Shared an attachment')).slice(0, 3900),
+            mentions: extractedMentions,
+            createdAt: newMsg.createdAt,
+          }).catch(() => {});
+        }
 
         // Also broadcast notification to Firestore so all clients get banner popup even when lounge is closed
         const ch = this.channels.find((c) => c.id === params.channelId);
@@ -742,7 +846,7 @@ class ChatLoungeService {
           ? `${this.currentChatUser.name} (Direct Message)`
           : `${this.currentChatUser.name} in ${channelLabel}`;
 
-        setDoc(doc(db, 'broadcast_notifications', `msg_${newMsg.id}`), {
+        void setDoc(doc(db, 'broadcast_notifications', `msg_${newMsg.id}`), {
           id: `notif_${newMsg.id}`,
           event: 'chat_message',
           priority: 'normal',
@@ -1027,21 +1131,34 @@ class ChatLoungeService {
 
     // Trigger Push Notification and incoming chime whenever any message arrives from someone else
     const isDmForMe = !msg.dmThreadId || msg.dmThreadId.includes(this.currentChatUser.id);
-    if (msg.senderId !== this.currentChatUser.id && isDmForMe) {
+    const targetThreadOrChan = msg.dmThreadId || msg.channelId || 'general';
+    const allowedByPrefs = pushNotificationService.shouldNotifyIncoming({
+      isDm: Boolean(msg.dmThreadId),
+      threadOrChannelId: targetThreadOrChan,
+      text: msg.text || '',
+      mentions: msg.mentions || [],
+      currentUserHandle: this.currentChatUser.handle,
+      currentUserName: this.currentChatUser.name,
+    });
+    if (msg.senderId !== this.currentChatUser.id && isDmForMe && allowedByPrefs) {
       const ch = this.channels.find((c) => c.id === msg.channelId);
       const channelLabel = ch ? ch.label : 'Chat Lounge';
-      pushNotificationService.dispatchNotification({
+      void pushNotificationService.dispatchNotification({
         title: msg.dmThreadId ? `${msg.senderName} (Direct Message)` : `${msg.senderName} in ${channelLabel}`,
         body: msg.text || 'Shared an attachment',
-        icon: msg.senderAvatar,
-        tag: msg.dmThreadId ? `dm-${msg.senderId}` : `channel-${msg.channelId}`,
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/icon-192x192.png',
+        tag: msg.dmThreadId ? `camgo-dm-${msg.dmThreadId}` : `camgo-community-${msg.channelId || 'general'}`,
+        type: msg.dmThreadId ? 'dm' : 'community',
         threadId: msg.dmThreadId,
         channelId: msg.channelId,
+        messageId: msg.id,
         senderId: msg.senderId,
         senderName: msg.senderName,
-        url: msg.dmThreadId ? `/chat#dms` : `/chat`,
+        url: msg.dmThreadId
+          ? `/chat?dm=${encodeURIComponent(msg.dmThreadId)}&dmUser=${encodeURIComponent(msg.senderId)}&msg=${encodeURIComponent(msg.id)}#dms`
+          : `/chat?channel=${encodeURIComponent(msg.channelId || 'general')}&msg=${encodeURIComponent(msg.id)}#chat`,
       });
-      pushNotificationService.playChime('incoming');
     }
   }
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CamLogo } from './CamLogo';
 import { Language, Township } from '../types';
-import { MapPin, ExternalLink, Share2, FileText, Briefcase, Volume2, VolumeX } from 'lucide-react';
+import { MapPin, ExternalLink, Share2, FileText, Volume2, VolumeX } from 'lucide-react';
 import {
   ambientAudio,
   getCachedSplashConfig,
@@ -21,7 +21,6 @@ export const Footer: React.FC<FooterProps> = ({
   onLanguageChange,
   onSelectTown,
   onOpenAdmin: _onOpenAdmin,
-  onOpenClassifieds,
 }) => {
   const [isAmbientPlaying, setIsAmbientPlaying] = useState<boolean>(() =>
     ambientAudio.isPlaying()
@@ -266,20 +265,6 @@ export const Footer: React.FC<FooterProps> = ({
               <span>
                 {language === 'bm' ? 'Bunyi Tanah Tinggi' : 'Ambient Highland Sound'}
               </span>
-            </button>
-
-            {/* Desktop View: Classified quick link */}
-            <button
-              type="button"
-              onClick={() =>
-                onOpenClassifieds
-                  ? onOpenClassifieds()
-                  : window.dispatchEvent(new CustomEvent('open-classifieds-modal'))
-              }
-              className="hidden sm:flex min-h-[38px] items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-stone-900 hover:bg-stone-800 border border-white/10 hover:border-amber-400/50 text-[11px] font-bold text-stone-200 hover:text-amber-300 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Briefcase className="w-3 h-3 text-amber-400 shrink-0" />
-              <span>{language === 'bm' ? 'Iklan & Kerja' : 'Classified'}</span>
             </button>
           </div>
 

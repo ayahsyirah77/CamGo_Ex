@@ -85,6 +85,10 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const circlesRef = useRef<{ [key: string]: L.Circle }>({});
   const navPolylineRef = useRef<L.Polyline | null>(null);
+  const assemblePolylinesRef = useRef<L.Polyline[]>([]);
+  const assembleRingRef = useRef<L.Circle | null>(null);
+  const assembleAutoFittedRef = useRef<string | null>(null);
+  const [togglingAssemble, setTogglingAssemble] = useState(false);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [recenterToast, setRecenterToast] = useState<string | null>(null);
@@ -493,6 +497,12 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
         navPolylineRef.current.remove();
         navPolylineRef.current = null;
       }
+      assemblePolylinesRef.current.forEach((line) => line.remove());
+      assemblePolylinesRef.current = [];
+      if (assembleRingRef.current) {
+        assembleRingRef.current.remove();
+        assembleRingRef.current = null;
+      }
       return;
     }
 
@@ -572,6 +582,14 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
           // ignore
         }
         navPolylineRef.current = null;
+      }
+      assemblePolylinesRef.current.forEach((line) => {
+        try { line.remove(); } catch {}
+      });
+      assemblePolylinesRef.current = [];
+      if (assembleRingRef.current) {
+        try { assembleRingRef.current.remove(); } catch {}
+        assembleRingRef.current = null;
       }
     };
   }, [isOpen]);
@@ -678,6 +696,75 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
         lineCap: 'round',
         lineJoin: 'round',
       }).addTo(map);
+    }
+
+    // Host "Assemble" ("Come to Me"): render converging lines from every active group member directly to Host beacon
+    assemblePolylinesRef.current.forEach((line) => line.remove());
+    assemblePolylinesRef.current = [];
+    if (assembleRingRef.current) {
+      assembleRingRef.current.remove();
+      assembleRingRef.current = null;
+    }
+
+    const assembleActive = Boolean(session.assembleRequest?.active);
+    if (
+      map &&
+      assembleActive &&
+      hostMember &&
+      Number.isFinite(hostMember.latitude) &&
+      Number.isFinite(hostMember.longitude)
+    ) {
+      const hostLatLng: [number, number] = [hostMember.latitude, hostMember.longitude];
+      assembleRingRef.current = L.circle(hostLatLng, {
+        radius: 85,
+        color: '#f59e0b',
+        fillColor: '#fbbf24',
+        fillOpacity: 0.18,
+        weight: 2.5,
+        dashArray: '5, 6',
+      }).addTo(map);
+
+      const convergeBoundsPoints: [number, number][] = [hostLatLng];
+      sortedMembers.forEach((member) => {
+        if (
+          member.id !== hostMember.id &&
+          member.isSharing !== false &&
+          Number.isFinite(member.latitude) &&
+          Number.isFinite(member.longitude)
+        ) {
+          const memberLatLng: [number, number] = [member.latitude, member.longitude];
+          convergeBoundsPoints.push(memberLatLng);
+          const distM = calculateHaversineDistance(
+            member.latitude,
+            member.longitude,
+            hostMember.latitude,
+            hostMember.longitude
+          );
+          const line = L.polyline([memberLatLng, hostLatLng], {
+            color: '#f59e0b',
+            weight: 4,
+            dashArray: '7, 8',
+            opacity: 0.95,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(map);
+          line.bindTooltip(`${member.name} → Host (${formatDistance(distM)})`, {
+            sticky: true,
+            direction: 'center',
+          });
+          assemblePolylinesRef.current.push(line);
+        }
+      });
+
+      const triggerKey = session.assembleRequest?.triggeredAt || 'active';
+      if (assembleAutoFittedRef.current !== triggerKey && convergeBoundsPoints.length > 1) {
+        assembleAutoFittedRef.current = triggerKey;
+        try {
+          map.fitBounds(L.latLngBounds(convergeBoundsPoints), { padding: [60, 60], maxZoom: 17 });
+        } catch {}
+      }
+    } else if (!assembleActive) {
+      assembleAutoFittedRef.current = null;
     }
 
     // Cleanup departed markers
@@ -870,6 +957,36 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
       url = `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${appleDir}`;
     }
     window.open(url, '_blank');
+  };
+
+  const handleToggleAssemble = async () => {
+    if (!session?.code || !isMeHost || togglingAssemble) return;
+    const nextActive = !Boolean(session.assembleRequest?.active);
+    setTogglingAssemble(true);
+    try {
+      await beaconService.toggleAssembleRequest(
+        session.code,
+        nextActive,
+        memberId,
+        memberName || hostName
+      );
+      setRecenterToast(
+        nextActive
+          ? language === 'bm'
+            ? '📣 Berkumpul (Come to Me) diaktifkan! Semua ahli melihat garis ke suar anda.'
+            : '📣 Assemble active! Converging lines drawn to your host beacon.'
+          : language === 'bm'
+            ? 'Panggilan Berkumpul ditamatkan.'
+            : 'Assemble rally ended.'
+      );
+      setTimeout(() => setRecenterToast(null), 4000);
+    } catch (err) {
+      console.error('Error toggling Assemble in LiveBeaconMapModal:', err);
+      setRecenterToast(language === 'bm' ? 'Gagal mengemaskini isyarat.' : 'Failed to update Assemble.');
+      setTimeout(() => setRecenterToast(null), 3000);
+    } finally {
+      setTogglingAssemble(false);
+    }
   };
 
   const myLandmark = myCoords
@@ -1085,6 +1202,42 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
           </div>
         )}
 
+        {session?.assembleRequest?.active && (
+          <div className="mx-3 sm:mx-5 mt-2 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/70 text-amber-100 shadow-lg flex items-center justify-between gap-2 shrink-0 z-[470]">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Radio className="w-4 h-4 text-amber-300 animate-pulse shrink-0" />
+              <span className="text-xs font-bold truncate">
+                {isMeHost
+                  ? language === 'bm'
+                    ? `Berkumpul Aktif · ${sortedMembers.filter((m) => m.id !== creatorId && m.isSharing !== false).length} ahli dihubungkan ke suar anda`
+                    : `Assemble Active · Converging lines connecting ${sortedMembers.filter((m) => m.id !== creatorId && m.isSharing !== false).length} member(s) to host beacon`
+                  : language === 'bm'
+                    ? `Datang ke Hos · ${hostName} memanggil kumpulan berkumpul sekarang`
+                    : `Come to Me · ${hostName} triggered Assemble! Follow line directly to host`}
+              </span>
+            </div>
+            {isMeHost ? (
+              <button
+                type="button"
+                onClick={handleToggleAssemble}
+                disabled={togglingAssemble}
+                className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-black cursor-pointer shrink-0"
+              >
+                {language === 'bm' ? 'Tamat' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleNavigateToHost('google')}
+                className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-black cursor-pointer shrink-0 flex items-center gap-1"
+              >
+                <Navigation className="w-3 h-3" />
+                <span>{language === 'bm' ? 'Pergi' : 'Go'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Upper Interactive Viewport (Zero-Scroll Map Pane + Scrollable Secondary Tabs) */}
         <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
           {/* Interactive Party Map Pane: Takes 100% of remaining height above docked PTT bar */}
@@ -1092,13 +1245,37 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
             <div ref={mapContainerRef} className="w-full h-full z-10" />
 
             {/* Overlaid Top-Left Landmark Pill */}
-            <div className="absolute top-2.5 left-2.5 z-[400] max-w-[calc(100%-115px)] sm:max-w-[60%] px-2.5 py-1.5 rounded-xl bg-stone-950/90 backdrop-blur-md border border-white/15 text-[11px] font-mono text-stone-200 flex items-center gap-1.5 shadow-lg pointer-events-none">
+            <div className="absolute top-2.5 left-2.5 z-[400] max-w-[calc(100%-175px)] sm:max-w-[55%] px-2.5 py-1.5 rounded-xl bg-stone-950/90 backdrop-blur-md border border-white/15 text-[11px] font-mono text-stone-200 flex items-center gap-1.5 shadow-lg pointer-events-none">
               <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="truncate font-bold text-emerald-300">{myLandmark}</span>
             </div>
 
             {/* Overlaid Top-Right Map Quick Controls */}
-            <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5">
+            <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5 flex-wrap justify-end">
+              {isMeHost && (
+                <button
+                  type="button"
+                  onClick={handleToggleAssemble}
+                  disabled={togglingAssemble}
+                  className={`min-h-[36px] px-3 py-1 rounded-xl shadow-lg backdrop-blur-md text-xs font-black flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0 border transition-all ${
+                    session?.assembleRequest?.active
+                      ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 border-amber-200 ring-2 ring-amber-300/60'
+                      : 'bg-amber-500/95 hover:bg-amber-400 text-stone-950 border-amber-300/60'
+                  }`}
+                  title="Assemble — Come to Me"
+                >
+                  <Radio className={`w-3.5 h-3.5 shrink-0 ${session?.assembleRequest?.active ? 'animate-ping' : ''}`} />
+                  <span>
+                    {session?.assembleRequest?.active
+                      ? language === 'bm'
+                        ? 'Batal Berkumpul'
+                        : 'Cancel Assemble'
+                      : language === 'bm'
+                        ? 'Berkumpul'
+                        : 'Assemble'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleRecenter}

@@ -43,6 +43,8 @@ import {
   ChatChannel,
   DirectMessageThread,
   ChatMessage,
+  FcmNotificationPrefs,
+  CommunityNotificationMode,
 } from '../types/chatLounge';
 import { chatLoungeService } from '../services/chatLoungeService';
 import { pushNotificationService } from '../services/pushNotificationService';
@@ -58,7 +60,9 @@ interface ChatLoungeModalProps {
   onClose: () => void;
   currentUser: UserProfile | null;
   initialDmUserId?: string | null;
+  initialDmThreadId?: string | null;
   initialChannelId?: string | null;
+  initialMessageId?: string | null;
 }
 
 const POPULAR_EMOJIS = ['❤️', '👍', '🔥', '😂', '🚀', '🍓', '🍵', '⛰️', '🚙', '👏', '✨', '😋'];
@@ -68,7 +72,9 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
   onClose,
   currentUser,
   initialDmUserId,
+  initialDmThreadId,
   initialChannelId,
+  initialMessageId,
 }) => {
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   // Navigation & View States
@@ -93,13 +99,26 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  const [viewingImage, setViewingImage] = useState<string | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
-  // Push Notification States
+  // Push Notification & FCM States
   const [pushPermission, setPushPermission] = useState<NotificationPermission>('default');
   const [pushTestCountdown, setPushTestCountdown] = useState<number | null>(null);
   const [pushTestNotice, setPushTestNotice] = useState<string | null>(null);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [isAudioSettingsOpen, setIsAudioSettingsOpen] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<FcmNotificationPrefs>(() =>
+    pushNotificationService.getNotificationPrefs()
+  );
+  const [fcmStatus, setFcmStatus] = useState(() => pushNotificationService.getFcmStatus());
+  const [isPushBannerDismissed, setIsPushBannerDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('camgo_push_banner_dismissed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // Member Profile Inspect Modal
   const [inspectingUser, setInspectingUser] = useState<ChatUser | null>(null);
@@ -169,19 +188,44 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
 
     if (pushNotificationService.isSupported()) {
       setPushPermission(pushNotificationService.getPermission());
+      setFcmStatus(pushNotificationService.getFcmStatus());
     }
+    const unsubPrefs = pushNotificationService.subscribePrefs(setNotifPrefs);
+    const unsubToken = pushNotificationService.subscribeTokenStatus(() => {
+      setFcmStatus(pushNotificationService.getFcmStatus());
+      setPushPermission(pushNotificationService.getPermission());
+    });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      unsubPrefs();
+      unsubToken();
+    };
   }, [activeChannelId, activeDmThreadId]);
 
-  // Handle Initial DM or Channel triggers
+  // Keep foreground active thread synced for server-side FCM suppression
   useEffect(() => {
-    if (initialDmUserId) {
+    if (!isOpen) {
+      chatLoungeService.setActiveForegroundThread(null);
+      return;
+    }
+    chatLoungeService.setActiveForegroundThread(activeDmThreadId || activeChannelId);
+    return () => {
+      chatLoungeService.setActiveForegroundThread(null);
+    };
+  }, [isOpen, activeDmThreadId, activeChannelId]);
+
+  // Handle Initial DM, Channel, or Message Deep-Link triggers
+  useEffect(() => {
+    if (initialDmThreadId) {
+      setActiveDmThreadId(initialDmThreadId);
+      setActiveTab('dms');
+    } else if (initialDmUserId) {
       const user = communityUsers.find((u) => u.id === initialDmUserId) || {
         id: initialDmUserId,
         name: 'Highland Member',
         handle: `@member_${initialDmUserId.substring(0, 6)}`,
-        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
+        avatar: DEFAULT_AVATAR_IMAGE,
         role: 'member' as const,
         status: 'online' as const,
       };
@@ -193,12 +237,25 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
       setActiveDmThreadId(null);
       setActiveTab('channels');
     }
-  }, [initialDmUserId, initialChannelId, communityUsers]);
 
-  // Scroll to bottom when messages update
+    if (initialMessageId) {
+      setHighlightedMsgId(initialMessageId);
+      const t = window.setTimeout(() => setHighlightedMsgId(null), 5000);
+      return () => window.clearTimeout(t);
+    }
+  }, [initialDmThreadId, initialDmUserId, initialChannelId, initialMessageId, communityUsers]);
+
+  // Scroll to target deep-link message or bottom when messages update
   useEffect(() => {
+    if (highlightedMsgId && typeof document !== 'undefined') {
+      const el = document.getElementById(`chat-msg-${highlightedMsgId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, highlightedMsgId]);
 
   // Mark active view as read
   useEffect(() => {
@@ -209,18 +266,52 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
     }
   }, [activeChannelId, activeDmThreadId, messages.length]);
 
-  // Handle URL hash changes (#chat, #dms)
+  // Handle URL query params & hash changes (?dm=, ?channel=, ?msg=, #chat, #dms)
   useEffect(() => {
-    const handleHash = () => {
-      if (window.location.hash === '#dms') {
+    const handleRouteSync = () => {
+      const params = new URLSearchParams(window.location.search);
+      const dmParam = params.get('dm')?.trim();
+      const dmUserParam = params.get('dmUser')?.trim();
+      const chanParam = params.get('channel')?.trim();
+      const msgParam = params.get('msg')?.trim();
+
+      if (dmParam) {
+        setActiveDmThreadId(dmParam);
+        setActiveTab('dms');
+      } else if (dmUserParam) {
+        const user = chatLoungeService.getCommunityUsers().find((u) => u.id === dmUserParam) || {
+          id: dmUserParam,
+          name: 'Highland Member',
+          handle: `@member_${dmUserParam.substring(0, 6)}`,
+          avatar: DEFAULT_AVATAR_IMAGE,
+          role: 'member' as const,
+          status: 'online' as const,
+        };
+        const thread = chatLoungeService.getOrCreateDmThread(user);
+        setActiveDmThreadId(thread.id);
+        setActiveTab('dms');
+      } else if (chanParam) {
+        setActiveChannelId(chanParam);
+        setActiveDmThreadId(null);
+        setActiveTab('channels');
+      } else if (window.location.hash === '#dms') {
         setActiveTab('dms');
       } else if (window.location.hash === '#chat') {
         setActiveTab('channels');
       }
+
+      if (msgParam) {
+        setHighlightedMsgId(msgParam);
+        window.setTimeout(() => setHighlightedMsgId(null), 5000);
+      }
     };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    return () => window.removeEventListener('hashchange', handleHash);
+    handleRouteSync();
+    window.addEventListener('hashchange', handleRouteSync);
+    window.addEventListener('popstate', handleRouteSync);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteSync);
+      window.removeEventListener('popstate', handleRouteSync);
+    };
   }, []);
 
   if (!shouldRender) return null;
@@ -351,24 +442,53 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Request Native Push Notification Permission
+  // Request Native Push Notification Permission & Sync FCM Token
   const handleEnablePushNotifications = async () => {
-    const granted = await pushNotificationService.requestPermission();
-    if (granted) {
-      setPushPermission('granted');
-      setPushTestNotice('Push notifications enabled! You can test lock-screen alerts below.');
-      setTimeout(() => setPushTestNotice(null), 4000);
-    } else {
-      setPushPermission('denied');
+    const res = await pushNotificationService.requestPermission(currentUser?.uid || myChatUser.id);
+    setPushPermission(res.permission);
+    setFcmStatus(pushNotificationService.getFcmStatus());
+    if (res.success) {
+      setPushTestNotice(
+        res.token
+          ? 'Lock-screen FCM push notifications enabled & device token synced!'
+          : res.error || 'Push notifications enabled! Test lock-screen alerts below.'
+      );
+      setTimeout(() => setPushTestNotice(null), 4500);
+    } else if (res.error) {
+      setPushTestNotice(res.error);
+      setTimeout(() => setPushTestNotice(null), 4500);
+    }
+  };
+
+  const handleUpdateCommunityNotifMode = async (mode: CommunityNotificationMode) => {
+    await pushNotificationService.saveNotificationPrefs(
+      { communityMode: mode },
+      currentUser?.uid || myChatUser.id
+    );
+  };
+
+  const handleToggleDmsMuted = async () => {
+    await pushNotificationService.saveNotificationPrefs(
+      { dmsMuted: !notifPrefs.dmsMuted },
+      currentUser?.uid || myChatUser.id
+    );
+  };
+
+  const handleDismissPushBanner = () => {
+    setIsPushBannerDismissed(true);
+    try {
+      localStorage.setItem('camgo_push_banner_dismissed_v1', 'true');
+    } catch {
+      // ignore
     }
   };
 
   // Simulate Lockscreen WhatsApp-style Notification
   const handleSimulateLockscreenPush = async () => {
     if (pushPermission !== 'granted') {
-      const ok = await pushNotificationService.requestPermission();
-      if (!ok) return;
-      setPushPermission('granted');
+      const res = await pushNotificationService.requestPermission(currentUser?.uid || myChatUser.id);
+      setPushPermission(res.permission);
+      if (!res.success) return;
     }
 
     setPushTestNotice('Lock your phone screen or switch browser tabs now! Alert arriving in 3 seconds...');
@@ -377,9 +497,12 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
     await pushNotificationService.scheduleSimulatedPush(
       {
         title: 'Sarah Tan (Direct Message)',
-        body: 'Salam! Are you heading to the Kea Farm strawberry market today? 🍓',
-        icon: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-        url: '/#dms',
+        body: 'Salam! Are you heading to the Kea Farm strawberry market today?',
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/icon-192x192.png',
+        tag: 'camgo-dm-preview',
+        type: 'dm',
+        url: '/chat#dms',
         senderName: 'Sarah Tan',
       },
       3,
@@ -780,30 +903,44 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
               </div>
             )}
 
-            {/* TAB CONTENT: WEB PUSH NOTIFICATION SETTINGS */}
+            {/* TAB CONTENT: WEB PUSH NOTIFICATION & MUTE SETTINGS */}
             {activeTab === 'alerts' && (
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
                 <div>
                   <h3 className="font-bold text-sm text-white flex items-center gap-2">
                     <Smartphone className="w-4 h-4 text-emerald-400" />
-                    Mobile Push Notifications
+                    Background &amp; Lock-Screen Push
                   </h3>
-                  <p className="text-xs text-stone-400 mt-1">
-                    Receive WhatsApp-style lock-screen banner alerts when you receive DMs or mentions while away from the app.
+                  <p className="text-[11px] text-stone-400 mt-1">
+                    Receive native OS banners with sound &amp; vibration even when CamGo is closed or your screen is locked.
                   </p>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                {/* Permission & FCM Token Sync Card */}
+                <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-stone-300">Push Status:</span>
+                    <span className="text-xs font-semibold text-stone-300">Browser Permission:</span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
                         pushPermission === 'granted'
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : pushPermission === 'denied'
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                           : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                       }`}
                     >
                       {pushPermission}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-stone-400">FCM Device Token:</span>
+                    <span className="font-mono text-stone-200">
+                      {fcmStatus.hasToken
+                        ? fcmStatus.tokenPreview
+                        : fcmStatus.hasVapidKey
+                        ? 'Not synced yet'
+                        : 'VAPID key pending'}
                     </span>
                   </div>
 
@@ -813,24 +950,86 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                       className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
                     >
                       <Bell className="w-4 h-4" />
-                      <span>Allow Push Notifications</span>
+                      <span>Enable Lock-Screen Push</span>
                     </button>
                   ) : (
-                    <button
-                      onClick={handleSimulateLockscreenPush}
-                      className="w-full py-2.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <Smartphone className="w-4 h-4 text-emerald-400" />
-                      <span>Test Lock-Screen Push (3s Delay)</span>
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        onClick={handleSimulateLockscreenPush}
+                        className="w-full py-2.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Smartphone className="w-4 h-4 text-emerald-400" />
+                        <span>Test Lock-Screen Push (3s)</span>
+                      </button>
+                      <button
+                        onClick={() => void pushNotificationService.syncFcmToken(currentUser?.uid || myChatUser.id)}
+                        className="w-full py-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 text-stone-300 border border-stone-800 text-[11px] font-semibold cursor-pointer transition-colors"
+                      >
+                        Refresh Device Token
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2 text-xs text-stone-400">
+                {/* Per-Channel Mute Toggles */}
+                <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                  <div>
+                    <span className="text-xs font-bold text-white block">Community Chat Lounge</span>
+                    <span className="text-[10px] text-stone-400 block mt-0.5">
+                      Choose when public rooms trigger push banners
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5 mt-2">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'mentions', label: 'Mentions' },
+                          { id: 'muted', label: 'Mute' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => void handleUpdateCommunityNotifMode(opt.id)}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer border ${
+                            notifPrefs.communityMode === opt.id
+                              ? 'bg-emerald-600 text-white border-emerald-400'
+                              : 'bg-stone-950 text-stone-400 border-stone-800 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-white block">Direct Messages (DMs)</span>
+                      <span className="text-[10px] text-stone-400 block">
+                        1-on-1 private chat alerts
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!notifPrefs.dmsMuted}
+                      onClick={() => void handleToggleDmsMuted()}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        !notifPrefs.dmsMuted
+                          ? 'bg-emerald-600/25 text-emerald-300 border-emerald-500/40'
+                          : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                      }`}
+                    >
+                      {!notifPrefs.dmsMuted ? 'Active' : 'Muted'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-1.5 text-[11px] text-stone-400">
                   <span className="font-bold text-white block">How it works:</span>
-                  <p>1. Tap "Test Lock-Screen Push".</p>
-                  <p>2. Immediately lock your phone or switch browser tabs.</p>
-                  <p>3. In 3 seconds, a native push alert vibrates your device with sound, just like WhatsApp!</p>
+                  <p>1. Tap "Test Lock-Screen Push" above.</p>
+                  <p>2. Lock your phone or switch browser tabs.</p>
+                  <p>3. Multiple messages from the same chat stack cleanly without flooding.</p>
                 </div>
               </div>
             )}
@@ -905,6 +1104,44 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
 
             {/* MESSAGES FEED */}
             <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3 sm:space-y-4">
+              {/* Opt-in Lock-Screen Push Banner */}
+              {pushNotificationService.isSupported() &&
+                pushPermission === 'default' &&
+                !isPushBannerDismissed && (
+                  <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/90 via-stone-900 to-teal-950/90 border border-emerald-500/40 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                        <BellRing className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white">
+                          Get DM &amp; @mention alerts on your lock screen
+                        </p>
+                        <p className="text-[11px] text-stone-300">
+                          Instant sound &amp; banner alerts even when CamGo is closed.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                      <button
+                        type="button"
+                        onClick={handleEnablePushNotifications}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Enable Alerts
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDismissPushBanner}
+                        aria-label="Dismiss alert opt-in banner"
+                        className="p-1.5 rounded-lg text-stone-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
               {/* 24-Hour Auto-Clear Policy Notice */}
               <div className="flex items-center justify-center">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-950/80 border border-white/10 text-[10px] text-stone-400">
@@ -929,11 +1166,15 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                 displayedMessages.map((msg, index) => {
                   const isMine = msg.senderId === myChatUser.id;
                   const senderUser = communityUsers.find((u) => u.id === msg.senderId);
+                  const isHighlighted = highlightedMsgId === msg.id;
 
                   return (
                     <div
                       key={msg.id}
-                      className={`flex gap-2.5 group ${isMine ? 'justify-end' : 'justify-start'}`}
+                      id={`chat-msg-${msg.id}`}
+                      className={`flex gap-2.5 group rounded-2xl transition-all ${
+                        isMine ? 'justify-end' : 'justify-start'
+                      } ${isHighlighted ? 'ring-2 ring-emerald-400/80 bg-emerald-500/10 p-1.5' : ''}`}
                     >
                       {/* Avatar (Left side if not mine) */}
                       {!isMine && (
@@ -1016,7 +1257,7 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                                 src={safeSrc(msg.imageUrl)}
                                 alt="Attachment"
                                 className="w-full h-full object-cover cursor-pointer hover:scale-[1.02] transition-transform"
-                                onClick={() => window.open(msg.imageUrl, '_blank')}
+                                onClick={() => setViewingImage(safeSrc(msg.imageUrl) || null)}
                               />
                             </div>
                           )}
@@ -1580,6 +1821,29 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                   <X className="w-4 h-4" />
                 </button>
                 <AudioUnlockSettings onStatusChange={() => {}} />
+              </div>
+            </div>
+          )}
+
+          {/* Attached Photo Lightbox Preview */}
+          {viewingImage && (
+            <div
+              onClick={() => setViewingImage(null)}
+              className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md"
+            >
+              <div className="relative max-w-4xl max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+                <button
+                  onClick={() => setViewingImage(null)}
+                  aria-label="Close image preview"
+                  className="absolute top-3 right-3 p-2 rounded-full bg-black/75 text-white hover:bg-stone-800 cursor-pointer z-10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <img
+                  src={viewingImage}
+                  alt="Shared attachment preview"
+                  className="max-h-[85vh] w-auto rounded-2xl object-contain"
+                />
               </div>
             </div>
           )}

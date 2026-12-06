@@ -28,16 +28,17 @@ export interface ParkingEvHub {
   name: string;
   nameBm?: string;
   township: string;
-  totalBays: number;
-  availableBays: number;
-  status: 'Critical / Nearly Full' | 'High Demand' | 'Moderate' | 'Good Availability' | 'Locals Bypass Recommended';
+  totalBays?: number;
+  availableBays?: number;
+  status?: 'Critical / Nearly Full' | 'High Demand' | 'Moderate' | 'Good Availability' | 'Locals Bypass Recommended';
+  isEvHub: boolean;
   evChargers: {
     type: string;
     powerKw: number;
-    total: number;
-    available: number;
-    operator: string;
-    plugType: string;
+    total?: number;
+    available?: number;
+    operator?: string;
+    plugType?: string;
   }[];
   nearbySpots: string[];
   localTipEn: string;
@@ -55,45 +56,50 @@ interface SmartParkingEvModalProps {
 }
 
 const mapPlaceToParkingEvHub = (place: Place): ParkingEvHub => {
-  const isEv = place.subCategory === 'fuel_ev_charging' || 
-               place.tags.some(t => {
-                 const low = t.toLowerCase();
-                 return low.includes('ev') || low.includes('pengecas') || low.includes('charging') || low.includes('charger');
-               });
-  
-  // Use real data from Admin if available, otherwise default to 0 (as per user "leave empty" request)
-  let totalBays = place.totalBays ?? 0;
-  let availableBays = place.availableBays ?? 0;
+  const isEv =
+    place.subCategory === 'fuel_ev_charging' ||
+    place.tags.some((t) => {
+      const low = t.toLowerCase();
+      return low.includes('ev') || low.includes('pengecas') || low.includes('charging') || low.includes('charger');
+    });
 
-  // Map parkingStatus to ParkingEvHub status for visual feedback
-  let status: ParkingEvHub['status'] = 'Moderate';
-  
+  // Only expose bay counts when real Admin/Firestore numbers exist
+  const hasRealBays =
+    typeof place.totalBays === 'number' &&
+    place.totalBays > 0 &&
+    typeof place.availableBays === 'number' &&
+    place.availableBays >= 0;
+  const totalBays = hasRealBays ? place.totalBays : undefined;
+  const availableBays = hasRealBays ? Math.min(place.totalBays!, Math.max(0, place.availableBays!)) : undefined;
+
+  let status: ParkingEvHub['status'] | undefined;
   if (place.parkingStatus === 'private_available') {
     status = 'Good Availability';
   } else if (place.parkingStatus === 'street_busy') {
     status = 'High Demand';
   } else if (place.parkingStatus === 'valet_only') {
     status = 'Moderate';
+  } else if (hasRealBays && availableBays !== undefined && totalBays) {
+    const ratio = availableBays / totalBays;
+    if (ratio < 0.1) status = 'Critical / Nearly Full';
+    else if (ratio < 0.3) status = 'Moderate';
+    else status = 'Good Availability';
   }
 
-  const availabilityRatio = totalBays > 0 ? availableBays / totalBays : 0;
-  if (totalBays > 0 && availabilityRatio < 0.1) status = 'Critical / Nearly Full';
-
-  // EV Chargers
-  const evChargers: ParkingEvHub['evChargers'] = [];
-  if (isEv) {
-    const powerTag = place.tags.find(t => t.includes('kW'));
-    const power = powerTag ? parseInt(powerTag.match(/\d+/)?.[0] || '22') : 22;
-    
-    evChargers.push({
-      type: power > 50 ? 'DC Fast Charger' : 'AC Destination Charger',
-      powerKw: power,
-      total: 2, // These could also be made dynamic later if needed
-      available: Math.min(2, availableBays > 0 ? 1 : 0), // Basic logic: if bays available, maybe 1 charger is too
-      operator: 'CamGo Verified Hub',
-      plugType: power > 50 ? 'CCS2' : 'Type 2'
-    });
+  if (place.tags.some((t) => t.toLowerCase().includes('bypass'))) {
+    status = 'Locals Bypass Recommended';
   }
+
+  // Only include real EV charger telemetry stored on the place document (no synthetic AC Destination Charger entries)
+  const evChargers: ParkingEvHub['evChargers'] = Array.isArray(place.evChargers)
+    ? place.evChargers.filter(
+        (c) =>
+          c &&
+          typeof c.type === 'string' &&
+          c.type.trim().length > 0 &&
+          !(c.operator === 'CamGo Verified Hub' && c.type === 'AC Destination Charger' && c.powerKw === 22)
+      )
+    : [];
 
   return {
     id: place.id,
@@ -102,13 +108,14 @@ const mapPlaceToParkingEvHub = (place: Place): ParkingEvHub => {
     township: place.township,
     totalBays,
     availableBays,
-    status: (place.tags.some(t => t.toLowerCase().includes('bypass')) ? 'Locals Bypass Recommended' : status) as any,
+    status,
+    isEvHub: isEv,
     evChargers,
     nearbySpots: place.tags.slice(0, 3),
     localTipEn: place.description,
     localTipBm: place.descriptionBm || place.description,
-    isLocalBypassZone: place.tags.some(t => t.toLowerCase().includes('bypass') || t.toLowerCase().includes('quiet')),
-    coordinates: place.coordinates
+    isLocalBypassZone: place.tags.some((t) => t.toLowerCase().includes('bypass') || t.toLowerCase().includes('quiet')),
+    coordinates: place.coordinates,
   };
 };
 
@@ -121,22 +128,22 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
 }) => {
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'ev' | 'bypass' | 'available'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'ev' | 'bypass'>('all');
   const [selectedTownship, setSelectedTownship] = useState<string>('all');
 
   const realHubs = useMemo(() => {
     return places
-      .filter(p => {
-        // Strict filter to ensure we only show intentional parking/EV hubs
+      .filter((p) => {
         const isEvSubcat = p.subCategory === 'fuel_ev_charging';
-        const hasIntentionalTag = p.tags.some(t => {
+        const hasIntentionalTag = p.tags.some((t) => {
           const low = t.toLowerCase();
           return low === 'smart parking' || low === 'ev charging' || low === 'public parking complex' || low === 'ev fast charger';
         });
-        const hasIntentionalName = p.name.toLowerCase().includes('parking complex') || 
-                                  p.name.toLowerCase().includes('charging station') ||
-                                  p.name.toLowerCase().includes('ev station');
-        
+        const hasIntentionalName =
+          p.name.toLowerCase().includes('parking complex') ||
+          p.name.toLowerCase().includes('charging station') ||
+          p.name.toLowerCase().includes('ev station');
+
         return isEvSubcat || hasIntentionalTag || hasIntentionalName;
       })
       .map(mapPlaceToParkingEvHub);
@@ -147,7 +154,6 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   const q = searchQuery.toLowerCase().trim();
 
   const filteredHubs = realHubs.filter((hub) => {
-    // Search query
     const matchSearch =
       !q ||
       hub.name.toLowerCase().includes(q) ||
@@ -155,27 +161,32 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
       hub.township.toLowerCase().includes(q) ||
       hub.nearbySpots.some((s) => s.toLowerCase().includes(q));
 
-    // Township filter
     const matchTown = selectedTownship === 'all' || hub.township === selectedTownship;
 
-    // Type filter
     let matchType = true;
     if (filterType === 'ev') {
-      matchType = hub.evChargers.length > 0 && hub.evChargers.some((c) => c.available > 0);
+      matchType = hub.isEvHub || hub.evChargers.length > 0;
     } else if (filterType === 'bypass') {
-      matchType = !!hub.isLocalBypassZone;
-    } else if (filterType === 'available') {
-      matchType = hub.availableBays > 30;
+      matchType = Boolean(hub.isLocalBypassZone);
     }
 
     return matchSearch && matchTown && matchType;
   });
 
-  const totalAvailableBays = realHubs.reduce((acc, h) => acc + h.availableBays, 0);
-  const totalEvPorts = realHubs.reduce(
-    (acc, h) => acc + h.evChargers.reduce((cAcc, c) => cAcc + c.available, 0),
+  const hubsWithRealBays = realHubs.filter(
+    (h) => typeof h.totalBays === 'number' && h.totalBays > 0 && typeof h.availableBays === 'number'
+  );
+  const totalAvailableBays = hubsWithRealBays.reduce((acc, h) => acc + (h.availableBays || 0), 0);
+  const realEvPorts = realHubs.reduce(
+    (acc, h) =>
+      acc +
+      h.evChargers.reduce(
+        (cAcc, c) => cAcc + (typeof c.available === 'number' ? c.available : 0),
+        0
+      ),
     0
   );
+  const evHubsCount = realHubs.filter((h) => h.isEvHub || h.evChargers.length > 0).length;
 
   return (
     <div className={`fixed inset-0 z-[120] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
@@ -248,24 +259,36 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
             </div>
           </div>
 
-          {/* Quick Metrics Counter Row */}
+          {/* Directory Metrics Counter Row (Real Data Only) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
             <div className="p-3 rounded-2xl bg-stone-950 border border-white/10 space-y-0.5">
-              <span className="text-[10px] text-stone-400 block uppercase font-sans font-bold">Total Monitored Hubs</span>
-              <span className="text-lg font-black text-stone-100">{realHubs.length} Zones</span>
-            </div>
-            <div className="p-3 rounded-2xl bg-stone-950 border border-emerald-500/30 space-y-0.5">
-              <span className="text-[10px] text-emerald-400 block uppercase font-sans font-bold">Available Parking Bays</span>
-              <span className="text-lg font-black text-emerald-400">{totalAvailableBays} Bays Free</span>
+              <span className="text-[10px] text-stone-400 block uppercase font-sans font-bold">Directory Hubs</span>
+              <span className="text-lg font-black text-stone-100">{realHubs.length} Locations</span>
             </div>
             <div className="p-3 rounded-2xl bg-stone-950 border border-amber-500/30 space-y-0.5">
-              <span className="text-[10px] text-amber-400 block uppercase font-sans font-bold">Available EV Ports</span>
-              <span className="text-lg font-black text-amber-300">{totalEvPorts} Chargers Ready</span>
+              <span className="text-[10px] text-amber-400 block uppercase font-sans font-bold">EV Charging Hubs</span>
+              <span className="text-lg font-black text-amber-300">{evHubsCount} Stations</span>
             </div>
             <div className="p-3 rounded-2xl bg-stone-950 border border-cyan-500/30 space-y-0.5">
               <span className="text-[10px] text-cyan-400 block uppercase font-sans font-bold">Local Bypass Hubs</span>
               <span className="text-lg font-black text-cyan-300">{realHubs.filter(h => h.isLocalBypassZone).length} Quiet Zones</span>
             </div>
+            {hubsWithRealBays.length > 0 ? (
+              <div className="p-3 rounded-2xl bg-stone-950 border border-emerald-500/30 space-y-0.5">
+                <span className="text-[10px] text-emerald-400 block uppercase font-sans font-bold">Live Reported Bays</span>
+                <span className="text-lg font-black text-emerald-400">{totalAvailableBays} Free</span>
+              </div>
+            ) : realEvPorts > 0 ? (
+              <div className="p-3 rounded-2xl bg-stone-950 border border-emerald-500/30 space-y-0.5">
+                <span className="text-[10px] text-emerald-400 block uppercase font-sans font-bold">Live EV Ports</span>
+                <span className="text-lg font-black text-emerald-400">{realEvPorts} Free</span>
+              </div>
+            ) : (
+              <div className="p-3 rounded-2xl bg-stone-950 border border-white/10 space-y-0.5">
+                <span className="text-[10px] text-stone-400 block uppercase font-sans font-bold">Data Source</span>
+                <span className="text-sm font-black text-stone-200">Verified Directory</span>
+              </div>
+            )}
           </div>
 
           {/* Municipal Parking Policy & Rates (MDCH) */}
@@ -425,16 +448,6 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-300" />
                 <span>Locals Quiet Bypass Hubs</span>
               </button>
-              <button
-                onClick={() => setFilterType('available')}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  filterType === 'available'
-                    ? 'bg-cyan-600 text-white shadow-md'
-                    : 'bg-stone-900 text-stone-300 hover:text-white border border-white/10'
-                }`}
-              >
-                Ample Free Bays (&gt;30 Free)
-              </button>
             </div>
           </div>
 
@@ -461,21 +474,33 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
               </div>
             ) : (
               filteredHubs.map((hub) => {
-                const availabilityRatio = hub.availableBays / hub.totalBays;
-                const isCritical = hub.availableBays < 20;
+                const hasRealBayCount =
+                  typeof hub.totalBays === 'number' &&
+                  hub.totalBays > 0 &&
+                  typeof hub.availableBays === 'number';
+                const availabilityRatio = hasRealBayCount
+                  ? (hub.availableBays as number) / (hub.totalBays as number)
+                  : 0;
+                const isCritical = hasRealBayCount && (hub.availableBays as number) < 20;
 
                 return (
                   <div
                     key={hub.id}
                     className="p-4 sm:p-5 rounded-3xl bg-stone-950/90 border border-white/10 hover:border-emerald-500/40 transition-all shadow-2xl flex flex-col justify-between gap-3 relative overflow-hidden group"
                   >
-                    {/* Top Row: Township & Status */}
+                    {/* Top Row: Township & Verified Status (only shown when real status exists) */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                             {hub.township}
                           </span>
+                          {hub.isEvHub && (
+                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full border border-amber-500/30 flex items-center gap-1">
+                              <Zap className="w-3 h-3 text-amber-400" />
+                              <span>EV Hub</span>
+                            </span>
+                          )}
                           {hub.isLocalBypassZone && (
                             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-300 bg-teal-500/15 px-2 py-0.5 rounded-full border border-teal-500/30 flex items-center gap-1">
                               <ShieldCheck className="w-3 h-3 text-teal-400" />
@@ -484,22 +509,28 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                           )}
                         </div>
 
-                        <span
-                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 ${
-                            isCritical
-                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 animate-pulse'
-                              : hub.availableBays < 50
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          }`}
-                        >
+                        {hub.status && (
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              isCritical ? 'bg-rose-500' : hub.availableBays < 50 ? 'bg-amber-500' : 'bg-emerald-500'
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 ${
+                              isCritical || hub.status === 'High Demand'
+                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                : hub.status === 'Moderate'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                             }`}
-                          />
-                          <span>{hub.status}</span>
-                        </span>
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isCritical || hub.status === 'High Demand'
+                                  ? 'bg-rose-500'
+                                  : hub.status === 'Moderate'
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500'
+                              }`}
+                            />
+                            <span>{hub.status}</span>
+                          </span>
+                        )}
                       </div>
 
                       {/* Hub Title */}
@@ -507,39 +538,37 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                         {language === 'bm' && hub.nameBm ? hub.nameBm : hub.name}
                       </h3>
 
-                      {/* Availability Meter */}
-                      <div className="p-3 rounded-2xl bg-stone-900 border border-white/5 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-stone-300 flex items-center gap-1.5">
-                            <Car className="w-4 h-4 text-emerald-400" />
-                            <span>Parking Availability:</span>
-                          </span>
-                          <span className={isCritical ? 'text-rose-400 font-mono' : 'text-emerald-400 font-mono'}>
-                            {hub.availableBays} / {hub.totalBays} Bays Free
-                          </span>
-                        </div>
+                      {/* Real Parking Availability Meter (only rendered when Admin/Firestore provides real bay counts) */}
+                      {hasRealBayCount && (
+                        <div className="p-3 rounded-2xl bg-stone-900 border border-white/5 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span className="text-stone-300 flex items-center gap-1.5">
+                              <Car className="w-4 h-4 text-emerald-400" />
+                              <span>Parking Availability:</span>
+                            </span>
+                            <span className={isCritical ? 'text-rose-400 font-mono' : 'text-emerald-400 font-mono'}>
+                              {hub.availableBays} / {hub.totalBays} Bays Free
+                            </span>
+                          </div>
 
-                        {/* Progress Bar */}
-                        <div className="w-full h-2 rounded-full bg-stone-950 overflow-hidden border border-white/5">
-                          <div
-                            className={`h-full transition-all duration-500 ${
-                              isCritical ? 'bg-rose-500' : hub.availableBays < 50 ? 'bg-amber-500' : 'bg-emerald-500'
-                            }`}
-                            style={{ width: `${Math.round(availabilityRatio * 100)}%` }}
-                          />
+                          <div className="w-full h-2 rounded-full bg-stone-950 overflow-hidden border border-white/5">
+                            <div
+                              className={`h-full transition-all duration-500 ${
+                                isCritical ? 'bg-rose-500' : availabilityRatio < 0.3 ? 'bg-amber-500' : 'bg-emerald-500'
+                              }`}
+                              style={{ width: `${Math.round(availabilityRatio * 100)}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
+                      )}
 
-                      {/* EV Charger Details */}
+                      {/* Real EV Charger Details (only rendered when real charger telemetry exists in directory data) */}
                       {hub.evChargers.length > 0 && (
                         <div className="p-3 rounded-2xl bg-stone-900/80 border border-amber-500/20 space-y-2">
                           <div className="flex items-center justify-between text-xs font-bold text-amber-300">
                             <span className="flex items-center gap-1.5">
-                              <Zap className="w-4 h-4 text-amber-400 animate-pulse" />
+                              <Zap className="w-4 h-4 text-amber-400" />
                               <span>EV Charging Stations:</span>
-                            </span>
-                            <span className="text-[10px] font-mono bg-amber-500/20 px-2 py-0.5 rounded border border-amber-500/30">
-                              Verified Status
                             </span>
                           </div>
 
@@ -551,21 +580,25 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                               >
                                 <div>
                                   <div className="font-bold text-stone-200">
-                                    {c.type} ({c.powerKw}kW)
+                                    {c.type}{c.powerKw ? ` (${c.powerKw}kW)` : ''}
                                   </div>
-                                  <div className="text-[10px] text-stone-400 font-mono">
-                                    {c.operator} • {c.plugType}
+                                  {(c.operator || c.plugType) && (
+                                    <div className="text-[10px] text-stone-400 font-mono">
+                                      {[c.operator, c.plugType].filter(Boolean).join(' • ')}
+                                    </div>
+                                  )}
+                                </div>
+                                {typeof c.total === 'number' && c.total > 0 && typeof c.available === 'number' && (
+                                  <div className="text-right font-mono">
+                                    <span
+                                      className={`font-bold block ${
+                                        c.available > 0 ? 'text-emerald-400' : 'text-rose-400'
+                                      }`}
+                                    >
+                                      {c.available} / {c.total} Free
+                                    </span>
                                   </div>
-                                </div>
-                                <div className="text-right font-mono">
-                                  <span
-                                    className={`font-bold block ${
-                                      c.available > 0 ? 'text-emerald-400' : 'text-rose-400'
-                                    }`}
-                                  >
-                                    {c.available} / {c.total} Free
-                                  </span>
-                                </div>
+                                )}
                               </div>
                             ))}
                           </div>

@@ -351,6 +351,41 @@ class BeaconService {
   }
 
   /**
+   * Host "Assemble" ("Come to Me") toggle synced across the party session
+   */
+  async toggleAssembleRequest(
+    rawCode: string,
+    active: boolean,
+    hostId: string,
+    hostName: string
+  ): Promise<NonNullable<BeaconSession['assembleRequest']>> {
+    const code = rawCode.trim().toUpperCase();
+    const payload = {
+      active,
+      triggeredAt: new Date().toISOString(),
+      triggeredBy: hostId,
+      hostName: hostName || 'Beacon Host',
+    };
+
+    try {
+      const cached = this.getCachedLocalSession();
+      if (cached && cached.code === code) {
+        this.cacheLocalSession({
+          ...cached,
+          assembleRequest: payload,
+        });
+      }
+    } catch {}
+
+    const sessionRef = doc(db, 'beacon_sessions', code);
+    await updateDoc(sessionRef, {
+      assembleRequest: payload,
+    });
+
+    return payload;
+  }
+
+  /**
    * Immediately persists the latest GPS coordinates for a party member to localStorage + IndexedDB
    * so no last-known beacon location is lost if the mobile browser suspends the tab.
    */

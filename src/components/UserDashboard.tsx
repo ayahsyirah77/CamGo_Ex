@@ -366,14 +366,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   onToggleBookmark,
   onOpenAuth,
   onOpenTrailEngine,
-  initialTab = 'dashboard',
+  initialTab = 'profile',
 }) => {
   const isBm = language === 'bm';
   const { surfaceAnimClass } = useResolvedModalAnimation(true);
   const isLocalUser =
     Boolean(currentUser?.isLocal) || currentUser?.email === 'ayahsyirah77@gmail.com';
 
-  const [activeTab, setActiveTab] = useState<UserDashboardTab>(initialTab || 'dashboard');
+  const [activeTab, setActiveTab] = useState<UserDashboardTab>(initialTab || 'profile');
   const dashboardContainerRef = useRef<HTMLDivElement>(null);
 
   // Sync tab if initialTab prop changes
@@ -2035,15 +2035,28 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
           <SyncStatusIndicator className="w-full" />
 
-          {/* Unified Navigation Tabs (Mobile order: Edit Profile -> Emergency Card -> My Highland Hub -> Saved Places) */}
+          {/* Unified Navigation Tabs (Edit Profile & Photo first, immediately preceding My Highland Hub) */}
           <nav
             aria-label={isBm ? 'Bahagian Papan Pemuka' : 'Dashboard Sections'}
             className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
           >
             <button
               type="button"
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => setActiveTab('profile')}
               className={`order-1 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                activeTab === 'profile'
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                  : `${cardSurfaceClass} text-stone-300 hover:text-white`
+              }`}
+            >
+              <User className="w-4 h-4 shrink-0" />
+              <span>{isBm ? 'Profil & Foto' : 'Edit Profile & Photo'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`order-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'dashboard'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
@@ -2056,7 +2069,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('trip-journal')}
-              className={`order-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-3 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'trip-journal'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-emerald-200 hover:text-white`
@@ -2071,7 +2084,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('expenses')}
-              className={`order-3 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-4 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'expenses'
                   ? 'bg-amber-600 text-white border-amber-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
@@ -2089,7 +2102,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('passport')}
-              className={`order-4 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'passport'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
@@ -2105,7 +2118,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('bookmarks')}
-                className={`order-5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                className={`order-6 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                   activeTab === 'bookmarks'
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                     : `${cardSurfaceClass} text-stone-300 hover:text-white`
@@ -2118,7 +2131,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               </button>
             ) : (
               <div
-                className="order-5 min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-bold flex items-center gap-1.5 opacity-60 whitespace-nowrap shrink-0 cursor-not-allowed"
+                className="order-6 min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-bold flex items-center gap-1.5 opacity-60 whitespace-nowrap shrink-0 cursor-not-allowed"
                 title="Visitor mode only"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-500" />
@@ -2129,7 +2142,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('emergency-card')}
-              className={`order-6 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`order-7 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
                 activeTab === 'emergency-card'
                   ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-red-500 shadow'
                   : `${cardSurfaceClass} text-rose-300 hover:text-white`
@@ -2137,19 +2150,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             >
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>{isBm ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className={`order-7 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
-                activeTab === 'profile'
-                  ? 'bg-emerald-600 text-white border-emerald-500 shadow'
-                  : `${cardSurfaceClass} text-stone-300 hover:text-white`
-              }`}
-            >
-              <User className="w-4 h-4 shrink-0" />
-              <span>{isBm ? 'Profil & Mod' : 'Edit Profile & Photo'}</span>
             </button>
 
             <button
@@ -2181,7 +2181,283 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             )}
           </nav>
 
-          {/* TAB 1: HIGHLAND HUB (5-WIDGET CUSTOMIZABLE SPARK-SAFE DASHBOARD) */}
+          {/* TAB 1: EDIT PROFILE & PHOTO (Renders first, immediately preceding My Highland Hub) */}
+          {activeTab === 'profile' && (
+            <form
+              onSubmit={handleSaveProfile}
+              className={`rounded-3xl p-4 sm:p-6 border space-y-5 shadow-xl ${cardSurfaceClass}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <div>
+                  <h4 className="no-mobile-clamp text-base font-heading font-extrabold text-white flex items-center gap-2">
+                    <User className="w-4 h-4 text-emerald-400" />
+                    <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
+                  </h4>
+                  <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
+                      : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Theme Mode Selection Inside Profile */}
+              <div className={`rounded-2xl p-4 border ${innerTileClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {isBm ? 'Tema Paparan CamGo' : 'Display Appearance'}
+                  </div>
+                  <div className={`text-[11px] ${mutedTextClass}`}>
+                    {isBm
+                      ? 'Mod Gelap standard atau Mod Malam mesra mata untuk pemanduan malam.'
+                      : 'Switch between crisp Dark Mode and ultra-low-glare Night Mode for mountain night driving.'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setThemeMode('dark')}
+                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      themeMode === 'dark'
+                        ? 'bg-emerald-600 border-emerald-400 text-white'
+                        : 'bg-stone-900 border-white/10 text-stone-300'
+                    }`}
+                  >
+                    <Sun className="w-4 h-4" />
+                    <span>{isBm ? 'Mod Gelap' : 'Dark Mode'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThemeMode('night')}
+                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      themeMode === 'night'
+                        ? 'bg-amber-600 border-amber-400 text-white'
+                        : 'bg-stone-900 border-white/10 text-stone-300'
+                    }`}
+                  >
+                    <Moon className="w-4 h-4" />
+                    <span>{isBm ? 'Mod Malam' : 'Night Mode'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* Avatar Upload */}
+                <div className={`flex flex-col items-center justify-start space-y-4 p-4 rounded-2xl border ${innerTileClass}`}>
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                    }}
+                    onDrop={async (e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) await processFile(file);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`relative w-32 h-32 rounded-full overflow-hidden border-2 flex items-center justify-center cursor-pointer transition-all ${
+                      isDragging
+                        ? 'border-emerald-400 ring-4 ring-emerald-500/30 scale-105'
+                        : 'border-emerald-500/60 hover:border-emerald-400'
+                    }`}
+                  >
+                    {safeSrc(editPhotoUrl) ? (
+                      <img
+                        src={safeSrc(editPhotoUrl)}
+                        alt="Avatar Preview"
+                        className="w-full h-full object-cover rounded-full"
+                      />
+                    ) : (
+                      <User className="w-12 h-12 text-stone-500" />
+                    )}
+                    <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 flex flex-col items-center justify-center transition-opacity text-white text-[11px] font-bold gap-1">
+                      <Upload className="w-4 h-4 text-emerald-400" />
+                      <span>Upload</span>
+                    </div>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleProfileImageUpload}
+                    className="hidden"
+                  />
+                  <div className="flex flex-col w-full gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>{isBm ? 'Pilih Foto' : 'Choose Photo'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetAvatar}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Pulih Foto Asal' : 'Reset Default'}</span>
+                    </button>
+                  </div>
+                  {uploadMeta && (
+                    <span className="text-[10px] font-mono text-emerald-300 text-center">
+                      {uploadMeta}
+                    </span>
+                  )}
+                </div>
+
+                {/* Account Form Fields */}
+                <div className="md:col-span-2 space-y-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-stone-300 font-bold block mb-1">Display Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-stone-300 font-bold block mb-1">Full Name</label>
+                      <input
+                        type="text"
+                        value={editFullName}
+                        onChange={(e) => setEditFullName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-stone-300 font-bold block mb-1">Email</label>
+                      <input
+                        type="email"
+                        value={editEmail}
+                        onChange={(e) => setEditEmail(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-stone-300 font-bold block mb-1">Contact Number</label>
+                      <input
+                        type="tel"
+                        value={editContact}
+                        onChange={(e) => setEditContact(e.target.value)}
+                        placeholder="e.g. 012-345 6789"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Visitor vs Local Resident Toggle */}
+                  <div className={`rounded-2xl p-3.5 border ${innerTileClass} flex items-center justify-between gap-3`}>
+                    <div>
+                      <div className="font-bold text-white">
+                        {isBm ? 'Status Pengguna' : 'Account Residence Mode'}
+                      </div>
+                      <div className={`text-[11px] ${mutedTextClass}`}>
+                        {editIsLocal
+                          ? 'Local Resident (Cameron Highlands)'
+                          : 'Visitor / Highland Traveler'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditIsLocal((v) => !v)}
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer border ${
+                        editIsLocal
+                          ? 'bg-cyan-600 border-cyan-400 text-white'
+                          : 'bg-emerald-600 border-emerald-400 text-white'
+                      }`}
+                    >
+                      {editIsLocal ? 'Local Resident' : 'Visitor Mode'}
+                    </button>
+                  </div>
+
+                  {editIsLocal ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input
+                        type="text"
+                        value={editStreet}
+                        onChange={(e) => setEditStreet(e.target.value)}
+                        placeholder="Street Address"
+                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      />
+                      <select
+                        value={editTown}
+                        onChange={(e) => setEditTown(e.target.value as Township)}
+                        className="px-3 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      >
+                        {(['Tanah Rata', 'Brinchang', 'Ringlet', 'Kea Farm', 'Tringkap', 'Kampung Raja', 'Habu', 'Bertam Valley', 'Kuala Terla', 'Blue Valley'] as Township[]).map(
+                          (t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        value={editDistrict}
+                        onChange={(e) => setEditDistrict(e.target.value)}
+                        placeholder="Home District (e.g. Petaling, Ipoh)"
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={editState}
+                        onChange={(e) => setEditState(e.target.value)}
+                        placeholder="Home State (e.g. Selangor, Perak)"
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="submit"
+                      disabled={isSavingProfile}
+                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg"
+                    >
+                      {isSavingProfile ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Save className="w-4 h-4" />
+                      )}
+                      <span>{isBm ? 'Simpan Profil' : 'Save Profile Changes'}</span>
+                    </button>
+
+                    {profileSuccessMessage && (
+                      <div className="flex items-center gap-1.5 text-emerald-300 text-xs font-bold">
+                        <CheckCircle className="w-4 h-4" />
+                        <span>{profileSuccessMessage}</span>
+                      </div>
+                    )}
+                    {profileErrorMessage && (
+                      <div className="flex items-center gap-1.5 text-rose-300 text-xs font-bold">
+                        <AlertCircle className="w-4 h-4" />
+                        <span>{profileErrorMessage}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* TAB 2: HIGHLAND HUB (5-WIDGET CUSTOMIZABLE SPARK-SAFE DASHBOARD) */}
           {activeTab === 'dashboard' && (
             <div className="space-y-4">
               {/* Customize Header Bar */}
@@ -2626,282 +2902,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
           {/* TAB 4: EMERGENCY CARD (ICE) */}
           {activeTab === 'emergency-card' && <EmergencyCardSection language={language} />}
-
-          {/* TAB 4: PROFILE & THEME */}
-          {activeTab === 'profile' && (
-            <form
-              onSubmit={handleSaveProfile}
-              className={`rounded-3xl p-4 sm:p-6 border space-y-5 shadow-xl ${cardSurfaceClass}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-                <div>
-                  <h4 className="no-mobile-clamp text-base font-heading font-extrabold text-white flex items-center gap-2">
-                    <User className="w-4 h-4 text-emerald-400" />
-                    <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
-                  </h4>
-                  <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
-                    {isBm
-                      ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
-                      : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Theme Mode Selection Inside Profile */}
-              <div className={`rounded-2xl p-4 border ${innerTileClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
-                <div>
-                  <div className="text-xs font-bold text-white">
-                    {isBm ? 'Tema Paparan CamGo' : 'Display Appearance'}
-                  </div>
-                  <div className={`text-[11px] ${mutedTextClass}`}>
-                    {isBm
-                      ? 'Mod Gelap standard atau Mod Malam mesra mata untuk pemanduan malam.'
-                      : 'Switch between crisp Dark Mode and ultra-low-glare Night Mode for mountain night driving.'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setThemeMode('dark')}
-                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                      themeMode === 'dark'
-                        ? 'bg-emerald-600 border-emerald-400 text-white'
-                        : 'bg-stone-900 border-white/10 text-stone-300'
-                    }`}
-                  >
-                    <Sun className="w-4 h-4" />
-                    <span>{isBm ? 'Mod Gelap' : 'Dark Mode'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setThemeMode('night')}
-                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                      themeMode === 'night'
-                        ? 'bg-amber-600 border-amber-400 text-white'
-                        : 'bg-stone-900 border-white/10 text-stone-300'
-                    }`}
-                  >
-                    <Moon className="w-4 h-4" />
-                    <span>{isBm ? 'Mod Malam' : 'Night Mode'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {/* Avatar Upload */}
-                <div className={`flex flex-col items-center justify-start space-y-4 p-4 rounded-2xl border ${innerTileClass}`}>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                    }}
-                    onDrop={async (e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) await processFile(file);
-                    }}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`relative w-32 h-32 rounded-full overflow-hidden border-2 flex items-center justify-center cursor-pointer transition-all ${
-                      isDragging
-                        ? 'border-emerald-400 ring-4 ring-emerald-500/30 scale-105'
-                        : 'border-emerald-500/60 hover:border-emerald-400'
-                    }`}
-                  >
-                    {safeSrc(editPhotoUrl) ? (
-                      <img
-                        src={safeSrc(editPhotoUrl)}
-                        alt="Avatar Preview"
-                        className="w-full h-full object-cover rounded-full"
-                      />
-                    ) : (
-                      <User className="w-12 h-12 text-stone-500" />
-                    )}
-                    <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 flex flex-col items-center justify-center transition-opacity text-white text-[11px] font-bold gap-1">
-                      <Upload className="w-4 h-4 text-emerald-400" />
-                      <span>Upload</span>
-                    </div>
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleProfileImageUpload}
-                    className="hidden"
-                  />
-                  <div className="flex flex-col w-full gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4" />
-                      <span>{isBm ? 'Pilih Foto' : 'Choose Photo'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleResetAvatar}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{isBm ? 'Pulih Foto Asal' : 'Reset Default'}</span>
-                    </button>
-                  </div>
-                  {uploadMeta && (
-                    <span className="text-[10px] font-mono text-emerald-300 text-center">
-                      {uploadMeta}
-                    </span>
-                  )}
-                </div>
-
-                {/* Account Form Fields */}
-                <div className="md:col-span-2 space-y-4 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-stone-300 font-bold block mb-1">Display Name</label>
-                      <input
-                        type="text"
-                        required
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-stone-300 font-bold block mb-1">Full Name</label>
-                      <input
-                        type="text"
-                        value={editFullName}
-                        onChange={(e) => setEditFullName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-stone-300 font-bold block mb-1">Email</label>
-                      <input
-                        type="email"
-                        value={editEmail}
-                        onChange={(e) => setEditEmail(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-stone-300 font-bold block mb-1">Contact Number</label>
-                      <input
-                        type="tel"
-                        value={editContact}
-                        onChange={(e) => setEditContact(e.target.value)}
-                        placeholder="e.g. 012-345 6789"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Visitor vs Local Resident Toggle */}
-                  <div className={`rounded-2xl p-3.5 border ${innerTileClass} flex items-center justify-between gap-3`}>
-                    <div>
-                      <div className="font-bold text-white">
-                        {isBm ? 'Status Pengguna' : 'Account Residence Mode'}
-                      </div>
-                      <div className={`text-[11px] ${mutedTextClass}`}>
-                        {editIsLocal
-                          ? 'Local Resident (Cameron Highlands)'
-                          : 'Visitor / Highland Traveler'}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setEditIsLocal((v) => !v)}
-                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer border ${
-                        editIsLocal
-                          ? 'bg-cyan-600 border-cyan-400 text-white'
-                          : 'bg-emerald-600 border-emerald-400 text-white'
-                      }`}
-                    >
-                      {editIsLocal ? 'Local Resident' : 'Visitor Mode'}
-                    </button>
-                  </div>
-
-                  {editIsLocal ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        value={editStreet}
-                        onChange={(e) => setEditStreet(e.target.value)}
-                        placeholder="Street Address"
-                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      />
-                      <select
-                        value={editTown}
-                        onChange={(e) => setEditTown(e.target.value as Township)}
-                        className="px-3 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      >
-                        {(['Tanah Rata', 'Brinchang', 'Ringlet', 'Kea Farm', 'Tringkap', 'Kampung Raja', 'Habu', 'Bertam Valley', 'Kuala Terla', 'Blue Valley'] as Township[]).map(
-                          (t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          )
-                        )}
-                      </select>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input
-                        type="text"
-                        value={editDistrict}
-                        onChange={(e) => setEditDistrict(e.target.value)}
-                        placeholder="Home District (e.g. Petaling, Ipoh)"
-                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      />
-                      <input
-                        type="text"
-                        value={editState}
-                        onChange={(e) => setEditState(e.target.value)}
-                        placeholder="Home State (e.g. Selangor, Perak)"
-                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <button
-                      type="submit"
-                      disabled={isSavingProfile}
-                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg"
-                    >
-                      {isSavingProfile ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Save className="w-4 h-4" />
-                      )}
-                      <span>{isBm ? 'Simpan Profil' : 'Save Profile Changes'}</span>
-                    </button>
-
-                    {profileSuccessMessage && (
-                      <div className="flex items-center gap-1.5 text-emerald-300 text-xs font-bold">
-                        <CheckCircle className="w-4 h-4" />
-                        <span>{profileSuccessMessage}</span>
-                      </div>
-                    )}
-                    {profileErrorMessage && (
-                      <div className="flex items-center gap-1.5 text-rose-300 text-xs font-bold">
-                        <AlertCircle className="w-4 h-4" />
-                        <span>{profileErrorMessage}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </form>
-          )}
 
           {/* TAB 5: LOCAL RESIDENT PAYMENT PORTALS */}
           {activeTab === 'online-payment' && isLocalUser && (

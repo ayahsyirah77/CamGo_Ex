@@ -19,15 +19,12 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import {
   ChevronDown,
-  Compass,
   CloudSun,
   Sparkles,
   User,
   ShieldCheck,
   Menu,
   X,
-  Building2,
-  Layers,
   ChevronRight,
   Globe,
   Store,
@@ -38,7 +35,6 @@ import {
   FileText,
   Moon,
   Sun,
-  Briefcase,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -135,12 +131,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onOpenAdmin,
   onOpenUserDashboard,
-  onSelectCategory,
   onNavigateSection,
   onGoHome,
   onOpenDirectoriesModal = () => onNavigateSection('directories-section'),
-  onOpenPortalsModal = () => onNavigateSection('portals-section'),
-  onOpenClassifiedsModal: _onOpenClassifiedsModal,
   onOpenChat,
   onOpenVendorPortal,
   onOpenVendorAlerts,
@@ -151,8 +144,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   hazards = [],
 }) => {
   const [isScrolled, setIsScrolled] = useState(false);
-  const [directoriesOpen, setDirectoriesOpen] = useState(false);
-  const [portalsOpen, setPortalsOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [themeMode, setThemeModeState] = useState<AppThemeMode>(() => getStoredThemeMode());
   const [isAmbientPlaying, setIsAmbientPlaying] = useState<boolean>(() =>
@@ -270,8 +261,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       clickCountRef.current = 0;
       onOpenAdmin();
     } else if (clickCountRef.current === 1) {
-      setDirectoriesOpen(false);
-      setPortalsOpen(false);
       setUserDropdownOpen(false);
       setIsNotificationOpen(false);
       if (onGoHome) {
@@ -297,14 +286,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       onOpenSos();
     } else {
       window.dispatchEvent(new CustomEvent('open-emergency-sos'));
-    }
-  };
-
-  const handleTriggerClassifieds = () => {
-    if (_onOpenClassifiedsModal) {
-      _onOpenClassifiedsModal();
-    } else {
-      window.dispatchEvent(new CustomEvent('open-classifieds-modal'));
     }
   };
 
@@ -468,326 +449,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Desktop & Tablet Navigation Links */}
-          <nav
-            aria-label="Header Navigation Links"
-            className="hidden md:flex md:flex-1 md:justify-center items-center gap-1.5 text-xs font-medium text-stone-200"
-          >
-            {/* Explore / Directories Mega Menu */}
-            <div
-              className="relative"
-              onMouseEnter={() => setDirectoriesOpen(true)}
-              onMouseLeave={() => setDirectoriesOpen(false)}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setDirectoriesOpen(false);
-                  onOpenDirectoriesModal();
-                }}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
-              >
-                <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>{getTranslation(language, 'nav_explore')}</span>
-              </button>
-
-              {directoriesOpen && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 pt-2 w-[880px] transition-all z-50">
-                  <div className="glass-panel rounded-2xl p-5 shadow-2xl border border-emerald-500/20 grid grid-cols-4 gap-4 bg-stone-900/95 backdrop-blur-2xl">
-                    {/* Food & Beverages */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <span>🍲</span>
-                        <span>{getTranslation(language, 'dir_food')}</span>
-                      </div>
-                      <ul className="space-y-1 text-xs">
-                        {[
-                          { key: 'dining', label: 'Restaurants & Dining' },
-                          { key: 'steamboats', label: 'Steamboat' },
-                          { key: 'cafes', label: 'Cafes & Bakeries' },
-                          { key: 'night_markets_street', label: 'Night Markets & Street Food' },
-                          { key: 'bars_nightlife', label: 'Bars & Nightlife' },
-                        ].map((sub) => (
-                          <li key={sub.key}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory('food', sub.key as SubCategory);
-                                setDirectoriesOpen(false);
-                              }}
-                              className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                            >
-                              {sub.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Travel & Highland Tourism */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <span>🌄</span>
-                        <span>{getTranslation(language, 'dir_travel_highland_tourism')}</span>
-                      </div>
-                      <ul className="space-y-1 text-xs">
-                        {[
-                          { key: 'attractions_sightseeing', label: 'Attractions & Sightseeing' },
-                          { key: 'agrotourism_farms', label: 'Agrotourism & Farms' },
-                          { key: 'outdoor_adventure', label: 'Outdoor & Adventure' },
-                          { key: 'tour_agencies_guides', label: 'Tour Agencies & Guides' },
-                        ].map((sub) => (
-                          <li key={sub.key}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory('travel_tourism', sub.key as SubCategory);
-                                setDirectoriesOpen(false);
-                              }}
-                              className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                            >
-                              {sub.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Accommodation */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5" />
-                        <span>{getTranslation(language, 'dir_accommodation')}</span>
-                      </div>
-                      <ul className="space-y-1 text-xs">
-                        {[
-                          { key: 'hotels_resorts', label: 'Hotels & Resorts' },
-                          { key: 'guesthouses', label: 'Guesthouses' },
-                          { key: 'chalets', label: 'Chalets' },
-                          { key: 'hostels_roomstay', label: 'Hostels / Roomstay' },
-                          { key: 'homestay', label: 'Homestays' },
-                          { key: 'camping_glamping', label: 'Camping & Glamping' },
-                        ].map((sub) => (
-                          <li key={sub.key}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory('accommodation', sub.key as SubCategory);
-                                setDirectoriesOpen(false);
-                              }}
-                              className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                            >
-                              {sub.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Transport & Mobility */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <span>🚗</span>
-                        <span>{getTranslation(language, 'dir_transport')}</span>
-                      </div>
-                      <ul className="space-y-1 text-xs">
-                        {[
-                          { key: 'car_bike_rentals', label: 'Car & Bike Rentals' },
-                          { key: 'taxi_ehailing', label: 'Taxi & E-Hailing' },
-                          { key: 'auto_repair_roadside', label: 'Auto Repair & Roadside' },
-                          { key: 'tyre_shop', label: 'Tyre Shop' },
-                          { key: 'car_battery_shop', label: 'Car Battery Shop' },
-                          { key: 'fuel_ev_charging', label: 'Fuel & EV Charging' },
-                        ].map((sub) => (
-                          <li key={sub.key}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory('transport', sub.key as SubCategory);
-                                setDirectoriesOpen(false);
-                              }}
-                              className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                            >
-                              {sub.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Local Services & Amenities */}
-                    <div className="space-y-2 pt-2 border-t border-white/5">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <span>🏥</span>
-                        <span>{getTranslation(language, 'dir_local_services')}</span>
-                      </div>
-                      <ul className="space-y-1 text-xs">
-                        {[
-                          { key: 'clinic_hospital', label: 'Clinic / Hospital' },
-                          { key: 'health_wellness', label: 'Health & Wellness' },
-                          { key: 'banking_financial', label: 'Banking & Financial' },
-                          { key: 'logistics_freight', label: 'Logistics & Freight' },
-                          { key: 'property_real_estate', label: 'Property & Real Estate' },
-                          { key: 'event_business_support', label: 'Event & Business Support' },
-                          { key: 'public_toilets_restrooms', label: 'Public Toilets & Restrooms' },
-                        ].map((sub) => (
-                          <li key={sub.key}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory('local_services', sub.key as SubCategory);
-                                setDirectoriesOpen(false);
-                              }}
-                              className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                            >
-                              {sub.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Shopping & Local Produce */}
-                    <div className="space-y-2 pt-2 border-t border-white/5">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <span>🛍️</span>
-                        <span>{getTranslation(language, 'dir_shopping')}</span>
-                      </div>
-                      <ul className="space-y-1 text-xs">
-                        {[
-                          { key: 'fresh_markets_produce', label: 'Fresh Markets & Produce' },
-                          { key: 'souvenirs_handicrafts', label: 'Souvenirs & Handicrafts' },
-                          { key: 'convenience_groceries', label: 'Convenience & Groceries' },
-                          { key: 'retail_apparel', label: 'Retail & Apparel' },
-                          { key: 'telecommunication', label: 'Telecommunication' },
-                          { key: 'gadgets', label: 'Gadgets' },
-                        ].map((sub) => (
-                          <li key={sub.key}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory('shopping', sub.key as SubCategory);
-                                setDirectoriesOpen(false);
-                              }}
-                              className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                            >
-                              {sub.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Services & Utilities */}
-                    <div className="space-y-2 col-span-2 pt-2 border-t border-white/5">
-                      <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-emerald-500/20 pb-1 flex items-center gap-1.5">
-                        <span>🛠️</span>
-                        <span>{getTranslation(language, 'dir_services_utilities')}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-x-3 text-xs">
-                        <ul className="space-y-1">
-                          {[
-                            { key: 'plumbing_electrical', label: 'Plumbing & Electrical' },
-                            { key: 'locksmith_access', label: 'Locksmith & Access Services' },
-                            { key: 'carpentry_construction', label: 'Carpentry & Construction' },
-                            { key: 'pest_control', label: 'Pest Control & Fumigation' },
-                          ].map((sub) => (
-                            <li key={sub.key}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onSelectCategory('services_utilities', sub.key as SubCategory);
-                                  setDirectoriesOpen(false);
-                                }}
-                                className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                              >
-                                {sub.label}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                        <ul className="space-y-1">
-                          {[
-                            { key: 'laundry_dry_cleaning', label: 'Laundry & Dry Cleaning' },
-                            { key: 'housekeeping_maid', label: 'Housekeeping & Maid Services' },
-                            { key: 'cooking_gas_delivery', label: 'Cooking Gas (LPG) Delivery' },
-                            { key: 'shoe_repair_cobbler', label: 'Shoe Repair / Cobbler' },
-                            { key: 'tailor', label: 'Tailor' },
-                            { key: 'caretaker_babysitter', label: 'Caretaker / Babysitter' },
-                          ].map((sub) => (
-                            <li key={sub.key}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onSelectCategory('services_utilities', sub.key as SubCategory);
-                                  setDirectoriesOpen(false);
-                                }}
-                                className="text-stone-300 hover:text-emerald-300 hover:translate-x-1 transition-all block py-0.5 text-left w-full cursor-pointer"
-                              >
-                                {sub.label}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Official Portals */}
-            <div
-              className="relative"
-              onMouseEnter={() => setPortalsOpen(true)}
-              onMouseLeave={() => setPortalsOpen(false)}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setPortalsOpen(false);
-                  onOpenPortalsModal();
-                }}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
-              >
-                <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>{language === 'bm' ? 'Portal Rasmi' : 'Portals'}</span>
-              </button>
-
-              {portalsOpen && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 pt-2 w-64 transition-all z-50">
-                  <div className="glass-panel rounded-2xl p-2 shadow-2xl border border-emerald-500/20 bg-stone-900/95 backdrop-blur-2xl space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPortalsOpen(false);
-                        onOpenPortalsModal();
-                      }}
-                      className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-emerald-600/20 text-left text-xs font-bold text-stone-200 hover:text-white transition-all cursor-pointer group"
-                    >
-                      <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 group-hover:bg-emerald-500 group-hover:text-black transition-colors">
-                        <Layers className="w-3.5 h-3.5" />
-                      </div>
-                      <span>{language === 'bm' ? 'Portal Rasmi & Pekan' : 'Official Portals & Towns'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Classifieds */}
-            <button
-              type="button"
-              onClick={handleTriggerClassifieds}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap font-bold"
-              title={language === 'bm' ? 'Iklan & Jawatan Kosong' : 'Classifieds & Job Postings'}
-            >
-              <Briefcase className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>{language === 'bm' ? 'Iklan' : 'Classifieds'}</span>
-            </button>
-          </nav>
-
-          {/* Right Action Container matching header_73912875.png */}
+          {/* Right Action Container */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 ml-auto">
             {/* Desktop Quick Language Switcher */}
             <div className="flex items-center p-0.5 rounded-full bg-stone-900/80 border border-white/15 text-[11px] font-bold shrink-0 backdrop-blur-md">
@@ -814,74 +476,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 BM
               </button>
             </div>
-
-            {/* Desktop Dark Mode / Night Mode Switcher */}
-            <button
-              type="button"
-              onClick={handleToggleThemeMode}
-              className={`hidden md:flex items-center gap-1 h-9 px-2.5 rounded-full border text-[11px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap backdrop-blur-md ${
-                themeMode === 'night'
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
-                  : 'bg-stone-900/80 border-white/15 text-stone-200 hover:text-white hover:border-emerald-500/40'
-              }`}
-              title={
-                themeMode === 'night'
-                  ? language === 'bm'
-                    ? 'Mod Malam Aktif — Klik untuk Mod Gelap'
-                    : 'Night Mode Active — Click for Dark Mode'
-                  : language === 'bm'
-                  ? 'Mod Gelap Aktif — Klik untuk Mod Malam'
-                  : 'Dark Mode Active — Click for Night Mode'
-              }
-              aria-label="Toggle Dark or Night Mode"
-            >
-              {themeMode === 'night' ? (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{language === 'bm' ? 'Malam' : 'Night'}</span>
-                </>
-              ) : (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{language === 'bm' ? 'Gelap' : 'Dark'}</span>
-                </>
-              )}
-            </button>
-
-            {/* Ambient Highland Sound Mute / Unmute Toggle */}
-            <button
-              type="button"
-              onClick={() => void ambientAudio.toggle(ambientAudioUrl)}
-              aria-label={
-                isAmbientPlaying
-                  ? language === 'bm'
-                    ? 'Senyapkan Bunyi Tanah Tinggi'
-                    : 'Mute Ambient Highland Audio'
-                  : language === 'bm'
-                  ? 'Mainkan Bunyi Tanah Tinggi'
-                  : 'Unmute Ambient Highland Audio'
-              }
-              title={
-                isAmbientPlaying
-                  ? language === 'bm'
-                    ? 'Bunyi Tanah Tinggi Aktif — Klik untuk senyapkan'
-                    : 'Ambient Highland Audio On — Click to mute'
-                  : language === 'bm'
-                  ? 'Bunyi Tanah Tinggi Disenyapkan — Klik untuk main'
-                  : 'Ambient Highland Audio Muted — Click to play'
-              }
-              className={`relative flex items-center justify-center w-9 h-9 rounded-full border backdrop-blur-md transition-all cursor-pointer shadow-md active:scale-95 shrink-0 ${
-                isAmbientPlaying
-                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30'
-                  : 'bg-stone-900/80 border-white/15 text-stone-300 hover:text-white hover:border-emerald-500/40'
-              }`}
-            >
-              {isAmbientPlaying ? (
-                <Volume2 className="w-4 h-4 text-emerald-300" />
-              ) : (
-                <VolumeX className="w-4 h-4" />
-              )}
-            </button>
 
             {/* Notification Bell */}
             <div className="relative" ref={notificationRef}>
@@ -1082,6 +676,77 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <span className="px-1.5 py-0.5 rounded text-[9px] bg-red-500/20 text-red-300 font-mono font-bold">Admin</span>
                         </button>
                       )}
+
+                      {/* Preferences inside User Profile Dropdown: Dark Mode & Ambient Highland Sound */}
+                      <div className="border-t border-white/10 pt-1.5 mt-1 space-y-1">
+                        <button
+                          type="button"
+                          onClick={handleToggleThemeMode}
+                          className="w-full p-2 rounded-xl text-left hover:bg-stone-800 text-stone-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                          aria-label="Toggle Dark or Night Mode"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {themeMode === 'night' ? (
+                              <Moon className="w-4 h-4 text-amber-300 shrink-0" />
+                            ) : (
+                              <Sun className="w-4 h-4 text-emerald-400 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {themeMode === 'night'
+                                ? language === 'bm'
+                                  ? 'Mod Malam'
+                                  : 'Night Mode'
+                                : language === 'bm'
+                                ? 'Mod Gelap'
+                                : 'Dark Mode'}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border uppercase shrink-0 ${
+                              themeMode === 'night'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                                : 'bg-stone-800 text-stone-300 border-white/15'
+                            }`}
+                          >
+                            {themeMode === 'night' ? 'NIGHT' : 'DARK'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void ambientAudio.toggle(ambientAudioUrl)}
+                          className="w-full p-2 rounded-xl text-left hover:bg-stone-800 text-stone-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                          aria-label={
+                            isAmbientPlaying
+                              ? language === 'bm'
+                                ? 'Senyapkan Bunyi Tanah Tinggi'
+                                : 'Mute Ambient Highland Sound'
+                              : language === 'bm'
+                              ? 'Mainkan Bunyi Tanah Tinggi'
+                              : 'Unmute Ambient Highland Sound'
+                          }
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isAmbientPlaying ? (
+                              <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                            ) : (
+                              <VolumeX className="w-4 h-4 text-stone-400 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {language === 'bm' ? 'Bunyi Tanah Tinggi' : 'Ambient Highland Sound'}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border uppercase shrink-0 ${
+                              isAmbientPlaying
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                                : 'bg-stone-800 text-stone-400 border-white/10'
+                            }`}
+                          >
+                            {isAmbientPlaying ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      </div>
 
                       <div className="border-t border-white/10 pt-1 mt-1">
                         <button

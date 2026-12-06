@@ -88,6 +88,28 @@ export interface TypingIndicatorEvent {
   isTyping: boolean;
 }
 
+export type CommunityNotificationMode = 'all' | 'mentions' | 'muted';
+
+export interface FcmNotificationPrefs {
+  communityMode: CommunityNotificationMode;
+  dmsMuted: boolean;
+  activeThreadId?: string | null;
+  isForeground?: boolean;
+  lastSeenAt?: number;
+  updatedAt?: string;
+}
+
+export interface FcmTokenRecord {
+  token: string;
+  userId: string;
+  platform: string;
+  userAgent: string;
+  standalone: boolean;
+  active: boolean;
+  createdAt?: string;
+  updatedAt: string;
+}
+
 export interface PushNotificationPayload {
   title: string;
   body: string;
@@ -96,10 +118,13 @@ export interface PushNotificationPayload {
   image?: string;
   tag?: string;
   url?: string;
+  type?: 'dm' | 'community' | 'system';
   threadId?: string;
   channelId?: string;
+  messageId?: string;
   senderId?: string;
   senderName?: string;
+  skipSound?: boolean;
 }
 
 export interface ArchivedChatMessage extends ChatMessage {

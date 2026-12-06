@@ -107,6 +107,7 @@ import {
   Compass,
   ArrowRightLeft,
   Briefcase,
+  Hospital,
 } from 'lucide-react';
 
 function checkIsVendorRoute(): boolean {
@@ -266,7 +267,7 @@ export default function App() {
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [isUserDashboardOpen, setIsUserDashboardOpen] = useState(false);
   const [userDashboardInitialTab, setUserDashboardInitialTab] =
-    useState<UserDashboardTab>('dashboard');
+    useState<UserDashboardTab>('profile');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isStandaloneChatView, setIsStandaloneChatView] = useState<boolean>(checkIsStandaloneChat);
   const [isChatOpen, setIsChatOpen] = useState<boolean>(checkIsStandaloneChat);
@@ -562,6 +563,15 @@ export default function App() {
       }
     };
     window.addEventListener('hazard-alerts-updated', handleHazardsUpdated);
+
+    const handleTrafficAlertsUpdated = (e: any) => {
+      if (Array.isArray(e?.detail)) {
+        setTrafficAlerts(e.detail);
+      } else {
+        setTrafficAlerts(firebaseService.getTrafficAlerts());
+      }
+    };
+    window.addEventListener('traffic-alerts-updated', handleTrafficAlertsUpdated);
 
     const handlePlacesUpdated = () => {
       setPlaces(firebaseService.getPlaces());
@@ -1029,7 +1039,7 @@ export default function App() {
         }}
         onOpenAi={() => setIsAiOpen(true)}
         onOpenUserDashboard={() => {
-          setUserDashboardInitialTab('dashboard');
+          setUserDashboardInitialTab('profile');
           setIsUserDashboardOpen(true);
         }}
         onSelectCategory={handleSelectCategory}
@@ -1362,9 +1372,9 @@ export default function App() {
           />
         </section>
 
-        {/* New Section Dock under Highland Events / Photo Gallery: Currency & Classified Cards */}
+        {/* Essentials & Community Section (2x2 Grid): Currency, Classifieds, Hospital Fee & Portals */}
         <section
-          aria-label={language === 'bm' ? 'Utiliti & Iklan Komuniti' : 'Traveler Utilities & Classifieds'}
+          aria-label={language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
           className={`max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12 transition-opacity duration-500 ease-out delay-200 ${
             hasEnteredApp ? 'opacity-100' : 'opacity-0'
           }`}
@@ -1375,12 +1385,12 @@ export default function App() {
                 {language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
               </p>
               <h2 className="text-lg sm:text-2xl font-heading font-extrabold text-stone-100 leading-tight">
-                {language === 'bm' ? 'Mata Wang & Iklan Komuniti' : 'Currency & Local Classifieds'}
+                {language === 'bm' ? 'Utiliti Pelawat, Portal & Komuniti' : 'Traveler Utilities, Portals & Community'}
               </h2>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
             {/* Card 1: Currency Converter */}
             <button
               type="button"
@@ -1429,6 +1439,61 @@ export default function App() {
                 </div>
               </div>
               <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-emerald-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </button>
+
+            {/* Card 3: Hospital Fee */}
+            <button
+              type="button"
+              onClick={() => setIsForeignerMedicalOpen(true)}
+              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-rose-400/35 hover:border-rose-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+            >
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-rose-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Hospital className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-rose-200 transition-colors truncate">
+                    {language === 'bm' ? 'Fi Hospital' : 'Hospital Fee'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                    {language === 'bm'
+                      ? 'Jadual caj rawatan hospital kerajaan untuk bukan warganegara.'
+                      : 'Government hospital treatment fee schedules for non-citizens.'}
+                  </p>
+                </div>
+              </div>
+              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-rose-500 text-stone-300 group-hover:text-white border border-white/10 flex items-center justify-center shrink-0 transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </button>
+
+            {/* Card 4: Portals */}
+            <button
+              type="button"
+              onClick={() => {
+                setExploreInitialState({ mode: 'official' });
+                setIsPortalsModalOpen(true);
+              }}
+              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-cyan-400/35 hover:border-cyan-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+            >
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Layers className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-cyan-200 transition-colors truncate">
+                    {language === 'bm' ? 'Portal Rasmi' : 'Portals'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                    {language === 'bm'
+                      ? 'Portal rasmi agensi kerajaan, MDCH & panduan 9 pekan Cameron.'
+                      : 'Official agency portals, local council services & 9 township hubs.'}
+                  </p>
+                </div>
+              </div>
+              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-cyan-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
                 <ArrowRight className="w-4 h-4" />
               </span>
             </button>

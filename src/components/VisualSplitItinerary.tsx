@@ -36,6 +36,7 @@ import {
 import { firebaseService } from '../services/firebase';
 import { geminiService } from '../services/gemini';
 import { camgoHazardsService } from '../services/camgoHazardsService';
+import { hazardFeedService } from '../services/hazardFeedService';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { calculateDistanceKm, calculateTravelTimeMins } from '../utils/highlandLogic';
@@ -600,6 +601,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     return saved?.travelerMode || 'with_car';
   });
   const [isGeneratingSmart, setIsGeneratingSmart] = useState(false);
+  const [checkingRoadHazards, setCheckingRoadHazards] = useState(false);
   const [showSmartGenerator, setShowSmartGenerator] = useState<boolean>(() => {
     const saved = firebaseService.getItinerary();
     return !saved || !saved.days?.some((d) => d.activities?.length > 0);
@@ -638,8 +640,8 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
   }, [startDate, numDays]);
 
   const activeCorridorHazards = useMemo(
-    () => findActiveCorridorHazards(liveCamgoHazards, hazards, entryCorridor, exitCorridor),
-    [liveCamgoHazards, hazards, entryCorridor, exitCorridor]
+    () => findActiveCorridorHazards(liveCamgoHazards, hazards, entryCorridor, exitCorridor, trafficAlerts),
+    [liveCamgoHazards, hazards, entryCorridor, exitCorridor, trafficAlerts]
   );
 
   const currentWeatherSummary = useMemo(() => {
@@ -1134,7 +1136,45 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
 
   const handleGenerateSmartItinerary = async () => {
     setIsGeneratingSmart(true);
+    setCheckingRoadHazards(true);
     try {
+      // Pre-flight check: fetch current Cameron Highlands road incidents & live traffic telemetry BEFORE building route
+      let freshTrafficAlerts: TrafficAlert[] = trafficAlerts;
+      let freshFeedHazards: HazardAlert[] = hazards;
+
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        const storedTomTomKey = (localStorage.getItem('tomtom_api_key') || '').trim();
+        const [trafficRes, hazardsRes] = await Promise.allSettled([
+          fetch('/api/traffic-live', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(storedTomTomKey ? { 'x-tomtom-key': storedTomTomKey } : {}),
+            },
+            body: JSON.stringify({}),
+          }).then((r) => (r.ok ? r.json() : null)),
+          hazardFeedService.fetchLiveFeed(true),
+        ]);
+
+        if (trafficRes.status === 'fulfilled' && trafficRes.value?.ok && Array.isArray(trafficRes.value?.alerts)) {
+          freshTrafficAlerts = trafficRes.value.alerts as TrafficAlert[];
+          firebaseService.replaceTrafficAlerts(freshTrafficAlerts);
+        }
+        if (hazardsRes.status === 'fulfilled' && Array.isArray(hazardsRes.value) && hazardsRes.value.length > 0) {
+          freshFeedHazards = hazardsRes.value;
+        }
+      }
+
+      setCheckingRoadHazards(false);
+
+      const preFlightHazards = findActiveCorridorHazards(
+        liveCamgoHazards,
+        freshFeedHazards,
+        entryCorridor,
+        exitCorridor,
+        freshTrafficAlerts
+      );
+
       const forecastSummary = Object.values(openMeteoForecast)
         .slice(0, numDays)
         .map((f) => `${f.date}: ${f.summaryLabel} (${f.tempMin}-${f.tempMax}C, max rain ${f.precipProbMax}%)`)
@@ -1148,11 +1188,25 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         departureTime,
         travelerMode,
         weatherSummary: forecastSummary || currentWeatherSummary,
-        activeHazards: activeCorridorHazards.map((h) => ({
+        activeHazards: preFlightHazards.map((h) => ({
           title: h.title,
           corridor: h.corridor,
           severity: h.severity,
+          delayMinutes: h.delayMinutes,
+          alternativeRoute: h.alternativeRoute,
+          status: h.status,
         })),
+        liveTrafficAlerts: freshTrafficAlerts
+          .filter((a) => a.status !== 'smooth' || (a.delayMinutes || 0) >= 10)
+          .map((a) => ({
+            roadName: a.roadName,
+            route: a.route,
+            location: a.location,
+            status: a.status,
+            delayMinutes: a.delayMinutes,
+            message: a.message,
+            alternativeRoute: a.alternativeRoute,
+          })),
         places: allPlaces,
       });
 
@@ -1161,14 +1215,18 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
       setSelectedActivityId(null);
       safeFirebaseSave(result.plan);
       setShowSmartGenerator(false);
+      const disCount = result.plan.disruptionAdvisories?.length || 0;
       triggerToast(
-        result.source === 'ai'
-          ? 'Smart Highland Itinerary generated with live weather & corridor checks!'
-          : 'Smart Highland Itinerary built with offline microclimate engine!'
+        disCount > 0
+          ? `Route built with ${disCount} active road disruption advisory & delay estimate!`
+          : result.source === 'ai'
+            ? 'Smart Highland Itinerary generated after live road & weather checks!'
+            : 'Smart Highland Itinerary built with offline microclimate engine!'
       );
     } catch {
       triggerToast('Could not generate itinerary. Please try again.');
     } finally {
+      setCheckingRoadHazards(false);
       setIsGeneratingSmart(false);
     }
   };
@@ -2249,6 +2307,17 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                   </div>
                 </div>
 
+                {activeCorridorHazards.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-[11px] text-amber-200 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5 text-amber-300">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {activeCorridorHazards.length} active corridor incident / congestion alert(s) detected — will factor delays &amp; safer alternatives automatically.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={handleGenerateSmartItinerary}
@@ -2256,7 +2325,13 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                   className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg"
                 >
                   <Sparkles className={`w-4 h-4 ${isGeneratingSmart ? 'animate-spin' : ''}`} />
-                  <span>{isGeneratingSmart ? 'Building Microclimate Route...' : 'Generate Smart Highland Itinerary'}</span>
+                  <span>
+                    {checkingRoadHazards
+                      ? 'Checking Live Road Incidents...'
+                      : isGeneratingSmart
+                        ? 'Building Microclimate & Hazard-Aware Route...'
+                        : 'Generate Smart Highland Itinerary'}
+                  </span>
                 </button>
               </div>
             )}
@@ -2334,6 +2409,55 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Pre-Flight Road Disruptions & Alternative Route Advisories */}
+            {plan.disruptionAdvisories && plan.disruptionAdvisories.length > 0 && (
+              <div className="p-3 rounded-2xl bg-rose-950/35 border border-rose-500/35 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-rose-300 font-extrabold text-[11px] uppercase tracking-wider">
+                    <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>Travel Advisories &amp; Road Disruptions</span>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 border border-rose-400/30">
+                    {plan.disruptionAdvisories.length} Active
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {plan.disruptionAdvisories.map((dis, idx) => (
+                    <div
+                      key={`${dis.corridor}-${idx}`}
+                      className="p-2.5 rounded-xl bg-stone-950/75 border border-white/10 text-[11px] space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-bold text-stone-100">
+                          {dis.corridor} — {dis.incidentTitle}
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                            dis.severity === 'critical'
+                              ? 'bg-rose-500/25 text-rose-200 border-rose-400/40'
+                              : dis.severity === 'high'
+                                ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                                : 'bg-yellow-500/15 text-yellow-200 border-yellow-400/30'
+                          }`}
+                        >
+                          {dis.delayEstimate}
+                        </span>
+                      </div>
+                      <p className="text-stone-300 leading-snug">{dis.advisoryText}</p>
+                      <div className="text-[10px] text-emerald-300 font-semibold">
+                        Safer Route: {dis.saferAlternativeRoute}
+                      </div>
+                      {dis.saferAlternativeAttraction && (
+                        <div className="text-[10px] text-cyan-300 font-medium">
+                          Safer Stop Option: {dis.saferAlternativeAttraction}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Late-Afternoon FT59 / FT185 / FT102 Safety Advisories */}
             {plan.safetyAdvisories && plan.safetyAdvisories.length > 0 && (
