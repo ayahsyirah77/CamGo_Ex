@@ -7,7 +7,6 @@ import {
   Calendar,
   Building2,
   Globe,
-  Bell,
   BellRing,
   Store,
   LogIn,
@@ -24,6 +23,7 @@ import { UserProfile, firebaseService } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import { WebSearchResultsBlock, useWebSearch } from './WebSearchResultsBlock';
 import { CamLogo } from './CamLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 let hasPlayedHeroEntrance = false;
 
@@ -69,17 +69,11 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   hasEnteredApp = true,
   places,
   events,
-  trafficAlerts,
-  hazards,
   vendorAlertCount = 0,
   onOpenAuth,
   onOpenAdmin,
   onOpenMap,
-  onOpenTraffic,
-  onOpenChat,
-  onOpenDirectories,
   onOpenPortals,
-  onOpenSos,
   onOpenVendorPortal,
   onOpenVendorAlerts,
   onSelectPlace,
@@ -87,16 +81,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   onSelectTownship,
 }) => {
   const [playHeroEntrance, setPlayHeroEntrance] = useState(false);
-  const [heroAlreadySettled] = useState<boolean>(() => hasPlayedHeroEntrance);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [hasUnread, setHasUnread] = useState(false);
   const [headerBgUrl, setHeaderBgUrl] = useState<string>(
     () => firebaseService.getVisualBackgrounds().headerBackgroundUrl
   );
   const searchContainerRef = useRef<HTMLDivElement>(null);
-  const notifContainerRef = useRef<HTMLDivElement>(null);
   const clickCountRef = useRef(0);
   const lastClickTimeRef = useRef(0);
 
@@ -112,28 +102,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   }, []);
 
   useEffect(() => {
-    const handleNewEvent = () => setHasUnread(true);
-    window.addEventListener('new-live-event', handleNewEvent);
-    window.addEventListener('socket-broadcast', handleNewEvent);
-    return () => {
-      window.removeEventListener('new-live-event', handleNewEvent);
-      window.removeEventListener('socket-broadcast', handleNewEvent);
-    };
-  }, []);
-
-  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (
         searchContainerRef.current &&
         !searchContainerRef.current.contains(e.target as Node)
       ) {
         setIsSearchOpen(false);
-      }
-      if (
-        notifContainerRef.current &&
-        !notifContainerRef.current.contains(e.target as Node)
-      ) {
-        setIsNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -155,11 +129,6 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   const greetingName = rawProfileName || (isBm ? 'Tetamu Tanah Tinggi' : 'Highland Explorer');
   const greetingTitleText = `Hi, ${greetingName}!`;
   const greetingSubtitleText = isBm ? 'Ke mana anda ingin pergi?' : 'Tell us where you want to go';
-  const pahangOverlayClass = heroAlreadySettled
-    ? 'pahang-flag-text-settled'
-    : playHeroEntrance
-    ? 'pahang-flag-text-animate'
-    : '';
 
   const handleLogoAction = () => {
     const now = Date.now();
@@ -209,77 +178,6 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
 
   const totalResults =
     matchingPlaces.length + matchingEvents.length + matchingTownships.length;
-
-  const notificationItems = [
-    {
-      id: 'sos-active',
-      title: isBm ? 'Kecemasan SOS 24/7' : '24/7 SOS Emergency Ready',
-      desc: isBm
-        ? 'Talian terus Polis, Bomba & Hospital Cameron bersiap sedia.'
-        : 'Direct hotlines to Police, Hospital & Civil Defence on standby.',
-      tag: 'CRITICAL',
-      tagColor: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-      action: () => {
-        setIsNotifOpen(false);
-        onOpenSos();
-      },
-    },
-    ...(hazards && hazards.length > 0
-      ? hazards.slice(0, 2).map((h, i) => ({
-          id: `hazard-${i}`,
-          title: h.title || (isBm ? 'Amaran Bahaya Jalan' : 'Road Hazard Warning'),
-          desc: h.description || `${h.location} - ${h.type}`,
-          tag: 'HAZARD',
-          tagColor: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-          action: () => {
-            setIsNotifOpen(false);
-            onOpenTraffic();
-          },
-        }))
-      : []),
-    ...(trafficAlerts && trafficAlerts.length > 0
-      ? trafficAlerts.slice(0, 2).map((a, i) => ({
-          id: `traffic-${i}`,
-          title:
-            a.location ||
-            a.roadName ||
-            (isBm ? 'Amaran Trafik Tanah Tinggi' : 'Highland Traffic Alert'),
-          desc: a.description || a.message || `${a.location}: ${a.status.toUpperCase()}`,
-          tag: a.status.toUpperCase(),
-          tagColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-          action: () => {
-            setIsNotifOpen(false);
-            onOpenTraffic();
-          },
-        }))
-      : []),
-    {
-      id: 'chat-update',
-      title: isBm ? 'Lounge Komuniti Aktif' : 'Community Chat Active',
-      desc: isBm
-        ? 'Tips jalan raya & info pelancongan masa nyata.'
-        : 'Live road tips & tea valley updates from fellow travelers.',
-      tag: 'LIVE',
-      tagColor: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
-      action: () => {
-        setIsNotifOpen(false);
-        onOpenChat();
-      },
-    },
-    {
-      id: 'dir-update',
-      title: isBm ? 'Direktori Cameron Highlands' : 'Verified Highland Directories',
-      desc: isBm
-        ? 'Terokai tempat makan, ladang & penginapan disahkan.'
-        : 'Browse verified farms, cafes, steamboat & homestays.',
-      tag: 'PLACES',
-      tagColor: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
-      action: () => {
-        setIsNotifOpen(false);
-        onOpenDirectories();
-      },
-    },
-  ];
 
   return (
     <header role="banner" className="block sm:hidden relative w-full z-30">
@@ -351,63 +249,8 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                 </button>
               )}
 
-              {/* Notification Bell */}
-              <div className="relative" ref={notifContainerRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNotifOpen((prev) => !prev);
-                    setHasUnread(false);
-                  }}
-                  aria-label="Highland Notifications"
-                  className="relative w-11 h-11 rounded-full bg-stone-950/55 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
-                >
-                  <Bell className="w-4 h-4" />
-                  {hasUnread && (
-                    <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-stone-950 animate-pulse" />
-                  )}
-                </button>
-
-                {isNotifOpen && (
-                  <div className="absolute top-full right-0 mt-2 w-[calc(100vw-24px)] max-w-xs rounded-2xl bg-stone-900/98 backdrop-blur-2xl border border-emerald-500/35 shadow-2xl p-3 z-50 text-stone-100 space-y-2">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-                      <span className="text-xs font-black text-white flex items-center gap-1.5">
-                        <BellRing className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>{isBm ? 'Info & Amaran' : 'Highland Updates'}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsNotifOpen(false)}
-                        className="text-[11px] text-emerald-400 font-bold cursor-pointer"
-                      >
-                        {isBm ? 'Tutup' : 'Close'}
-                      </button>
-                    </div>
-                    <div className="max-h-64 overflow-y-auto space-y-1.5">
-                      {notificationItems.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={item.action}
-                          className="w-full p-2 rounded-xl bg-stone-950/75 hover:bg-stone-800 border border-white/5 text-left transition-colors cursor-pointer"
-                        >
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <span className="font-bold text-xs text-white truncate">
-                              {item.title}
-                            </span>
-                            <span
-                              className={`text-[8px] font-mono font-bold px-1.5 py-0.5 rounded border uppercase shrink-0 ${item.tagColor}`}
-                            >
-                              {item.tag}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-stone-400 line-clamp-2">{item.desc}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+              {/* CamGo PWA Install Button */}
+              <PWAInstallButton variant="mobile" />
 
               {/* User Avatar (Opens Slide-Out Explorer Menu & Profile Drawer) */}
               <button
@@ -426,30 +269,14 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
             </div>
           </div>
 
-          {/* Personalized Greeting with Pahang Flag Left-to-Right Swipe */}
+          {/* Personalized Greeting */}
           <div className="pt-3 flex items-end justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h1 className="no-mobile-clamp text-[22px] leading-[1.15] font-heading font-black tracking-tight truncate">
-                <span className="pahang-flag-text-wrap max-w-full truncate align-bottom">
-                  <span className="text-white/95">{greetingTitleText}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`pahang-flag-text-overlay ${pahangOverlayClass} truncate`}
-                  >
-                    {greetingTitleText}
-                  </span>
-                </span>
+              <h1 className="no-mobile-clamp text-[22px] leading-[1.15] font-heading font-black tracking-tight text-white truncate">
+                {greetingTitleText}
               </h1>
-              <p className="text-[13px] font-bold leading-snug mt-0.5">
-                <span className="pahang-flag-text-wrap">
-                  <span className="text-stone-200/95">{greetingSubtitleText}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`pahang-flag-text-overlay pahang-flag-text-sub ${pahangOverlayClass}`}
-                  >
-                    {greetingSubtitleText}
-                  </span>
-                </span>
+              <p className="text-[13px] font-semibold leading-snug mt-0.5 text-stone-200/95">
+                {greetingSubtitleText}
               </p>
             </div>
 
