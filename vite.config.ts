@@ -33,7 +33,7 @@ export default defineConfig(async ({ command }) => {
         ],
         manifest: {
           id: '/',
-          name: 'CamGo Cameron Highlands - Offline Live Guide',
+          name: 'CamGo',
           short_name: 'CamGo',
           description: 'Live weather, real-time traffic, offline GPS trail maps & emergency contacts for Cameron Highlands.',
           theme_color: '#059669',

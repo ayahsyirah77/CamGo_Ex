@@ -1365,16 +1365,16 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           >
             <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-indigo-500/15 blur-2xl pointer-events-none" />
 
-            <div className="flex items-center justify-between gap-2 relative z-10 mb-2.5">
+            <div className="flex items-start justify-between gap-2 relative z-10 mb-2.5">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 shrink-0">
                   <MessageSquare className="w-4 h-4" />
                 </div>
-                <h4 className="text-base font-heading font-black text-white truncate group-hover:text-indigo-200 transition-colors">
+                <h4 className="text-sm xl:text-[15px] leading-tight font-heading font-black text-white whitespace-normal break-words group-hover:text-indigo-200 transition-colors">
                   {language === 'bm' ? 'Sembang Komuniti' : 'Community Chat Lounge'}
                 </h4>
               </div>
-              <span className="text-[11px] text-indigo-300 font-mono font-bold shrink-0">PTT</span>
+              <span className="text-[11px] text-indigo-300 font-mono font-bold shrink-0 pt-0.5">PTT</span>
             </div>
 
             <div className="space-y-2 my-auto relative z-10">

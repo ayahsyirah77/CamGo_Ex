@@ -405,6 +405,19 @@ export default function App() {
         window.history.replaceState({}, document.title, '/');
       }
     }
+
+    const isPwaStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (isPwaStandalone) {
+      document.title = isVendorPortalOpen
+        ? 'CamGo Vendor'
+        : isTrailEngineOpen
+          ? 'CamGo Trails'
+          : isFindMyPartyOpen
+            ? 'CamGo'
+            : 'CamGo';
+    }
   }, [isVendorPortalOpen, isTrailEngineOpen, isFindMyPartyOpen]);
 
   // Strict RBAC guard: Standard travelers ('user') cannot access Vendor Dashboard under any circumstances

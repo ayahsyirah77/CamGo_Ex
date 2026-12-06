@@ -588,7 +588,7 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-xs sm:text-sm font-heading font-extrabold text-white tracking-wide truncate">
-                  CamGo Chat
+                  {isStandalone ? 'CamGo' : 'CamGo Chat'}
                 </span>
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" title="Live Synced" />
               </div>
