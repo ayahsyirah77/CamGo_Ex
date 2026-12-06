@@ -17,15 +17,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   if (isInstalled) {
     if (variant === 'mobile') {
-      return (
-        <div
-          className={`inline-flex items-center gap-1 h-8 px-2 rounded-full text-[10px] font-semibold bg-stone-950/55 backdrop-blur-md text-emerald-300 border border-emerald-500/35 whitespace-nowrap shrink-0 ${className}`}
-          title="CamGo App Installed"
-        >
-          <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-          <span>Installed</span>
-        </div>
-      );
+      return null;
     }
 
     return (
