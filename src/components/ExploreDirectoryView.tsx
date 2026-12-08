@@ -27,10 +27,11 @@ import {
   Filter,
   BookOpen,
 } from 'lucide-react';
-import { Place, Township, MainCategory, SubCategory, Language } from '../types';
+import { Place, PlaceReview, Township, MainCategory, SubCategory, Language } from '../types';
 import { TOWNSHIP_PORTALS, OFFICIAL_PORTALS } from '../data/initialData';
 import { safeSrc } from '../utils/safeMedia';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { firebaseService } from '../services/firebase';
 
 import imgMicroclimate from '../assets/images/highland_microclimate_bg_1792858360291.jpg';
 import imgDirectory from '../assets/images/highland_directory_bg_1792858363583.jpg';
@@ -424,6 +425,55 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   const [categoryTownshipFilter, setCategoryTownshipFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeDetailPlace, setActiveDetailPlace] = useState<Place | null>(null);
+  const [reviewRatingInput, setReviewRatingInput] = useState<number>(5);
+  const [reviewAuthorInput, setReviewAuthorInput] = useState<string>('');
+  const [reviewCommentInput, setReviewCommentInput] = useState<string>('');
+  const [detailReviews, setDetailReviews] = useState<PlaceReview[]>([]);
+  const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!activeDetailPlace) {
+      setDetailReviews([]);
+      return;
+    }
+    setDetailReviews(firebaseService.getPlaceReviews(activeDetailPlace.id, activeDetailPlace));
+    setReviewRatingInput(5);
+    setReviewAuthorInput('');
+    setReviewCommentInput('');
+  }, [activeDetailPlace]);
+
+  const handleSubmitDirectoryReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDetailPlace || !reviewCommentInput.trim() || isSubmittingReview) return;
+    setIsSubmittingReview(true);
+    try {
+      const newRev: PlaceReview = {
+        id: `rev_${Date.now()}`,
+        placeId: activeDetailPlace.id,
+        authorName: reviewAuthorInput.trim() || (isBm ? 'Pelawat Tanah Tinggi' : 'Highland Visitor'),
+        rating: reviewRatingInput,
+        comment: reviewCommentInput.trim(),
+        timestamp: new Date().toLocaleDateString(),
+      };
+      const result = await firebaseService.addPlaceReview(activeDetailPlace.id, newRev);
+      setDetailReviews(result.reviews);
+      setActiveDetailPlace((prev) =>
+        prev
+          ? {
+              ...prev,
+              reviews: result.reviews,
+              reviewsCount: result.reviewsCount,
+              rating: result.rating,
+            }
+          : prev
+      );
+      setReviewCommentInput('');
+      setReviewAuthorInput('');
+      setReviewRatingInput(5);
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -576,13 +626,21 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
-            <span className="font-bold text-stone-200 tabular-nums">
-              {place.rating ? place.rating.toFixed(1) : '4.7'}
-            </span>
-            <span className="text-stone-400 text-[11px] tabular-nums">
-              ({place.reviewsCount || 120} {isBm ? 'ulasan' : 'reviews'})
-            </span>
+            {place.reviewsCount > 0 && place.rating > 0 ? (
+              <>
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                <span className="font-bold text-stone-200 tabular-nums">
+                  {place.rating.toFixed(1)}
+                </span>
+                <span className="text-stone-400 text-[11px] tabular-nums">
+                  ({place.reviewsCount} {isBm ? 'ulasan' : 'reviews'})
+                </span>
+              </>
+            ) : (
+              <span className="text-stone-400 text-[11px]">
+                {isBm ? 'Baharu · Belum ada penilaian' : 'New / No ratings yet'}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1384,10 +1442,18 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                   <MapPin className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
                   <span>{activeDetailPlace.township}</span>
                   <span>·</span>
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
-                  <span className="font-bold">
-                    {activeDetailPlace.rating?.toFixed(1) || '4.7'} ({activeDetailPlace.reviewsCount || 120})
-                  </span>
+                  {activeDetailPlace.reviewsCount > 0 && activeDetailPlace.rating > 0 ? (
+                    <>
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                      <span className="font-bold tabular-nums">
+                        {activeDetailPlace.rating.toFixed(1)} ({activeDetailPlace.reviewsCount})
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-stone-300 font-medium">
+                      {isBm ? 'Baharu · Belum ada penilaian' : 'New / No ratings yet'}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -1424,6 +1490,83 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Visitor Reviews & Rating Section */}
+              <form
+                onSubmit={handleSubmitDirectoryReview}
+                className="bg-stone-950/85 rounded-2xl p-3.5 border border-white/10 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-emerald-400">
+                    {isBm ? 'Ulasan & Penilaian Pelawat' : 'Visitor Reviews & Ratings'}
+                  </span>
+                  <span className="text-[11px] text-stone-400 tabular-nums">
+                    {detailReviews.length} {isBm ? 'ulasan' : 'reviews'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-stone-300 font-semibold">
+                    {isBm ? 'Penilaian Anda:' : 'Your Rating:'}
+                  </span>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewRatingInput(star)}
+                      className={`text-base cursor-pointer ${
+                        star <= reviewRatingInput ? 'text-amber-400' : 'text-stone-600'
+                      }`}
+                      aria-label={`Rate ${star} stars`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  type="text"
+                  value={reviewAuthorInput}
+                  onChange={(e) => setReviewAuthorInput(e.target.value)}
+                  placeholder={isBm ? 'Nama anda (pilihan)' : 'Your name (optional)'}
+                  className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-white placeholder-stone-500 text-xs focus:outline-none focus:border-emerald-500"
+                />
+                <textarea
+                  rows={2}
+                  value={reviewCommentInput}
+                  onChange={(e) => setReviewCommentInput(e.target.value)}
+                  placeholder={isBm ? 'Kongsi pengalaman anda...' : 'Share your stay or visit experience...'}
+                  className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-white placeholder-stone-500 text-xs focus:outline-none focus:border-emerald-500 resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!reviewCommentInput.trim() || isSubmittingReview}
+                  className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-bold text-xs cursor-pointer transition-colors"
+                >
+                  {isSubmittingReview
+                    ? isBm ? 'Menyimpan...' : 'Submitting...'
+                    : isBm ? 'Hantar Ulasan' : 'Submit Review'}
+                </button>
+
+                {detailReviews.length > 0 ? (
+                  <div className="space-y-1.5 pt-2 border-t border-white/10 max-h-32 overflow-y-auto">
+                    {detailReviews.map((rev) => (
+                      <div key={rev.id} className="p-2 rounded-xl bg-stone-900/90 border border-white/5 space-y-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-stone-200">{rev.authorName}</span>
+                          <span className="text-amber-400 font-mono font-bold">★ {rev.rating}</span>
+                        </div>
+                        <p className="text-[11px] text-stone-300">{rev.comment}</p>
+                        <div className="text-[9.5px] text-stone-500 font-mono">{rev.timestamp}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-stone-400 italic text-center pt-1">
+                    {isBm ? 'Tiada ulasan lagi. Jadilah yang pertama menilai!' : 'No ratings yet. Be the first to leave a review!'}
+                  </p>
+                )}
+              </form>
 
               <div className="flex items-center gap-2.5 pt-1">
                 <button

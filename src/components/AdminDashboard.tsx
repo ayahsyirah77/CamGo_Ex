@@ -414,7 +414,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [accomFormCode, setAccomFormCode] = useState('');
   const [accomFormTownship, setAccomFormTownship] = useState<Township>('Tanah Rata');
   const [accomFormAddress, setAccomFormAddress] = useState('');
-  const [accomFormPrice, setAccomFormPrice] = useState<number>(220);
+  const [accomFormWeekdayPrice, setAccomFormWeekdayPrice] = useState<string>('');
+  const [accomFormWeekendPrice, setAccomFormWeekendPrice] = useState<string>('');
+  const [accomFormHolidayPrice, setAccomFormHolidayPrice] = useState<string>('');
+  const [accomFormCheckIn, setAccomFormCheckIn] = useState<string>('');
+  const [accomFormCheckOut, setAccomFormCheckOut] = useState<string>('');
   const [accomFormStatus, setAccomFormStatus] = useState<RoomAvailabilityStatus>('rooms_available');
   const [accomFormHostName, setAccomFormHostName] = useState('');
   const [accomFormPhone, setAccomFormPhone] = useState('');
@@ -438,7 +442,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAccomFormCode(randomCode);
     setAccomFormTownship('Tanah Rata');
     setAccomFormAddress('');
-    setAccomFormPrice(220);
+    setAccomFormWeekdayPrice('');
+    setAccomFormWeekendPrice('');
+    setAccomFormHolidayPrice('');
+    setAccomFormCheckIn('');
+    setAccomFormCheckOut('');
     setAccomFormStatus('rooms_available');
     setAccomFormHostName('');
     setAccomFormPhone('');
@@ -454,7 +462,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAccomFormCode(stay.code);
     setAccomFormTownship(stay.township || 'Tanah Rata');
     setAccomFormAddress(stay.fullAddress || '');
-    setAccomFormPrice(stay.pricePerNight || 220);
+    const weekdayVal = stay.weekdayPricePerNight ?? (stay.pricePerNight > 0 ? stay.pricePerNight : undefined);
+    const weekendVal = stay.weekendPricePerNight;
+    const holidayVal = stay.holidayPricePerNight ?? stay.peakPricePerNight;
+    setAccomFormWeekdayPrice(weekdayVal && weekdayVal > 0 ? String(weekdayVal) : '');
+    setAccomFormWeekendPrice(weekendVal && weekendVal > 0 ? String(weekendVal) : '');
+    setAccomFormHolidayPrice(holidayVal && holidayVal > 0 ? String(holidayVal) : '');
+    setAccomFormCheckIn(stay.checkInWindow || '');
+    setAccomFormCheckOut(stay.checkOutWindow || '');
     setAccomFormStatus(stay.roomAvailabilityStatus || 'rooms_available');
     setAccomFormHostName(stay.ownerName || '');
     setAccomFormPhone(stay.whatsappNumber || stay.ownerPhone || '');
@@ -473,6 +488,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const targetId = selectedAccomForEdit ? selectedAccomForEdit.id : `accom-${Date.now()}`;
       const codeToUse = accomFormCode || `CH-${Math.floor(1000 + Math.random() * 9000)}`;
 
+      const weekdayNum = accomFormWeekdayPrice.trim() ? Math.max(0, Number(accomFormWeekdayPrice)) : 0;
+      const weekendNum = accomFormWeekendPrice.trim() ? Math.max(0, Number(accomFormWeekendPrice)) : 0;
+      const holidayNum = accomFormHolidayPrice.trim() ? Math.max(0, Number(accomFormHolidayPrice)) : 0;
+      const baseNightlyRate = weekdayNum || weekendNum || holidayNum || 0;
+      const peakNightlyRate = holidayNum || weekendNum || 0;
+      const liveStats = firebaseService.getLiveRatingForStay({
+        id: targetId,
+        vendorId: selectedAccomForEdit?.vendorId || targetId,
+        unitId: selectedAccomForEdit?.unitId,
+        propertyName: accomFormName.trim(),
+        realBusinessName: accomFormName.trim(),
+      });
+      const resolvedAvail: RoomAvailabilityStatus = selectedAccomForEdit
+        ? accomFormStatus
+        : 'rooms_available';
+
       const listingToSave: AccommodationListing = {
         id: targetId,
         vendorId: selectedAccomForEdit?.vendorId || targetId,
@@ -487,16 +518,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ownerName: accomFormHostName || `${accomFormName.trim()} Host`,
         ownerPhone: accomFormPhone || '+60195484277',
         whatsappNumber: accomFormPhone || '+60195484277',
-        pricePerNight: Number(accomFormPrice) || 220,
+        pricePerNight: baseNightlyRate,
+        weekdayPricePerNight: weekdayNum > 0 ? weekdayNum : undefined,
+        weekendPricePerNight: weekendNum > 0 ? weekendNum : undefined,
+        holidayPricePerNight: holidayNum > 0 ? holidayNum : undefined,
+        peakPricePerNight: peakNightlyRate > 0 ? peakNightlyRate : undefined,
+        checkInWindow: accomFormCheckIn.trim() || '',
+        checkOutWindow: accomFormCheckOut.trim() || '',
         depositAmount: 30,
-        balanceToCollect: Math.max(0, (Number(accomFormPrice) || 220) - 30),
-        bookingType: 'instant',
-        roomAvailabilityStatus: accomFormStatus,
+        balanceToCollect: baseNightlyRate > 0 ? Math.max(0, baseNightlyRate - 30) : 0,
+        bookingType: selectedAccomForEdit?.bookingType || 'instant',
+        roomAvailabilityStatus: resolvedAvail,
         bedrooms: Number(accomFormBedrooms) || 3,
         bathrooms: 2,
         maxGuests: Number(accomFormMaxGuests) || 6,
-        rating: selectedAccomForEdit?.rating || 4.9,
-        reviewCount: selectedAccomForEdit?.reviewCount || 24,
+        rating: liveStats.rating,
+        reviewCount: liveStats.reviewCount,
         coverImage: accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
         galleryImages: [accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'],
         features: selectedAccomForEdit?.features || ['Highland Mountain Air', 'Fast Wi-Fi', 'Balcony View', 'Free Parking'],
@@ -512,25 +549,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (selectedAccomForEdit?.vendorId) {
         const linkedVendor = firebaseService.getVendorListingById(selectedAccomForEdit.vendorId);
         if (linkedVendor) {
-          const updatedUnits = linkedVendor.sectorSpecifics?.accommodation?.units?.map((u) =>
-            !selectedAccomForEdit.unitId || u.id === selectedAccomForEdit.unitId
-              ? { ...u, propertyName: accomFormName.trim() }
-              : u
-          );
+          const updatedUnits = linkedVendor.sectorSpecifics?.accommodation?.units?.map((u) => {
+            if (selectedAccomForEdit.unitId && u.id !== selectedAccomForEdit.unitId) {
+              return u;
+            }
+            const nextRoomTypes = (u.roomTypes && u.roomTypes.length > 0
+              ? u.roomTypes
+              : [
+                  {
+                    id: `room-${Date.now()}`,
+                    name: accomFormName.trim(),
+                    quantity: 1,
+                    pricePerNight: baseNightlyRate,
+                  },
+                ]
+            ).map((rt, idx) =>
+              idx === 0
+                ? {
+                    ...rt,
+                    pricePerNight: baseNightlyRate,
+                    weekdayPricePerNight: weekdayNum > 0 ? weekdayNum : undefined,
+                    weekendPricePerNight: weekendNum > 0 ? weekendNum : undefined,
+                    holidayPricePerNight: holidayNum > 0 ? holidayNum : undefined,
+                    peakPricePerNight: peakNightlyRate > 0 ? peakNightlyRate : undefined,
+                  }
+                : rt
+            );
+            return {
+              ...u,
+              propertyName: accomFormName.trim(),
+              isAvailable: resolvedAvail !== 'fully_booked',
+              checkInTime: accomFormCheckIn.trim() || u.checkInTime || '',
+              checkOutTime: accomFormCheckOut.trim() || u.checkOutTime || '',
+              roomTypes: nextRoomTypes,
+            };
+          });
           await firebaseService.saveVendorListing({
             ...linkedVendor,
             propertyName: accomFormName.trim(),
-            ...(updatedUnits
-              ? {
-                  sectorSpecifics: {
-                    ...linkedVendor.sectorSpecifics,
-                    accommodation: {
-                      ...linkedVendor.sectorSpecifics?.accommodation,
-                      units: updatedUnits,
-                    },
-                  },
-                }
-              : {}),
+            roomAvailabilityStatus: resolvedAvail,
+            sectorSpecifics: {
+              ...linkedVendor.sectorSpecifics,
+              accommodation: {
+                ...linkedVendor.sectorSpecifics?.accommodation,
+                roomAvailabilityStatus: resolvedAvail,
+                checkInWindow: accomFormCheckIn.trim() || '',
+                checkOutWindow: accomFormCheckOut.trim() || '',
+                ...(updatedUnits ? { units: updatedUnits } : {}),
+              },
+            },
           });
         }
       }
@@ -6480,25 +6547,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {stay.proximityDesc || `Verified Stay · ${stay.township}`}
                           </div>
                         </td>
-                        <td className="p-3 font-bold text-emerald-400">
-                          RM {stay.pricePerNight} <span className="text-[10px] text-stone-500 font-normal">/ night</span>
+                        <td className="p-3">
+                          <div className="space-y-0.5 text-[11px] tabular-nums">
+                            <div>
+                              <span className="text-stone-400">Weekday: </span>
+                              <span className="font-bold text-emerald-400">
+                                {(stay.weekdayPricePerNight ?? stay.pricePerNight) > 0
+                                  ? `RM ${stay.weekdayPricePerNight ?? stay.pricePerNight}`
+                                  : '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-stone-400">Weekend: </span>
+                              <span className="font-bold text-amber-300">
+                                {stay.weekendPricePerNight && stay.weekendPricePerNight > 0
+                                  ? `RM ${stay.weekendPricePerNight}`
+                                  : '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-stone-400">Holiday: </span>
+                              <span className="font-bold text-rose-300">
+                                {(stay.holidayPricePerNight ?? stay.peakPricePerNight) && (stay.holidayPricePerNight ?? stay.peakPricePerNight)! > 0
+                                  ? `RM ${stay.holidayPricePerNight ?? stay.peakPricePerNight}`
+                                  : '—'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-stone-400 font-mono pt-0.5">
+                              In {stay.checkInWindow || '—'} / Out {stay.checkOutWindow || '—'}
+                            </div>
+                          </div>
                         </td>
                         <td className="p-3">
-                          {stay.roomAvailabilityStatus === 'rooms_available' && (
-                            <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold uppercase">
+                          <select
+                            aria-label={`Availability status for ${stay.propertyName || stay.realBusinessName}`}
+                            value={stay.roomAvailabilityStatus || 'rooms_available'}
+                            onChange={async (e) => {
+                              const nextStatus = e.target.value as RoomAvailabilityStatus;
+                              const updated = await firebaseService.updateAccommodationListingStatus(stay.id, nextStatus);
+                              setAccommodationListings(updated);
+                              if (typeof addActivity === 'function') {
+                                addActivity(`Updated room availability for "${stay.propertyName || stay.realBusinessName}" to ${nextStatus}`);
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer focus:outline-none ${
+                              stay.roomAvailabilityStatus === 'rooms_available'
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                : stay.roomAvailabilityStatus === 'limited_units'
+                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                            }`}
+                          >
+                            <option value="rooms_available" className="bg-stone-900 text-emerald-300">
                               Rooms Available
-                            </span>
-                          )}
-                          {stay.roomAvailabilityStatus === 'limited_units' && (
-                            <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold uppercase">
+                            </option>
+                            <option value="limited_units" className="bg-stone-900 text-amber-300">
                               Limited Units
-                            </span>
-                          )}
-                          {stay.roomAvailabilityStatus === 'fully_booked' && (
-                            <span className="px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[10px] font-bold uppercase">
+                            </option>
+                            <option value="fully_booked" className="bg-stone-900 text-rose-300">
                               Fully Booked
-                            </span>
-                          )}
+                            </option>
+                          </select>
                         </td>
                         <td className="p-3">
                           <div className="font-medium text-white">{stay.ownerName}</div>
@@ -9949,7 +10058,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className={`grid grid-cols-1 ${selectedAccomForEdit ? 'md:grid-cols-2' : ''} gap-4`}>
                   <div>
                     <label className="block text-stone-300 font-bold mb-1">
                       Township
@@ -9967,20 +10076,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-stone-300 font-bold mb-1">
-                      Room Availability Status
-                    </label>
-                    <select
-                      value={accomFormStatus}
-                      onChange={(e) => setAccomFormStatus(e.target.value as RoomAvailabilityStatus)}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white focus:outline-none focus:border-emerald-500"
-                    >
-                      <option value="rooms_available">Rooms Available</option>
-                      <option value="limited_units">Limited Units Left</option>
-                      <option value="fully_booked">Fully Booked / Sold Out</option>
-                    </select>
-                  </div>
+                  {selectedAccomForEdit && (
+                    <div>
+                      <label className="block text-stone-300 font-bold mb-1">
+                        Room Availability Status (Admin Override)
+                      </label>
+                      <select
+                        value={accomFormStatus}
+                        onChange={(e) => setAccomFormStatus(e.target.value as RoomAvailabilityStatus)}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="rooms_available">Rooms Available</option>
+                        <option value="limited_units">Limited Units Left</option>
+                        <option value="fully_booked">Fully Booked / Sold Out</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -9996,20 +10107,102 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-3.5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-stone-200 font-bold text-xs">
+                      Price Per Night (RM) — Three-Tier Pricing
+                    </span>
+                    <span className="text-[10px] text-stone-400">
+                      Leave blank if rate does not apply
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-emerald-300 font-bold mb-1 text-[11px]">
+                        Weekdays (Sunday – Thursday)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-mono text-[11px]">
+                          RM
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={accomFormWeekdayPrice}
+                          onChange={(e) => setAccomFormWeekdayPrice(e.target.value)}
+                          placeholder="0"
+                          className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-amber-300 font-bold mb-1 text-[11px]">
+                        Weekends (Friday – Saturday / Sunday)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-mono text-[11px]">
+                          RM
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={accomFormWeekendPrice}
+                          onChange={(e) => setAccomFormWeekendPrice(e.target.value)}
+                          placeholder="0"
+                          className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-rose-300 font-bold mb-1 text-[11px]">
+                        School &amp; Public Holidays
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-mono text-[11px]">
+                          RM
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={accomFormHolidayPrice}
+                          onChange={(e) => setAccomFormHolidayPrice(e.target.value)}
+                          placeholder="0"
+                          className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-rose-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-stone-300 font-bold mb-1">
-                      Price Per Night (RM)
+                      Check-in Time
                     </label>
                     <input
-                      type="number"
-                      min="1"
-                      value={accomFormPrice}
-                      onChange={(e) => setAccomFormPrice(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white focus:outline-none focus:border-emerald-500"
+                      type="time"
+                      value={accomFormCheckIn}
+                      onChange={(e) => setAccomFormCheckIn(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono focus:outline-none focus:border-emerald-500 cursor-pointer"
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-stone-300 font-bold mb-1">
+                      Check-out Time
+                    </label>
+                    <input
+                      type="time"
+                      value={accomFormCheckOut}
+                      onChange={(e) => setAccomFormCheckOut(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono focus:outline-none focus:border-emerald-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-stone-300 font-bold mb-1">
                       Bedrooms

@@ -4897,31 +4897,26 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       timestamp: new Date().toLocaleDateString()
     };
 
+    const existingTarget = livePlaces.find((p) => p.id === placeId) || selectedPlace;
+    const existingReviews = existingTarget?.reviews || [];
+    const savedStorage = localStorage.getItem(`camgo_reviews_${placeId}`);
+    const parsedStorage = savedStorage ? JSON.parse(savedStorage) : existingReviews;
+    const updatedReviews = [review, ...parsedStorage.filter((r: PlaceReview) => r.id !== review.id)];
+    const newRating = Number((updatedReviews.reduce((acc: number, r: PlaceReview) => acc + r.rating, 0) / updatedReviews.length).toFixed(1));
+
     setLivePlaces(prev => prev.map(p => {
       if (p.id === placeId) {
-        const existingReviews = p.reviews || [];
-        const savedStorage = localStorage.getItem(`camgo_reviews_${placeId}`);
-        const parsedStorage = savedStorage ? JSON.parse(savedStorage) : existingReviews;
-        const updatedReviews = [review, ...parsedStorage];
-        const newRating = Number((updatedReviews.reduce((acc, r) => acc + r.rating, 0) / updatedReviews.length).toFixed(1));
-        const updated = {
+        return {
           ...p,
           reviews: updatedReviews,
           reviewsCount: updatedReviews.length,
           rating: newRating
         };
-        localStorage.setItem(`camgo_reviews_${placeId}`, JSON.stringify(updatedReviews));
-        return updated;
       }
       return p;
     }));
 
     if (selectedPlace && selectedPlace.id === placeId) {
-      const existingReviews = selectedPlace.reviews || [];
-      const savedStorage = localStorage.getItem(`camgo_reviews_${placeId}`);
-      const parsedStorage = savedStorage ? JSON.parse(savedStorage) : existingReviews;
-      const updatedReviews = [review, ...parsedStorage];
-      const newRating = Number((updatedReviews.reduce((acc, r) => acc + r.rating, 0) / updatedReviews.length).toFixed(1));
       onSelectPlace({
         ...selectedPlace,
         reviews: updatedReviews,
@@ -4930,19 +4925,23 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       });
     }
 
+    firebaseService.addPlaceReview(placeId, review).catch((err) => {
+      console.warn('Could not persist place review:', err);
+    });
+
     setNewReviewComment('');
     setNewReviewAuthor('');
     setNewReviewRating(5);
   };
 
   const filteredPlaces = livePlaces.map(p => {
-    // Load reviews from localStorage if available
     const saved = localStorage.getItem(`camgo_reviews_${p.id}`);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return { ...p, reviews: parsed };
+          const avg = Number((parsed.reduce((acc: number, r: PlaceReview) => acc + (Number(r.rating) || 0), 0) / parsed.length).toFixed(1));
+          return { ...p, reviews: parsed, reviewsCount: parsed.length, rating: avg };
         }
       } catch (e) {
         // ignore

@@ -143,7 +143,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   const [bookingFormError, setBookingFormError] = useState<string | null>(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [selectedRoomOptionId, setSelectedRoomOptionId] = useState<string>('');
-  const [rateTier, setRateTier] = useState<'normal' | 'peak'>('normal');
+  const [rateTier, setRateTier] = useState<'weekday' | 'weekend' | 'holiday'>('weekday');
   const [showMoreInfo, setShowMoreInfo] = useState(false);
 
   // Inline Card Notes & Gallery State
@@ -179,11 +179,13 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     });
     window.addEventListener('accommodation-listings-updated', handleUpdate);
     window.addEventListener('vendor-listings-updated', handleUpdate);
+    window.addEventListener('places-updated', handleUpdate);
     return () => {
       if (settleTimer) clearTimeout(settleTimer);
       unsubGatewayNotice();
       window.removeEventListener('accommodation-listings-updated', handleUpdate);
       window.removeEventListener('vendor-listings-updated', handleUpdate);
+      window.removeEventListener('places-updated', handleUpdate);
     };
   }, [isOpen]);
 
@@ -216,6 +218,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
       label: string;
       unitCode: string;
       pricePerNight: number;
+      weekdayPricePerNight: number;
+      weekendPricePerNight: number;
+      holidayPricePerNight: number;
       peakPricePerNight: number;
       bedConfig?: string;
       checkInWindow?: string;
@@ -235,23 +240,36 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         if (u.roomTypes && u.roomTypes.length > 0) {
           u.roomTypes.forEach((rt, rtIdx) => {
             if ((rt.quantity ?? 1) <= 0) return;
-            const rate = Number(rt.pricePerNight ?? activeListingForBooking.pricePerNight ?? 0);
-            const peakRate = Number(rt.peakPricePerNight ?? 0);
+            const wdRate = Number(
+              rt.weekdayPricePerNight ?? rt.pricePerNight ?? activeListingForBooking.weekdayPricePerNight ?? activeListingForBooking.pricePerNight ?? 0
+            );
+            const weRate = Number(
+              rt.weekendPricePerNight ?? activeListingForBooking.weekendPricePerNight ?? 0
+            );
+            const holRate = Number(
+              rt.holidayPricePerNight ?? rt.peakPricePerNight ?? activeListingForBooking.holidayPricePerNight ?? activeListingForBooking.peakPricePerNight ?? 0
+            );
+            const baseRate = wdRate || weRate || holRate || 0;
             const rateLabel =
-              rate > 0
-                ? peakRate > 0
-                  ? ` · Normal RM ${rate} / Peak RM ${peakRate}`
-                  : ` · RM ${rate}/night`
-                : peakRate > 0
-                ? ` · Peak RM ${peakRate}/night`
+              wdRate > 0 || weRate > 0 || holRate > 0
+                ? ` · ${[
+                    wdRate > 0 ? `Wkday RM ${wdRate}` : null,
+                    weRate > 0 ? `Wkend RM ${weRate}` : null,
+                    holRate > 0 ? `Hol RM ${holRate}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' / ')}`
                 : '';
             options.push({
               id: `${u.id}__${rt.id || rtIdx}`,
               unitId: u.id,
               label: `${uCode} — ${rt.name}${rt.bedConfig ? ` (${rt.bedConfig})` : ''}${rateLabel}`,
               unitCode: uCode,
-              pricePerNight: rate,
-              peakPricePerNight: peakRate,
+              pricePerNight: baseRate,
+              weekdayPricePerNight: wdRate,
+              weekendPricePerNight: weRate,
+              holidayPricePerNight: holRate,
+              peakPricePerNight: holRate || weRate,
               bedConfig: rt.bedConfig,
               checkInWindow: u.checkInTime || activeListingForBooking.checkInWindow,
               checkOutWindow: u.checkOutTime || activeListingForBooking.checkOutWindow,
@@ -270,15 +288,20 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             });
           });
         } else {
-          const rate = Number(activeListingForBooking.pricePerNight ?? 0);
-          const peakRate = Number(activeListingForBooking.peakPricePerNight ?? 0);
+          const wdRate = Number(activeListingForBooking.weekdayPricePerNight ?? activeListingForBooking.pricePerNight ?? 0);
+          const weRate = Number(activeListingForBooking.weekendPricePerNight ?? 0);
+          const holRate = Number(activeListingForBooking.holidayPricePerNight ?? activeListingForBooking.peakPricePerNight ?? 0);
+          const baseRate = wdRate || weRate || holRate || 0;
           options.push({
             id: u.id,
             unitId: u.id,
-            label: `${uCode} (${u.roomsPerUnit || activeListingForBooking.bedrooms} Rooms)${rate > 0 ? ` · RM ${rate}/night` : ''}${peakRate > 0 ? ` / Peak RM ${peakRate}` : ''}`,
+            label: `${uCode} (${u.roomsPerUnit || activeListingForBooking.bedrooms} Rooms)${baseRate > 0 ? ` · From RM ${baseRate}/night` : ''}`,
             unitCode: uCode,
-            pricePerNight: rate,
-            peakPricePerNight: peakRate,
+            pricePerNight: baseRate,
+            weekdayPricePerNight: wdRate,
+            weekendPricePerNight: weRate,
+            holidayPricePerNight: holRate,
+            peakPricePerNight: holRate || weRate,
             checkInWindow: u.checkInTime || activeListingForBooking.checkInWindow,
             checkOutWindow: u.checkOutTime || activeListingForBooking.checkOutWindow,
             parkingType: u.parkingType || activeListingForBooking.parkingType,
@@ -299,23 +322,36 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     } else if (activeListingForBooking.roomTypes && activeListingForBooking.roomTypes.length > 0) {
       activeListingForBooking.roomTypes.forEach((rt, idx) => {
         if ((rt.quantity ?? 1) <= 0) return;
-        const rate = Number(rt.pricePerNight ?? activeListingForBooking.pricePerNight ?? 0);
-        const peakRate = Number(rt.peakPricePerNight ?? activeListingForBooking.peakPricePerNight ?? 0);
+        const wdRate = Number(
+          rt.weekdayPricePerNight ?? rt.pricePerNight ?? activeListingForBooking.weekdayPricePerNight ?? activeListingForBooking.pricePerNight ?? 0
+        );
+        const weRate = Number(
+          rt.weekendPricePerNight ?? activeListingForBooking.weekendPricePerNight ?? 0
+        );
+        const holRate = Number(
+          rt.holidayPricePerNight ?? rt.peakPricePerNight ?? activeListingForBooking.holidayPricePerNight ?? activeListingForBooking.peakPricePerNight ?? 0
+        );
+        const baseRate = wdRate || weRate || holRate || 0;
         const rateLabel =
-          rate > 0
-            ? peakRate > 0
-              ? ` · Normal RM ${rate} / Peak RM ${peakRate}`
-              : ` · RM ${rate}/night`
-            : peakRate > 0
-            ? ` · Peak RM ${peakRate}/night`
+          wdRate > 0 || weRate > 0 || holRate > 0
+            ? ` · ${[
+                wdRate > 0 ? `Wkday RM ${wdRate}` : null,
+                weRate > 0 ? `Wkend RM ${weRate}` : null,
+                holRate > 0 ? `Hol RM ${holRate}` : null,
+              ]
+                .filter(Boolean)
+                .join(' / ')}`
             : '';
         options.push({
           id: rt.id || `rt-${idx}`,
           unitId: activeListingForBooking.unitId,
           label: `${activeListingForBooking.code} — ${rt.name}${rt.bedConfig ? ` (${rt.bedConfig})` : ''}${rateLabel}`,
           unitCode: activeListingForBooking.code,
-          pricePerNight: rate,
-          peakPricePerNight: peakRate,
+          pricePerNight: baseRate,
+          weekdayPricePerNight: wdRate,
+          weekendPricePerNight: weRate,
+          holidayPricePerNight: holRate,
+          peakPricePerNight: holRate || weRate,
           bedConfig: rt.bedConfig,
           checkInWindow: activeListingForBooking.checkInWindow,
           checkOutWindow: activeListingForBooking.checkOutWindow,
@@ -330,15 +366,20 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     }
 
     if (options.length === 0) {
-      const rate = Number(activeListingForBooking.pricePerNight ?? 0);
-      const peakRate = Number(activeListingForBooking.peakPricePerNight ?? 0);
+      const wdRate = Number(activeListingForBooking.weekdayPricePerNight ?? activeListingForBooking.pricePerNight ?? 0);
+      const weRate = Number(activeListingForBooking.weekendPricePerNight ?? 0);
+      const holRate = Number(activeListingForBooking.holidayPricePerNight ?? activeListingForBooking.peakPricePerNight ?? 0);
+      const baseRate = wdRate || weRate || holRate || 0;
       options.push({
         id: 'default-unit',
         unitId: activeListingForBooking.unitId,
-        label: `${activeListingForBooking.code} — Standard Unit${rate > 0 ? ` · RM ${rate}/night` : ''}${peakRate > 0 ? ` / Peak RM ${peakRate}` : ''}`,
+        label: `${activeListingForBooking.code} — Standard Unit${baseRate > 0 ? ` · From RM ${baseRate}/night` : ''}`,
         unitCode: activeListingForBooking.code,
-        pricePerNight: rate,
-        peakPricePerNight: peakRate,
+        pricePerNight: baseRate,
+        weekdayPricePerNight: wdRate,
+        weekendPricePerNight: weRate,
+        holidayPricePerNight: holRate,
+        peakPricePerNight: holRate || weRate,
         checkInWindow: activeListingForBooking.checkInWindow,
         checkOutWindow: activeListingForBooking.checkOutWindow,
         parkingType: activeListingForBooking.parkingType,
@@ -371,22 +412,47 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     );
   }, [availableRoomOptions, selectedRoomOptionId]);
 
-  // Auto-detect Fri/Sat/Sun check-in as weekend/peak hint when peak rate exists
+  const activeWeekdayRate =
+    selectedRoomOption?.weekdayPricePerNight ??
+    activeListingForBooking?.weekdayPricePerNight ??
+    activeListingForBooking?.pricePerNight ??
+    0;
+  const activeWeekendRate =
+    selectedRoomOption?.weekendPricePerNight ??
+    activeListingForBooking?.weekendPricePerNight ??
+    0;
+  const activeHolidayRate =
+    selectedRoomOption?.holidayPricePerNight ??
+    activeListingForBooking?.holidayPricePerNight ??
+    activeListingForBooking?.peakPricePerNight ??
+    0;
+
+  // Auto-detect Fri/Sat/Sun check-in as weekend tier when weekend rate is configured
   useEffect(() => {
-    if (!checkInDate || !(selectedRoomOption?.peakPricePerNight)) {
-      setRateTier('normal');
+    if (!checkInDate) {
+      setRateTier('weekday');
       return;
     }
     const day = new Date(`${checkInDate}T12:00:00`).getDay();
-    setRateTier(day === 5 || day === 6 || day === 0 ? 'peak' : 'normal');
-  }, [checkInDate, selectedRoomOption?.peakPricePerNight]);
+    if ((day === 5 || day === 6 || day === 0) && activeWeekendRate > 0) {
+      setRateTier('weekend');
+    } else if (activeWeekdayRate > 0) {
+      setRateTier('weekday');
+    } else if (activeWeekendRate > 0) {
+      setRateTier('weekend');
+    } else if (activeHolidayRate > 0) {
+      setRateTier('holiday');
+    } else {
+      setRateTier('weekday');
+    }
+  }, [checkInDate, activeWeekdayRate, activeWeekendRate, activeHolidayRate]);
 
-  const activeNormalRate =
-    selectedRoomOption?.pricePerNight ?? activeListingForBooking?.pricePerNight ?? 0;
-  const activePeakRate =
-    selectedRoomOption?.peakPricePerNight ?? activeListingForBooking?.peakPricePerNight ?? 0;
   const activeNightlyRate =
-    rateTier === 'peak' && activePeakRate > 0 ? activePeakRate : activeNormalRate;
+    rateTier === 'holiday' && activeHolidayRate > 0
+      ? activeHolidayRate
+      : rateTier === 'weekend' && activeWeekendRate > 0
+      ? activeWeekendRate
+      : activeWeekdayRate || activeWeekendRate || activeHolidayRate || 0;
 
   // Nights and pricing calculation
   const nights = useMemo(() => {
@@ -770,7 +836,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
               deckTitle="Verified Stays Deck"
               items={[]}
               keyExtractor={(_, idx) => `accom-skel-${idx}`}
-              heightClassName="h-[360px]"
+              heightClassName="h-[440px] sm:h-[430px]"
               accentColor="emerald"
               isLoading={true}
               skeleton={
@@ -837,7 +903,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
               deckSubtitle="Flick card up for next stay · down for previous"
               items={filteredListings}
               keyExtractor={(stay) => stay.id}
-              heightClassName="h-[360px]"
+              heightClassName="h-[440px] sm:h-[430px]"
               accentColor="emerald"
               showNavArrows={true}
               renderItem={(stay) => {
@@ -860,10 +926,20 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 const activePhotoUrl = galleryList[activePhotoIdx] || stay.coverImage;
                 const enabledAddons = (stay.amenityAddons || []).filter((a) => a.enabled);
 
+                const weekdayRate =
+                  stay.weekdayPricePerNight ?? (stay.pricePerNight > 0 ? stay.pricePerNight : 0);
+                const weekendRate = stay.weekendPricePerNight ?? 0;
+                const holidayRate = stay.holidayPricePerNight ?? stay.peakPricePerNight ?? 0;
+                const hasLiveReviews = Boolean(stay.reviewCount && stay.reviewCount > 0 && stay.rating > 0);
+                const lowestActiveRate =
+                  [weekdayRate, weekendRate, holidayRate].find((r) => r > 0) ?? 0;
+                const doorBalanceDisplay =
+                  lowestActiveRate > 0 ? Math.max(0, lowestActiveRate - 30) : stay.balanceToCollect;
+
                 return (
                   <div className="h-full rounded-2xl bg-stone-900/95 border border-emerald-500/45 shadow-2xl shadow-emerald-950/30 flex flex-col justify-between overflow-hidden group relative">
                     {/* Top Image & Badges */}
-                    <div className="relative h-[118px] shrink-0 overflow-hidden bg-stone-950">
+                    <div className="relative h-[116px] shrink-0 overflow-hidden bg-stone-950">
                       <img
                         src={safeSrc(activePhotoUrl, DEFAULT_PLACE_IMAGE)}
                         alt={displayPropertyName}
@@ -871,7 +947,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-transparent to-black/45 pointer-events-none" />
 
-                      {/* Top Row: Unit Code + Availability & Booking Type */}
+                      {/* Top Row: Unit Code + Real-Time Availability & Booking Type */}
                       <div className="absolute top-2 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1 min-w-0">
                           <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white font-mono font-bold text-[10px] shadow-md truncate">
@@ -879,17 +955,17 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           </span>
                           {isAvailable && (
                             <span className="px-1.5 py-0.5 rounded-md bg-emerald-500 text-stone-950 text-[9.5px] font-black uppercase whitespace-nowrap">
-                              Available
+                              Rooms Available
                             </span>
                           )}
                           {isLimited && (
                             <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-stone-950 text-[9.5px] font-black uppercase whitespace-nowrap">
-                              1-2 Left
+                              Limited Units
                             </span>
                           )}
                           {isSoldOut && (
                             <span className="px-1.5 py-0.5 rounded-md bg-rose-500 text-white text-[9.5px] font-black uppercase whitespace-nowrap">
-                              Sold Out
+                              Fully Booked
                             </span>
                           )}
                         </div>
@@ -906,7 +982,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                         )}
                       </div>
 
-                      {/* Location, Gallery Dots & Rating over image bottom */}
+                      {/* Location, Gallery Dots & Live Rating over image bottom */}
                       <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-2 text-xs text-stone-300">
                         <span className="flex items-center gap-1 font-bold text-white text-[11px] truncate">
                           <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -933,9 +1009,15 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           </div>
                         )}
 
-                        <span className="text-[11px] text-amber-400 font-bold tabular-nums shrink-0">
-                          ★ {stay.rating.toFixed(1)} ({stay.reviewCount})
-                        </span>
+                        {hasLiveReviews ? (
+                          <span className="text-[11px] text-amber-400 font-bold tabular-nums shrink-0 bg-black/65 px-2 py-0.5 rounded-md">
+                            ★ {stay.rating.toFixed(1)} ({stay.reviewCount})
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-stone-200 font-semibold shrink-0 bg-black/65 px-2 py-0.5 rounded-md border border-white/15">
+                            New / No ratings yet
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -963,10 +1045,11 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           </button>
                         </div>
 
-                        {/* Compact Check-In/Out & Parking Meta Line */}
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-stone-300">
-                          <span className="font-mono text-stone-200">
-                            In {stay.checkInWindow || '15:00'} / Out {stay.checkOutWindow || '12:00'}
+                        {/* Check-in / Check-out Times & Real-Time Availability + Parking */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-stone-300">
+                          <span className="inline-flex items-center gap-1 font-mono text-stone-200">
+                            <Clock className="w-3 h-3 text-teal-400 shrink-0" />
+                            In: {stay.checkInWindow || 'Not set'} · Out: {stay.checkOutWindow || 'Not set'}
                           </span>
                           <span aria-hidden="true" className="text-stone-600">·</span>
                           <span className="truncate">
@@ -1000,36 +1083,49 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                             </span>
                           ))}
                         </div>
+
+                        {/* Three-Tier Nightly Rates (RM / Night) */}
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-stone-800 text-center">
+                            <span className="block text-[9px] font-semibold text-stone-400 leading-tight">
+                              Weekdays
+                            </span>
+                            <span className="block text-[11px] font-black text-emerald-300 tabular-nums leading-tight mt-0.5">
+                              {weekdayRate > 0 ? `RM ${weekdayRate}` : '—'}
+                            </span>
+                          </div>
+                          <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-stone-800 text-center">
+                            <span className="block text-[9px] font-semibold text-stone-400 leading-tight">
+                              Weekends
+                            </span>
+                            <span className="block text-[11px] font-black text-amber-300 tabular-nums leading-tight mt-0.5">
+                              {weekendRate > 0 ? `RM ${weekendRate}` : '—'}
+                            </span>
+                          </div>
+                          <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-stone-800 text-center">
+                            <span className="block text-[9px] font-semibold text-stone-400 leading-tight">
+                              Holidays
+                            </span>
+                            <span className="block text-[11px] font-black text-rose-300 tabular-nums leading-tight mt-0.5">
+                              {holidayRate > 0 ? `RM ${holidayRate}` : '—'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
 
                       {/* Financial Breakdown & CTA */}
                       <div className="pt-2 border-t border-stone-800 space-y-2 shrink-0">
-                        <div className="flex items-end justify-between">
-                          <div>
-                            <div className="flex items-center gap-1">
-                              <span className="text-[11px] text-stone-400">Lock Fee:</span>
-                              <span className="text-xs font-black text-emerald-400">RM 30</span>
-                              <span className="text-[10px] text-stone-500 font-mono">(FPX/Card)</span>
-                            </div>
-                            <div className="text-[11px] text-stone-400">
-                              Door Balance: <strong className="text-amber-300 font-bold">RM {stay.balanceToCollect}</strong>
-                            </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-stone-400">Lock Fee:</span>
+                            <span className="font-black text-emerald-400">RM 30</span>
+                            <span className="text-[10px] text-stone-500 font-mono">(FPX/Card)</span>
                           </div>
-
-                          <div className="text-right">
-                            {stay.pricePerNight > 0 ? (
-                              <>
-                                <span className="text-base font-black text-white tabular-nums">RM {stay.pricePerNight}</span>
-                                <span className="text-[10px] text-stone-400">/night</span>
-                              </>
-                            ) : (
-                              <span className="text-xs font-bold text-stone-400">Rate Set by Vendor</span>
-                            )}
-                            {stay.peakPricePerNight && stay.peakPricePerNight > 0 && (
-                              <span className="block text-[10px] font-bold text-amber-300 tabular-nums">
-                                Peak: RM {stay.peakPricePerNight}/night
-                              </span>
-                            )}
+                          <div className="text-stone-400 tabular-nums">
+                            Door Balance:{' '}
+                            <strong className="text-amber-300 font-bold">
+                              {lowestActiveRate > 0 ? `RM ${doorBalanceDisplay}` : 'Rate pending'}
+                            </strong>
                           </div>
                         </div>
 
@@ -1143,7 +1239,11 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 </span>
                 <p className="text-[11px] text-stone-400 truncate">📍 {activeListingForBooking.proximityDesc}</p>
                 <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-bold mt-1">
-                  <span>★ {activeListingForBooking.rating}</span>
+                  {activeListingForBooking.reviewCount > 0 && activeListingForBooking.rating > 0 ? (
+                    <span>★ {activeListingForBooking.rating.toFixed(1)} ({activeListingForBooking.reviewCount})</span>
+                  ) : (
+                    <span className="text-stone-400">New / No ratings yet</span>
+                  )}
                   <span>·</span>
                   <span>{activeListingForBooking.bookingType === 'instant' ? '⚡ Instant Confirm' : '⏱️ 30m WhatsApp SLA'}</span>
                 </div>
@@ -1203,34 +1303,56 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 <div className="flex items-center justify-between text-[11px] text-stone-400 pt-1">
                   <span>Duration: <strong>{nights} night{nights > 1 ? 's' : ''}</strong></span>
                   <span>
-                    Applied Rate ({rateTier === 'peak' && activePeakRate > 0 ? 'Peak Season' : 'Normal'}):{' '}
-                    <strong className="text-white">RM {activeNightlyRate} / night</strong>
+                    Applied Rate (
+                    {rateTier === 'holiday'
+                      ? 'School & Public Holidays'
+                      : rateTier === 'weekend'
+                      ? 'Weekends'
+                      : 'Weekdays'}
+                    ):{' '}
+                    <strong className="text-white">
+                      {activeNightlyRate > 0 ? `RM ${activeNightlyRate} / night` : 'Pending vendor rate'}
+                    </strong>
                   </span>
                 </div>
 
-                {activePeakRate > 0 && (
-                  <div className="grid grid-cols-2 gap-2 pt-1.5">
+                {(activeWeekdayRate > 0 || activeWeekendRate > 0 || activeHolidayRate > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5">
                     <button
                       type="button"
-                      onClick={() => setRateTier('normal')}
-                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
-                        rateTier === 'normal'
+                      disabled={activeWeekdayRate <= 0}
+                      onClick={() => setRateTier('weekday')}
+                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        rateTier === 'weekday'
                           ? 'bg-emerald-600/20 border-emerald-400 text-emerald-300'
                           : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-white'
                       }`}
                     >
-                      Normal Rate (RM {activeNormalRate}/night)
+                      Weekdays: {activeWeekdayRate > 0 ? `RM ${activeWeekdayRate}` : '—'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setRateTier('peak')}
-                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
-                        rateTier === 'peak'
+                      disabled={activeWeekendRate <= 0}
+                      onClick={() => setRateTier('weekend')}
+                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        rateTier === 'weekend'
                           ? 'bg-amber-500/20 border-amber-400 text-amber-300'
                           : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-white'
                       }`}
                     >
-                      Peak Season (RM {activePeakRate}/night)
+                      Weekends: {activeWeekendRate > 0 ? `RM ${activeWeekendRate}` : '—'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeHolidayRate <= 0}
+                      onClick={() => setRateTier('holiday')}
+                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        rateTier === 'holiday'
+                          ? 'bg-rose-500/20 border-rose-400 text-rose-300'
+                          : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-white'
+                      }`}
+                    >
+                      Holidays: {activeHolidayRate > 0 ? `RM ${activeHolidayRate}` : '—'}
                     </button>
                   </div>
                 )}

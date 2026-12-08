@@ -183,6 +183,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
   const [accomSaveSuccess, setAccomSaveSuccess] = useState(false);
 
   const toTimeInputValue = (raw: string | undefined, fallback: string): string => {
+    if (raw === '') return '';
     if (!raw) return fallback;
     const match = raw.match(/\b(\d{1,2}):(\d{2})\b/);
     if (!match) return fallback;
@@ -261,20 +262,23 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
           unitLabel: 'Unit 1',
           unitCode: `CH-${fallbackCodeDigits}`,
           isAvailable: vendor.roomAvailabilityStatus !== 'fully_booked',
-          checkInTime: toTimeInputValue(accom.checkInWindow, '15:00'),
-          checkOutTime: toTimeInputValue(accom.checkOutWindow, '12:00'),
+          checkInTime: toTimeInputValue(accom.checkInWindow, ''),
+          checkOutTime: toTimeInputValue(accom.checkOutWindow, ''),
           parkingType: accom.parkingType || 'private_available',
           parkingDetails: accom.parkingDetails || '',
           roomTypes:
             accom.roomTypes && accom.roomTypes.length > 0
-              ? accom.roomTypes.map((r) => ({ ...r, peakPricePerNight: r.peakPricePerNight ?? 0 }))
+              ? accom.roomTypes.map((r) => ({ ...r }))
               : [
                   {
                     id: 'room-1',
                     name: 'Standard Highland Suite',
                     quantity: 1,
                     pricePerNight: vendor.motorbikePackages?.[0]?.dailyRateRm ?? 0,
-                    peakPricePerNight: 0,
+                    weekdayPricePerNight: vendor.motorbikePackages?.[0]?.dailyRateRm || undefined,
+                    weekendPricePerNight: undefined,
+                    holidayPricePerNight: undefined,
+                    peakPricePerNight: undefined,
                     bedConfig: accom.bedConfig || '2 Queen Beds',
                     maxOccupancy: accom.maxOccupancy || 4,
                   },
@@ -297,13 +301,12 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
           unitLabel: u.unitLabel || `Unit ${idx + 1}`,
           unitCode: u.unitCode || `CH-${idx + 1}`,
           isAvailable: u.isAvailable !== false,
-          checkInTime: toTimeInputValue(u.checkInTime, '15:00'),
-          checkOutTime: toTimeInputValue(u.checkOutTime, '12:00'),
+          checkInTime: toTimeInputValue(u.checkInTime, ''),
+          checkOutTime: toTimeInputValue(u.checkOutTime, ''),
           parkingType: u.parkingType || 'private_available',
           parkingDetails: u.parkingDetails ?? '',
           roomTypes: (u.roomTypes || []).map((r) => ({
             ...r,
-            peakPricePerNight: r.peakPricePerNight ?? 0,
           })),
           amenityAddons:
             u.amenityAddons && u.amenityAddons.length > 0
@@ -611,7 +614,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                   <input
                     type="time"
                     disabled={isReadOnly}
-                    value={toTimeInputValue(activeUnit.checkInTime, '15:00')}
+                    value={toTimeInputValue(activeUnit.checkInTime, '')}
                     onChange={(e) => updateSelectedUnit({ checkInTime: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-white font-mono cursor-pointer"
                   />
@@ -623,7 +626,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                   <input
                     type="time"
                     disabled={isReadOnly}
-                    value={toTimeInputValue(activeUnit.checkOutTime, '12:00')}
+                    value={toTimeInputValue(activeUnit.checkOutTime, '')}
                     onChange={(e) => updateSelectedUnit({ checkOutTime: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-white font-mono cursor-pointer"
                   />
@@ -853,58 +856,134 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                         </div>
                       </div>
 
-                      {/* Normal Rate & Peak Season Rate */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-stone-800/80">
-                        <div className="p-2 rounded-lg bg-stone-900/70 border border-stone-800 flex items-center justify-between gap-2">
+                      {/* Three-Tier Nightly Rates (RM / night) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1.5 border-t border-stone-800/80">
+                        <div className="p-2 rounded-lg bg-stone-900/70 border border-stone-800 space-y-1">
                           <div>
                             <span className="text-[11px] font-bold text-emerald-300 block">
-                              Normal Rate (RM / night)
+                              Weekdays (Sun – Thu)
                             </span>
-                            <span className="text-[10px] text-stone-500">
-                              Standard weekday nightly rate
+                            <span className="text-[10px] text-stone-500 block">
+                              RM per night
                             </span>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1">
                             <span className="text-[10px] text-stone-400 font-mono">RM</span>
                             <input
                               type="number"
                               min={0}
                               disabled={isReadOnly}
-                              value={room.pricePerNight ?? 0}
+                              placeholder="0"
+                              value={
+                                room.weekdayPricePerNight && room.weekdayPricePerNight > 0
+                                  ? room.weekdayPricePerNight
+                                  : room.weekdayPricePerNight === undefined && room.pricePerNight > 0
+                                  ? room.pricePerNight
+                                  : ''
+                              }
                               onChange={(e) => {
-                                const updatedRooms = activeRoomTypes.map((r, i) =>
-                                  i === idx ? { ...r, pricePerNight: Number(e.target.value) } : r
-                                );
+                                const raw = e.target.value;
+                                const nextWeekday = raw === '' ? undefined : Math.max(0, Number(raw));
+                                const updatedRooms = activeRoomTypes.map((r, i) => {
+                                  if (i !== idx) return r;
+                                  const nextBase = nextWeekday || r.weekendPricePerNight || r.holidayPricePerNight || 0;
+                                  return {
+                                    ...r,
+                                    weekdayPricePerNight: nextWeekday,
+                                    pricePerNight: nextBase,
+                                  };
+                                });
                                 updateSelectedUnit({ roomTypes: updatedRooms });
                               }}
-                              className="w-24 px-2 py-1 rounded-lg bg-stone-950 border border-stone-700 text-emerald-300 font-mono tabular-nums text-right font-bold"
+                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-stone-700 text-emerald-300 font-mono tabular-nums text-right font-bold"
                             />
                           </div>
                         </div>
 
-                        <div className="p-2 rounded-lg bg-amber-950/20 border border-amber-500/25 flex items-center justify-between gap-2">
+                        <div className="p-2 rounded-lg bg-amber-950/20 border border-amber-500/25 space-y-1">
                           <div>
                             <span className="text-[11px] font-bold text-amber-300 block">
-                              Peak Season Rate (RM / night)
+                              Weekends (Fri – Sat / Sun)
                             </span>
-                            <span className="text-[10px] text-stone-400">
-                              Public holidays, school breaks, weekends
+                            <span className="text-[10px] text-stone-500 block">
+                              RM per night
                             </span>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1">
                             <span className="text-[10px] text-amber-400 font-mono">RM</span>
                             <input
                               type="number"
                               min={0}
                               disabled={isReadOnly}
-                              value={room.peakPricePerNight ?? 0}
+                              placeholder="0"
+                              value={
+                                room.weekendPricePerNight && room.weekendPricePerNight > 0
+                                  ? room.weekendPricePerNight
+                                  : ''
+                              }
                               onChange={(e) => {
-                                const updatedRooms = activeRoomTypes.map((r, i) =>
-                                  i === idx ? { ...r, peakPricePerNight: Number(e.target.value) } : r
-                                );
+                                const raw = e.target.value;
+                                const nextWeekend = raw === '' ? undefined : Math.max(0, Number(raw));
+                                const updatedRooms = activeRoomTypes.map((r, i) => {
+                                  if (i !== idx) return r;
+                                  const nextBase = r.weekdayPricePerNight || nextWeekend || r.holidayPricePerNight || 0;
+                                  const nextPeak = r.holidayPricePerNight || nextWeekend || 0;
+                                  return {
+                                    ...r,
+                                    weekendPricePerNight: nextWeekend,
+                                    pricePerNight: nextBase,
+                                    peakPricePerNight: nextPeak > 0 ? nextPeak : undefined,
+                                  };
+                                });
                                 updateSelectedUnit({ roomTypes: updatedRooms });
                               }}
-                              className="w-24 px-2 py-1 rounded-lg bg-stone-950 border border-amber-500/40 text-amber-300 font-mono tabular-nums text-right font-bold"
+                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-amber-500/40 text-amber-300 font-mono tabular-nums text-right font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="p-2 rounded-lg bg-rose-950/20 border border-rose-500/25 space-y-1">
+                          <div>
+                            <span className="text-[11px] font-bold text-rose-300 block">
+                              School &amp; Public Holidays
+                            </span>
+                            <span className="text-[10px] text-stone-500 block">
+                              RM per night
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-rose-400 font-mono">RM</span>
+                            <input
+                              type="number"
+                              min={0}
+                              disabled={isReadOnly}
+                              placeholder="0"
+                              value={
+                                room.holidayPricePerNight && room.holidayPricePerNight > 0
+                                  ? room.holidayPricePerNight
+                                  : room.holidayPricePerNight === undefined &&
+                                    room.peakPricePerNight &&
+                                    room.peakPricePerNight > 0
+                                  ? room.peakPricePerNight
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const nextHoliday = raw === '' ? undefined : Math.max(0, Number(raw));
+                                const updatedRooms = activeRoomTypes.map((r, i) => {
+                                  if (i !== idx) return r;
+                                  const nextBase = r.weekdayPricePerNight || r.weekendPricePerNight || nextHoliday || 0;
+                                  const nextPeak = nextHoliday || r.weekendPricePerNight || 0;
+                                  return {
+                                    ...r,
+                                    holidayPricePerNight: nextHoliday,
+                                    peakPricePerNight: nextPeak > 0 ? nextPeak : undefined,
+                                    pricePerNight: nextBase,
+                                  };
+                                });
+                                updateSelectedUnit({ roomTypes: updatedRooms });
+                              }}
+                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-rose-500/40 text-rose-300 font-mono tabular-nums text-right font-bold"
                             />
                           </div>
                         </div>

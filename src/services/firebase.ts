@@ -1,4 +1,4 @@
-import { Place, GalleryItem, EventNotification, LoungePost, LoungePostReply, ItineraryPlan, TownshipHubInfo, JobClassified, TrafficAlert, HazardAlert, EmergencyCard, EmergencyDispatchRecord, FarmTicket, VendorListing, VendorVoucher, VendorEventItem, VendorStaffMember, VendorAnalyticsData, MotorbikeRentalPartner, MotorbikePackage, MotorbikeBookingRecord, MotorbikeBookingStatus, MobileHomeCard, AccommodationBooking, AccommodationListing, RoomAvailabilityStatus, SiteVisitorStats, VisitorLogEntry, VendorBookingAlert, MainCategory, SubCategory, Township } from '../types';
+import { Place, PlaceReview, GalleryItem, EventNotification, LoungePost, LoungePostReply, ItineraryPlan, TownshipHubInfo, JobClassified, TrafficAlert, HazardAlert, EmergencyCard, EmergencyDispatchRecord, FarmTicket, VendorListing, VendorVoucher, VendorEventItem, VendorStaffMember, VendorAnalyticsData, MotorbikeRentalPartner, MotorbikePackage, MotorbikeBookingRecord, MotorbikeBookingStatus, MobileHomeCard, AccommodationBooking, AccommodationListing, RoomAvailabilityStatus, SiteVisitorStats, VisitorLogEntry, VendorBookingAlert, MainCategory, SubCategory, Township } from '../types';
 import {
   INITIAL_PLACES,
   INITIAL_GALLERY,
@@ -1707,6 +1707,20 @@ class FirebaseStorageService {
             (p) => p.id === listing.id || p.name.toLowerCase().trim() === listing.businessName.toLowerCase().trim()
           );
 
+          const matchedExistingReviews = this.getPlaceReviews(
+            existingByMatch?.id || listing.id,
+            existingByMatch
+          );
+          const computedPlaceRating =
+            matchedExistingReviews.length > 0
+              ? Number(
+                  (
+                    matchedExistingReviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) /
+                    matchedExistingReviews.length
+                  ).toFixed(1)
+                )
+              : 0;
+
           const placeObj: Place = {
             id: listing.id,
             name: listing.businessName,
@@ -1731,8 +1745,9 @@ class FirebaseStorageService {
             elevation: '1,500 m',
             tags: ['Verified Vendor', listing.township, 'Highland'],
             priceRange: 'RM 10 - RM 100',
-            rating: 4.8,
-            reviewsCount: 12,
+            rating: computedPlaceRating,
+            reviewsCount: matchedExistingReviews.length,
+            reviews: matchedExistingReviews.length > 0 ? matchedExistingReviews : existingByMatch?.reviews,
             isSponsored: listing.isSponsored,
             createdAt: listing.createdAt,
             wazeUrl: listing.wazeUrl,
@@ -1756,6 +1771,157 @@ class FirebaseStorageService {
     }
 
     return places;
+  }
+
+  private readStoredReviewsForId(placeId: string): PlaceReview[] {
+    if (typeof window === 'undefined' || !placeId) return [];
+    try {
+      const raw = localStorage.getItem(`camgo_reviews_${placeId}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public getPlaceReviews(placeId: string, existingPlace?: Place): PlaceReview[] {
+    const byId = new Map<string, PlaceReview>();
+    const combined = [
+      ...(placeId ? this.readStoredReviewsForId(placeId) : []),
+      ...(existingPlace?.reviews || []),
+    ];
+    for (const r of combined) {
+      if (r && r.id && !byId.has(r.id)) {
+        byId.set(r.id, r);
+      }
+    }
+    return Array.from(byId.values());
+  }
+
+  private getBasePlacesRaw(): Place[] {
+    let rawPlaces: Place[] = this.places.length > 0 ? this.places : INITIAL_PLACES;
+    if (this.places.length === 0 && typeof window !== 'undefined') {
+      const saved = localStorage.getItem(STORAGE_KEYS.PLACES);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            rawPlaces = parsed;
+          }
+        } catch {}
+      }
+    }
+    return rawPlaces;
+  }
+
+  public getLiveRatingForStay(stay: {
+    id?: string;
+    vendorId?: string;
+    unitId?: string;
+    propertyName?: string;
+    realBusinessName?: string;
+  }): { rating: number; reviewCount: number } {
+    const rawPlaces = this.getBasePlacesRaw();
+    const idCandidates = new Set(
+      [stay.id, stay.vendorId, stay.unitId].filter((v): v is string => Boolean(v && v.trim()))
+    );
+    const nameCandidates = new Set(
+      [stay.propertyName, stay.realBusinessName]
+        .filter((v): v is string => Boolean(v && v.trim()))
+        .map((v) => v.toLowerCase().trim())
+    );
+
+    const matchedPlaces = rawPlaces.filter((p) => {
+      if (idCandidates.has(p.id)) return true;
+      const pName = (p.name || '').toLowerCase().trim();
+      const pNameBm = (p.nameBm || '').toLowerCase().trim();
+      return (pName && nameCandidates.has(pName)) || (pNameBm && nameCandidates.has(pNameBm));
+    });
+
+    const reviewsById = new Map<string, PlaceReview>();
+    const allIdsToCheck = new Set<string>([
+      ...Array.from(idCandidates),
+      ...matchedPlaces.map((p) => p.id),
+    ]);
+
+    for (const id of allIdsToCheck) {
+      for (const r of this.readStoredReviewsForId(id)) {
+        if (r && r.id && !reviewsById.has(r.id)) {
+          reviewsById.set(r.id, r);
+        }
+      }
+    }
+    for (const mp of matchedPlaces) {
+      for (const r of mp.reviews || []) {
+        if (r && r.id && !reviewsById.has(r.id)) {
+          reviewsById.set(r.id, r);
+        }
+      }
+    }
+
+    const reviews = Array.from(reviewsById.values());
+    if (reviews.length === 0) {
+      return { rating: 0, reviewCount: 0 };
+    }
+    const avg = Number(
+      (reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviews.length).toFixed(1)
+    );
+    return { rating: avg, reviewCount: reviews.length };
+  }
+
+  public async addPlaceReview(
+    placeId: string,
+    review: PlaceReview
+  ): Promise<{ reviews: PlaceReview[]; rating: number; reviewsCount: number }> {
+    const existingStored = this.readStoredReviewsForId(placeId);
+    const places = this.getPlaces();
+    const matchedPlace = places.find((p) => p.id === placeId);
+    const dedupMap = new Map<string, PlaceReview>();
+    for (const r of [review, ...existingStored, ...(matchedPlace?.reviews || [])]) {
+      if (r && r.id && !dedupMap.has(r.id)) {
+        dedupMap.set(r.id, r);
+      }
+    }
+    const updatedReviews = Array.from(dedupMap.values());
+    const avgRating =
+      updatedReviews.length > 0
+        ? Number(
+            (
+              updatedReviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) /
+              updatedReviews.length
+            ).toFixed(1)
+          )
+        : 0;
+
+    if (typeof window !== 'undefined') {
+      this.setLocalStorageItem(`camgo_reviews_${placeId}`, JSON.stringify(updatedReviews));
+    }
+
+    if (matchedPlace) {
+      const updatedPlace: Place = {
+        ...matchedPlace,
+        reviews: updatedReviews,
+        reviewsCount: updatedReviews.length,
+        rating: avgRating,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.savePlace(updatedPlace, false);
+    }
+
+    // Refresh accommodation listings so Verified Stays cards reflect the new live rating immediately
+    const updatedAccoms = this.getAccommodationListings();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('places-updated'));
+      window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: updatedAccoms }));
+    }
+    this.notify();
+
+    return {
+      reviews: updatedReviews,
+      rating: avgRating,
+      reviewsCount: updatedReviews.length,
+    };
   }
 
   public async savePlace(newPlace: Place, shouldSyncToVendor: boolean = true): Promise<Place[]> {
@@ -3171,6 +3337,21 @@ class FirebaseStorageService {
       (p) => p.id === listing.id || p.name.toLowerCase().trim() === listing.businessName.toLowerCase().trim()
     );
 
+    const existingMatchedPlace = matchIndex >= 0 ? mainPlaces[matchIndex] : undefined;
+    const syncedPlaceReviews = this.getPlaceReviews(
+      existingMatchedPlace?.id || listing.id,
+      existingMatchedPlace
+    );
+    const syncedRating =
+      syncedPlaceReviews.length > 0
+        ? Number(
+            (
+              syncedPlaceReviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) /
+              syncedPlaceReviews.length
+            ).toFixed(1)
+          )
+        : 0;
+
     const placeFromVendor: Place = {
       id: listing.id,
       name: listing.businessName,
@@ -3195,8 +3376,9 @@ class FirebaseStorageService {
       elevation: '1,500 m',
       tags: ['Verified Vendor', listing.township, 'Highland'],
       priceRange: 'RM 10 - RM 100',
-      rating: 4.8,
-      reviewsCount: 12,
+      rating: syncedRating,
+      reviewsCount: syncedPlaceReviews.length,
+      reviews: syncedPlaceReviews.length > 0 ? syncedPlaceReviews : existingMatchedPlace?.reviews,
       isSponsored: listing.isSponsored,
       createdAt: listing.createdAt,
       wazeUrl: listing.wazeUrl,
@@ -4313,7 +4495,14 @@ class FirebaseStorageService {
       }
     }
 
-    const finalList = Array.from(accommodationMap.values());
+    const finalList = Array.from(accommodationMap.values()).map((item) => {
+      const liveStats = this.getLiveRatingForStay(item);
+      return {
+        ...item,
+        rating: liveStats.rating,
+        reviewCount: liveStats.reviewCount,
+      };
+    });
     this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(finalList));
     return finalList;
   }
@@ -4350,16 +4539,24 @@ class FirebaseStorageService {
         ? (v.motorbikePackages || []).find((p) => p.id === unit.id || p.name === unit.unitLabel)
         : v.motorbikePackages?.[0];
 
-      const validNormalRates = [
-        ...unitRooms.map((r) => Number(r.pricePerNight) || 0),
+      const validWeekdayRates = [
+        ...unitRooms.map((r) => Number(r.weekdayPricePerNight ?? r.pricePerNight) || 0),
         ...(matchingPkg ? [Number(matchingPkg.dailyRateRm) || 0] : []),
       ].filter((n) => n > 0);
-      const normalPrice = validNormalRates[0] ?? 0;
+      const weekdayPrice = validWeekdayRates[0] ?? 0;
 
-      const validPeakRates = unitRooms
-        .map((r) => Number(r.peakPricePerNight) || 0)
+      const validWeekendRates = unitRooms
+        .map((r) => Number(r.weekendPricePerNight) || 0)
         .filter((n) => n > 0);
-      const peakPrice = validPeakRates[0] ?? 0;
+      const weekendPrice = validWeekendRates[0] ?? 0;
+
+      const validHolidayRates = unitRooms
+        .map((r) => Number(r.holidayPricePerNight ?? r.peakPricePerNight) || 0)
+        .filter((n) => n > 0);
+      const holidayPrice = validHolidayRates[0] ?? 0;
+
+      const normalPrice = weekdayPrice || weekendPrice || holidayPrice || 0;
+      const peakPrice = holidayPrice || weekendPrice || 0;
 
       const isGenericLabel = (val?: string): boolean => {
         const trimmed = (val || '').trim();
@@ -4395,8 +4592,18 @@ class FirebaseStorageService {
       const resolvedAvailStatus: RoomAvailabilityStatus = unit
         ? unit.isAvailable === false
           ? 'fully_booked'
+          : v.roomAvailabilityStatus === 'limited_units'
+          ? 'limited_units'
           : 'rooms_available'
         : v.roomAvailabilityStatus || existing?.roomAvailabilityStatus || 'rooms_available';
+
+      const liveStats = this.getLiveRatingForStay({
+        id: cardId,
+        vendorId: v.id,
+        unitId: unit?.id,
+        propertyName: resolvedPropertyName || v.businessName,
+        realBusinessName: v.businessName,
+      });
 
       return {
         id: cardId,
@@ -4414,6 +4621,9 @@ class FirebaseStorageService {
         ownerPhone: v.contactPhone || v.whatsappNumber || existing?.ownerPhone || '+60123456789',
         whatsappNumber: v.whatsappNumber || v.contactPhone || existing?.whatsappNumber || '+60123456789',
         pricePerNight: normalPrice,
+        weekdayPricePerNight: weekdayPrice > 0 ? weekdayPrice : undefined,
+        weekendPricePerNight: weekendPrice > 0 ? weekendPrice : undefined,
+        holidayPricePerNight: holidayPrice > 0 ? holidayPrice : undefined,
         peakPricePerNight: peakPrice > 0 ? peakPrice : undefined,
         depositAmount: 30,
         balanceToCollect: normalPrice > 0 ? Math.max(0, normalPrice - 30) : 0,
@@ -4426,8 +4636,8 @@ class FirebaseStorageService {
           ((unit?.roomsPerUnit ?? accom?.apartment?.roomsPerUnit ?? 2) * 2) ||
           existing?.maxGuests ||
           4,
-        rating: existing?.rating || (v.profileHealthScore ? 4.5 + v.profileHealthScore / 200 : 4.9),
-        reviewCount: existing?.reviewCount || 18,
+        rating: liveStats.rating,
+        reviewCount: liveStats.reviewCount,
         coverImage:
           v.coverImage ||
           v.galleryImages?.[0] ||
@@ -4460,8 +4670,8 @@ class FirebaseStorageService {
         roomTypes: unitRooms,
         amenityAddons: unit ? unit.amenityAddons : accom?.amenityAddons ?? existing?.amenityAddons,
         breakfastIncluded: unit ? !!unit.breakfastIncluded : !!accom?.breakfastIncluded,
-        checkInWindow: unit?.checkInTime || accom?.checkInWindow || existing?.checkInWindow || '15:00',
-        checkOutWindow: unit?.checkOutTime || accom?.checkOutWindow || existing?.checkOutWindow || '12:00',
+        checkInWindow: unit?.checkInTime ?? accom?.checkInWindow ?? existing?.checkInWindow ?? '',
+        checkOutWindow: unit?.checkOutTime ?? accom?.checkOutWindow ?? existing?.checkOutWindow ?? '',
         parkingType: unit?.parkingType || accom?.parkingType || existing?.parkingType || 'private_available',
         parkingDetails: unit ? unit.parkingDetails : accom?.parkingDetails ?? existing?.parkingDetails,
         cookingPermitted: unit
@@ -4548,6 +4758,32 @@ class FirebaseStorageService {
         } catch (e) {
           console.error('Error updating accommodation listing status in Firestore:', e);
         }
+      }
+      // Also sync availability back to linked VendorListing when admin updates on behalf of vendor
+      const linkedVendorId = target.vendorId || target.id;
+      const linkedVendor = this.getVendorListingById(linkedVendorId);
+      if (linkedVendor) {
+        const isAvailableBool = status !== 'fully_booked';
+        const updatedUnits = linkedVendor.sectorSpecifics?.accommodation?.units?.map((u) =>
+          !target.unitId || u.id === target.unitId ? { ...u, isAvailable: isAvailableBool } : u
+        );
+        await this.saveVendorListing({
+          ...linkedVendor,
+          roomAvailabilityStatus: status,
+          ...(linkedVendor.sectorSpecifics?.accommodation
+            ? {
+                sectorSpecifics: {
+                  ...linkedVendor.sectorSpecifics,
+                  accommodation: {
+                    ...linkedVendor.sectorSpecifics.accommodation,
+                    roomAvailabilityStatus: status,
+                    ...(updatedUnits ? { units: updatedUnits } : {}),
+                  },
+                },
+              }
+            : {}),
+          updatedAt: new Date().toISOString(),
+        });
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: listings }));

@@ -783,9 +783,15 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                           </div>
 
                           <div className="flex items-center justify-between text-[10px] text-stone-400 font-mono pt-1.5 border-t border-white/5 mt-auto">
-                            <span className="text-amber-400 font-semibold flex items-center gap-0.5">
-                              ★ {place.rating}
-                            </span>
+                            {place.reviewsCount > 0 && place.rating > 0 ? (
+                              <span className="text-amber-400 font-semibold flex items-center gap-0.5 tabular-nums">
+                                ★ {place.rating.toFixed(1)}
+                              </span>
+                            ) : (
+                              <span className="text-stone-400 font-medium">
+                                {language === 'bm' ? 'Baharu' : 'New / No ratings'}
+                              </span>
+                            )}
                             <span className="text-[10px] text-stone-400 group-hover:text-emerald-400 transition-colors flex items-center gap-0.5">
                               <span>{language === 'bm' ? 'Lihat' : 'Details'}</span>
                               <ArrowUpRight className="w-3 h-3" />
@@ -879,12 +885,20 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
 
                   {/* Rating Tag */}
                   <div className="absolute bottom-4 left-4 flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-xl bg-black/80 backdrop-blur-md text-sm font-bold text-amber-400 border border-white/10 shadow-lg">
-                      ★ {selectedPlacePopup.rating}
-                    </span>
-                    <span className="text-xs text-stone-200 font-medium">
-                      ({selectedPlacePopup.reviewsCount} {language === 'bm' ? 'ulasan' : 'reviews'})
-                    </span>
+                    {selectedPlacePopup.reviewsCount > 0 && selectedPlacePopup.rating > 0 ? (
+                      <>
+                        <span className="px-2.5 py-1 rounded-xl bg-black/80 backdrop-blur-md text-sm font-bold text-amber-400 border border-white/10 shadow-lg tabular-nums">
+                          ★ {selectedPlacePopup.rating.toFixed(1)}
+                        </span>
+                        <span className="text-xs text-stone-200 font-medium tabular-nums">
+                          ({selectedPlacePopup.reviewsCount} {language === 'bm' ? 'ulasan' : 'reviews'})
+                        </span>
+                      </>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-xl bg-black/80 backdrop-blur-md text-xs font-semibold text-stone-300 border border-white/10 shadow-lg">
+                        {language === 'bm' ? 'Baharu · Belum ada penilaian' : 'New / No ratings yet'}
+                      </span>
+                    )}
                   </div>
                 </div>
 

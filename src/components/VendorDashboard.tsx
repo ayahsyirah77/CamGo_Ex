@@ -761,7 +761,10 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         name: bikeName,
         quantity: Number(bikeHelmets) || existingRoom0?.quantity || 1,
         pricePerNight: enteredRate,
-        peakPricePerNight: existingRoom0?.peakPricePerNight ?? 0,
+        weekdayPricePerNight: existingRoom0?.weekdayPricePerNight ?? (enteredRate > 0 ? enteredRate : undefined),
+        weekendPricePerNight: existingRoom0?.weekendPricePerNight,
+        holidayPricePerNight: existingRoom0?.holidayPricePerNight,
+        peakPricePerNight: existingRoom0?.peakPricePerNight,
         bedConfig: bikeCc || existingRoom0?.bedConfig || 'Standard Bed',
         maxOccupancy: (Number(bikeHelmets) || 1) * 2,
       };
@@ -935,7 +938,29 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const handleToggleRoomAvailability = async (status: RoomAvailabilityStatus) => {
     setRoomAvailabilityStatus(status);
     if (activeVendor) {
-      const updated = { ...activeVendor, roomAvailabilityStatus: status, updatedAt: new Date().toISOString() };
+      const isAvailBool = status !== 'fully_booked';
+      const curAccom = activeVendor.sectorSpecifics?.accommodation;
+      const updatedUnits = curAccom?.units?.map((u) => ({
+        ...u,
+        isAvailable: isAvailBool,
+      }));
+      const updated: VendorListing = {
+        ...activeVendor,
+        roomAvailabilityStatus: status,
+        ...(curAccom
+          ? {
+              sectorSpecifics: {
+                ...activeVendor.sectorSpecifics,
+                accommodation: {
+                  ...curAccom,
+                  roomAvailabilityStatus: status,
+                  ...(updatedUnits ? { units: updatedUnits } : {}),
+                },
+              },
+            }
+          : {}),
+        updatedAt: new Date().toISOString(),
+      };
       setActiveVendor(updated);
       await firebaseService.saveVendorListing(updated);
       setSaveNotification(`Room availability status updated to "${status.replace('_', ' ')}"!`);
