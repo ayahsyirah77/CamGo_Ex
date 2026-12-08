@@ -75,6 +75,46 @@ const formatMalaysiaWhatsAppDigits = (raw?: string): string => {
   return digits;
 };
 
+const formatParkingTypeLabel = (parkingType?: string): string => {
+  const normalized = (parkingType || 'private_available').trim().toLowerCase();
+  if (!normalized || normalized === 'private_available' || normalized === 'private') {
+    return 'Private Parking';
+  }
+  if (normalized === 'public_parking' || normalized === 'public' || normalized === 'street_busy') {
+    return 'Public Parking';
+  }
+  if (normalized === 'valet' || normalized === 'valet_only') {
+    return 'Valet Parking';
+  }
+  if (normalized === 'none' || normalized === 'no_parking') {
+    return 'No Parking';
+  }
+  return normalized
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
+
+const formatKitchenStatusLabel = (
+  cookingPermitted?: boolean,
+  kitchenNotes?: string
+): string | null => {
+  const trimmedNotes = (kitchenNotes || '').trim();
+  const negatesKitchen = /^(no kitchen|no cooking|none|n\/a|tiada dapur|not available|-)$/i.test(
+    trimmedNotes
+  );
+  const hasKitchenInfo = Boolean(trimmedNotes) && !negatesKitchen;
+
+  if (cookingPermitted) {
+    return 'Kitchen Available / Cooking Permitted';
+  }
+  if (hasKitchenInfo) {
+    return 'Kitchen Available · No Cooking';
+  }
+  return null;
+};
+
 const readFileAsDataUrl = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1239,18 +1279,39 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                               )}
                             </div>
 
-                            {/* Check-in / Check-out Times & Real-Time Availability + Parking */}
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-stone-300">
-                              <span className="inline-flex items-center gap-1 font-mono text-stone-200">
+                            {/* Check-in / Check-out Times (Dedicated Row) */}
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-stone-200 font-mono">
+                              <span className="inline-flex items-center gap-1">
                                 <Clock className="w-3 h-3 text-teal-400 shrink-0" />
                                 In: {stay.checkInWindow || 'Not set'} · Out: {stay.checkOutWindow || 'Not set'}
                               </span>
-                              <span aria-hidden="true" className="text-stone-600">·</span>
-                              <span className="truncate">
-                                {(stay.parkingType || 'private_available').replace(/_/g, ' ')}
-                                {stay.cookingPermitted ? ' · Kitchen OK' : ''}
-                              </span>
                             </div>
+
+                            {/* Parking Facilities & Availability + Kitchen Information (Dedicated Row) */}
+                            {(() => {
+                              const parkingLabel = formatParkingTypeLabel(stay.parkingType);
+                              const kitchenLabel = formatKitchenStatusLabel(
+                                stay.cookingPermitted,
+                                stay.kitchenNotes
+                              );
+                              return (
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-stone-300">
+                                  <span className="inline-flex items-center gap-1 font-medium text-stone-200">
+                                    <ParkingCircle className="w-3 h-3 text-sky-400 shrink-0" />
+                                    <span>{parkingLabel}</span>
+                                  </span>
+                                  {kitchenLabel && (
+                                    <>
+                                      <span aria-hidden="true" className="text-stone-600">·</span>
+                                      <span className="inline-flex items-center gap-1 font-medium text-emerald-300">
+                                        <Utensils className="w-3 h-3 text-amber-300 shrink-0" />
+                                        <span>{kitchenLabel}</span>
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {/* Amenities / CamGo Exclusive Perks (only shown when revealed by Admin/Vendor) */}
                             {(() => {
@@ -1838,7 +1899,10 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       <span className="text-stone-400 block">Breakfast &amp; Cooking</span>
                       <strong className="text-white">
                         {selectedRoomOption?.breakfastIncluded ? 'Breakfast Included' : 'No Breakfast'} ·{' '}
-                        {selectedRoomOption?.cookingPermitted ? 'Cooking OK' : 'No Cooking'}
+                        {formatKitchenStatusLabel(
+                          selectedRoomOption?.cookingPermitted,
+                          selectedRoomOption?.kitchenNotes
+                        ) || 'No Cooking'}
                       </strong>
                     </div>
                   </div>
@@ -1848,7 +1912,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       <ParkingCircle className="w-3.5 h-3.5 text-teal-400 shrink-0 mt-0.5" />
                       <span>
                         <strong>Parking:</strong>{' '}
-                        {(selectedRoomOption.parkingType || 'private_available').replace(/_/g, ' ')}
+                        {formatParkingTypeLabel(selectedRoomOption.parkingType)}
                         {selectedRoomOption.parkingDetails ? ` — ${selectedRoomOption.parkingDetails}` : ''}
                       </span>
                     </div>
