@@ -752,9 +752,9 @@ export interface AccommodationUnitConfig {
     name: string;
     quantity: number;
     pricePerNight: number;
-    weekdayPricePerNight?: number;
-    weekendPricePerNight?: number;
-    holidayPricePerNight?: number;
+    weekdayPricePerNight?: number | string;
+    weekendPricePerNight?: number | string;
+    holidayPricePerNight?: number | string;
     peakPricePerNight?: number;
     bedConfig?: string;
     maxOccupancy?: number;
@@ -784,9 +784,9 @@ export interface AccommodationSpecifics {
     name: string;
     quantity: number;
     pricePerNight: number;
-    weekdayPricePerNight?: number;
-    weekendPricePerNight?: number;
-    holidayPricePerNight?: number;
+    weekdayPricePerNight?: number | string;
+    weekendPricePerNight?: number | string;
+    holidayPricePerNight?: number | string;
     peakPricePerNight?: number;
     bedConfig?: string;
     maxOccupancy?: number;
@@ -1354,9 +1354,9 @@ export interface AccommodationListing {
   ownerName: string;
   ownerPhone: string;
   pricePerNight: number;
-  weekdayPricePerNight?: number;
-  weekendPricePerNight?: number;
-  holidayPricePerNight?: number;
+  weekdayPricePerNight?: number | string;
+  weekendPricePerNight?: number | string;
+  holidayPricePerNight?: number | string;
   peakPricePerNight?: number;
   depositAmount: number; // 30
   balanceToCollect: number; // pricePerNight - 30

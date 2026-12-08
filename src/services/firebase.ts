@@ -32,6 +32,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
 import { partitionEventsByExpiry } from '../utils/eventExpiration';
+import { hasPriceValue, parseRateValue } from '../utils/priceRange';
 
 export interface UserProfile {
   uid: string;
@@ -886,8 +887,10 @@ class FirebaseStorageService {
 
         this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(cloudAccoms));
         const synced = this.getAccommodationListings();
+        const syncedVendors = this.getVendorListings();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: synced }));
+          window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: syncedVendors }));
         }
         this.notify();
       }, (err) => console.warn('Realtime accommodation listings listener warning:', err));
@@ -3133,6 +3136,142 @@ class FirebaseStorageService {
   }
 
   // Vendor Management CRUD Methods
+  public buildVendorListingFromAccommodation(stay: AccommodationListing): VendorListing {
+    const resolvedId = stay.vendorId || stay.id;
+    const propName = stay.propertyName?.trim() || stay.realBusinessName?.trim() || 'Homestay';
+    const weekdayRaw = hasPriceValue(stay.weekdayPricePerNight)
+      ? stay.weekdayPricePerNight
+      : stay.pricePerNight > 0
+      ? stay.pricePerNight
+      : undefined;
+    const weekendRaw = hasPriceValue(stay.weekendPricePerNight) ? stay.weekendPricePerNight : undefined;
+    const holidayRaw = hasPriceValue(stay.holidayPricePerNight)
+      ? stay.holidayPricePerNight
+      : hasPriceValue(stay.peakPricePerNight)
+      ? stay.peakPricePerNight
+      : undefined;
+    const baseRate =
+      parseRateValue(weekdayRaw) ||
+      parseRateValue(weekendRaw) ||
+      parseRateValue(holidayRaw) ||
+      Number(stay.pricePerNight) ||
+      0;
+    const peakNumeric = parseRateValue(holidayRaw) || parseRateValue(weekendRaw) || 0;
+    const unitId = stay.unitId || `unit-${resolvedId}`;
+    const roomTypeId = `room-${resolvedId}`;
+    const resolvedParkingType: 'none' | 'private_available' | 'public_parking' | 'valet' =
+      stay.parkingType === 'none' ||
+      stay.parkingType === 'private_available' ||
+      stay.parkingType === 'public_parking' ||
+      stay.parkingType === 'valet'
+        ? stay.parkingType
+        : 'private_available';
+    const units =
+      stay.units && stay.units.length > 0
+        ? stay.units
+        : [
+            {
+              id: unitId,
+              unitLabel: propName,
+              propertyName: propName,
+              unitCode: stay.code || `CH-${resolvedId.slice(-4)}`,
+              isAvailable: stay.roomAvailabilityStatus !== 'fully_booked',
+              checkInTime: stay.checkInWindow || '',
+              checkOutTime: stay.checkOutWindow || '',
+              parkingType: resolvedParkingType,
+              parkingDetails: stay.parkingDetails || '',
+              roomsPerUnit: stay.bedrooms || 0,
+              bathrooms: stay.bathrooms || 0,
+              maxGuests: stay.maxGuests || 0,
+              breakfastIncluded: Boolean(stay.breakfastIncluded),
+              cookingPermitted: Boolean(stay.cookingPermitted),
+              kitchenNotes: stay.kitchenNotes || '',
+              houseRules: stay.houseRules || '',
+              roomTypes:
+                stay.roomTypes && stay.roomTypes.length > 0
+                  ? stay.roomTypes
+                  : [
+                      {
+                        id: roomTypeId,
+                        name: propName,
+                        quantity: 1,
+                        pricePerNight: baseRate,
+                        weekdayPricePerNight: weekdayRaw,
+                        weekendPricePerNight: weekendRaw,
+                        holidayPricePerNight: holidayRaw,
+                        peakPricePerNight: peakNumeric > 0 ? peakNumeric : undefined,
+                        maxOccupancy: stay.maxGuests || 0,
+                      },
+                    ],
+            },
+          ];
+
+    return {
+      id: resolvedId,
+      ownerUid: stay.ownerUid || 'admin-created-vendor',
+      ownerEmail: stay.ownerEmail || '',
+      businessName: stay.realBusinessName?.trim() || propName,
+      propertyName: propName,
+      verificationStatus: 'verified',
+      category: 'accommodation',
+      subCategory: 'homestay_apartment',
+      township: (stay.township || 'Tanah Rata') as Township,
+      address: stay.fullAddress || `${stay.township || 'Tanah Rata'}, Cameron Highlands`,
+      contactPhone: stay.ownerPhone || stay.whatsappNumber || '+60195484277',
+      whatsappNumber: stay.whatsappNumber || stay.ownerPhone || '+60195484277',
+      description: stay.description || `Verified stay in ${stay.township || 'Cameron Highlands'}.`,
+      operatingHours: { from: '00:00', to: '23:59', isOpen: true },
+      coverImage:
+        stay.coverImage ||
+        'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
+      logoUrl:
+        stay.coverImage ||
+        'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
+      galleryImages:
+        stay.galleryImages && stay.galleryImages.length > 0
+          ? stay.galleryImages
+          : [
+              stay.coverImage ||
+                'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
+            ],
+      coordinates: { lat: 4.471, lng: 101.378 },
+      isBookingEnabled: true,
+      realTimeStatus: 'open',
+      parkingStatus: 'private_available',
+      roomAvailabilityStatus: stay.roomAvailabilityStatus || 'rooms_available',
+      dietaryTags: [],
+      tier: 'monthly_pro',
+      billingCadence: 'monthly',
+      tierExpiresAt: '2027-12-31T23:59:59.000Z',
+      isSponsored: false,
+      profileHealthScore: 95,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      sectorSpecifics: {
+        accommodation: {
+          roomAvailabilityStatus: stay.roomAvailabilityStatus || 'rooms_available',
+          checkInWindow: stay.checkInWindow || '',
+          checkOutWindow: stay.checkOutWindow || '',
+          maxOccupancy: stay.maxGuests || 0,
+          parkingType: resolvedParkingType,
+          parkingDetails: stay.parkingDetails || '',
+          breakfastIncluded: Boolean(stay.breakfastIncluded),
+          houseRules: stay.houseRules || '',
+          selectedUnitId: units[0]?.id,
+          units,
+          apartment: {
+            totalUnits: 1,
+            roomsPerUnit: stay.bedrooms || 0,
+            bathrooms: stay.bathrooms || 0,
+            cookingPermitted: Boolean(stay.cookingPermitted),
+            kitchenNotes: stay.kitchenNotes || '',
+          },
+          roomTypes: units[0]?.roomTypes || [],
+        },
+      },
+    };
+  }
+
   public getVendorListings(): VendorListing[] {
     const data = localStorage.getItem(STORAGE_KEYS.VENDOR_LISTINGS);
     let list: VendorListing[] = [];
@@ -3164,6 +3303,32 @@ class FirebaseStorageService {
       list.unshift(PARK_VIEW_VENDOR_LISTING);
     }
 
+    // Sync any Admin-created Verified Homestays (accom-*) missing from VendorListing list without recursive getAccommodationListings call
+    const accomRaw = localStorage.getItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS);
+    if (accomRaw) {
+      try {
+        const parsedAccoms = JSON.parse(accomRaw);
+        if (Array.isArray(parsedAccoms)) {
+          for (const stay of parsedAccoms as AccommodationListing[]) {
+            if (!stay || !stay.id || isDirectoryAccommodationId(stay.id)) continue;
+            const idLower = String(stay.id).toLowerCase();
+            if (!idLower.startsWith('accom-')) continue;
+            const targetVendorId = stay.vendorId || stay.id;
+            const stayNameNorm = (stay.realBusinessName || stay.propertyName || '').toLowerCase().trim();
+            const existsInList = list.some(
+              (v) =>
+                v.id === targetVendorId ||
+                v.id === stay.id ||
+                (stayNameNorm && v.businessName.toLowerCase().trim() === stayNameNorm)
+            );
+            if (!existsInList) {
+              list.push(this.buildVendorListingFromAccommodation(stay));
+            }
+          }
+        }
+      } catch {}
+    }
+
     // Deduplicate by ID and normalized business name
     const uniqueMap = new Map<string, VendorListing>();
     for (const item of list) {
@@ -3183,11 +3348,41 @@ class FirebaseStorageService {
     return finalUnique;
   }
 
+  public syncAllAdminStaysToVendors(): VendorListing[] {
+    const synced = this.getVendorListings();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: synced }));
+    }
+    this.notify();
+    return synced;
+  }
+
+  public async ensureVendorSyncedFromAccommodation(stay: AccommodationListing): Promise<VendorListing> {
+    const list = this.getVendorListings();
+    const targetVendorId = stay.vendorId || stay.id;
+    const stayNameNorm = (stay.realBusinessName || stay.propertyName || '').toLowerCase().trim();
+    const existing = list.find(
+      (v) =>
+        v.id === targetVendorId ||
+        v.id === stay.id ||
+        (stayNameNorm && v.businessName.toLowerCase().trim() === stayNameNorm)
+    );
+    if (existing) {
+      return existing;
+    }
+    const synthesized = this.buildVendorListingFromAccommodation(stay);
+    await this.saveVendorListing(synthesized, { skipAccomSync: true });
+    return synthesized;
+  }
+
   public getVendorListingById(id: string): VendorListing | undefined {
     return this.getVendorListings().find((v) => v.id === id);
   }
 
-  public async saveVendorListing(listingInput: VendorListing): Promise<VendorListing[]> {
+  public async saveVendorListing(
+    listingInput: VendorListing,
+    options?: { skipAccomSync?: boolean }
+  ): Promise<VendorListing[]> {
     const listing: VendorListing = pruneVendorForSector({
       ...listingInput,
       verificationStatus: listingInput.verificationStatus || 'verified',
@@ -3270,7 +3465,7 @@ class FirebaseStorageService {
         (listing.subCategory as string) === 'realestate_vacation_homestay' ||
         (listing.subCategory as string) === 'realestate_agritourism_farm');
 
-    if (isAccomVendor) {
+    if (isAccomVendor && !options?.skipAccomSync) {
       const currentListings = this.getAccommodationListings();
       const existingMap = new Map<string, AccommodationListing>(
         currentListings.map((item) => [item.id, item])
@@ -4482,13 +4677,14 @@ class FirebaseStorageService {
         (v.subCategory as string) === 'realestate_agritourism_farm';
 
       if (isAccomVendor) {
+        const prevExistingMap = new Map<string, AccommodationListing>(accommodationMap);
         // Remove stale combined or deleted unit keys belonging to this vendor before inserting scoped unit cards
         for (const existingKey of Array.from(accommodationMap.keys())) {
           if (existingKey === v.id || existingKey.startsWith(`${v.id}__`)) {
             accommodationMap.delete(existingKey);
           }
         }
-        const unitListings = this.buildAccommodationListingsForVendor(v, accommodationMap);
+        const unitListings = this.buildAccommodationListingsForVendor(v, prevExistingMap);
         for (const unitCard of unitListings) {
           accommodationMap.set(unitCard.id, unitCard);
         }
@@ -4540,23 +4736,34 @@ class FirebaseStorageService {
         : v.motorbikePackages?.[0];
 
       const validWeekdayRates = [
-        ...unitRooms.map((r) => Number(r.weekdayPricePerNight ?? r.pricePerNight) || 0),
-        ...(matchingPkg ? [Number(matchingPkg.dailyRateRm) || 0] : []),
-      ].filter((n) => n > 0);
-      const weekdayPrice = validWeekdayRates[0] ?? 0;
+        ...unitRooms.map((r) =>
+          hasPriceValue(r.weekdayPricePerNight)
+            ? r.weekdayPricePerNight
+            : hasPriceValue(r.pricePerNight)
+            ? r.pricePerNight
+            : undefined
+        ),
+        ...(matchingPkg && hasPriceValue(matchingPkg.dailyRateRm) ? [matchingPkg.dailyRateRm] : []),
+      ].filter((val): val is number | string => hasPriceValue(val));
+      const rawWeekday = validWeekdayRates[0];
 
       const validWeekendRates = unitRooms
-        .map((r) => Number(r.weekendPricePerNight) || 0)
-        .filter((n) => n > 0);
-      const weekendPrice = validWeekendRates[0] ?? 0;
+        .map((r) => r.weekendPricePerNight)
+        .filter((val): val is number | string => hasPriceValue(val));
+      const rawWeekend = validWeekendRates[0];
 
       const validHolidayRates = unitRooms
-        .map((r) => Number(r.holidayPricePerNight ?? r.peakPricePerNight) || 0)
-        .filter((n) => n > 0);
-      const holidayPrice = validHolidayRates[0] ?? 0;
+        .map((r) =>
+          hasPriceValue(r.holidayPricePerNight) ? r.holidayPricePerNight : r.peakPricePerNight
+        )
+        .filter((val): val is number | string => hasPriceValue(val));
+      const rawHoliday = validHolidayRates[0];
 
-      const normalPrice = weekdayPrice || weekendPrice || holidayPrice || 0;
-      const peakPrice = holidayPrice || weekendPrice || 0;
+      const weekdayNumeric = parseRateValue(rawWeekday);
+      const weekendNumeric = parseRateValue(rawWeekend);
+      const holidayNumeric = parseRateValue(rawHoliday);
+      const normalPrice = weekdayNumeric || weekendNumeric || holidayNumeric || 0;
+      const peakPrice = holidayNumeric || weekendNumeric || 0;
 
       const isGenericLabel = (val?: string): boolean => {
         const trimmed = (val || '').trim();
@@ -4581,7 +4788,12 @@ class FirebaseStorageService {
       let resolvedPropertyName = '';
       if (!multiUnit) {
         resolvedPropertyName = unitCustomProp || vendorSavedProp || 'Homestay';
-        unitCode = `${baseCode} (${resolvedPropertyName})`;
+        const explicitCode = unit?.unitCode?.trim();
+        unitCode = explicitCode
+          ? explicitCode
+          : existing?.code && existing.code.startsWith('CH-')
+          ? existing.code
+          : `${baseCode} (${resolvedPropertyName})`;
       } else {
         resolvedPropertyName = unitCustomProp || vendorSavedProp;
         unitCode = resolvedPropertyName
@@ -4612,18 +4824,23 @@ class FirebaseStorageService {
         ownerUid: v.ownerUid,
         ownerEmail: v.ownerEmail,
         code: unitCode,
-        maskedTitle: `${unitCode}`,
+        maskedTitle: unitCode.includes('(')
+          ? unitCode
+          : `${resolvedPropertyName || v.businessName} (${unitCode})`,
         realBusinessName: v.businessName,
         propertyName: resolvedPropertyName || v.businessName,
         township: v.township || 'Kea Farm',
-        proximityDesc: `Verified Highland Stay · ${v.township || 'Cameron Highlands'}`,
+        proximityDesc:
+          existing?.proximityDesc ||
+          `Verified Highland Stay · ${v.township || 'Cameron Highlands'}`,
+        fullAddress: existing?.fullAddress || v.address || '',
         ownerName: existing?.ownerName || `${resolvedPropertyName || v.businessName} Host`,
         ownerPhone: v.contactPhone || v.whatsappNumber || existing?.ownerPhone || '+60123456789',
         whatsappNumber: v.whatsappNumber || v.contactPhone || existing?.whatsappNumber || '+60123456789',
         pricePerNight: normalPrice,
-        weekdayPricePerNight: weekdayPrice > 0 ? weekdayPrice : undefined,
-        weekendPricePerNight: weekendPrice > 0 ? weekendPrice : undefined,
-        holidayPricePerNight: holidayPrice > 0 ? holidayPrice : undefined,
+        weekdayPricePerNight: hasPriceValue(rawWeekday) ? rawWeekday : undefined,
+        weekendPricePerNight: hasPriceValue(rawWeekend) ? rawWeekend : undefined,
+        holidayPricePerNight: hasPriceValue(rawHoliday) ? rawHoliday : undefined,
         peakPricePerNight: peakPrice > 0 ? peakPrice : undefined,
         depositAmount: 30,
         balanceToCollect: normalPrice > 0 ? Math.max(0, normalPrice - 30) : 0,
@@ -4704,7 +4921,10 @@ class FirebaseStorageService {
     return [buildCard(null, 0, false)];
   }
 
-  public async saveAccommodationListing(listing: AccommodationListing): Promise<AccommodationListing[]> {
+  public async saveAccommodationListing(
+    listing: AccommodationListing,
+    options?: { skipVendorSync?: boolean }
+  ): Promise<AccommodationListing[]> {
     const listings = this.getAccommodationListings();
     const idx = listings.findIndex((l) => l.id === listing.id);
     let updated: AccommodationListing[];
@@ -4723,6 +4943,15 @@ class FirebaseStorageService {
         await setDoc(doc(db, 'accommodation_listings', listing.id), cleanListing, { merge: true });
       } catch (e) {
         console.error('Error saving accommodation listing to Firestore:', e);
+      }
+    }
+    if (!options?.skipVendorSync && !listing.id.includes('__')) {
+      const targetVendorId = listing.vendorId || listing.id;
+      const existingVendor = this.getVendorListingById(targetVendorId);
+      if (!existingVendor) {
+        await this.saveVendorListing(this.buildVendorListingFromAccommodation(listing), {
+          skipAccomSync: true,
+        });
       }
     }
     if (typeof window !== 'undefined') {

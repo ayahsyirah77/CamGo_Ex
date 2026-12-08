@@ -678,9 +678,24 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     setMotorbikePartners(firebaseService.getMotorbikePartners());
 
     if (userListings.length > 0) {
-      const requestedMatch = preferredVendorId
+      let requestedMatch = preferredVendorId
         ? userListings.find((l) => l.id === preferredVendorId)
         : null;
+      if (preferredVendorId && !requestedMatch) {
+        const matchedAccom = firebaseService
+          .getAccommodationListings()
+          .find((a) => a.id === preferredVendorId || a.vendorId === preferredVendorId);
+        if (matchedAccom) {
+          const fallbackName = (matchedAccom.realBusinessName || matchedAccom.propertyName || '').toLowerCase().trim();
+          requestedMatch =
+            userListings.find(
+              (l) =>
+                l.id === matchedAccom.vendorId ||
+                l.id === matchedAccom.id ||
+                (fallbackName && l.businessName.toLowerCase().trim() === fallbackName)
+            ) || null;
+        }
+      }
       const current = requestedMatch
         ? requestedMatch
         : isAdmin
@@ -890,12 +905,21 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen) {
-      refreshVendorData(targetVendorId);
-      if (targetVendorId) {
-        setActiveTab('directory');
-      }
+    if (!isOpen) return;
+    setSearchListingQuery('');
+    refreshVendorData(targetVendorId);
+    if (targetVendorId) {
+      setActiveTab('directory');
     }
+    const handleListingsSync = () => {
+      refreshVendorData(targetVendorId);
+    };
+    window.addEventListener('vendor-listings-updated', handleListingsSync);
+    window.addEventListener('accommodation-listings-updated', handleListingsSync);
+    return () => {
+      window.removeEventListener('vendor-listings-updated', handleListingsSync);
+      window.removeEventListener('accommodation-listings-updated', handleListingsSync);
+    };
   }, [isOpen, currentUser, targetVendorId]);
 
   if (!isOpen) return null;
@@ -1767,9 +1791,9 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 <Store className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
-                {filteredListings.length > 1 ? (
+                {filteredListings.length > 0 ? (
                   <select
-                    value={activeVendor?.id}
+                    value={activeVendor?.id || ''}
                     onChange={(e) => {
                       const sel = vendorListings.find((l) => l.id === e.target.value);
                       if (sel) {
@@ -1782,7 +1806,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                       const uCode = listing.sectorSpecifics?.accommodation?.units?.[0]?.unitCode;
                       return (
                         <option key={listing.id} value={listing.id}>
-                          {uCode ? `Unit ${uCode} — ${listing.businessName}` : listing.businessName} ({listing.township})
+                          {uCode ? `${uCode} — ${listing.businessName}` : listing.businessName} ({listing.township})
                         </option>
                       );
                     })}
@@ -1947,7 +1971,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               {/* Listing Dropdown Selector */}
               {filteredListings.length > 0 ? (
                 <select
-                  value={activeVendor?.id}
+                  value={activeVendor?.id || ''}
                   onChange={(e) => {
                     const sel = vendorListings.find((l) => l.id === e.target.value);
                     if (sel) {

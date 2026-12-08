@@ -52,6 +52,7 @@ import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
+import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
 import { TicketMapPinPicker } from './TicketMapPinPicker';
 import {
@@ -238,6 +239,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [vendorListingsState, setVendorListingsState] = useState<VendorListing[]>(() =>
     firebaseService.getVendorListings()
   );
+
+  useEffect(() => {
+    const syncVendors = () => {
+      setVendorListingsState(firebaseService.getVendorListings());
+    };
+    window.addEventListener('vendor-listings-updated', syncVendors);
+    window.addEventListener('accommodation-listings-updated', syncVendors);
+    return () => {
+      window.removeEventListener('vendor-listings-updated', syncVendors);
+      window.removeEventListener('accommodation-listings-updated', syncVendors);
+    };
+  }, []);
   const [vendorFilter, setVendorFilter] = useState<'all' | 'pending' | 'verified' | 'rejected'>('all');
   const [adminSearchVendorQuery, setAdminSearchVendorQuery] = useState('');
   const [selectedVendorForAdmin, setSelectedVendorForAdmin] = useState<VendorListing | null>(null);
@@ -466,12 +479,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAccomFormCode(stay.code);
     setAccomFormTownship(stay.township || 'Tanah Rata');
     setAccomFormAddress(stay.fullAddress || '');
-    const weekdayVal = stay.weekdayPricePerNight ?? (stay.pricePerNight > 0 ? stay.pricePerNight : undefined);
+    const weekdayVal = hasPriceValue(stay.weekdayPricePerNight)
+      ? stay.weekdayPricePerNight
+      : stay.pricePerNight > 0
+      ? stay.pricePerNight
+      : undefined;
     const weekendVal = stay.weekendPricePerNight;
-    const holidayVal = stay.holidayPricePerNight ?? stay.peakPricePerNight;
-    setAccomFormWeekdayPrice(weekdayVal && weekdayVal > 0 ? String(weekdayVal) : '');
-    setAccomFormWeekendPrice(weekendVal && weekendVal > 0 ? String(weekendVal) : '');
-    setAccomFormHolidayPrice(holidayVal && holidayVal > 0 ? String(holidayVal) : '');
+    const holidayVal = hasPriceValue(stay.holidayPricePerNight)
+      ? stay.holidayPricePerNight
+      : stay.peakPricePerNight;
+    setAccomFormWeekdayPrice(hasPriceValue(weekdayVal) ? String(weekdayVal) : '');
+    setAccomFormWeekendPrice(hasPriceValue(weekendVal) ? String(weekendVal) : '');
+    setAccomFormHolidayPrice(hasPriceValue(holidayVal) ? String(holidayVal) : '');
     setAccomFormCheckIn(stay.checkInWindow || '');
     setAccomFormCheckOut(stay.checkOutWindow || '');
     setAccomFormStatus(stay.roomAvailabilityStatus || 'rooms_available');
@@ -493,9 +512,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const targetId = selectedAccomForEdit ? selectedAccomForEdit.id : `accom-${Date.now()}`;
       const codeToUse = accomFormCode || `CH-${Math.floor(1000 + Math.random() * 9000)}`;
 
-      const weekdayNum = accomFormWeekdayPrice.trim() ? Math.max(0, Number(accomFormWeekdayPrice)) : 0;
-      const weekendNum = accomFormWeekendPrice.trim() ? Math.max(0, Number(accomFormWeekendPrice)) : 0;
-      const holidayNum = accomFormHolidayPrice.trim() ? Math.max(0, Number(accomFormHolidayPrice)) : 0;
+      const rawWeekday = normalizePriceInput(accomFormWeekdayPrice);
+      const rawWeekend = normalizePriceInput(accomFormWeekendPrice);
+      const rawHoliday = normalizePriceInput(accomFormHolidayPrice);
+      const weekdayNum = parseRateValue(rawWeekday);
+      const weekendNum = parseRateValue(rawWeekend);
+      const holidayNum = parseRateValue(rawHoliday);
       const parsedBedrooms = accomFormBedrooms.trim() ? Math.max(0, parseInt(accomFormBedrooms.trim(), 10) || 0) : 0;
       const parsedBathrooms = accomFormBathrooms.trim() ? Math.max(0, parseInt(accomFormBathrooms.trim(), 10) || 0) : 0;
       const parsedMaxGuests = accomFormMaxGuests.trim() ? Math.max(0, parseInt(accomFormMaxGuests.trim(), 10) || 0) : 0;
@@ -527,9 +549,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ownerPhone: accomFormPhone || '+60195484277',
         whatsappNumber: accomFormPhone || '+60195484277',
         pricePerNight: baseNightlyRate,
-        weekdayPricePerNight: weekdayNum > 0 ? weekdayNum : undefined,
-        weekendPricePerNight: weekendNum > 0 ? weekendNum : undefined,
-        holidayPricePerNight: holidayNum > 0 ? holidayNum : undefined,
+        weekdayPricePerNight: hasPriceValue(rawWeekday) ? rawWeekday : undefined,
+        weekendPricePerNight: hasPriceValue(rawWeekend) ? rawWeekend : undefined,
+        holidayPricePerNight: hasPriceValue(rawHoliday) ? rawHoliday : undefined,
         peakPricePerNight: peakNightlyRate > 0 ? peakNightlyRate : undefined,
         checkInWindow: accomFormCheckIn.trim() || '',
         checkOutWindow: accomFormCheckOut.trim() || '',
@@ -554,51 +576,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ownerPortalSlug: accomFormName.toLowerCase().replace(/[^a-z0-9]/g, '-'),
       };
 
-      if (selectedAccomForEdit?.vendorId) {
-        const linkedVendor = firebaseService.getVendorListingById(selectedAccomForEdit.vendorId);
-        if (linkedVendor) {
-          const updatedUnits = linkedVendor.sectorSpecifics?.accommodation?.units?.map((u) => {
-            if (selectedAccomForEdit.unitId && u.id !== selectedAccomForEdit.unitId) {
-              return u;
-            }
-            const nextRoomTypes = (u.roomTypes && u.roomTypes.length > 0
-              ? u.roomTypes
-              : [
-                  {
-                    id: `room-${Date.now()}`,
-                    name: accomFormName.trim(),
-                    quantity: 1,
-                    pricePerNight: baseNightlyRate,
-                  },
-                ]
-            ).map((rt, idx) =>
-              idx === 0
-                ? {
-                    ...rt,
-                    pricePerNight: baseNightlyRate,
-                    weekdayPricePerNight: weekdayNum > 0 ? weekdayNum : undefined,
-                    weekendPricePerNight: weekendNum > 0 ? weekendNum : undefined,
-                    holidayPricePerNight: holidayNum > 0 ? holidayNum : undefined,
-                    peakPricePerNight: peakNightlyRate > 0 ? peakNightlyRate : undefined,
-                    maxOccupancy: parsedMaxGuests,
-                  }
-                : rt
-            );
-            return {
-              ...u,
-              propertyName: accomFormName.trim(),
-              isAvailable: resolvedAvail !== 'fully_booked',
-              checkInTime: accomFormCheckIn.trim() || u.checkInTime || '',
-              checkOutTime: accomFormCheckOut.trim() || u.checkOutTime || '',
-              roomsPerUnit: parsedBedrooms,
-              bathrooms: parsedBathrooms,
-              maxGuests: parsedMaxGuests,
-              roomTypes: nextRoomTypes,
-            };
-          });
-          await firebaseService.saveVendorListing({
-            ...linkedVendor,
+      const targetVendorId = selectedAccomForEdit?.vendorId || targetId;
+      const linkedVendor = firebaseService.getVendorListingById(targetVendorId);
+      if (linkedVendor) {
+        const updatedUnits = linkedVendor.sectorSpecifics?.accommodation?.units?.map((u) => {
+          if (selectedAccomForEdit?.unitId && u.id !== selectedAccomForEdit.unitId) {
+            return u;
+          }
+          const nextRoomTypes = (u.roomTypes && u.roomTypes.length > 0
+            ? u.roomTypes
+            : [
+                {
+                  id: `room-${Date.now()}`,
+                  name: accomFormName.trim(),
+                  quantity: 1,
+                  pricePerNight: baseNightlyRate,
+                },
+              ]
+          ).map((rt, idx) =>
+            idx === 0
+              ? {
+                  ...rt,
+                  pricePerNight: baseNightlyRate,
+                  weekdayPricePerNight: hasPriceValue(rawWeekday) ? rawWeekday : undefined,
+                  weekendPricePerNight: hasPriceValue(rawWeekend) ? rawWeekend : undefined,
+                  holidayPricePerNight: hasPriceValue(rawHoliday) ? rawHoliday : undefined,
+                  peakPricePerNight: peakNightlyRate > 0 ? peakNightlyRate : undefined,
+                  maxOccupancy: parsedMaxGuests,
+                }
+              : rt
+          );
+          return {
+            ...u,
             propertyName: accomFormName.trim(),
+            unitCode: codeToUse,
+            isAvailable: resolvedAvail !== 'fully_booked',
+            checkInTime: accomFormCheckIn.trim() || u.checkInTime || '',
+            checkOutTime: accomFormCheckOut.trim() || u.checkOutTime || '',
+            roomsPerUnit: parsedBedrooms,
+            bathrooms: parsedBathrooms,
+            maxGuests: parsedMaxGuests,
+            roomTypes: nextRoomTypes,
+          };
+        });
+        await firebaseService.saveVendorListing(
+          {
+            ...linkedVendor,
+            businessName: accomFormName.trim(),
+            propertyName: accomFormName.trim(),
+            township: accomFormTownship,
+            address: accomFormAddress || linkedVendor.address,
+            contactPhone: accomFormPhone || linkedVendor.contactPhone,
+            whatsappNumber: accomFormPhone || linkedVendor.whatsappNumber,
+            coverImage: accomFormCoverImage || linkedVendor.coverImage,
             roomAvailabilityStatus: resolvedAvail,
             sectorSpecifics: {
               ...linkedVendor.sectorSpecifics,
@@ -616,11 +646,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ...(updatedUnits ? { units: updatedUnits } : {}),
               },
             },
-          });
-        }
+          },
+          { skipAccomSync: true }
+        );
+      } else {
+        await firebaseService.saveVendorListing(
+          firebaseService.buildVendorListingFromAccommodation(listingToSave),
+          { skipAccomSync: true }
+        );
       }
-      const updatedListings = await firebaseService.saveAccommodationListing(listingToSave);
+      const updatedListings = await firebaseService.saveAccommodationListing(listingToSave, {
+        skipVendorSync: true,
+      });
       setAccommodationListings(updatedListings);
+      setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
       if (typeof addActivity === 'function') {
         addActivity(`${selectedAccomForEdit ? 'Updated' : 'Added'} homestay listing "${accomFormName.trim()}" in Verified Stays`);
       }
@@ -3251,7 +3290,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 iconClass: 'text-emerald-400',
                 badge: vendorListingsState.length,
                 badgeTone: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-                onClick: () => onOpenVendorDashboard(),
+                onClick: () => {
+                  setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+                  onOpenVendorDashboard();
+                },
                 isActive: false,
               },
             ]
@@ -3525,7 +3567,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {onOpenVendorDashboard && (
           <button
             type="button"
-            onClick={() => onOpenVendorDashboard()}
+            onClick={() => {
+              setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+              onOpenVendorDashboard();
+            }}
             className="p-4 rounded-2xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 font-bold text-xs flex flex-col items-center gap-2 transition-all cursor-pointer shadow-lg"
           >
             <Store className="w-5 h-5 text-emerald-400" />
@@ -3588,7 +3633,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {onOpenVendorDashboard && (
                     <button
                       type="button"
-                      onClick={() => onOpenVendorDashboard()}
+                      onClick={() => {
+                        setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+                        onOpenVendorDashboard();
+                      }}
                       className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-xs font-bold text-emerald-200 border border-emerald-500/40 transition-colors cursor-pointer"
                     >
                       <Store className="w-3.5 h-3.5 text-emerald-400" />
@@ -3770,7 +3818,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {onOpenVendorDashboard && (
                   <button
                     type="button"
-                    onClick={() => onOpenVendorDashboard()}
+                    onClick={() => {
+                      setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+                      onOpenVendorDashboard();
+                    }}
                     className="px-3 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Store className="w-3.5 h-3.5 text-emerald-400" />
@@ -6558,7 +6609,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {onOpenVendorDashboard && (
                   <button
                     type="button"
-                    onClick={() => onOpenVendorDashboard()}
+                    onClick={() => {
+                      setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+                      onOpenVendorDashboard();
+                    }}
                     className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/35 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <Store className="w-4 h-4 text-emerald-400" />
@@ -6645,25 +6699,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <div>
                               <span className="text-stone-400">Weekday: </span>
                               <span className="font-bold text-emerald-400">
-                                {(stay.weekdayPricePerNight ?? stay.pricePerNight) > 0
-                                  ? `RM ${stay.weekdayPricePerNight ?? stay.pricePerNight}`
-                                  : '—'}
+                                {formatPriceDisplay(
+                                  hasPriceValue(stay.weekdayPricePerNight)
+                                    ? stay.weekdayPricePerNight
+                                    : stay.pricePerNight > 0
+                                    ? stay.pricePerNight
+                                    : undefined
+                                )}
                               </span>
                             </div>
                             <div>
                               <span className="text-stone-400">Weekend: </span>
                               <span className="font-bold text-amber-300">
-                                {stay.weekendPricePerNight && stay.weekendPricePerNight > 0
-                                  ? `RM ${stay.weekendPricePerNight}`
-                                  : '—'}
+                                {formatPriceDisplay(stay.weekendPricePerNight)}
                               </span>
                             </div>
                             <div>
                               <span className="text-stone-400">Holiday: </span>
                               <span className="font-bold text-rose-300">
-                                {(stay.holidayPricePerNight ?? stay.peakPricePerNight) && (stay.holidayPricePerNight ?? stay.peakPricePerNight)! > 0
-                                  ? `RM ${stay.holidayPricePerNight ?? stay.peakPricePerNight}`
-                                  : '—'}
+                                {formatPriceDisplay(
+                                  hasPriceValue(stay.holidayPricePerNight)
+                                    ? stay.holidayPricePerNight
+                                    : stay.peakPricePerNight
+                                )}
                               </span>
                             </div>
                             <div className="text-[10px] text-stone-400 font-mono pt-0.5">
@@ -6711,7 +6769,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {onOpenVendorDashboard && (
                               <button
                                 type="button"
-                                onClick={() => onOpenVendorDashboard(stay.vendorId || stay.id)}
+                                onClick={async () => {
+                                  const syncedVendor = await firebaseService.ensureVendorSyncedFromAccommodation(stay);
+                                  setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+                                  onOpenVendorDashboard(syncedVendor.id);
+                                }}
                                 className="p-1.5 rounded-lg bg-teal-950/60 hover:bg-teal-900/70 text-teal-300 border border-teal-500/35 transition-colors cursor-pointer"
                                 title="Manage in Vendor Dashboard"
                               >
@@ -10216,7 +10278,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       Price Per Night (RM) — Three-Tier Pricing
                     </span>
                     <span className="text-[10px] text-stone-400">
-                      Leave blank if rate does not apply
+                      Enter fixed amount or range (e.g. 100-180 or RM 150 - 220)
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -10230,13 +10292,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                         <input
                           type="text"
-                          inputMode="decimal"
                           value={accomFormWeekdayPrice}
-                          onChange={(e) => {
-                            const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-                            setAccomFormWeekdayPrice(cleaned);
-                          }}
-                          placeholder=""
+                          onChange={(e) => setAccomFormWeekdayPrice(e.target.value)}
+                          placeholder="e.g. 100-180 or RM 150 - 220"
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-emerald-500"
                         />
                       </div>
@@ -10252,13 +10310,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                         <input
                           type="text"
-                          inputMode="decimal"
                           value={accomFormWeekendPrice}
-                          onChange={(e) => {
-                            const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-                            setAccomFormWeekendPrice(cleaned);
-                          }}
-                          placeholder=""
+                          onChange={(e) => setAccomFormWeekendPrice(e.target.value)}
+                          placeholder="e.g. 180-240 or RM 200 - 280"
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-amber-500"
                         />
                       </div>
@@ -10274,13 +10328,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                         <input
                           type="text"
-                          inputMode="decimal"
                           value={accomFormHolidayPrice}
-                          onChange={(e) => {
-                            const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-                            setAccomFormHolidayPrice(cleaned);
-                          }}
-                          placeholder=""
+                          onChange={(e) => setAccomFormHolidayPrice(e.target.value)}
+                          placeholder="e.g. 220-320 or RM 250 - 350"
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-rose-500"
                         />
                       </div>

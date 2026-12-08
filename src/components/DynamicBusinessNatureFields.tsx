@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { resolveVendorSectorKey } from '../utils/sectorIsolation';
 import { firebaseService } from '../services/firebase';
+import { hasPriceValue, parseRateValue } from '../utils/priceRange';
 import {
   ParkingCircle,
   Coffee,
@@ -864,29 +865,34 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                               Weekdays (Sun – Thu)
                             </span>
                             <span className="text-[10px] text-stone-500 block">
-                              RM per night
+                              RM per night or range
                             </span>
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-stone-400 font-mono">RM</span>
                             <input
                               type="text"
-                              inputMode="decimal"
                               disabled={isReadOnly}
-                              placeholder=""
+                              placeholder="e.g. 100-180"
                               value={
-                                room.weekdayPricePerNight && room.weekdayPricePerNight > 0
+                                hasPriceValue(room.weekdayPricePerNight)
                                   ? String(room.weekdayPricePerNight)
-                                  : room.weekdayPricePerNight === undefined && room.pricePerNight > 0
+                                  : room.weekdayPricePerNight === undefined &&
+                                    hasPriceValue(room.pricePerNight) &&
+                                    parseRateValue(room.pricePerNight) > 0
                                   ? String(room.pricePerNight)
                                   : ''
                               }
                               onChange={(e) => {
-                                const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-                                const nextWeekday = raw === '' ? undefined : Math.max(0, Number(raw));
+                                const raw = e.target.value;
+                                const nextWeekday = raw === '' ? undefined : raw;
                                 const updatedRooms = activeRoomTypes.map((r, i) => {
                                   if (i !== idx) return r;
-                                  const nextBase = nextWeekday || r.weekendPricePerNight || r.holidayPricePerNight || 0;
+                                  const nextBase =
+                                    parseRateValue(nextWeekday) ||
+                                    parseRateValue(r.weekendPricePerNight) ||
+                                    parseRateValue(r.holidayPricePerNight) ||
+                                    0;
                                   return {
                                     ...r,
                                     weekdayPricePerNight: nextWeekday,
@@ -895,7 +901,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                                 });
                                 updateSelectedUnit({ roomTypes: updatedRooms });
                               }}
-                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-stone-700 text-emerald-300 font-mono tabular-nums text-right font-bold"
+                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-stone-700 text-emerald-300 font-mono tabular-nums text-right font-bold placeholder:text-stone-600 placeholder:font-normal"
                             />
                           </div>
                         </div>
@@ -906,28 +912,34 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                               Weekends (Fri – Sun)
                             </span>
                             <span className="text-[10px] text-stone-500 block">
-                              RM per night
+                              RM per night or range
                             </span>
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-amber-400 font-mono">RM</span>
                             <input
                               type="text"
-                              inputMode="decimal"
                               disabled={isReadOnly}
-                              placeholder=""
+                              placeholder="e.g. 150-220"
                               value={
-                                room.weekendPricePerNight && room.weekendPricePerNight > 0
+                                hasPriceValue(room.weekendPricePerNight)
                                   ? String(room.weekendPricePerNight)
                                   : ''
                               }
                               onChange={(e) => {
-                                const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-                                const nextWeekend = raw === '' ? undefined : Math.max(0, Number(raw));
+                                const raw = e.target.value;
+                                const nextWeekend = raw === '' ? undefined : raw;
                                 const updatedRooms = activeRoomTypes.map((r, i) => {
                                   if (i !== idx) return r;
-                                  const nextBase = r.weekdayPricePerNight || nextWeekend || r.holidayPricePerNight || 0;
-                                  const nextPeak = r.holidayPricePerNight || nextWeekend || 0;
+                                  const nextBase =
+                                    parseRateValue(r.weekdayPricePerNight) ||
+                                    parseRateValue(nextWeekend) ||
+                                    parseRateValue(r.holidayPricePerNight) ||
+                                    0;
+                                  const nextPeak =
+                                    parseRateValue(r.holidayPricePerNight) ||
+                                    parseRateValue(nextWeekend) ||
+                                    0;
                                   return {
                                     ...r,
                                     weekendPricePerNight: nextWeekend,
@@ -937,7 +949,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                                 });
                                 updateSelectedUnit({ roomTypes: updatedRooms });
                               }}
-                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-amber-500/40 text-amber-300 font-mono tabular-nums text-right font-bold"
+                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-amber-500/40 text-amber-300 font-mono tabular-nums text-right font-bold placeholder:text-stone-600 placeholder:font-normal"
                             />
                           </div>
                         </div>
@@ -948,32 +960,38 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                               School &amp; Public Holidays
                             </span>
                             <span className="text-[10px] text-stone-500 block">
-                              RM per night
+                              RM per night or range
                             </span>
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-rose-400 font-mono">RM</span>
                             <input
                               type="text"
-                              inputMode="decimal"
                               disabled={isReadOnly}
-                              placeholder=""
+                              placeholder="e.g. 220-320"
                               value={
-                                room.holidayPricePerNight && room.holidayPricePerNight > 0
+                                hasPriceValue(room.holidayPricePerNight)
                                   ? String(room.holidayPricePerNight)
                                   : room.holidayPricePerNight === undefined &&
-                                    room.peakPricePerNight &&
-                                    room.peakPricePerNight > 0
+                                    hasPriceValue(room.peakPricePerNight) &&
+                                    parseRateValue(room.peakPricePerNight) > 0
                                   ? String(room.peakPricePerNight)
                                   : ''
                               }
                               onChange={(e) => {
-                                const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-                                const nextHoliday = raw === '' ? undefined : Math.max(0, Number(raw));
+                                const raw = e.target.value;
+                                const nextHoliday = raw === '' ? undefined : raw;
                                 const updatedRooms = activeRoomTypes.map((r, i) => {
                                   if (i !== idx) return r;
-                                  const nextBase = r.weekdayPricePerNight || r.weekendPricePerNight || nextHoliday || 0;
-                                  const nextPeak = nextHoliday || r.weekendPricePerNight || 0;
+                                  const nextBase =
+                                    parseRateValue(r.weekdayPricePerNight) ||
+                                    parseRateValue(r.weekendPricePerNight) ||
+                                    parseRateValue(nextHoliday) ||
+                                    0;
+                                  const nextPeak =
+                                    parseRateValue(nextHoliday) ||
+                                    parseRateValue(r.weekendPricePerNight) ||
+                                    0;
                                   return {
                                     ...r,
                                     holidayPricePerNight: nextHoliday,
@@ -983,7 +1001,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                                 });
                                 updateSelectedUnit({ roomTypes: updatedRooms });
                               }}
-                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-rose-500/40 text-rose-300 font-mono tabular-nums text-right font-bold"
+                              className="w-full px-2 py-1 rounded-lg bg-stone-950 border border-rose-500/40 text-rose-300 font-mono tabular-nums text-right font-bold placeholder:text-stone-600 placeholder:font-normal"
                             />
                           </div>
                         </div>
