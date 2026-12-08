@@ -4629,13 +4629,26 @@ class FirebaseStorageService {
         balanceToCollect: normalPrice > 0 ? Math.max(0, normalPrice - 30) : 0,
         bookingType: existing?.bookingType || 'instant',
         roomAvailabilityStatus: resolvedAvailStatus,
-        bedrooms: unit?.roomsPerUnit ?? accom?.apartment?.roomsPerUnit ?? existing?.bedrooms ?? 2,
-        bathrooms: unit?.bathrooms ?? accom?.apartment?.bathrooms ?? existing?.bathrooms ?? 2,
+        bedrooms:
+          unit?.roomsPerUnit !== undefined
+            ? unit.roomsPerUnit
+            : accom?.apartment?.roomsPerUnit !== undefined
+            ? accom.apartment.roomsPerUnit
+            : existing?.bedrooms ?? 0,
+        bathrooms:
+          unit?.bathrooms !== undefined
+            ? unit.bathrooms
+            : accom?.apartment?.bathrooms !== undefined
+            ? accom.apartment.bathrooms
+            : existing?.bathrooms ?? 0,
         maxGuests:
-          accom?.maxOccupancy ||
-          ((unit?.roomsPerUnit ?? accom?.apartment?.roomsPerUnit ?? 2) * 2) ||
-          existing?.maxGuests ||
-          4,
+          unit?.maxGuests !== undefined
+            ? unit.maxGuests
+            : unitRooms[0]?.maxOccupancy !== undefined
+            ? unitRooms[0].maxOccupancy
+            : accom?.maxOccupancy !== undefined
+            ? accom.maxOccupancy
+            : existing?.maxGuests ?? 0,
         rating: liveStats.rating,
         reviewCount: liveStats.reviewCount,
         coverImage:

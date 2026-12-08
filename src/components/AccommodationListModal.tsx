@@ -30,6 +30,8 @@ import {
   Send,
   Trash2,
   BellRing,
+  Users,
+  Bath,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AccommodationListing, AccommodationBooking, Township, Language } from '../types';
@@ -836,12 +838,12 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
               deckTitle="Verified Stays Deck"
               items={[]}
               keyExtractor={(_, idx) => `accom-skel-${idx}`}
-              heightClassName="h-[440px] sm:h-[430px]"
+              heightClassName="h-[465px] sm:h-[455px]"
               accentColor="emerald"
               isLoading={true}
               skeleton={
                 <div className="h-full rounded-2xl bg-stone-900/95 border border-emerald-500/25 flex flex-col justify-between overflow-hidden">
-                  <div className="h-[118px] w-full skeleton-shimmer shrink-0" />
+                  <div className="h-[108px] w-full skeleton-shimmer shrink-0" />
                   <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
                     <div className="space-y-2">
                       <div className="h-4 w-3/4 rounded-lg skeleton-shimmer" />
@@ -903,7 +905,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
               deckSubtitle="Flick card up for next stay · down for previous"
               items={filteredListings}
               keyExtractor={(stay) => stay.id}
-              heightClassName="h-[440px] sm:h-[430px]"
+              heightClassName="h-[465px] sm:h-[455px]"
               accentColor="emerald"
               showNavArrows={true}
               renderItem={(stay) => {
@@ -939,7 +941,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 return (
                   <div className="h-full rounded-2xl bg-stone-900/95 border border-emerald-500/45 shadow-2xl shadow-emerald-950/30 flex flex-col justify-between overflow-hidden group relative">
                     {/* Top Image & Badges */}
-                    <div className="relative h-[116px] shrink-0 overflow-hidden bg-stone-950">
+                    <div className="relative h-[108px] shrink-0 overflow-hidden bg-stone-950">
                       <img
                         src={safeSrc(activePhotoUrl, DEFAULT_PLACE_IMAGE)}
                         alt={displayPropertyName}
@@ -1043,6 +1045,30 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                             <Info className="w-3 h-3" />
                             <span>Info</span>
                           </button>
+                        </div>
+
+                        {/* Capacity & Property Specs: Max Guests, Bathrooms & Bedrooms */}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-stone-200 font-medium tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="w-3 h-3 text-emerald-400 shrink-0" />
+                            {stay.maxGuests > 0 ? `Max ${stay.maxGuests} Guests` : 'Max Guests: —'}
+                          </span>
+                          <span aria-hidden="true" className="text-stone-600">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Bath className="w-3 h-3 text-cyan-400 shrink-0" />
+                            {stay.bathrooms > 0
+                              ? `${stay.bathrooms} ${stay.bathrooms === 1 ? 'Bath' : 'Baths'}`
+                              : 'Baths: —'}
+                          </span>
+                          {stay.bedrooms > 0 && (
+                            <>
+                              <span aria-hidden="true" className="text-stone-600">·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <BedDouble className="w-3 h-3 text-amber-300 shrink-0" />
+                                {stay.bedrooms} {stay.bedrooms === 1 ? 'Bed' : 'Beds'}
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         {/* Check-in / Check-out Times & Real-Time Availability + Parking */}
@@ -1238,6 +1264,25 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                   Unit {selectedRoomOption?.unitCode || activeListingForBooking.code}
                 </span>
                 <p className="text-[11px] text-stone-400 truncate">📍 {activeListingForBooking.proximityDesc}</p>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-stone-300 mt-0.5 tabular-nums">
+                  <span>
+                    {activeListingForBooking.maxGuests > 0
+                      ? `Max ${activeListingForBooking.maxGuests} Guests`
+                      : 'Max Guests: —'}
+                  </span>
+                  <span>·</span>
+                  <span>
+                    {activeListingForBooking.bathrooms > 0
+                      ? `${activeListingForBooking.bathrooms} ${activeListingForBooking.bathrooms === 1 ? 'Bathroom' : 'Bathrooms'}`
+                      : 'Bathrooms: —'}
+                  </span>
+                  {activeListingForBooking.bedrooms > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{activeListingForBooking.bedrooms} Bedrooms</span>
+                    </>
+                  )}
+                </div>
                 <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-bold mt-1">
                   {activeListingForBooking.reviewCount > 0 && activeListingForBooking.rating > 0 ? (
                     <span>★ {activeListingForBooking.rating.toFixed(1)} ({activeListingForBooking.reviewCount})</span>

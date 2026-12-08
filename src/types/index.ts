@@ -768,6 +768,7 @@ export interface AccommodationUnitConfig {
   breakfastIncluded?: boolean;
   roomsPerUnit?: number;
   bathrooms?: number;
+  maxGuests?: number;
   cookingPermitted?: boolean;
   kitchenNotes?: string;
   houseRules?: string;

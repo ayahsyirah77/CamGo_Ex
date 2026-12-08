@@ -297,6 +297,7 @@ export default function App() {
   const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
   const [isVendorPortalOpen, setIsVendorPortalOpen] = useState<boolean>(checkIsVendorRoute);
+  const [targetVendorIdForPortal, setTargetVendorIdForPortal] = useState<string | null>(null);
   const [isVendorAlertsModalOpen, setIsVendorAlertsModalOpen] = useState(false);
   const [vendorAlerts, setVendorAlerts] = useState<VendorBookingAlert[]>([]);
   const [activeVendorBannerAlert, setActiveVendorBannerAlert] = useState<VendorBookingAlert | null>(null);
@@ -426,9 +427,23 @@ export default function App() {
     if (activeUser && activeUser.role === 'user') {
       return;
     }
+    setTargetVendorIdForPortal(null);
     setIsUserDashboardOpen(false);
     setIsAccommodationModalOpen(false);
     setIsPortalsModalOpen(false);
+    setIsVendorPortalOpen(true);
+  }, []);
+
+  const handleOpenVendorPortalForAdmin = useCallback((vendorId?: string) => {
+    const activeUser = firebaseService.getCurrentUser();
+    if (activeUser && activeUser.role === 'user') {
+      return;
+    }
+    setTargetVendorIdForPortal(vendorId && typeof vendorId === 'string' ? vendorId : null);
+    setIsUserDashboardOpen(false);
+    setIsAccommodationModalOpen(false);
+    setIsPortalsModalOpen(false);
+    setIsAdminOpen(false);
     setIsVendorPortalOpen(true);
   }, []);
 
@@ -1615,12 +1630,18 @@ export default function App() {
       <AnimatedModalMount isOpen={isVendorPortalOpen}>
         <VendorDashboard
           isOpen={isVendorPortalOpen}
-          onClose={() => setIsVendorPortalOpen(false)}
+          onClose={() => {
+            setIsVendorPortalOpen(false);
+            setTargetVendorIdForPortal(null);
+          }}
           currentUser={currentUser}
+          targetVendorId={targetVendorIdForPortal}
           onOpenAuth={() => setIsAuthOpen(true)}
           onOpenOnboarding={() => {}}
           onOpenAdmin={() => {
             if (currentUser?.role === 'admin') {
+              setIsVendorPortalOpen(false);
+              setTargetVendorIdForPortal(null);
               setIsAdminOpen(true);
             }
           }}
@@ -1728,6 +1749,7 @@ export default function App() {
           currentUser={currentUser}
           onClose={() => setIsAdminOpen(false)}
           onRefreshData={refreshStorageData}
+          onOpenVendorDashboard={handleOpenVendorPortalForAdmin}
           places={places}
           gallery={galleryItems}
           events={events}

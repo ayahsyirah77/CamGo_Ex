@@ -118,6 +118,7 @@ interface VendorDashboardProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserProfile | null;
+  targetVendorId?: string | null;
   onOpenAuth: () => void;
   onOpenOnboarding: () => void;
   onSignOut?: () => void;
@@ -130,6 +131,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   isOpen,
   onClose,
   currentUser,
+  targetVendorId = null,
   onOpenAuth,
   onOpenOnboarding,
   onSignOut,
@@ -649,7 +651,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   };
 
   // Load Vendor Data
-  const refreshVendorData = () => {
+  const refreshVendorData = (preferredVendorId?: string | null) => {
     const allListings = firebaseService.getVendorListings();
     const isAdmin =
       currentUser?.role === 'admin' ||
@@ -676,9 +678,18 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     setMotorbikePartners(firebaseService.getMotorbikePartners());
 
     if (userListings.length > 0) {
-      const current = isAdmin
-        ? (activeVendor && userListings.some((l) => l.id === activeVendor.id) ? userListings.find((l) => l.id === activeVendor.id)! : null)
-        : (activeVendor && userListings.some((l) => l.id === activeVendor.id) ? userListings.find((l) => l.id === activeVendor.id)! : userListings[0]);
+      const requestedMatch = preferredVendorId
+        ? userListings.find((l) => l.id === preferredVendorId)
+        : null;
+      const current = requestedMatch
+        ? requestedMatch
+        : isAdmin
+        ? (activeVendor && userListings.some((l) => l.id === activeVendor.id)
+            ? userListings.find((l) => l.id === activeVendor.id)!
+            : userListings[0])
+        : (activeVendor && userListings.some((l) => l.id === activeVendor.id)
+            ? userListings.find((l) => l.id === activeVendor.id)!
+            : userListings[0]);
 
       if (current) {
         applySelectedVendorState(current);
@@ -880,9 +891,12 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      refreshVendorData();
+      refreshVendorData(targetVendorId);
+      if (targetVendorId) {
+        setActiveTab('directory');
+      }
     }
-  }, [isOpen, currentUser]);
+  }, [isOpen, currentUser, targetVendorId]);
 
   if (!isOpen) return null;
 

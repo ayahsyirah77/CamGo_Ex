@@ -870,19 +870,19 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-stone-400 font-mono">RM</span>
                             <input
-                              type="number"
-                              min={0}
+                              type="text"
+                              inputMode="decimal"
                               disabled={isReadOnly}
-                              placeholder="0"
+                              placeholder=""
                               value={
                                 room.weekdayPricePerNight && room.weekdayPricePerNight > 0
-                                  ? room.weekdayPricePerNight
+                                  ? String(room.weekdayPricePerNight)
                                   : room.weekdayPricePerNight === undefined && room.pricePerNight > 0
-                                  ? room.pricePerNight
+                                  ? String(room.pricePerNight)
                                   : ''
                               }
                               onChange={(e) => {
-                                const raw = e.target.value;
+                                const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
                                 const nextWeekday = raw === '' ? undefined : Math.max(0, Number(raw));
                                 const updatedRooms = activeRoomTypes.map((r, i) => {
                                   if (i !== idx) return r;
@@ -903,7 +903,7 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                         <div className="p-2 rounded-lg bg-amber-950/20 border border-amber-500/25 space-y-1">
                           <div>
                             <span className="text-[11px] font-bold text-amber-300 block">
-                              Weekends (Fri – Sat / Sun)
+                              Weekends (Fri – Sun)
                             </span>
                             <span className="text-[10px] text-stone-500 block">
                               RM per night
@@ -912,17 +912,17 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-amber-400 font-mono">RM</span>
                             <input
-                              type="number"
-                              min={0}
+                              type="text"
+                              inputMode="decimal"
                               disabled={isReadOnly}
-                              placeholder="0"
+                              placeholder=""
                               value={
                                 room.weekendPricePerNight && room.weekendPricePerNight > 0
-                                  ? room.weekendPricePerNight
+                                  ? String(room.weekendPricePerNight)
                                   : ''
                               }
                               onChange={(e) => {
-                                const raw = e.target.value;
+                                const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
                                 const nextWeekend = raw === '' ? undefined : Math.max(0, Number(raw));
                                 const updatedRooms = activeRoomTypes.map((r, i) => {
                                   if (i !== idx) return r;
@@ -954,21 +954,21 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-rose-400 font-mono">RM</span>
                             <input
-                              type="number"
-                              min={0}
+                              type="text"
+                              inputMode="decimal"
                               disabled={isReadOnly}
-                              placeholder="0"
+                              placeholder=""
                               value={
                                 room.holidayPricePerNight && room.holidayPricePerNight > 0
-                                  ? room.holidayPricePerNight
+                                  ? String(room.holidayPricePerNight)
                                   : room.holidayPricePerNight === undefined &&
                                     room.peakPricePerNight &&
                                     room.peakPricePerNight > 0
-                                  ? room.peakPricePerNight
+                                  ? String(room.peakPricePerNight)
                                   : ''
                               }
                               onChange={(e) => {
-                                const raw = e.target.value;
+                                const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
                                 const nextHoliday = raw === '' ? undefined : Math.max(0, Number(raw));
                                 const updatedRooms = activeRoomTypes.map((r, i) => {
                                   if (i !== idx) return r;
@@ -1097,12 +1097,12 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
               <span className="text-xs font-bold text-white block">
                 8. Unit &amp; Kitchen Breakdown
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                 <div>
                   <span className="text-[10px] text-stone-400 block mb-1">Total Units</span>
                   <input
-                    type="number"
-                    min={1}
+                    type="text"
+                    inputMode="numeric"
                     disabled={isReadOnly}
                     value={unitsList.length}
                     readOnly
@@ -1112,22 +1112,52 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                 <div>
                   <span className="text-[10px] text-stone-400 block mb-1">Rooms / Unit</span>
                   <input
-                    type="number"
-                    min={1}
+                    type="text"
+                    inputMode="numeric"
                     disabled={isReadOnly}
-                    value={activeUnit.roomsPerUnit ?? 2}
-                    onChange={(e) => updateSelectedUnit({ roomsPerUnit: Number(e.target.value) })}
+                    placeholder=""
+                    value={activeUnit.roomsPerUnit && activeUnit.roomsPerUnit > 0 ? String(activeUnit.roomsPerUnit) : ''}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      updateSelectedUnit({ roomsPerUnit: digits === '' ? 0 : parseInt(digits, 10) });
+                    }}
                     className="w-full px-2 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono tabular-nums text-center"
                   />
                 </div>
                 <div>
                   <span className="text-[10px] text-stone-400 block mb-1">Bathrooms</span>
                   <input
-                    type="number"
-                    min={1}
+                    type="text"
+                    inputMode="numeric"
                     disabled={isReadOnly}
-                    value={activeUnit.bathrooms ?? 2}
-                    onChange={(e) => updateSelectedUnit({ bathrooms: Number(e.target.value) })}
+                    placeholder=""
+                    value={activeUnit.bathrooms && activeUnit.bathrooms > 0 ? String(activeUnit.bathrooms) : ''}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      updateSelectedUnit({ bathrooms: digits === '' ? 0 : parseInt(digits, 10) });
+                    }}
+                    className="w-full px-2 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono tabular-nums text-center"
+                  />
+                </div>
+                <div>
+                  <span className="text-[10px] text-stone-400 block mb-1">Max Guests</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    disabled={isReadOnly}
+                    placeholder=""
+                    value={
+                      activeUnit.maxGuests !== undefined && activeUnit.maxGuests > 0
+                        ? String(activeUnit.maxGuests)
+                        : activeUnit.maxGuests === undefined && accom.maxOccupancy && accom.maxOccupancy > 0
+                        ? String(accom.maxOccupancy)
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      const nextMax = digits === '' ? 0 : parseInt(digits, 10);
+                      updateSelectedUnit({ maxGuests: nextMax });
+                    }}
                     className="w-full px-2 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono tabular-nums text-center"
                   />
                 </div>

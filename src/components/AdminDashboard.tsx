@@ -133,6 +133,7 @@ interface AdminDashboardProps {
   currentUser: UserProfile | null;
   onClose: () => void;
   onRefreshData: () => void;
+  onOpenVendorDashboard?: (vendorId?: string) => void;
   places: Place[];
   gallery: GalleryItem[];
   events: EventNotification[];
@@ -206,6 +207,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentUser,
   onClose,
   onRefreshData,
+  onOpenVendorDashboard,
   places,
   gallery,
 }) => {
@@ -422,8 +424,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [accomFormStatus, setAccomFormStatus] = useState<RoomAvailabilityStatus>('rooms_available');
   const [accomFormHostName, setAccomFormHostName] = useState('');
   const [accomFormPhone, setAccomFormPhone] = useState('');
-  const [accomFormBedrooms, setAccomFormBedrooms] = useState<number>(3);
-  const [accomFormMaxGuests, setAccomFormMaxGuests] = useState<number>(6);
+  const [accomFormBedrooms, setAccomFormBedrooms] = useState<string>('');
+  const [accomFormBathrooms, setAccomFormBathrooms] = useState<string>('');
+  const [accomFormMaxGuests, setAccomFormMaxGuests] = useState<string>('');
   const [accomFormCoverImage, setAccomFormCoverImage] = useState('');
   const [isSavingAccom, setIsSavingAccom] = useState(false);
 
@@ -450,8 +453,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAccomFormStatus('rooms_available');
     setAccomFormHostName('');
     setAccomFormPhone('');
-    setAccomFormBedrooms(3);
-    setAccomFormMaxGuests(6);
+    setAccomFormBedrooms('');
+    setAccomFormBathrooms('');
+    setAccomFormMaxGuests('');
     setAccomFormCoverImage('https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80');
     setShowAddAccomModal(true);
   };
@@ -473,8 +477,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAccomFormStatus(stay.roomAvailabilityStatus || 'rooms_available');
     setAccomFormHostName(stay.ownerName || '');
     setAccomFormPhone(stay.whatsappNumber || stay.ownerPhone || '');
-    setAccomFormBedrooms(stay.bedrooms || 3);
-    setAccomFormMaxGuests(stay.maxGuests || 6);
+    setAccomFormBedrooms(stay.bedrooms && stay.bedrooms > 0 ? String(stay.bedrooms) : '');
+    setAccomFormBathrooms(stay.bathrooms && stay.bathrooms > 0 ? String(stay.bathrooms) : '');
+    setAccomFormMaxGuests(stay.maxGuests && stay.maxGuests > 0 ? String(stay.maxGuests) : '');
     setAccomFormCoverImage(stay.coverImage || '');
     setShowAddAccomModal(true);
   };
@@ -491,6 +496,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const weekdayNum = accomFormWeekdayPrice.trim() ? Math.max(0, Number(accomFormWeekdayPrice)) : 0;
       const weekendNum = accomFormWeekendPrice.trim() ? Math.max(0, Number(accomFormWeekendPrice)) : 0;
       const holidayNum = accomFormHolidayPrice.trim() ? Math.max(0, Number(accomFormHolidayPrice)) : 0;
+      const parsedBedrooms = accomFormBedrooms.trim() ? Math.max(0, parseInt(accomFormBedrooms.trim(), 10) || 0) : 0;
+      const parsedBathrooms = accomFormBathrooms.trim() ? Math.max(0, parseInt(accomFormBathrooms.trim(), 10) || 0) : 0;
+      const parsedMaxGuests = accomFormMaxGuests.trim() ? Math.max(0, parseInt(accomFormMaxGuests.trim(), 10) || 0) : 0;
       const baseNightlyRate = weekdayNum || weekendNum || holidayNum || 0;
       const peakNightlyRate = holidayNum || weekendNum || 0;
       const liveStats = firebaseService.getLiveRatingForStay({
@@ -529,9 +537,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         balanceToCollect: baseNightlyRate > 0 ? Math.max(0, baseNightlyRate - 30) : 0,
         bookingType: selectedAccomForEdit?.bookingType || 'instant',
         roomAvailabilityStatus: resolvedAvail,
-        bedrooms: Number(accomFormBedrooms) || 3,
-        bathrooms: 2,
-        maxGuests: Number(accomFormMaxGuests) || 6,
+        bedrooms: parsedBedrooms,
+        bathrooms: parsedBathrooms,
+        maxGuests: parsedMaxGuests,
         rating: liveStats.rating,
         reviewCount: liveStats.reviewCount,
         coverImage: accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
@@ -572,6 +580,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     weekendPricePerNight: weekendNum > 0 ? weekendNum : undefined,
                     holidayPricePerNight: holidayNum > 0 ? holidayNum : undefined,
                     peakPricePerNight: peakNightlyRate > 0 ? peakNightlyRate : undefined,
+                    maxOccupancy: parsedMaxGuests,
                   }
                 : rt
             );
@@ -581,6 +590,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               isAvailable: resolvedAvail !== 'fully_booked',
               checkInTime: accomFormCheckIn.trim() || u.checkInTime || '',
               checkOutTime: accomFormCheckOut.trim() || u.checkOutTime || '',
+              roomsPerUnit: parsedBedrooms,
+              bathrooms: parsedBathrooms,
+              maxGuests: parsedMaxGuests,
               roomTypes: nextRoomTypes,
             };
           });
@@ -595,6 +607,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 roomAvailabilityStatus: resolvedAvail,
                 checkInWindow: accomFormCheckIn.trim() || '',
                 checkOutWindow: accomFormCheckOut.trim() || '',
+                maxOccupancy: parsedMaxGuests,
+                apartment: {
+                  ...linkedVendor.sectorSpecifics?.accommodation?.apartment,
+                  roomsPerUnit: parsedBedrooms,
+                  bathrooms: parsedBathrooms,
+                },
                 ...(updatedUnits ? { units: updatedUnits } : {}),
               },
             },
@@ -3223,6 +3241,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onClick: () => openAdminSection('onboarding'),
           isActive: activeAdminSection === 'onboarding',
         },
+        ...(onOpenVendorDashboard
+          ? [
+              {
+                id: 'vendor-dashboard',
+                label: 'Vendor Dashboard',
+                subtitle: 'Preview & manage vendor portal',
+                icon: Store,
+                iconClass: 'text-emerald-400',
+                badge: vendorListingsState.length,
+                badgeTone: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+                onClick: () => onOpenVendorDashboard(),
+                isActive: false,
+              },
+            ]
+          : []),
         {
           id: 'chats',
           label: 'Chat History Folders',
@@ -3488,6 +3521,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <Car className="w-5 h-5 text-amber-400" />
           <span>Parking &amp; EV Hubs</span>
         </button>
+
+        {onOpenVendorDashboard && (
+          <button
+            type="button"
+            onClick={() => onOpenVendorDashboard()}
+            className="p-4 rounded-2xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 font-bold text-xs flex flex-col items-center gap-2 transition-all cursor-pointer shadow-lg"
+          >
+            <Store className="w-5 h-5 text-emerald-400" />
+            <span>Vendor Dashboard</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -3541,6 +3585,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2.5 flex-wrap">
+                  {onOpenVendorDashboard && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenVendorDashboard()}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-xs font-bold text-emerald-200 border border-emerald-500/40 transition-colors cursor-pointer"
+                    >
+                      <Store className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Vendor Dashboard</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => openAdminSection('chats')}
@@ -3711,14 +3766,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
-                aria-label="Close Admin"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenVendorDashboard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenVendorDashboard()}
+                    className="px-3 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Store className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="hidden sm:inline">Vendor Dashboard</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+                  aria-label="Close Admin"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Scrollable Full-Page Body for Active Link */}
@@ -6060,7 +6127,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenVendorDashboard && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenVendorDashboard(selectedVendorForAdmin.id)}
+                        className="px-3.5 py-2 rounded-xl bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/40 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                      >
+                        <Store className="w-3.5 h-3.5 text-teal-400" />
+                        <span>Open in Vendor Dashboard</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       disabled={isSavingAdminVendor}
@@ -6476,7 +6554,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenVendorDashboard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenVendorDashboard()}
+                    className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/35 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Store className="w-4 h-4 text-emerald-400" />
+                    <span>Vendor Dashboard</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleOpenAddAccomModal}
@@ -6538,6 +6626,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </span>
                               </div>
                               <div className="text-[11px] text-stone-400 font-mono">{stay.maskedTitle}</div>
+                              <div className="text-[10.5px] text-stone-300 tabular-nums mt-0.5">
+                                {stay.maxGuests > 0 ? `Max ${stay.maxGuests} Guests` : 'Max Guests: —'} ·{' '}
+                                {stay.bathrooms > 0 ? `${stay.bathrooms} Baths` : 'Baths: —'} ·{' '}
+                                {stay.bedrooms > 0 ? `${stay.bedrooms} Beds` : 'Beds: —'}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -6615,6 +6708,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                         <td className="p-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {onOpenVendorDashboard && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenVendorDashboard(stay.vendorId || stay.id)}
+                                className="p-1.5 rounded-lg bg-teal-950/60 hover:bg-teal-900/70 text-teal-300 border border-teal-500/35 transition-colors cursor-pointer"
+                                title="Manage in Vendor Dashboard"
+                              >
+                                <Store className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenEditAccom(stay)}
@@ -10126,11 +10229,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           RM
                         </span>
                         <input
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="decimal"
                           value={accomFormWeekdayPrice}
-                          onChange={(e) => setAccomFormWeekdayPrice(e.target.value)}
-                          placeholder="0"
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+                            setAccomFormWeekdayPrice(cleaned);
+                          }}
+                          placeholder=""
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-emerald-500"
                         />
                       </div>
@@ -10145,11 +10251,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           RM
                         </span>
                         <input
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="decimal"
                           value={accomFormWeekendPrice}
-                          onChange={(e) => setAccomFormWeekendPrice(e.target.value)}
-                          placeholder="0"
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+                            setAccomFormWeekendPrice(cleaned);
+                          }}
+                          placeholder=""
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-amber-500"
                         />
                       </div>
@@ -10164,11 +10273,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           RM
                         </span>
                         <input
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="decimal"
                           value={accomFormHolidayPrice}
-                          onChange={(e) => setAccomFormHolidayPrice(e.target.value)}
-                          placeholder="0"
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+                            setAccomFormHolidayPrice(cleaned);
+                          }}
+                          placeholder=""
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-white placeholder-stone-600 font-mono tabular-nums focus:outline-none focus:border-rose-500"
                         />
                       </div>
@@ -10202,17 +10314,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-stone-300 font-bold mb-1">
                       Bedrooms
                     </label>
                     <input
-                      type="number"
-                      min="1"
+                      type="text"
+                      inputMode="numeric"
                       value={accomFormBedrooms}
-                      onChange={(e) => setAccomFormBedrooms(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white focus:outline-none focus:border-emerald-500"
+                      onChange={(e) => setAccomFormBedrooms(e.target.value.replace(/\D/g, ''))}
+                      placeholder=""
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono tabular-nums focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-stone-300 font-bold mb-1">
+                      Number of Bathrooms
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={accomFormBathrooms}
+                      onChange={(e) => setAccomFormBathrooms(e.target.value.replace(/\D/g, ''))}
+                      placeholder=""
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono tabular-nums focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
@@ -10221,11 +10348,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       Max Guests
                     </label>
                     <input
-                      type="number"
-                      min="1"
+                      type="text"
+                      inputMode="numeric"
                       value={accomFormMaxGuests}
-                      onChange={(e) => setAccomFormMaxGuests(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white focus:outline-none focus:border-emerald-500"
+                      onChange={(e) => setAccomFormMaxGuests(e.target.value.replace(/\D/g, ''))}
+                      placeholder=""
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono tabular-nums focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
