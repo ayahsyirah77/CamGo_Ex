@@ -115,6 +115,12 @@ import {
   mapSubCategoryToMainCategory,
   pruneVendorForSector,
 } from '../utils/sectorIsolation';
+import {
+  VALUE_ADDED_BUNDLE_CATALOG,
+  countRevealedBundleItems,
+  getRevealedBundledPerks,
+  resolveValueAddedBundlesConfig,
+} from '../utils/valueAddedBundles';
 
 interface VendorDashboardProps {
   isOpen: boolean;
@@ -401,11 +407,9 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
       paymentGateway: 'billplz',
       isUnlocked: true,
       qrVoucherCode: 'VCHR-' + Math.random().toString(36).substring(2, 9).toUpperCase(),
-      bundledPerks: [
-        '🍓 Free Strawberry Farm Passes (Kea Farm)',
-        '🅿️ Guaranteed Kea Farm Dedicated Parking Bay',
-        '🗺️ CamGo Live Traffic Jam Avoidance Map Access',
-      ],
+      bundledPerks: getRevealedBundledPerks(
+        activeVendor.sectorSpecifics?.accommodation?.valueAddedBundlesConfig
+      ),
       createdAt: new Date().toISOString(),
       whatsappStatus: 'replied_yes',
       notes: 'Direct / manual reservation registered by host.',
@@ -4167,70 +4171,238 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   </div>
 
                   {/* 4. VALUE-ADDED PACKAGES (BEATING DIRECT BOOKING) */}
-                  <div className="p-4 sm:p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div>
-                        <h3 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-                          <Package className="w-4 h-4 text-teal-400" />
-                          <span>Value-Added Bundles</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
-                            Highland Advantage
-                          </span>
-                        </h3>
-                        <p className="text-[11px] text-stone-400 mt-0.5">
-                          CamGo bundles exclusive local perks that direct booking cannot match, making CamGo the smarter choice.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowValueAddedBundles((prev) => !prev)}
-                        aria-expanded={showValueAddedBundles}
-                        className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-teal-500/35 text-teal-300 text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto transition-colors cursor-pointer shrink-0"
-                      >
-                        {showValueAddedBundles ? (
-                          <>
-                            <EyeOff className="w-3.5 h-3.5" />
-                            <span>Hide</span>
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Reveal</span>
-                          </>
-                        )}
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                            showValueAddedBundles ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </div>
+                  {(() => {
+                    const bundlesConfig = resolveValueAddedBundlesConfig(
+                      activeVendor?.sectorSpecifics?.accommodation?.valueAddedBundlesConfig
+                    );
+                    const revealedCount = countRevealedBundleItems(bundlesConfig);
+                    const isCardRevealed = bundlesConfig.revealOnStaysCard && revealedCount > 0;
 
-                    {showValueAddedBundles && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-stone-800/80">
-                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                          <span className="text-lg block mb-1">🍓</span>
-                          <span className="font-bold text-white block">Free Strawberry Passes</span>
-                          <span className="text-[10px] text-stone-400">2x Farm harvest entry vouchers</span>
+                    const saveBundlesConfig = async (
+                      nextConfig: typeof bundlesConfig,
+                      toastMsg: string
+                    ) => {
+                      if (!activeVendor) return;
+                      const updatedVendor: VendorListing = {
+                        ...activeVendor,
+                        sectorSpecifics: {
+                          ...activeVendor.sectorSpecifics,
+                          accommodation: {
+                            ...activeVendor.sectorSpecifics?.accommodation,
+                            valueAddedBundlesConfig: nextConfig,
+                          },
+                        },
+                        updatedAt: new Date().toISOString(),
+                      };
+                      setActiveVendor(updatedVendor);
+                      await firebaseService.saveVendorListing(updatedVendor);
+                      setSaveNotification(toastMsg);
+                      setTimeout(() => setSaveNotification(null), 2800);
+                    };
+
+                    const handleToggleMasterReveal = async () => {
+                      const nextReveal = !bundlesConfig.revealOnStaysCard;
+                      const nextItems = { ...bundlesConfig.items };
+                      if (nextReveal && countRevealedBundleItems(bundlesConfig) === 0) {
+                        for (const item of VALUE_ADDED_BUNDLE_CATALOG) {
+                          nextItems[item.id] = true;
+                        }
+                      }
+                      const nextConfig = {
+                        revealOnStaysCard: nextReveal,
+                        items: nextItems,
+                      };
+                      await saveBundlesConfig(
+                        nextConfig,
+                        nextReveal
+                          ? `Value-Added Bundles revealed on Verified Stays card (${countRevealedBundleItems(nextConfig)} active)!`
+                          : 'Value-Added Bundles hidden from Verified Stays card.'
+                      );
+                    };
+
+                    const handleToggleSingleBundle = async (bundleId: string, bundleTitle: string) => {
+                      const nextVal = !bundlesConfig.items[bundleId];
+                      const nextItems = {
+                        ...bundlesConfig.items,
+                        [bundleId]: nextVal,
+                      };
+                      const anyOn = VALUE_ADDED_BUNDLE_CATALOG.some((b) => Boolean(nextItems[b.id]));
+                      const nextConfig = {
+                        revealOnStaysCard: nextVal ? true : anyOn ? bundlesConfig.revealOnStaysCard : false,
+                        items: nextItems,
+                      };
+                      await saveBundlesConfig(
+                        nextConfig,
+                        nextVal
+                          ? `Revealed "${bundleTitle}" on Verified Stays card!`
+                          : `Hidden "${bundleTitle}" from Verified Stays card.`
+                      );
+                    };
+
+                    const handleSelectAllBundles = async (enableAll: boolean) => {
+                      const nextItems: Record<string, boolean> = {};
+                      for (const item of VALUE_ADDED_BUNDLE_CATALOG) {
+                        nextItems[item.id] = enableAll;
+                      }
+                      await saveBundlesConfig(
+                        {
+                          revealOnStaysCard: enableAll,
+                          items: nextItems,
+                        },
+                        enableAll
+                          ? 'All 4 Value-Added Bundles revealed on Verified Stays card!'
+                          : 'All Value-Added Bundles hidden from Verified Stays card.'
+                      );
+                    };
+
+                    return (
+                      <div className="p-4 sm:p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div>
+                            <h3 className="text-xs sm:text-sm font-bold text-white flex flex-wrap items-center gap-2">
+                              <Package className="w-4 h-4 text-teal-400" />
+                              <span>Value-Added Bundles</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                                  isCardRevealed
+                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                    : 'bg-stone-800 text-stone-400 border-stone-700'
+                                }`}
+                              >
+                                {isCardRevealed
+                                  ? `Visible on Stays Card (${revealedCount}/${VALUE_ADDED_BUNDLE_CATALOG.length})`
+                                  : 'Hidden on Stays Card'}
+                              </span>
+                            </h3>
+                            <p className="text-[11px] text-stone-400 mt-0.5">
+                              Hidden by default on Cameron Highlands Verified Stays cards. Toggle reveal below and choose individually which perks to show.
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                            <button
+                              type="button"
+                              onClick={handleToggleMasterReveal}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                isCardRevealed
+                                  ? 'bg-emerald-600/25 hover:bg-emerald-600/35 border-emerald-500/50 text-emerald-300'
+                                  : 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-stone-300'
+                              }`}
+                            >
+                              {isCardRevealed ? (
+                                <>
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Stays Card: ON</span>
+                                </>
+                              ) : (
+                                <>
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                  <span>Stays Card: OFF</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setShowValueAddedBundles((prev) => !prev)}
+                              aria-expanded={showValueAddedBundles}
+                              className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-teal-500/35 text-teal-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                            >
+                              <span>{showValueAddedBundles ? 'Hide' : 'Select'}</span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                  showValueAddedBundles ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
-                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                          <span className="text-lg block mb-1">🅿️</span>
-                          <span className="font-bold text-white block">Guaranteed Parking</span>
-                          <span className="text-[10px] text-stone-400">Kea Farm dedicated slot reservation</span>
-                        </div>
-                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                          <span className="text-lg block mb-1">🗺️</span>
-                          <span className="font-bold text-white block">Traffic Jam Map</span>
-                          <span className="text-[10px] text-stone-400">CamGo Live bypass routes on FT 59</span>
-                        </div>
-                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                          <span className="text-lg block mb-1">🍲</span>
-                          <span className="font-bold text-white block">Steamboat Dining Cash</span>
-                          <span className="text-[10px] text-stone-400">RM10 local partner cash rebate</span>
-                        </div>
+
+                        {showValueAddedBundles && (
+                          <div className="space-y-3 pt-2 border-t border-stone-800/80">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="text-stone-400">
+                                Click any bundle below to individually toggle reveal on this homestay&apos;s Verified Stays card:
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectAllBundles(true)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-bold text-[10.5px] cursor-pointer transition-colors"
+                                >
+                                  Reveal All
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectAllBundles(false)}
+                                  className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-300 font-bold text-[10.5px] cursor-pointer transition-colors"
+                                >
+                                  Hide All
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                              {VALUE_ADDED_BUNDLE_CATALOG.map((bundle) => {
+                                const isItemOn = Boolean(bundlesConfig.items[bundle.id]);
+                                const isEffectivelyVisible =
+                                  bundlesConfig.revealOnStaysCard && isItemOn;
+                                return (
+                                  <button
+                                    key={bundle.id}
+                                    type="button"
+                                    onClick={() => handleToggleSingleBundle(bundle.id, bundle.title)}
+                                    aria-pressed={isItemOn}
+                                    className={`p-3 rounded-xl border text-left text-xs transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                                      isEffectivelyVisible
+                                        ? 'bg-emerald-950/30 border-emerald-500/55 shadow-md shadow-emerald-950/40'
+                                        : isItemOn
+                                        ? 'bg-teal-950/20 border-teal-500/40'
+                                        : 'bg-stone-950 border-stone-800 hover:border-stone-700 opacity-80'
+                                    }`}
+                                  >
+                                    <div>
+                                      <div className="flex items-center justify-between gap-2 mb-1">
+                                        <span className="text-lg">{bundle.emoji}</span>
+                                        <span
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 border ${
+                                            isEffectivelyVisible
+                                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                              : isItemOn
+                                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                                              : 'bg-stone-900 text-stone-400 border-stone-700'
+                                          }`}
+                                        >
+                                          {isEffectivelyVisible ? (
+                                            <>
+                                              <Eye className="w-3 h-3" />
+                                              <span>Revealed</span>
+                                            </>
+                                          ) : isItemOn ? (
+                                            <>
+                                              <EyeOff className="w-3 h-3" />
+                                              <span>Queued</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <EyeOff className="w-3 h-3" />
+                                              <span>Hidden</span>
+                                            </>
+                                          )}
+                                        </span>
+                                      </div>
+                                      <span className="font-bold text-white block">{bundle.title}</span>
+                                      <span className="text-[10px] text-stone-400">{bundle.subtitle}</span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()}
 
                   {/* 5. LIVE BOOKINGS LIST WITH 30-MIN WHATSAPP STATE MACHINE */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-4">

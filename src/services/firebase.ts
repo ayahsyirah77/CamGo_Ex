@@ -33,6 +33,7 @@ import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
 import { partitionEventsByExpiry } from '../utils/eventExpiration';
 import { hasPriceValue, parseRateValue } from '../utils/priceRange';
+import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
 
 export interface UserProfile {
   uid: string;
@@ -3267,6 +3268,7 @@ class FirebaseStorageService {
             kitchenNotes: stay.kitchenNotes || '',
           },
           roomTypes: units[0]?.roomTypes || [],
+          valueAddedBundlesConfig: resolveValueAddedBundlesConfig(stay.valueAddedBundlesConfig),
         },
       },
     };
@@ -4693,10 +4695,13 @@ class FirebaseStorageService {
 
     const finalList = Array.from(accommodationMap.values()).map((item) => {
       const liveStats = this.getLiveRatingForStay(item);
+      const resolvedBundlesCfg = resolveValueAddedBundlesConfig(item.valueAddedBundlesConfig);
       return {
         ...item,
         rating: liveStats.rating,
         reviewCount: liveStats.reviewCount,
+        valueAddedBundlesConfig: resolvedBundlesCfg,
+        bundledPerks: getRevealedBundledPerks(resolvedBundlesCfg),
       };
     });
     this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(finalList));
@@ -4889,11 +4894,12 @@ class FirebaseStorageService {
           'Balcony View',
           'Free Parking',
         ],
-        bundledPerks: existing?.bundledPerks || [
-          '🍓 Free Strawberry Farm Passes (Kea Farm)',
-          '🅿️ Guaranteed Kea Farm Dedicated Parking Bay',
-          '🗺️ CamGo Live Traffic Jam Avoidance Map',
-        ],
+        valueAddedBundlesConfig: resolveValueAddedBundlesConfig(
+          accom?.valueAddedBundlesConfig ?? existing?.valueAddedBundlesConfig
+        ),
+        bundledPerks: getRevealedBundledPerks(
+          accom?.valueAddedBundlesConfig ?? existing?.valueAddedBundlesConfig
+        ),
         verifiedHost: v.verificationStatus === 'verified',
         ownerPortalSlug: (v.businessName || 'host').toLowerCase().replace(/[^a-z0-9]/g, '-'),
         units,

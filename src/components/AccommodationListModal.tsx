@@ -45,6 +45,7 @@ import {
   parseRateValue,
   PriceValue,
 } from '../utils/priceRange';
+import { getRevealedBundledPerks } from '../utils/valueAddedBundles';
 
 const CAMERON_TOWNSHIP_ORDER: string[] = [
   'Tanah Rata',
@@ -805,7 +806,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         paymentReference: paymentReference.trim() || undefined,
         isUnlocked: true,
         qrVoucherCode: qrCode,
-        bundledPerks: activeListingForBooking.bundledPerks,
+        bundledPerks: getRevealedBundledPerks(activeListingForBooking.valueAddedBundlesConfig),
         createdAt: new Date().toISOString(),
         expiresAt:
           activeListingForBooking.bookingType === 'request'
@@ -1251,31 +1252,41 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                               </span>
                             </div>
 
-                            {/* Amenities / CamGo Exclusive Perks */}
-                            <div className="flex flex-wrap gap-1">
-                              {stay.breakfastIncluded && (
-                                <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap">
-                                  <Coffee className="w-2.5 h-2.5" />
-                                  Breakfast
-                                </span>
-                              )}
-                              {stay.bundledPerks.slice(0, 2).map((perk, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-semibold line-clamp-1 max-w-[165px]"
-                                >
-                                  {perk}
-                                </span>
-                              ))}
-                              {enabledAddons.slice(0, 1).map((addon) => (
-                                <span
-                                  key={addon.id}
-                                  className="px-2 py-0.5 rounded-md bg-stone-800 text-stone-200 border border-stone-700 text-[10px] font-medium"
-                                >
-                                  +{addon.name} (RM{addon.priceRm})
-                                </span>
-                              ))}
-                            </div>
+                            {/* Amenities / CamGo Exclusive Perks (only shown when revealed by Admin/Vendor) */}
+                            {(() => {
+                              const visibleBundles = getRevealedBundledPerks(
+                                stay.valueAddedBundlesConfig
+                              );
+                              if (!stay.breakfastIncluded && visibleBundles.length === 0 && enabledAddons.length === 0) {
+                                return null;
+                              }
+                              return (
+                                <div className="flex flex-wrap gap-1">
+                                  {stay.breakfastIncluded && (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap">
+                                      <Coffee className="w-2.5 h-2.5" />
+                                      Breakfast
+                                    </span>
+                                  )}
+                                  {visibleBundles.map((perk, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-semibold line-clamp-1 max-w-[185px]"
+                                    >
+                                      {perk}
+                                    </span>
+                                  ))}
+                                  {enabledAddons.slice(0, 1).map((addon) => (
+                                    <span
+                                      key={addon.id}
+                                      className="px-2 py-0.5 rounded-md bg-stone-800 text-stone-200 border border-stone-700 text-[10px] font-medium"
+                                    >
+                                      +{addon.name} (RM{addon.priceRm})
+                                    </span>
+                                  ))}
+                                </div>
+                              );
+                            })()}
 
                             {/* Three-Tier Nightly Rates (RM / Night or Range) */}
                             <div className="grid grid-cols-3 gap-1.5 pt-1">

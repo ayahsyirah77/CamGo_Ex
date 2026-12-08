@@ -813,6 +813,12 @@ export interface AccommodationSpecifics {
     kitchenNotes?: string;
     facilities?: string[];
   };
+  valueAddedBundlesConfig?: ValueAddedBundlesConfig;
+}
+
+export interface ValueAddedBundlesConfig {
+  revealOnStaysCard: boolean;
+  items: Record<string, boolean>;
 }
 
 export interface FoodBeverageSpecifics {
@@ -1386,6 +1392,7 @@ export interface AccommodationListing {
   kitchenNotes?: string;
   description?: string;
   houseRules?: string;
+  valueAddedBundlesConfig?: ValueAddedBundlesConfig;
 }
 
 export interface VendorBookingAlert {

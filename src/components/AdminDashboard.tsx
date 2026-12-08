@@ -53,6 +53,7 @@ import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sec
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
+import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
 import { TicketMapPinPicker } from './TicketMapPinPicker';
 import {
@@ -534,6 +535,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ? accomFormStatus
         : 'rooms_available';
 
+      const targetVendorId = selectedAccomForEdit?.vendorId || targetId;
+      const linkedVendor = firebaseService.getVendorListingById(targetVendorId);
+      const existingBundlesConfig = resolveValueAddedBundlesConfig(
+        linkedVendor?.sectorSpecifics?.accommodation?.valueAddedBundlesConfig ??
+          selectedAccomForEdit?.valueAddedBundlesConfig
+      );
+
       const listingToSave: AccommodationListing = {
         id: targetId,
         vendorId: selectedAccomForEdit?.vendorId || targetId,
@@ -567,17 +575,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         coverImage: accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
         galleryImages: [accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'],
         features: selectedAccomForEdit?.features || ['Highland Mountain Air', 'Fast Wi-Fi', 'Balcony View', 'Free Parking'],
-        bundledPerks: [
-          '🍓 Free Strawberry Farm Passes (Kea Farm)',
-          '🅿️ Dedicated Parking Bay',
-          '🗺️ CamGo Live Traffic Jam Avoidance Map',
-        ],
+        valueAddedBundlesConfig: existingBundlesConfig,
+        bundledPerks: getRevealedBundledPerks(existingBundlesConfig),
         verifiedHost: true,
         ownerPortalSlug: accomFormName.toLowerCase().replace(/[^a-z0-9]/g, '-'),
       };
 
-      const targetVendorId = selectedAccomForEdit?.vendorId || targetId;
-      const linkedVendor = firebaseService.getVendorListingById(targetVendorId);
       if (linkedVendor) {
         const updatedUnits = linkedVendor.sectorSpecifics?.accommodation?.units?.map((u) => {
           if (selectedAccomForEdit?.unitId && u.id !== selectedAccomForEdit.unitId) {
@@ -638,6 +641,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 checkInWindow: accomFormCheckIn.trim() || '',
                 checkOutWindow: accomFormCheckOut.trim() || '',
                 maxOccupancy: parsedMaxGuests,
+                valueAddedBundlesConfig: existingBundlesConfig,
                 apartment: {
                   ...linkedVendor.sectorSpecifics?.accommodation?.apartment,
                   roomsPerUnit: parsedBedrooms,
