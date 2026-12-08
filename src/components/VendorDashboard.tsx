@@ -11,6 +11,7 @@ import {
   TrendingUp,
   Users,
   Eye,
+  EyeOff,
   MousePointer,
   MessageSquare,
   Navigation,
@@ -32,6 +33,7 @@ import {
   ParkingCircle,
   Tag,
   ChevronRight,
+  ChevronDown,
   X,
   Building2,
   Phone,
@@ -267,6 +269,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [bookingTypeSetting, setBookingTypeSetting] = useState<'instant' | 'request'>('instant');
   const [showManualBookingModal, setShowManualBookingModal] = useState(false);
   const [showMinimalOwnerView, setShowMinimalOwnerView] = useState(false);
+  const [showValueAddedBundles, setShowValueAddedBundles] = useState(false);
   const [bookingProofPreviewUrl, setBookingProofPreviewUrl] = useState<string | null>(null);
   const [pushPermission, setPushPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
@@ -4165,43 +4168,68 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
 
                   {/* 4. VALUE-ADDED PACKAGES (BEATING DIRECT BOOKING) */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div>
                         <h3 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
                           <Package className="w-4 h-4 text-teal-400" />
                           <span>Value-Added Bundles</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                            Highland Advantage
+                          </span>
                         </h3>
-                        <p className="text-[11px] text-stone-400">
+                        <p className="text-[11px] text-stone-400 mt-0.5">
                           CamGo bundles exclusive local perks that direct booking cannot match, making CamGo the smarter choice.
                         </p>
                       </div>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40 self-start sm:self-auto">
-                        Highland Advantage
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowValueAddedBundles((prev) => !prev)}
+                        aria-expanded={showValueAddedBundles}
+                        className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-teal-500/35 text-teal-300 text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto transition-colors cursor-pointer shrink-0"
+                      >
+                        {showValueAddedBundles ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Hide</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Reveal</span>
+                          </>
+                        )}
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            showValueAddedBundles ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-lg block mb-1">🍓</span>
-                        <span className="font-bold text-white block">Free Strawberry Passes</span>
-                        <span className="text-[10px] text-stone-400">2x Farm harvest entry vouchers</span>
+                    {showValueAddedBundles && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-stone-800/80">
+                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                          <span className="text-lg block mb-1">🍓</span>
+                          <span className="font-bold text-white block">Free Strawberry Passes</span>
+                          <span className="text-[10px] text-stone-400">2x Farm harvest entry vouchers</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                          <span className="text-lg block mb-1">🅿️</span>
+                          <span className="font-bold text-white block">Guaranteed Parking</span>
+                          <span className="text-[10px] text-stone-400">Kea Farm dedicated slot reservation</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                          <span className="text-lg block mb-1">🗺️</span>
+                          <span className="font-bold text-white block">Traffic Jam Map</span>
+                          <span className="text-[10px] text-stone-400">CamGo Live bypass routes on FT 59</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                          <span className="text-lg block mb-1">🍲</span>
+                          <span className="font-bold text-white block">Steamboat Dining Cash</span>
+                          <span className="text-[10px] text-stone-400">RM10 local partner cash rebate</span>
+                        </div>
                       </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-lg block mb-1">🅿️</span>
-                        <span className="font-bold text-white block">Guaranteed Parking</span>
-                        <span className="text-[10px] text-stone-400">Kea Farm dedicated slot reservation</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-lg block mb-1">🗺️</span>
-                        <span className="font-bold text-white block">Traffic Jam Map</span>
-                        <span className="text-[10px] text-stone-400">CamGo Live bypass routes on FT 59</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-lg block mb-1">🍲</span>
-                        <span className="font-bold text-white block">Steamboat Dining Cash</span>
-                        <span className="text-[10px] text-stone-400">RM10 local partner cash rebate</span>
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* 5. LIVE BOOKINGS LIST WITH 30-MIN WHATSAPP STATE MACHINE */}
