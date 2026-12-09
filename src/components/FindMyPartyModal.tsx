@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import L from 'leaflet';
-import { safeSrc } from '../utils/safeMedia';
+import { safeSrc, safeExternalUrl, openSafeExternalUrl } from '../utils/safeMedia';
 import {
   Users,
   Compass,
@@ -1424,7 +1424,7 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       const appleDir = routeTravelMode === 'walking' ? 'w' : 'd';
       url = `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${appleDir}`;
     }
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleFocusHost = () => {
@@ -2489,7 +2489,7 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                                     src={safeSrc(msg.imageUrl)}
                                     alt="Attachment"
                                     className="w-full h-full object-cover cursor-pointer hover:scale-[1.02] transition-transform"
-                                    onClick={() => window.open(msg.imageUrl, '_blank')}
+                                    onClick={() => openSafeExternalUrl(safeSrc(msg.imageUrl))}
                                   />
                                 </div>
                               )}
@@ -2514,9 +2514,11 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                                     <span className="block font-bold truncate">{msg.attachment.name}</span>
                                     <span>{msg.attachment.size}</span>
                                   </div>
-                                  <a href={msg.attachment.url} target="_blank" rel="noreferrer" className="ml-auto p-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400">
-                                    <Download className="w-3 h-3" />
-                                  </a>
+                                  {safeExternalUrl(msg.attachment.url) && (
+                                    <a href={safeExternalUrl(msg.attachment.url)} target="_blank" rel="noopener noreferrer" className="ml-auto p-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400">
+                                      <Download className="w-3 h-3" />
+                                    </a>
+                                  )}
                                 </div>
                               )}
                               

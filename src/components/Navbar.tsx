@@ -17,6 +17,7 @@ import { getTranslation } from '../services/i18n';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
 import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
+import { isAllowedAdminEmail } from '../utils/adminAuth';
 import {
   ChevronDown,
   CloudSun,
@@ -178,9 +179,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const isUserAdmin =
     currentUser?.role === 'admin' ||
-    currentUser?.email === 'ayahsyirah77@gmail.com' ||
-    currentUser?.email === 'asuypower7984@gmail.com' ||
-    currentUser?.email?.toLowerCase().includes('admin');
+    isAllowedAdminEmail(currentUser?.email);
 
   // Strict RBAC: Only verified vendor accounts display Vendor Dashboard links on the main page layout.
   const isRegisteredVendor = currentUser?.role === 'vendor';

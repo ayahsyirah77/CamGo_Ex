@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Language, BeaconSession, BeaconMember } from '../types';
-import { safeSrc } from '../utils/safeMedia';
+import { safeSrc, openSafeExternalUrl } from '../utils/safeMedia';
 import {
   calculateHaversineDistance,
   formatDistance,
@@ -919,7 +919,7 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
     const shareUrl = `${baseUrl}?beacon=${code}`;
     const text = `🌲 Join our "${name}" Live Beacon in Cameron Highlands!\n\n📍 Real-time GPS sync & Interactive Map\n🔑 Code: ${code}\n🔗 Instant Link: ${shareUrl}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, '_blank');
+    openSafeExternalUrl(waUrl);
   };
 
   // Copy code helper
@@ -956,7 +956,7 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
       const appleDir = routeTravelMode === 'walking' ? 'w' : 'd';
       url = `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${appleDir}`;
     }
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleToggleAssemble = async () => {

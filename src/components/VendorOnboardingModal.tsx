@@ -116,14 +116,19 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
   };
 
   const handleCompleteOnboarding = async () => {
+    if (!currentUser) {
+      onOpenAuth();
+      return;
+    }
+
     const newVendorListing = pruneVendorForSector({
       id: `vendor-${Date.now()}`,
-      ownerUid: currentUser?.uid || `vendor-user-${Date.now()}`,
-      ownerEmail: currentUser?.email || emailInput || 'vendor@camgo.my',
+      ownerUid: currentUser.uid,
+      ownerEmail: currentUser.email,
       businessName: businessName || 'Highland Local Business',
       ssmNumber: ssmNumber || 'Pending SSM Upload',
-      verificationStatus: 'verified',
-      isBookingEnabled: true,
+      verificationStatus: currentUser.role === 'admin' ? 'verified' : 'pending',
+      isBookingEnabled: currentUser.role === 'admin',
       verificationDocUrl:
         verificationDocPreview ||
         'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80',
@@ -134,7 +139,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
       contactPhone: contactPhone || '+6012-3456789',
       whatsappNumber: whatsappNumber || contactPhone || '+60123456789',
       whatsappTemplateMessage: `Hello ${businessName}! I found your listing on CamGo Cameron Highlands.`,
-      description: description || 'Verified Cameron Highlands local business providing authentic highland experiences.',
+      description: description || 'Cameron Highlands local business submitted for verification.',
       operatingHours: {
         from: '08:30',
         to: '20:00',
@@ -154,7 +159,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
       tier: selectedTier,
       billingCadence,
       tierExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      isSponsored: selectedTier === 'pay_per_feature' || selectedTier === 'annual_pro',
+      isSponsored: false,
       profileHealthScore: verificationDocPreview ? 90 : 75,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -362,7 +367,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                       type="button"
                       onClick={async () => {
                         try {
-                          const u = await firebaseService.signInWithGoogle(true);
+                          const u = await firebaseService.signInWithGoogle(false, 'vendor');
                           setEmailInput(u.email);
                           setStep(2);
                         } catch (err) {
@@ -389,7 +394,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                         />
                       </svg>
-                      <span>Sign In with Google Mail (ayahsyirah77@gmail.com / OAuth)</span>
+                      <span>Sign In with Google Account</span>
                     </button>
                   )}
                 </div>
@@ -398,10 +403,16 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
 
             <div className="flex justify-end">
               <button
-                onClick={() => setStep(2)}
-                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center gap-2"
+                onClick={() => {
+                  if (!currentUser) {
+                    onOpenAuth();
+                    return;
+                  }
+                  setStep(2);
+                }}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer"
               >
-                <span>Continue to Listing Details</span>
+                <span>{currentUser ? 'Continue to Listing Details' : 'Sign In to Continue'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

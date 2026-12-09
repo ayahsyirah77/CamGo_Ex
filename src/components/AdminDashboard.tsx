@@ -51,6 +51,7 @@ import { BUSINESS_TAXONOMY } from '../data/businessTaxonomy';
 import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { getFirebaseAuthHeaders } from '../utils/adminAuth';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
@@ -1104,9 +1105,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       // 2. Safely call API endpoint ensuring valid JSON handling
       let deliveredCount = 1;
       try {
+        const headers = await getFirebaseAuthHeaders();
         const res = await fetch('/api/notifications/broadcast', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ event, priority, payload }),
         });
         if (res.ok) {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
+import { safeSrc, safeExternalUrl, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import {
   MessageSquare,
   Hash,
@@ -1272,14 +1272,18 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                                   <span className="text-[10px] text-stone-400 font-mono">{msg.attachment.size}</span>
                                 </div>
                               </div>
-                              <a
-                                href={msg.attachment.url}
-                                download={msg.attachment.name}
-                                className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-white"
-                                title="Download attachment"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </a>
+                              {safeExternalUrl(msg.attachment.url) && (
+                                <a
+                                  href={safeExternalUrl(msg.attachment.url)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={msg.attachment.name}
+                                  className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-white"
+                                  title="Download attachment"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                              )}
                             </div>
                           )}
 

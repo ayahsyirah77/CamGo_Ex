@@ -33,6 +33,7 @@ import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
 import { partitionEventsByExpiry } from '../utils/eventExpiration';
 import { hasPriceValue, parseRateValue } from '../utils/priceRange';
+import { isAllowedAdminEmail, getFirebaseAuthHeaders } from '../utils/adminAuth';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
 
 export interface UserProfile {
@@ -976,14 +977,11 @@ class FirebaseStorageService {
     if (saved) {
       try {
         this.currentUser = JSON.parse(saved);
-        if (
-          this.currentUser &&
-          (this.currentUser.email === 'ayahsyirah77@gmail.com' ||
-            this.currentUser.email === 'asuypower7984@gmail.com' ||
-            this.currentUser.email?.toLowerCase().includes('admin') ||
-            this.currentUser.email === 'admin@camgo.my')
-        ) {
+        if (this.currentUser && isAllowedAdminEmail(this.currentUser.email)) {
           this.currentUser.role = 'admin';
+          localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(this.currentUser));
+        } else if (this.currentUser?.role === 'admin' && !isAllowedAdminEmail(this.currentUser.email)) {
+          this.currentUser.role = 'user';
           localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(this.currentUser));
         }
         if (this.currentUser?.emergencyCard) {
@@ -1008,11 +1006,7 @@ class FirebaseStorageService {
     if (auth) {
       onAuthStateChanged(auth, async (fbUser) => {
         if (fbUser) {
-          const isAdmin =
-            fbUser.email?.toLowerCase().includes('admin') ||
-            fbUser.email === 'admin@camgo.my' ||
-            fbUser.email === 'ayahsyirah77@gmail.com' ||
-            fbUser.email === 'asuypower7984@gmail.com';
+          const isAdmin = Boolean(fbUser.emailVerified && isAllowedAdminEmail(fbUser.email));
 
           let existingProfile = this.currentUser;
           if (!existingProfile) {
@@ -1331,10 +1325,14 @@ class FirebaseStorageService {
         throw new Error("ACCOUNT_BLOCKED: This account has been blocked by the administrator.");
       }
 
+      const isVerifiedAllowlistedAdmin =
+        isAllowedAdminEmail(cleanEmail) &&
+        Boolean(auth?.currentUser?.emailVerified && isAllowedAdminEmail(auth.currentUser.email));
+
       const preservedRole: 'admin' | 'user' | 'vendor' =
-        profile.role === 'admin' || existingData?.role === 'admin'
+        isVerifiedAllowlistedAdmin || existingData?.role === 'admin'
           ? 'admin'
-          : profile.role === 'vendor' || existingData?.role === 'vendor' || emailCheck.hasVendorListing
+          : existingData?.role === 'vendor' || emailCheck.hasVendorListing || profile.role === 'vendor'
           ? 'vendor'
           : 'user';
 
@@ -1428,12 +1426,7 @@ class FirebaseStorageService {
           updateProfile(fbUser, { displayName: trimmedCustomName }).catch(() => {});
         }
         const targetEmail = (fbUser.email || '').trim().toLowerCase();
-        const isAdminUser =
-          asAdmin ||
-          targetEmail === 'ayahsyirah77@gmail.com' ||
-          targetEmail === 'asuypower7984@gmail.com' ||
-          targetEmail.includes('admin') ||
-          targetEmail === 'admin@camgo.my';
+        const isAdminUser = Boolean(fbUser.emailVerified && isAllowedAdminEmail(targetEmail));
 
         // Check if Admin previously registered this Google email as a Vendor (or created a VendorListing for them)
         const { existingUser, hasVendorListing } = targetEmail
@@ -1441,8 +1434,6 @@ class FirebaseStorageService {
           : { existingUser: null, hasVendorListing: false };
 
         const assignedRole: 'admin' | 'vendor' | 'user' = isAdminUser
-          ? 'admin'
-          : existingUser?.role === 'admin'
           ? 'admin'
           : existingUser?.role === 'vendor' || hasVendorListing || effectivePreferredRole === 'vendor'
           ? 'vendor'
@@ -1469,24 +1460,20 @@ class FirebaseStorageService {
         return user;
       } catch (error: any) {
         if (error.message?.includes('ACCOUNT_BLOCKED')) throw error;
-        console.warn("Firebase Auth error, executing role-scoped fallback session:", error);
+        if (!isAIStudioPreview) {
+          throw error;
+        }
+        console.warn("Firebase Auth preview notice, falling back to non-admin session:", error);
       }
     }
 
+    if (!isAIStudioPreview) {
+      throw new Error('Google Sign-In is required to continue.');
+    }
+
+    // In preview iframe fallback, never grant unauthenticated 'admin' privileges
     const fallbackProfile: UserProfile =
-      effectivePreferredRole === 'admin'
-        ? {
-            uid: 'admin-ayahsyirah77',
-            email: 'ayahsyirah77@gmail.com',
-            displayName: trimmedCustomName || 'Ayah Syirah (Master Admin)',
-            fullName: trimmedCustomName || 'Ayah Syirah (Master Admin)',
-            photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
-            role: 'admin',
-            isBlocked: false,
-            bookmarks: [],
-            createdAt: new Date().toISOString(),
-          }
-        : effectivePreferredRole === 'vendor'
+      effectivePreferredRole === 'vendor'
         ? {
             uid: 'vendor-cameron-operator',
             email: 'vendor.cameron@gmail.com',
@@ -1517,13 +1504,18 @@ class FirebaseStorageService {
     return user;
   }
 
-  public async signInAsAdmin(email = 'ayahsyirah77@gmail.com'): Promise<UserProfile> {
+  public async signInAsAdmin(email = ''): Promise<UserProfile> {
+    const fbUser = auth?.currentUser;
+    const normalized = (fbUser?.email || email).trim().toLowerCase();
+    if (!fbUser || !fbUser.emailVerified || !isAllowedAdminEmail(normalized)) {
+      throw new Error('Unauthorized: Verified administrator authentication is required.');
+    }
     const adminProfile: UserProfile = {
-      uid: 'admin-ayahsyirah77',
-      email: email,
-      displayName: 'Master Admin',
-      fullName: 'Master Admin',
-      photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
+      uid: fbUser.uid,
+      email: normalized,
+      displayName: fbUser.displayName || 'Master Admin',
+      fullName: fbUser.displayName || 'Master Admin',
+      photoURL: fbUser.photoURL || undefined,
       role: 'admin',
       isBlocked: false,
       bookmarks: [],
@@ -1539,7 +1531,7 @@ class FirebaseStorageService {
   public async signInWithEmail(
     email: string,
     name: string,
-    preferredRole: 'user' | 'vendor' = 'user'
+    _preferredRole: 'user' | 'vendor' = 'user'
   ): Promise<UserProfile> {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail.endsWith('@gmail.com')) {
@@ -1547,19 +1539,13 @@ class FirebaseStorageService {
     }
 
     const { existingUser, hasVendorListing } = await this.resolveUserAccountByEmail(cleanEmail);
-    const isAdmin = cleanEmail.includes('admin') || cleanEmail === 'ayahsyirah77@gmail.com' || cleanEmail === 'asuypower7984@gmail.com';
-    const assignedRole: 'admin' | 'vendor' | 'user' = isAdmin
-      ? 'admin'
-      : existingUser?.role === 'admin'
-      ? 'admin'
-      : existingUser?.role === 'vendor' || hasVendorListing || preferredRole === 'vendor'
-      ? 'vendor'
-      : 'user';
+    const assignedRole: 'vendor' | 'user' =
+      existingUser?.role === 'vendor' || hasVendorListing ? 'vendor' : 'user';
 
     const deterministicUid =
       existingUser?.uid ||
       existingUser?.id ||
-      (isAdmin ? 'admin-' : assignedRole === 'vendor' ? 'vendor-' : 'user-') + cleanEmail.replace(/[^a-z0-9]/g, '_');
+      (assignedRole === 'vendor' ? 'vendor-' : 'user-') + cleanEmail.replace(/[^a-z0-9]/g, '_');
 
     const rawUser: UserProfile = {
       uid: deterministicUid,
@@ -1620,16 +1606,25 @@ class FirebaseStorageService {
       };
     }
 
+    const sanitizedUpdates: Partial<UserProfile> = { ...updates };
+    if (
+      sanitizedUpdates.role === 'admin' &&
+      !isAllowedAdminEmail(auth?.currentUser?.email || this.currentUser.email)
+    ) {
+      delete sanitizedUpdates.role;
+    }
+    delete (sanitizedUpdates as any).isBlocked;
+
     this.currentUser = {
       ...this.currentUser,
-      ...updates,
+      ...sanitizedUpdates,
     };
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(this.currentUser));
 
     if (db && this.currentUser.uid) {
       try {
         const cleanUpdates = Object.fromEntries(
-          Object.entries(updates).filter(([_, v]) => v !== undefined)
+          Object.entries(sanitizedUpdates).filter(([_, v]) => v !== undefined)
         );
         setDoc(doc(db, 'users', this.currentUser.uid), cleanUpdates, { merge: true }).catch((err) => {
           console.warn('[Firebase] Could not sync user profile updates to Firestore:', err);
@@ -2816,11 +2811,8 @@ class FirebaseStorageService {
     // 3. Verify admin role authorization state
     const isAdmin =
       this.currentUser?.role === 'admin' ||
-      this.currentUser?.email === 'ayahsyirah77@gmail.com' ||
-      this.currentUser?.email === 'asuypower7984@gmail.com' ||
-      auth?.currentUser?.email === 'ayahsyirah77@gmail.com' ||
-      auth?.currentUser?.email === 'asuypower7984@gmail.com' ||
-      auth?.currentUser?.email?.toLowerCase().includes('admin');
+      isAllowedAdminEmail(this.currentUser?.email) ||
+      Boolean(auth?.currentUser?.emailVerified && isAllowedAdminEmail(auth?.currentUser?.email));
 
     if (!isAdmin) {
       console.warn('[FirebaseService] Non-admin user profile detected during GSAP image save. Proceeding with active authentication.');
@@ -5097,27 +5089,29 @@ class FirebaseStorageService {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('vendor-booking-alert', { detail: alert }));
       window.dispatchEvent(new CustomEvent('vendor-booking-alerts-updated', { detail: updated }));
-      fetch('/api/notifications/broadcast', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event: 'vendor_booking_alert',
-          priority: 'high',
-          payload: {
-            alertId: alert.id,
-            bookingCode: alert.bookingCode,
-            vendorId: alert.vendorId,
-            vendorUid: alert.vendorUid,
-            vendorEmail: alert.vendorEmail,
-            vendorName: alert.vendorName,
-            guestName: alert.guestName,
-            guestPhone: alert.guestPhone,
-            itemSummary: alert.itemSummary,
-            title: `New Booking: ${alert.vendorName} (${alert.bookingCode})`,
-            message: `${alert.guestName} (${alert.guestPhone}) booked ${alert.itemSummary}`,
-          },
-        }),
-      }).catch(() => {});
+      void getFirebaseAuthHeaders().then((headers) =>
+        fetch('/api/notifications/broadcast', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            event: 'vendor_booking_alert',
+            priority: 'high',
+            payload: {
+              alertId: alert.id,
+              bookingCode: alert.bookingCode,
+              vendorId: alert.vendorId,
+              vendorUid: alert.vendorUid,
+              vendorEmail: alert.vendorEmail,
+              vendorName: alert.vendorName,
+              guestName: alert.guestName,
+              guestPhone: alert.guestPhone,
+              itemSummary: alert.itemSummary,
+              title: `New Booking: ${alert.vendorName} (${alert.bookingCode})`,
+              message: `${alert.guestName} (${alert.guestPhone}) booked ${alert.itemSummary}`,
+            },
+          }),
+        })
+      ).catch(() => {});
     }
     this.notify();
     return alert;

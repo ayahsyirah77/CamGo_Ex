@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { Language } from '../types';
+import { safeExternalUrl } from '../utils/safeMedia';
 
 export interface WebSearchSource {
   title: string;
@@ -328,16 +329,20 @@ export const WebSearchResultsBlock: React.FC<WebSearchResultsBlockProps> = ({
                   : `Web Sources (${webSearch.sources.length})`}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {webSearch.sources.slice(0, 6).map((src, idx) => (
+                {webSearch.sources
+                  .map((src) => ({ ...src, safeUrl: safeExternalUrl(src.url) }))
+                  .filter((src): src is WebSearchSource & { safeUrl: string } => Boolean(src.safeUrl))
+                  .slice(0, 6)
+                  .map((src, idx) => (
                   <a
-                    key={`${src.url}-${idx}`}
-                    href={src.url}
+                    key={`${src.safeUrl}-${idx}`}
+                    href={src.safeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-white/10 hover:border-cyan-500/40 text-[10px] text-cyan-300 hover:text-cyan-200 flex items-center gap-1 max-w-[220px] transition-colors"
                   >
                     <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                    <span className="truncate">{src.title || src.url}</span>
+                    <span className="truncate">{src.title || src.safeUrl}</span>
                   </a>
                 ))}
               </div>

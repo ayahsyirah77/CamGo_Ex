@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Language } from '../types';
 import { geminiService } from '../services/gemini';
 import { firebaseService } from '../services/firebase';
+import { safeExternalUrl } from '../utils/safeMedia';
 import {
   Sparkles,
   Send,
@@ -295,15 +296,19 @@ What's on your mind for the trip?`,
                           {language === 'bm' ? 'Sumber Web:' : 'Web Sources:'}
                         </p>
                         <div className="flex flex-wrap gap-1">
-                          {m.groundingSources.slice(0, 3).map((src, srcIdx) => (
+                          {m.groundingSources
+                            .map((src) => ({ ...src, safeUrl: safeExternalUrl(src.url) }))
+                            .filter((src): src is { title: string; url: string; safeUrl: string } => Boolean(src.safeUrl))
+                            .slice(0, 3)
+                            .map((src, srcIdx) => (
                             <a
                               key={srcIdx}
-                              href={src.url}
+                              href={src.safeUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded bg-stone-800 hover:bg-stone-700 text-blue-300 border border-white/5 transition-colors"
                             >
-                              <span className="truncate max-w-[140px]">{src.title || src.url}</span>
+                              <span className="truncate max-w-[140px]">{src.title || src.safeUrl}</span>
                               <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                             </a>
                           ))}

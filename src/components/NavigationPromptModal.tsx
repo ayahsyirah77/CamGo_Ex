@@ -11,7 +11,7 @@ import {
   Footprints,
 } from 'lucide-react';
 import { Place } from '../types';
-import { safeSrc } from '../utils/safeMedia';
+import { safeSrc, openSafeExternalUrl } from '../utils/safeMedia';
 
 interface NavigationPromptModalProps {
   language?: 'en' | 'bm';
@@ -126,10 +126,10 @@ export const NavigationPromptModal: React.FC<NavigationPromptModalProps> = ({
       if (mode === 'google') {
         const originParam = userLat && userLng ? `&origin=${userLat},${userLng}` : '';
         const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}${originParam}&travelmode=driving`;
-        window.open(url, '_blank');
+        openSafeExternalUrl(url);
       } else if (mode === 'waze') {
         const url = `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
-        window.open(url, '_blank');
+        openSafeExternalUrl(url);
       }
       setTargetPlace(null);
     };

@@ -3,6 +3,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { JobClassified, Language, Township } from '../types';
 import { firebaseService, UserProfile } from '../services/firebase';
+import { getFirebaseAuthHeaders } from '../utils/adminAuth';
 import {
   Briefcase,
   Search,
@@ -144,15 +145,17 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
         }).catch(() => {});
       }
 
-      fetch('/api/notifications/broadcast', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event: 'job_posted',
-          priority: 'low',
-          payload: notifPayload,
-        }),
-      }).catch(() => {});
+      void getFirebaseAuthHeaders().then((headers) =>
+        fetch('/api/notifications/broadcast', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            event: 'job_posted',
+            priority: 'low',
+            payload: notifPayload,
+          }),
+        })
+      ).catch(() => {});
     } finally {
       setIsSubmitting(false);
     }

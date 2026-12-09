@@ -70,7 +70,8 @@ import {
   Image as ImageIcon,
   Smartphone,
 } from 'lucide-react';
-import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { safeSrc, safeExternalUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { isAllowedAdminEmail } from '../utils/adminAuth';
 import { pushNotificationService } from '../services/pushNotificationService';
 import { VendorPwaInstaller } from './VendorPwaInstaller';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
@@ -620,8 +621,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   // Check if current user is admin
   const isUserAdmin =
     currentUser?.role === 'admin' ||
-    currentUser?.email === 'ayahsyirah77@gmail.com' ||
-    currentUser?.email?.toLowerCase().includes('admin');
+    isAllowedAdminEmail(currentUser?.email);
 
   // Apply strict sector isolation whenever selecting or refreshing an active vendor
   const applySelectedVendorState = (rawVendor: VendorListing) => {
@@ -662,8 +662,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     const allListings = firebaseService.getVendorListings();
     const isAdmin =
       currentUser?.role === 'admin' ||
-      currentUser?.email === 'ayahsyirah77@gmail.com' ||
-      currentUser?.email?.toLowerCase().includes('admin');
+      isAllowedAdminEmail(currentUser?.email);
     const isTravelerOnly = currentUser?.role === 'user' && !isAdmin;
 
     // Strict RBAC: admins see all, vendors see only their own listings, standard travelers get zero access
@@ -930,21 +929,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   }, [isOpen, currentUser, targetVendorId]);
 
   if (!isOpen) return null;
-
-  // 1-Click Master Admin Login
-  const handleAdminQuickLogin = async () => {
-    try {
-      setIsSaving(true);
-      await firebaseService.signInAsAdmin('ayahsyirah77@gmail.com');
-      refreshVendorData();
-      setSaveNotification('Logged in as Master Admin (ayahsyirah77@gmail.com)! Full privileges granted.');
-      setTimeout(() => setSaveNotification(null), 4000);
-    } catch (err: any) {
-      console.error('Admin login error:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  };
 
   // Status Toggles
   const handleToggleRealTimeStatus = async (status: VendorRealTimeStatus) => {
@@ -4583,17 +4567,17 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                                           <ImageIcon className="w-3.5 h-3.5" />
                                           <span>View Proof Receipt</span>
                                         </button>
-                                      ) : (
+                                      ) : safeExternalUrl(booking.paymentProofUrl) ? (
                                         <a
-                                          href={booking.paymentProofUrl}
+                                          href={safeExternalUrl(booking.paymentProofUrl)}
                                           target="_blank"
-                                          rel="noreferrer"
+                                          rel="noopener noreferrer"
                                           className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 shrink-0"
                                         >
                                           <FileCheck2 className="w-3.5 h-3.5" />
                                           <span>Open Receipt</span>
                                         </a>
-                                      )
+                                      ) : null
                                     )}
                                   </div>
                                 )}
@@ -5267,21 +5251,21 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                                         {booking.paymentReference ? ` • ${booking.paymentReference}` : ''}
                                       </span>
                                     )}
-                                    {booking.licenseDocUrl && (
+                                    {safeExternalUrl(booking.licenseDocUrl) && (
                                       <a
-                                        href={booking.licenseDocUrl}
+                                        href={safeExternalUrl(booking.licenseDocUrl)}
                                         target="_blank"
-                                        rel="noreferrer"
+                                        rel="noopener noreferrer"
                                         className="px-2 py-0.5 rounded-full bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 font-bold"
                                       >
                                         📄 View License/IC
                                       </a>
                                     )}
-                                    {booking.paymentProofUrl && (
+                                    {safeExternalUrl(booking.paymentProofUrl) && (
                                       <a
-                                        href={booking.paymentProofUrl}
+                                        href={safeExternalUrl(booking.paymentProofUrl)}
                                         target="_blank"
-                                        rel="noreferrer"
+                                        rel="noopener noreferrer"
                                         className="px-2 py-0.5 rounded-full bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 font-bold"
                                       >
                                         🧾 View Payment Proof
@@ -6307,11 +6291,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                     <span className="truncate">
                       {selectedBookingForVoucher.township || activeVendor?.township || 'Cameron Highlands'} · {selectedBookingForVoucher.paymentReference ? `Ref: ${selectedBookingForVoucher.paymentReference}` : 'RM30 Deposit Verified'}
                     </span>
-                    {selectedBookingForVoucher.paymentProofUrl && (
+                    {safeExternalUrl(selectedBookingForVoucher.paymentProofUrl) && (
                       <a
-                        href={selectedBookingForVoucher.paymentProofUrl}
+                        href={safeExternalUrl(selectedBookingForVoucher.paymentProofUrl)}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="px-2 py-1 rounded-lg bg-emerald-600/20 text-emerald-300 text-[10px] font-bold shrink-0 hover:bg-emerald-600/30"
                       >
                         View Proof

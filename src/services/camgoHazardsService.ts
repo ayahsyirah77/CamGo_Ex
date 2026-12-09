@@ -15,6 +15,7 @@ import {
   CLEARED_VOTE_EXPIRY_THRESHOLD,
   applyHazardConsensusVote,
 } from '../utils/highlandLogic';
+import { getFirebaseAuthHeaders } from '../utils/adminAuth';
 
 export { CLEARED_VOTE_EXPIRY_THRESHOLD, applyHazardConsensusVote };
 
@@ -614,9 +615,10 @@ class CamgoHazardsService {
     firestoreSynced?: boolean;
     error?: string;
   }> {
+    const headers = await getFirebaseAuthHeaders();
     const res = await fetch('/api/hazards/ingest', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ ...payload, autoSyncFirestore: true }),
     });
 

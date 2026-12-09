@@ -74,42 +74,79 @@ export const TomTomNavigationSDK: React.FC<TomTomNavigationSDKProps> = ({
     return (toDeg(Math.atan2(y, x)) + 360) % 360;
   };
 
-  // Create Custom 3D Car SVG Element for Marker
+  // Create Custom 3D Car SVG Element for Marker without innerHTML injection
   const createCarMarkerElement = (heading: number): HTMLElement => {
+    const safeHeading = Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
     const container = document.createElement('div');
     container.className = 'custom-tomtom-car-marker';
-    container.style.cssText = `
-      position: relative;
-      width: 64px;
-      height: 64px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transform: rotate(${heading}deg);
-      transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-    `;
+    container.style.position = 'relative';
+    container.style.width = '64px';
+    container.style.height = '64px';
+    container.style.display = 'flex';
+    container.style.alignItems = 'center';
+    container.style.justifyContent = 'center';
+    container.style.transform = `rotate(${safeHeading}deg)`;
+    container.style.transition = 'transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)';
 
-    container.innerHTML = `
-      <div style="position: absolute; inset: -4px; border-radius: 9999px; background: rgba(14, 165, 233, 0.25);" class="animate-ping"></div>
-      <div style="position: absolute; width: 56px; height: 56px; border-radius: 9999px; background: radial-gradient(circle, rgba(14,165,233,0.38) 0%, rgba(14,165,233,0) 70%);"></div>
-      <div style="width: 48px; height: 48px; border-radius: 9999px; background: rgba(15, 23, 42, 0.92); border: 2.5px solid #38bdf8; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 24px rgba(0,0,0,0.75);">
-        <svg width="32" height="32" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M21 10L15 2H49L43 10H21Z" fill="rgba(253, 224, 71, 0.35)"/>
-          <rect x="14" y="15" width="5" height="10" rx="2" fill="#0f172a" stroke="#475569" stroke-width="1"/>
-          <rect x="45" y="15" width="5" height="10" rx="2" fill="#0f172a" stroke="#475569" stroke-width="1"/>
-          <rect x="14" y="40" width="5" height="10" rx="2" fill="#0f172a" stroke="#475569" stroke-width="1"/>
-          <rect x="45" y="40" width="5" height="10" rx="2" fill="#0f172a" stroke="#475569" stroke-width="1"/>
-          <rect x="17" y="9" width="30" height="46" rx="9" fill="#0ea5e9" stroke="#ffffff" stroke-width="2.2"/>
-          <path d="M23 12V20M41 12V20" stroke="#7dd3fc" stroke-width="1.4" stroke-linecap="round"/>
-          <path d="M20.5 21.5C21.5 18.5 42.5 18.5 43.5 21.5L41.5 29H22.5L20.5 21.5Z" fill="#0f172a" stroke="#bae6fd" stroke-width="1.2"/>
-          <rect x="22" y="29" width="20" height="14" rx="3" fill="#0284c7" stroke="#e0f2fe" stroke-width="1.2"/>
-          <rect x="20" y="9.5" width="5" height="2.6" rx="1" fill="#fef08a"/>
-          <rect x="39" y="9.5" width="5" height="2.6" rx="1" fill="#fef08a"/>
-          <rect x="20" y="52.2" width="5.5" height="2.4" rx="1" fill="#f43f5e"/>
-          <rect x="38.5" y="52.2" width="5.5" height="2.4" rx="1" fill="#f43f5e"/>
-        </svg>
-      </div>
-    `;
+    const pingEl = document.createElement('div');
+    pingEl.className = 'animate-ping';
+    pingEl.style.position = 'absolute';
+    pingEl.style.inset = '-4px';
+    pingEl.style.borderRadius = '9999px';
+    pingEl.style.background = 'rgba(14, 165, 233, 0.25)';
+
+    const glowEl = document.createElement('div');
+    glowEl.style.position = 'absolute';
+    glowEl.style.width = '56px';
+    glowEl.style.height = '56px';
+    glowEl.style.borderRadius = '9999px';
+    glowEl.style.background =
+      'radial-gradient(circle, rgba(14,165,233,0.38) 0%, rgba(14,165,233,0) 70%)';
+
+    const ringEl = document.createElement('div');
+    ringEl.style.width = '48px';
+    ringEl.style.height = '48px';
+    ringEl.style.borderRadius = '9999px';
+    ringEl.style.background = 'rgba(15, 23, 42, 0.92)';
+    ringEl.style.border = '2.5px solid #38bdf8';
+    ringEl.style.display = 'flex';
+    ringEl.style.alignItems = 'center';
+    ringEl.style.justifyContent = 'center';
+    ringEl.style.boxShadow = '0 8px 24px rgba(0,0,0,0.75)';
+
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('width', '32');
+    svg.setAttribute('height', '32');
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.setAttribute('fill', 'none');
+
+    const appendSvgShape = (tag: 'path' | 'rect', attrs: Record<string, string>) => {
+      const el = document.createElementNS(svgNs, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      svg.appendChild(el);
+    };
+
+    appendSvgShape('path', { d: 'M21 10L15 2H49L43 10H21Z', fill: 'rgba(253, 224, 71, 0.35)' });
+    appendSvgShape('rect', { x: '14', y: '15', width: '5', height: '10', rx: '2', fill: '#0f172a', stroke: '#475569', 'stroke-width': '1' });
+    appendSvgShape('rect', { x: '45', y: '15', width: '5', height: '10', rx: '2', fill: '#0f172a', stroke: '#475569', 'stroke-width': '1' });
+    appendSvgShape('rect', { x: '14', y: '40', width: '5', height: '10', rx: '2', fill: '#0f172a', stroke: '#475569', 'stroke-width': '1' });
+    appendSvgShape('rect', { x: '45', y: '40', width: '5', height: '10', rx: '2', fill: '#0f172a', stroke: '#475569', 'stroke-width': '1' });
+    appendSvgShape('rect', { x: '17', y: '9', width: '30', height: '46', rx: '9', fill: '#0ea5e9', stroke: '#ffffff', 'stroke-width': '2.2' });
+    appendSvgShape('path', { d: 'M23 12V20M41 12V20', stroke: '#7dd3fc', 'stroke-width': '1.4', 'stroke-linecap': 'round' });
+    appendSvgShape('path', { d: 'M20.5 21.5C21.5 18.5 42.5 18.5 43.5 21.5L41.5 29H22.5L20.5 21.5Z', fill: '#0f172a', stroke: '#bae6fd', 'stroke-width': '1.2' });
+    appendSvgShape('rect', { x: '22', y: '29', width: '20', height: '14', rx: '3', fill: '#0284c7', stroke: '#e0f2fe', 'stroke-width': '1.2' });
+    appendSvgShape('rect', { x: '20', y: '9.5', width: '5', height: '2.6', rx: '1', fill: '#fef08a' });
+    appendSvgShape('rect', { x: '39', y: '9.5', width: '5', height: '2.6', rx: '1', fill: '#fef08a' });
+    appendSvgShape('rect', { x: '20', y: '52.2', width: '5.5', height: '2.4', rx: '1', fill: '#f43f5e' });
+    appendSvgShape('rect', { x: '38.5', y: '52.2', width: '5.5', height: '2.4', rx: '1', fill: '#f43f5e' });
+
+    ringEl.appendChild(svg);
+    container.appendChild(pingEl);
+    container.appendChild(glowEl);
+    container.appendChild(ringEl);
     return container;
   };
 

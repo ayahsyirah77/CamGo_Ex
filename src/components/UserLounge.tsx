@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { LoungePost, Language } from '../types';
 import { getTranslation } from '../services/i18n';
 import { firebaseService, UserProfile, isMockLoungePost, isMockLoungeReply } from '../services/firebase';
-import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
+import { safeSrc, safeExternalUrl, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import {
   MessageSquare,
   ThumbsUp,
@@ -37,11 +37,15 @@ const renderTextWithLinks = (text: string) => {
 
   return parts.map((part, index) => {
     if (part.match(urlRegex)) {
-      const href = part.startsWith('www.') ? `https://${part}` : part;
+      const candidate = part.startsWith('www.') ? `https://${part}` : part;
+      const safeHref = safeExternalUrl(candidate);
+      if (!safeHref) {
+        return <span key={index}>{part}</span>;
+      }
       return (
         <a
           key={index}
-          href={href}
+          href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
