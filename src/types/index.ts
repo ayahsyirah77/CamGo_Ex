@@ -742,6 +742,8 @@ export interface AccommodationUnitConfig {
   unitLabel: string; // e.g. "Unit 1"
   unitCode: string; // e.g. "CH-1"
   propertyName?: string; // Custom property title displayed on Verified Stays card
+  coverImage?: string;
+  galleryImages?: string[];
   isAvailable: boolean;
   checkInTime?: string; // e.g. "15:00"
   checkOutTime?: string; // e.g. "12:00"

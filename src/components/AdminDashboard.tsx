@@ -50,7 +50,7 @@ import { CamLogo } from './CamLogo';
 import { BUSINESS_TAXONOMY } from '../data/businessTaxonomy';
 import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
-import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { getFirebaseAuthHeaders } from '../utils/adminAuth';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
@@ -129,6 +129,7 @@ import {
   CreditCard,
   ChevronRight,
   BookOpen,
+  Camera,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -425,6 +426,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [adminAccomSearchQuery, setAdminAccomSearchQuery] = useState('');
   const [selectedAccomForEdit, setSelectedAccomForEdit] = useState<AccommodationListing | null>(null);
   const [showAddAccomModal, setShowAddAccomModal] = useState(false);
+  const [selectedAccomForImageEdit, setSelectedAccomForImageEdit] = useState<AccommodationListing | null>(null);
+  const [accomCardImageDraft, setAccomCardImageDraft] = useState('');
+  const [accomCardImageError, setAccomCardImageError] = useState<string | null>(null);
+  const [isSavingAccomCardImage, setIsSavingAccomCardImage] = useState(false);
 
   // Form State for Homestay Modal
   const [accomFormName, setAccomFormName] = useState('');
@@ -543,6 +548,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           selectedAccomForEdit?.valueAddedBundlesConfig
       );
 
+      const nextCoverImage =
+        accomFormCoverImage.trim() ||
+        'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80';
+      const remainingAccomGallery = (selectedAccomForEdit?.galleryImages || []).filter(
+        (img) =>
+          Boolean(img) &&
+          img !== selectedAccomForEdit?.coverImage &&
+          img !== nextCoverImage
+      );
+      const nextGalleryImages = [nextCoverImage, ...remainingAccomGallery];
+
       const listingToSave: AccommodationListing = {
         id: targetId,
         vendorId: selectedAccomForEdit?.vendorId || targetId,
@@ -573,8 +589,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         maxGuests: parsedMaxGuests,
         rating: liveStats.rating,
         reviewCount: liveStats.reviewCount,
-        coverImage: accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
-        galleryImages: [accomFormCoverImage || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'],
+        coverImage: nextCoverImage,
+        galleryImages: nextGalleryImages,
         features: selectedAccomForEdit?.features || ['Highland Mountain Air', 'Fast Wi-Fi', 'Balcony View', 'Free Parking'],
         valueAddedBundlesConfig: existingBundlesConfig,
         bundledPerks: getRevealedBundledPerks(existingBundlesConfig),
@@ -610,10 +626,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 }
               : rt
           );
+          const unitRestGallery = (u.galleryImages || []).filter(
+            (img) =>
+              Boolean(img) &&
+              img !== u.coverImage &&
+              img !== selectedAccomForEdit?.coverImage &&
+              img !== nextCoverImage
+          );
           return {
             ...u,
             propertyName: accomFormName.trim(),
             unitCode: codeToUse,
+            coverImage: nextCoverImage,
+            galleryImages: [nextCoverImage, ...unitRestGallery],
             isAvailable: resolvedAvail !== 'fully_booked',
             checkInTime: accomFormCheckIn.trim() || u.checkInTime || '',
             checkOutTime: accomFormCheckOut.trim() || u.checkOutTime || '',
@@ -623,6 +648,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             roomTypes: nextRoomTypes,
           };
         });
+        const existingVendorUnits = linkedVendor.sectorSpecifics?.accommodation?.units || [];
+        const isSingleUnitVendor = !selectedAccomForEdit?.unitId || existingVendorUnits.length <= 1;
+        const vendorRestGallery = (linkedVendor.galleryImages || []).filter(
+          (img) =>
+            Boolean(img) &&
+            img !== linkedVendor.coverImage &&
+            img !== selectedAccomForEdit?.coverImage &&
+            img !== nextCoverImage
+        );
         await firebaseService.saveVendorListing(
           {
             ...linkedVendor,
@@ -632,7 +666,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             address: accomFormAddress || linkedVendor.address,
             contactPhone: accomFormPhone || linkedVendor.contactPhone,
             whatsappNumber: accomFormPhone || linkedVendor.whatsappNumber,
-            coverImage: accomFormCoverImage || linkedVendor.coverImage,
+            ...(isSingleUnitVendor
+              ? {
+                  coverImage: nextCoverImage,
+                  galleryImages: [nextCoverImage, ...vendorRestGallery],
+                }
+              : {}),
             roomAvailabilityStatus: resolvedAvail,
             sectorSpecifics: {
               ...linkedVendor.sectorSpecifics,
@@ -689,6 +728,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     } catch (err) {
       console.error('Error deleting accommodation listing:', err);
+    }
+  };
+
+  const handleCompressAccomImageFile = async (file: File): Promise<string | null> => {
+    const allowedMime = /^image\/(jpeg|jpg|png|webp|gif)$/i;
+    if (!allowedMime.test(file.type)) {
+      setAccomCardImageError('Please select a JPG, PNG, WebP, or GIF image file.');
+      return null;
+    }
+    try {
+      let dataUrl = await compressImageFile(file, 900, 0.72);
+      if (dataUrl.length > 420_000) {
+        dataUrl = await compressImageFile(file, 680, 0.6);
+      }
+      if (!isSafeMediaUrl(dataUrl)) {
+        setAccomCardImageError('Could not process that image format. Try another photo or URL.');
+        return null;
+      }
+      setAccomCardImageError(null);
+      return dataUrl;
+    } catch {
+      setAccomCardImageError('Failed to read the selected image file.');
+      return null;
+    }
+  };
+
+  const handleOpenAccomCardImageModal = (stay: AccommodationListing) => {
+    const currentTopImage =
+      stay.galleryImages && stay.galleryImages.length > 0
+        ? stay.galleryImages[0]
+        : stay.coverImage || '';
+    setSelectedAccomForImageEdit(stay);
+    setAccomCardImageDraft(currentTopImage);
+    setAccomCardImageError(null);
+  };
+
+  const handleSaveAccomCardImage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedAccomForImageEdit) return;
+    const trimmed = accomCardImageDraft.trim();
+    if (trimmed && !isSafeMediaUrl(trimmed)) {
+      setAccomCardImageError('Enter a valid https://, http://, or /assets/ image URL, or upload a photo.');
+      return;
+    }
+    setIsSavingAccomCardImage(true);
+    setAccomCardImageError(null);
+    try {
+      const updated = await firebaseService.updateAccommodationCardImage(
+        selectedAccomForImageEdit.id,
+        trimmed
+      );
+      setAccommodationListings(updated);
+      setVendorListingsState(firebaseService.getVendorListings());
+      if (typeof addActivity === 'function') {
+        addActivity(
+          `Updated top card image for "${
+            selectedAccomForImageEdit.propertyName || selectedAccomForImageEdit.realBusinessName
+          }" (${selectedAccomForImageEdit.code})`
+        );
+      }
+      setSelectedAccomForImageEdit(null);
+    } catch (err) {
+      console.error('Error saving card top image:', err);
+      setAccomCardImageError('Could not save the card image. Please try again.');
+    } finally {
+      setIsSavingAccomCardImage(false);
     }
   };
 
@@ -6673,11 +6778,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <tr key={stay.id} className="hover:bg-stone-900/40 transition-colors">
                         <td className="p-3">
                           <div className="flex items-center gap-3">
-                            <img
-                              src={safeSrc(stay.coverImage, DEFAULT_PLACE_IMAGE)}
-                              alt={stay.realBusinessName}
-                              className="w-11 h-11 rounded-xl object-cover border border-stone-800 shrink-0"
-                            />
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAccomCardImageModal(stay)}
+                              title="Change Card Top Image"
+                              className="relative w-12 h-12 rounded-xl overflow-hidden border border-stone-700 hover:border-emerald-400 shrink-0 group cursor-pointer transition-colors"
+                            >
+                              <img
+                                src={safeSrc(stay.galleryImages?.[0] || stay.coverImage, DEFAULT_PLACE_IMAGE)}
+                                alt={stay.realBusinessName}
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                <Camera className="w-3.5 h-3.5 text-emerald-300" />
+                              </span>
+                            </button>
                             <div>
                               <div className="font-bold text-white flex items-center gap-1.5">
                                 <span>{stay.propertyName || stay.realBusinessName}</span>
@@ -6772,6 +6887,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                         <td className="p-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAccomCardImageModal(stay)}
+                              className="px-2 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-500/35 transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px] font-bold"
+                              title="Change Top Card Image"
+                            >
+                              <Camera className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">Card Image</span>
+                            </button>
                             {onOpenVendorDashboard && (
                               <button
                                 type="button"
@@ -10442,17 +10566,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-stone-300 font-bold mb-1">
-                    Cover Image URL
+                <div className="space-y-2">
+                  <label className="block text-stone-300 font-bold">
+                    Card Top Image (URL or Upload)
                   </label>
-                  <input
-                    type="text"
-                    value={accomFormCoverImage}
-                    onChange={(e) => setAccomFormCoverImage(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white placeholder-stone-600 focus:outline-none focus:border-emerald-500"
-                  />
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src={safeSrc(accomFormCoverImage, DEFAULT_PLACE_IMAGE)}
+                      alt="Homestay cover preview"
+                      className="w-16 h-12 rounded-xl object-cover border border-stone-700 shrink-0 bg-stone-950"
+                    />
+                    <input
+                      type="text"
+                      value={accomFormCoverImage}
+                      onChange={(e) => setAccomFormCoverImage(e.target.value)}
+                      placeholder="https://images.unsplash.com/..."
+                      className="flex-1 px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white placeholder-stone-600 focus:outline-none focus:border-emerald-500"
+                    />
+                    <label className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-emerald-300 font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const compressed = await handleCompressAccomImageFile(file);
+                          if (compressed) {
+                            setAccomFormCoverImage(compressed);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <div className="pt-3 border-t border-stone-800 flex items-center justify-end gap-3">
@@ -10489,6 +10638,176 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         ) as any}
+
+        {/* Individual Vendor Card Top Image Editor Modal */}
+        {selectedAccomForImageEdit &&
+          renderModal(
+            <div className="fixed inset-0 z-[155] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+              <div className="w-full max-w-lg bg-stone-900 border border-emerald-500/40 rounded-3xl p-6 text-stone-100 space-y-4 shadow-2xl relative">
+                <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-extrabold text-base text-white">
+                        Change Card Top Image
+                      </h3>
+                      <p className="text-xs text-stone-400">
+                        {selectedAccomForImageEdit.propertyName || selectedAccomForImageEdit.realBusinessName} ·{' '}
+                        <span className="font-mono text-emerald-400">{selectedAccomForImageEdit.code}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAccomForImageEdit(null);
+                      setAccomCardImageError(null);
+                    }}
+                    className="p-2 rounded-xl bg-stone-800 text-stone-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Live Verified Stays Card Top Banner Preview */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                    Verified Stays Card Top Preview
+                  </div>
+                  <div className="rounded-2xl overflow-hidden border border-emerald-500/40 bg-stone-950 shadow-xl">
+                    <div className="relative h-[132px] overflow-hidden bg-stone-950">
+                      <img
+                        src={safeSrc(accomCardImageDraft, DEFAULT_PLACE_IMAGE)}
+                        alt={selectedAccomForImageEdit.propertyName || selectedAccomForImageEdit.realBusinessName}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-transparent to-black/45 pointer-events-none" />
+                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white font-mono font-bold text-[10px]">
+                            {selectedAccomForImageEdit.code}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500 text-stone-950 text-[9.5px] font-black uppercase">
+                            {selectedAccomForImageEdit.roomAvailabilityStatus === 'fully_booked'
+                              ? 'Fully Booked'
+                              : selectedAccomForImageEdit.roomAvailabilityStatus === 'limited_units'
+                              ? 'Limited Units'
+                              : 'Rooms Available'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-bold text-white">
+                        <span className="flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-emerald-400" />
+                          {selectedAccomForImageEdit.township}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px]">
+                          {selectedAccomForImageEdit.propertyName || selectedAccomForImageEdit.realBusinessName}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveAccomCardImage} className="space-y-4 text-xs">
+                  {/* Upload Photo */}
+                  <div className="space-y-1.5">
+                    <label className="block text-stone-300 font-bold">
+                      Upload New Photo
+                    </label>
+                    <label className="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl bg-stone-950 hover:bg-stone-800/80 border border-dashed border-emerald-500/40 text-emerald-300 font-bold cursor-pointer transition-colors">
+                      <Upload className="w-4 h-4" />
+                      <span>Choose Image File (JPG, PNG, WebP)</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const compressed = await handleCompressAccomImageFile(file);
+                          if (compressed) {
+                            setAccomCardImageDraft(compressed);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {/* Direct Image URL */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-stone-300 font-bold">
+                        Or Paste Image URL
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccomCardImageDraft(
+                            'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80'
+                          );
+                          setAccomCardImageError(null);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-stone-400 hover:text-emerald-300 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset Default</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={accomCardImageDraft}
+                      onChange={(e) => {
+                        setAccomCardImageDraft(e.target.value);
+                        setAccomCardImageError(null);
+                      }}
+                      placeholder="https://images.unsplash.com/... or /assets/..."
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white placeholder-stone-600 focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
+                    />
+                  </div>
+
+                  {accomCardImageError && (
+                    <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-[11px] font-medium">
+                      {accomCardImageError}
+                    </div>
+                  )}
+
+                  <div className="pt-3 border-t border-stone-800 flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAccomForImageEdit(null);
+                        setAccomCardImageError(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingAccomCardImage}
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold inline-flex items-center gap-2 shadow-lg cursor-pointer"
+                    >
+                      {isSavingAccomCardImage ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          <span>Save Card Image</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ) as any}
 
         {/* Add / Edit Verified Motorbike & Scooter Rental Modal */}
         {showBikePartnerModal &&

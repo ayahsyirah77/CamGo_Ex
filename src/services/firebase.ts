@@ -4866,20 +4866,38 @@ class FirebaseStorageService {
         rating: liveStats.rating,
         reviewCount: liveStats.reviewCount,
         coverImage:
+          unit?.coverImage ||
+          unit?.galleryImages?.[0] ||
+          (multiUnit && existing?.unitId === unit?.id ? existing?.coverImage : undefined) ||
           v.coverImage ||
           v.galleryImages?.[0] ||
           v.logoUrl ||
           existing?.coverImage ||
           'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
-        galleryImages:
-          v.galleryImages && v.galleryImages.length > 0
-            ? v.galleryImages
-            : existing?.galleryImages && existing.galleryImages.length > 0
-            ? existing.galleryImages
-            : [
-                v.coverImage ||
-                  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
-              ],
+        galleryImages: (() => {
+          const resolvedCover =
+            unit?.coverImage ||
+            unit?.galleryImages?.[0] ||
+            (multiUnit && existing?.unitId === unit?.id ? existing?.coverImage : undefined) ||
+            v.coverImage ||
+            v.galleryImages?.[0] ||
+            v.logoUrl ||
+            existing?.coverImage ||
+            'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
+          const baseGallery =
+            unit?.galleryImages && unit.galleryImages.length > 0
+              ? unit.galleryImages
+              : multiUnit && existing?.unitId === unit?.id && existing?.galleryImages && existing.galleryImages.length > 0
+              ? existing.galleryImages
+              : v.galleryImages && v.galleryImages.length > 0
+              ? v.galleryImages
+              : existing?.galleryImages && existing.galleryImages.length > 0
+              ? existing.galleryImages
+              : [resolvedCover];
+          return baseGallery[0] === resolvedCover
+            ? baseGallery
+            : [resolvedCover, ...baseGallery.filter((img) => img && img !== resolvedCover)];
+        })(),
         features: existing?.features || [
           'Highland Mountain Air',
           'Fast Wi-Fi',
@@ -5031,6 +5049,110 @@ class FirebaseStorageService {
       this.notify();
     }
     return listings;
+  }
+
+  public async updateAccommodationCardImage(
+    id: string,
+    imageUrl: string
+  ): Promise<AccommodationListing[]> {
+    const fallbackCover =
+      'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
+    const nextCover = imageUrl.trim() || fallbackCover;
+    const listings = this.getAccommodationListings();
+    const targetIdx = listings.findIndex((l) => l.id === id);
+
+    if (targetIdx >= 0) {
+      const target = listings[targetIdx];
+      const previousCover = target.coverImage;
+      const remainingGallery = (target.galleryImages || []).filter(
+        (img) => Boolean(img) && img !== previousCover && img !== nextCover
+      );
+      const nextGallery = [nextCover, ...remainingGallery];
+
+      const updatedTarget: AccommodationListing = {
+        ...target,
+        coverImage: nextCover,
+        galleryImages: nextGallery,
+      };
+      listings[targetIdx] = updatedTarget;
+      this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(listings));
+
+      if (db) {
+        try {
+          await setDoc(
+            doc(db, 'accommodation_listings', id),
+            {
+              coverImage: nextCover,
+              galleryImages: nextGallery,
+            },
+            { merge: true }
+          );
+        } catch (e) {
+          console.error('Error updating accommodation card image in Firestore:', e);
+        }
+      }
+
+      const linkedVendorId = target.vendorId || target.id;
+      const linkedVendor = this.getVendorListingById(linkedVendorId);
+      if (linkedVendor) {
+        const existingUnits = linkedVendor.sectorSpecifics?.accommodation?.units || [];
+        const isSingleUnitOrUnscoped = !target.unitId || existingUnits.length <= 1;
+        const updatedUnits =
+          existingUnits.length > 0
+            ? existingUnits.map((u) => {
+                if (target.unitId && u.id !== target.unitId) return u;
+                const unitRest = (u.galleryImages || []).filter(
+                  (img) => Boolean(img) && img !== u.coverImage && img !== previousCover && img !== nextCover
+                );
+                return {
+                  ...u,
+                  coverImage: nextCover,
+                  galleryImages: [nextCover, ...unitRest],
+                };
+              })
+            : undefined;
+
+        const vendorRestGallery = (linkedVendor.galleryImages || []).filter(
+          (img) =>
+            Boolean(img) &&
+            img !== linkedVendor.coverImage &&
+            img !== previousCover &&
+            img !== nextCover
+        );
+
+        await this.saveVendorListing(
+          {
+            ...linkedVendor,
+            ...(isSingleUnitOrUnscoped
+              ? {
+                  coverImage: nextCover,
+                  galleryImages: [nextCover, ...vendorRestGallery],
+                }
+              : {}),
+            ...(linkedVendor.sectorSpecifics?.accommodation
+              ? {
+                  sectorSpecifics: {
+                    ...linkedVendor.sectorSpecifics,
+                    accommodation: {
+                      ...linkedVendor.sectorSpecifics.accommodation,
+                      ...(updatedUnits ? { units: updatedUnits } : {}),
+                    },
+                  },
+                }
+              : {}),
+            updatedAt: new Date().toISOString(),
+          },
+          { skipAccomSync: true }
+        );
+      }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: listings }));
+      }
+      this.notify();
+    }
+
+    return this.getAccommodationListings();
   }
 
   // ==========================================
