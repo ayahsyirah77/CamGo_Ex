@@ -4916,19 +4916,25 @@ class FirebaseStorageService {
             v.logoUrl ||
             existing?.coverImage ||
             'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
+          const unitGallery = unit?.galleryImages && unit.galleryImages.length > 0 ? unit.galleryImages : [];
+          const vendorGallery = v.galleryImages && v.galleryImages.length > 0 ? v.galleryImages : [];
           const baseGallery =
-            unit?.galleryImages && unit.galleryImages.length > 0
-              ? unit.galleryImages
+            unitGallery.length > 0 || vendorGallery.length > 0
+              ? [...unitGallery, ...vendorGallery]
               : multiUnit && existing?.unitId === unit?.id && existing?.galleryImages && existing.galleryImages.length > 0
               ? existing.galleryImages
-              : v.galleryImages && v.galleryImages.length > 0
-              ? v.galleryImages
               : existing?.galleryImages && existing.galleryImages.length > 0
               ? existing.galleryImages
               : [resolvedCover];
-          return baseGallery[0] === resolvedCover
-            ? baseGallery
-            : [resolvedCover, ...baseGallery.filter((img) => img && img !== resolvedCover)];
+          const seen = new Set<string>([resolvedCover]);
+          const merged = [resolvedCover];
+          for (const img of baseGallery) {
+            if (img && !seen.has(img)) {
+              seen.add(img);
+              merged.push(img);
+            }
+          }
+          return merged;
         })(),
         features: existing?.features || [
           'Highland Mountain Air',
