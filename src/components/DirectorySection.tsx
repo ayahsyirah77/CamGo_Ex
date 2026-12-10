@@ -657,7 +657,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
-                          CamGo Anti-Bypass System
+                          CamGo Verified Booking System
                         </span>
                         <h4 className="text-xs sm:text-sm font-extrabold text-white">
                           {language === 'bm' ? 'Inap Desa & Chalet Disahkan (Kunci RM30)' : 'Verified Homestays & Stays (RM30 Lock)'}

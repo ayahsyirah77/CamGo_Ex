@@ -70,6 +70,7 @@ import {
   Image as ImageIcon,
   Smartphone,
   FileDown,
+  Link2,
 } from 'lucide-react';
 import { safeSrc, safeExternalUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { isAllowedAdminEmail } from '../utils/adminAuth';
@@ -284,6 +285,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [bookingProofPreviewUrl, setBookingProofPreviewUrl] = useState<string | null>(null);
   const [isUploadingPaymentQr, setIsUploadingPaymentQr] = useState(false);
   const [paymentQrFeedback, setPaymentQrFeedback] = useState<string | null>(null);
+  const [galleryUrlInput, setGalleryUrlInput] = useState('');
+  const [galleryUrlFeedback, setGalleryUrlFeedback] = useState<{
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
   const [pushPermission, setPushPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   );
@@ -710,6 +716,8 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         (!!clean.enabledFlags?.dietaryTagsEnabled || !!clean.dietaryTagsEnabled),
     });
     setSectorModalType(null);
+    setGalleryUrlInput('');
+    setGalleryUrlFeedback(null);
     setVouchers(firebaseService.getVendorVouchers(clean.id));
     setEvents(firebaseService.getVendorEvents(clean.id));
     setStaffList(firebaseService.getVendorStaff(clean.id));
@@ -1262,7 +1270,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0 || !activeVendor) return;
 
-    const currentCleanGallery = (activeVendor.galleryImages || []).filter(img => !img.includes('unsplash.com'));
+    const currentCleanGallery = (activeVendor.galleryImages || []).filter((img) => Boolean(safeSrc(img)));
     if (currentCleanGallery.length >= 15) {
       setSaveNotification('Maximum limit of 15 photos reached for gallery storage.');
       setTimeout(() => setSaveNotification(null), 3500);
@@ -1274,23 +1282,119 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
       reader.onload = (uploadEvent) => {
         const resultUrl = uploadEvent.target?.result as string;
         if (resultUrl) {
-          const updatedGallery = [...(activeVendor.galleryImages || []), resultUrl];
-          if (updatedGallery.length > 15) return;
-          const updatedCover = activeVendor.coverImage && !activeVendor.coverImage.includes('unsplash.com') ? activeVendor.coverImage : resultUrl;
-          const updated = {
-            ...activeVendor,
-            coverImage: updatedCover,
-            galleryImages: updatedGallery,
-            updatedAt: new Date().toISOString(),
-          };
-          setActiveVendor(updated);
-          firebaseService.saveVendorListing(updated);
+          setActiveVendor((prev) => {
+            if (!prev || prev.id !== activeVendor.id) return prev;
+            const prevGallery = (prev.galleryImages || []).filter((img) => Boolean(safeSrc(img)));
+            if (prevGallery.length >= 15) return prev;
+            const updatedGallery = [...prevGallery, resultUrl];
+            const updatedCover =
+              prev.coverImage && safeSrc(prev.coverImage) && !prev.coverImage.includes('unsplash.com')
+                ? prev.coverImage
+                : resultUrl;
+            const updated = {
+              ...prev,
+              coverImage: updatedCover,
+              galleryImages: updatedGallery,
+              updatedAt: new Date().toISOString(),
+            };
+            void firebaseService.saveVendorListing(updated);
+            return updated;
+          });
           setSaveNotification(`Successfully uploaded photo "${file.name}" from local storage!`);
           setTimeout(() => setSaveNotification(null), 3500);
         }
       };
       reader.readAsDataURL(file);
     });
+  };
+
+  const handleAddGalleryImageUrls = async () => {
+    if (!activeVendor) return;
+    const rawTokens = galleryUrlInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (rawTokens.length === 0) {
+      setGalleryUrlFeedback({
+        type: 'error',
+        text: 'Paste at least one valid http:// or https:// image URL.',
+      });
+      return;
+    }
+
+    const validatedUrls: string[] = [];
+    const invalidUrls: string[] = [];
+    for (const token of rawTokens) {
+      const safe = safeExternalUrl(token);
+      if (safe) {
+        validatedUrls.push(safe);
+      } else {
+        invalidUrls.push(token);
+      }
+    }
+
+    if (validatedUrls.length === 0) {
+      setGalleryUrlFeedback({
+        type: 'error',
+        text: 'Invalid URL. Only http:// or https:// image links are supported.',
+      });
+      return;
+    }
+
+    const currentGallery = (activeVendor.galleryImages || []).filter((img) => Boolean(safeSrc(img)));
+    const existingSet = new Set(currentGallery);
+    const uniqueNew = validatedUrls.filter((u) => !existingSet.has(u));
+
+    if (uniqueNew.length === 0) {
+      setGalleryUrlFeedback({
+        type: 'error',
+        text: 'This image URL is already in your photo gallery.',
+      });
+      return;
+    }
+
+    if (currentGallery.length >= 15) {
+      setGalleryUrlFeedback({
+        type: 'error',
+        text: 'Maximum limit of 15 photos reached for gallery storage.',
+      });
+      return;
+    }
+
+    const remainingSlots = 15 - currentGallery.length;
+    const toAdd = uniqueNew.slice(0, remainingSlots);
+    const updatedGallery = [...currentGallery, ...toAdd];
+    const hasCustomCover =
+      Boolean(activeVendor.coverImage) &&
+      Boolean(safeSrc(activeVendor.coverImage)) &&
+      !activeVendor.coverImage.includes('unsplash.com');
+    const updatedCover = hasCustomCover ? activeVendor.coverImage : toAdd[0];
+
+    const updated: VendorListing = {
+      ...activeVendor,
+      coverImage: updatedCover,
+      galleryImages: updatedGallery,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setActiveVendor(updated);
+    await firebaseService.saveVendorListing(updated);
+    setGalleryUrlInput('');
+    const extraNote =
+      invalidUrls.length > 0
+        ? ` (${invalidUrls.length} invalid URL skipped)`
+        : uniqueNew.length > toAdd.length
+        ? ' (15-photo cap reached)'
+        : '';
+    setGalleryUrlFeedback({
+      type: 'success',
+      text: `Added ${toAdd.length} photo URL${toAdd.length > 1 ? 's' : ''} to gallery${extraNote}.`,
+    });
+    setSaveNotification(
+      `Added ${toAdd.length} gallery photo URL${toAdd.length > 1 ? 's' : ''} for "${activeVendor.businessName}"!`
+    );
+    setTimeout(() => setSaveNotification(null), 3500);
   };
 
   const handleCreateVoucher = async () => {
@@ -2195,7 +2299,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 {activeTab === 'billing' && 'Team Access & Subscription Management'}
                 {activeTab === 'reservations' &&
                   (isAccommodationVendor
-                    ? 'Homestay Anti-Bypass Bookings & Lock-In Engine'
+                    ? 'Homestay Deposit Bookings & Lock-In Engine'
                     : isMotorbikeVendor
                     ? 'Motorbike / Scooter (Pay to Reveal) & Fleet Reservations'
                     : 'Incoming Orders & Reservations')}
@@ -2718,11 +2822,18 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   </div>
                 </div>
 
-                {/* Cover Image & Gallery Preview with Local Storage Upload */}
+                {/* Cover Image & Gallery Preview with URL Link & Local Storage Upload */}
                 <div className="space-y-3 pt-2 border-t border-stone-800">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-stone-300">Photo Gallery & Local Storage Upload</label>
-                    <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">
+                        Photo Gallery (URL Link &amp; Local Storage Upload)
+                      </label>
+                      <p className="text-[11px] text-stone-500 mt-0.5">
+                        Add photos via direct image URL links or upload from your device (up to 15 photos).
+                      </p>
+                    </div>
+                    <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow shrink-0">
                       <Upload className="w-3.5 h-3.5" />
                       <span>Upload Photos from Folder / Computer</span>
                       <input
@@ -2734,33 +2845,131 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                       />
                     </label>
                   </div>
+
+                  {/* Add Image by URL Link */}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1">
+                      <Link2 className="w-3.5 h-3.5 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="url"
+                        value={galleryUrlInput}
+                        onChange={(e) => {
+                          setGalleryUrlInput(e.target.value);
+                          if (galleryUrlFeedback) setGalleryUrlFeedback(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleAddGalleryImageUrls();
+                          }
+                        }}
+                        placeholder="https://example.com/photo.jpg (paste one or comma-separated image URLs)"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white font-mono placeholder-stone-500 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleAddGalleryImageUrls()}
+                      className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Photo URL</span>
+                    </button>
+                  </div>
+
+                  {galleryUrlFeedback && (
+                    <p
+                      className={`text-[11px] font-medium ${
+                        galleryUrlFeedback.type === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                      }`}
+                    >
+                      {galleryUrlFeedback.text}
+                    </p>
+                  )}
+
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {activeVendor.galleryImages.filter(img => safeSrc(img) && !img.includes('unsplash.com')).length === 0 ? (
+                    {activeVendor.galleryImages.filter((img) => Boolean(safeSrc(img))).length === 0 ? (
                       <div className="col-span-full p-4 rounded-xl bg-stone-950 border border-stone-800 text-center text-xs text-stone-400">
-                        No photos uploaded yet. Click &quot;Upload Photos from Folder / Computer&quot; above to upload your photos (up to 15 photos supported).
+                        No photos added yet. Paste an image URL link above or click &quot;Upload Photos from Folder / Computer&quot; (up to 15 photos supported).
                       </div>
                     ) : (
-                      activeVendor.galleryImages.filter(img => safeSrc(img) && !img.includes('unsplash.com')).map((img, idx) => (
-                        <div key={idx} className="relative group rounded-xl overflow-hidden border border-stone-800 aspect-video bg-stone-900">
-                          <img src={safeSrc(img)} alt="Gallery" className="w-full h-full object-cover" />
-                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-white">
-                            {idx === 0 ? 'Cover Photo' : `Photo ${idx + 1}`}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updatedGallery = activeVendor.galleryImages.filter(i => i !== img);
-                              const updated = { ...activeVendor, galleryImages: updatedGallery };
-                              setActiveVendor(updated);
-                              firebaseService.saveVendorListing(updated);
-                            }}
-                            className="absolute top-1 right-1 p-1 rounded-full bg-red-600/80 hover:bg-red-600 text-white opacity-0 group-hover:opacity-100 transition-opacity"
-                            title="Remove Photo"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))
+                      activeVendor.galleryImages
+                        .filter((img) => Boolean(safeSrc(img)))
+                        .map((img, idx) => {
+                          const externalHref = safeExternalUrl(img);
+                          const isCover = img === activeVendor.coverImage || idx === 0;
+                          return (
+                            <div
+                              key={`${img.slice(0, 48)}-${idx}`}
+                              className="relative group rounded-xl overflow-hidden border border-stone-800 aspect-video bg-stone-900"
+                            >
+                              <img src={safeSrc(img)} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white">
+                                {isCover ? 'Cover Photo' : `Photo ${idx + 1}`}
+                              </span>
+                              <div className="absolute top-1 right-1 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                {!isCover && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const reordered = [
+                                        img,
+                                        ...activeVendor.galleryImages.filter((i) => i !== img),
+                                      ];
+                                      const updated = {
+                                        ...activeVendor,
+                                        coverImage: img,
+                                        galleryImages: reordered,
+                                        updatedAt: new Date().toISOString(),
+                                      };
+                                      setActiveVendor(updated);
+                                      void firebaseService.saveVendorListing(updated);
+                                      setSaveNotification('Updated cover photo!');
+                                      setTimeout(() => setSaveNotification(null), 2500);
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-emerald-600/90 hover:bg-emerald-500 text-white text-[9px] font-bold cursor-pointer"
+                                    title="Set as Cover Photo"
+                                  >
+                                    Set Cover
+                                  </button>
+                                )}
+                                {externalHref && (
+                                  <a
+                                    href={externalHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-1 rounded-full bg-stone-900/85 hover:bg-stone-800 text-sky-300"
+                                    title="Open Image URL"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updatedGallery = activeVendor.galleryImages.filter((i) => i !== img);
+                                    const nextCover =
+                                      activeVendor.coverImage === img
+                                        ? updatedGallery[0] || ''
+                                        : activeVendor.coverImage;
+                                    const updated = {
+                                      ...activeVendor,
+                                      coverImage: nextCover,
+                                      galleryImages: updatedGallery,
+                                      updatedAt: new Date().toISOString(),
+                                    };
+                                    setActiveVendor(updated);
+                                    void firebaseService.saveVendorListing(updated);
+                                  }}
+                                  className="p-1 rounded-full bg-red-600/85 hover:bg-red-600 text-white cursor-pointer"
+                                  title="Remove Photo"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
                     )}
                   </div>
                 </div>
@@ -3995,7 +4204,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                         <div className="flex items-center gap-2 flex-wrap mb-1">
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1">
                             <Lock className="w-3 h-3 text-emerald-400" />
-                            Anti-Bypass Pay-to-Reveal Protected
+                            Pay-to-Reveal Deposit Protected
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
                             <DollarSign className="w-3 h-3 text-amber-400" />
@@ -4007,7 +4216,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                           <span>{activeVendor?.businessName} — Accommodation Booking Engine</span>
                         </h2>
                         <p className="text-xs text-stone-300 max-w-2xl mt-0.5">
-                          Protects homestay owners against direct bypass. Addresses and contacts remain hidden until the customer pays the RM30 lock-in deposit. The remaining balance is paid directly to you at check-in.
+                          Protects homestay owners with verified RM30 deposit lock-in. Addresses and contacts remain hidden until the customer pays the RM30 lock-in deposit. The remaining balance is paid directly to you at check-in.
                         </p>
                       </div>
 
@@ -4214,10 +4423,10 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                     <div>
                       <h3 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
                         <Lock className="w-4 h-4 text-emerald-400" />
-                        <span>Anti-Bypass &amp; Pay-to-Reveal Live Preview</span>
+                        <span>Pay-to-Reveal Privacy Live Preview</span>
                       </h3>
                       <p className="text-[11px] text-stone-400">
-                        See exactly how CamGo protects your property from direct cut-outs before vs after deposit payment.
+                        See how CamGo keeps your property address and contact private until the RM30 deposit is confirmed.
                       </p>
                     </div>
 
@@ -4248,7 +4457,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                           <div>
                             <span className="text-[10px] text-stone-500 block">Host Contact Phone:</span>
                             <span className="font-mono text-stone-400 italic bg-stone-900 px-2 py-0.5 rounded block">
-                              🔒 Hidden · Direct platform bypass strictly prohibited
+                              🔒 Hidden · Unlocks instantly upon RM30 deposit payment
                             </span>
                           </div>
                           <div className="pt-2">
@@ -5127,7 +5336,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                             RM {depositsHeldTotal}
                           </div>
                           <p className="text-[10px] text-stone-400">
-                            Refundable rider security deposits + anti-bypass escrow
+                            Refundable rider security deposits + escrow lock-in
                           </p>
                         </div>
 
@@ -6510,7 +6719,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 </div>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px] font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Anti-Bypass Deposit RM30 Locked via {selectedBookingForVoucher.paymentGateway || 'Billplz FPX'}
+                  Verified Deposit RM30 Locked via {selectedBookingForVoucher.paymentGateway || 'Billplz FPX'}
                 </div>
               </div>
 

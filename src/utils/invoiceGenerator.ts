@@ -193,7 +193,7 @@ export async function downloadOfficialInvoicePdf(params: {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(209, 250, 229);
-  doc.text('Cameron Highlands Verified Stays · Anti-Bypass Deposit Invoice', 112, 90);
+  doc.text('Cameron Highlands Verified Stays · Official Deposit Invoice', 112, 90);
 
   // Invoice Pill
   doc.setFillColor(2, 44, 34);
@@ -349,7 +349,7 @@ export async function downloadOfficialInvoicePdf(params: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text('Check-In Verification & Anti-Bypass Lock', 136, y + 24);
+  doc.text('Check-In Verification & Lock-In Voucher', 136, y + 24);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
