@@ -51,6 +51,7 @@ export function resolveVendorSectorKey(
     sub === 'chalets' ||
     sub === 'homestay' ||
     sub === 'homestay_apartment' ||
+    sub === 'homestay_landed' ||
     sub === 'camping_glamping'
   ) {
     return 'accommodation';

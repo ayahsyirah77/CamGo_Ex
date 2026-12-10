@@ -279,17 +279,45 @@ export const BUSINESS_TAXONOMY: BusinessSector[] = [
         unitLabel: 'Unit / Month'
       },
       {
-        id: 'realestate_vacation_homestay',
-        label: 'Short-Term Vacation Rentals & Homestays (Villas, chalets, Airbnb-style stays)',
-        description: 'Holiday apartments, private Tudor chalets, heritage family bungalows, and luxury hillside retreats.',
+        id: 'realestate_vacation_homestay_landed',
+        label: 'Short-Term Vacation Rentals & Homestays - Landed',
+        description: 'Detached bungalows, semi-D homes, private Tudor chalets, and landed hillside homestay retreats.',
         rateLabel: 'Nightly Rate (RM)',
         specLabel: 'Max Guests / Bed Configuration',
         featuresLabel: 'Amenities & House Rules',
-        defaultSpecPlaceholder: 'e.g. Up to 8 Guests / 3 Queen Beds, 2 Singles',
-        defaultFeaturesPlaceholder: 'e.g. Steamboat hotpot cooker, High-speed WiFi, BBQ pit, Netflix',
+        defaultSpecPlaceholder: 'e.g. Up to 10 Guests / 4 Queen Beds, 2 Singles',
+        defaultFeaturesPlaceholder: 'e.g. Private Garden BBQ, Steamboat hotpot cooker, High-speed WiFi, Netflix',
         defaultAddonPlaceholder: 'e.g. Extra Mattress Set RM35/night, BBQ charcoal pack RM20',
         defaultImage: 'https://images.unsplash.com/photo-1587061949409-02df41d5e562?auto=format&fit=crop&w=800&q=80',
-        sampleItemName: 'English Tudor Alpine Cottage (Whole Villa)',
+        sampleItemName: 'English Tudor Alpine Cottage (Landed Villa)',
+        unitLabel: 'Night'
+      },
+      {
+        id: 'realestate_vacation_homestay_apartment',
+        label: 'Short-Term Vacation Rentals & Homestays - Apartment',
+        description: 'High-rise holiday apartments, hillside condominiums, Golden Hills suites, and family serviced units.',
+        rateLabel: 'Nightly Rate (RM)',
+        specLabel: 'Max Guests / Bed Configuration',
+        featuresLabel: 'Amenities & House Rules',
+        defaultSpecPlaceholder: 'e.g. Up to 6 Guests / 3 Queen Beds · Covered Lift Access',
+        defaultFeaturesPlaceholder: 'e.g. Balcony Valley View, Dedicated Covered Bay, Steamboat cooker, High-speed WiFi',
+        defaultAddonPlaceholder: 'e.g. Extra Mattress Set RM30/night, Late Check-Out RM50',
+        defaultImage: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
+        sampleItemName: 'Barrington Square Highland Balcony Suite',
+        unitLabel: 'Night'
+      },
+      {
+        id: 'realestate_vacation_homestay_terrace',
+        label: 'Short-Term Vacation Rentals & Homestays - Double-Storey Terrace House',
+        description: 'Spacious 2-storey terrace homestays ideal for extended families and group highland getaways.',
+        rateLabel: 'Nightly Rate (RM)',
+        specLabel: 'Max Guests / Bed Configuration',
+        featuresLabel: 'Amenities & House Rules',
+        defaultSpecPlaceholder: 'e.g. Up to 12 Guests / 4 Bedrooms, 2 Car Porch Bays',
+        defaultFeaturesPlaceholder: 'e.g. 2-Car Driveway, Full Kitchen & Cooking Set, Steamboat Pot, High-speed WiFi',
+        defaultAddonPlaceholder: 'e.g. Extra Mattress Set RM35/night, BBQ Pit Setup RM40',
+        defaultImage: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
+        sampleItemName: 'Taman Royal Lily Double-Storey Family Terrace',
         unitLabel: 'Night'
       },
       {
@@ -638,11 +666,31 @@ export function findBusinessSector(subCategoryOrId?: string): BusinessSector {
   return BUSINESS_TAXONOMY[4];
 }
 
+export function normalizeHomestayTaxonomySubCategory(subCategoryOrId?: string): string {
+  const clean = (subCategoryOrId || '').trim();
+  if (!clean) return 'fb_restaurants_cafes';
+  if (clean === 'realestate_vacation_homestay' || clean === 'homestay' || clean === 'homestay_landed') {
+    return 'realestate_vacation_homestay_landed';
+  }
+  if (clean === 'homestay_apartment') {
+    return 'realestate_vacation_homestay_apartment';
+  }
+  return clean;
+}
+
 export function findBusinessCategory(subCategoryOrId?: string): BusinessCategoryItem | null {
   if (!subCategoryOrId) return null;
   for (const sector of BUSINESS_TAXONOMY) {
     for (const cat of sector.categories) {
       if (cat.id === subCategoryOrId) return cat;
+    }
+  }
+  const normalized = normalizeHomestayTaxonomySubCategory(subCategoryOrId);
+  if (normalized !== subCategoryOrId) {
+    for (const sector of BUSINESS_TAXONOMY) {
+      for (const cat of sector.categories) {
+        if (cat.id === normalized) return cat;
+      }
     }
   }
   return null;

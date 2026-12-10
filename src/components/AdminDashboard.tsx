@@ -41,13 +41,13 @@ import {
   VisualBackgroundsConfig,
   DEFAULT_VISUAL_BACKGROUNDS,
 } from '../services/firebase';
-import { compressBackgroundImageFile } from '../utils/imageCompression';
+import { compressBackgroundImageFile, compressQrCodeImageFile } from '../utils/imageCompression';
 import { camgoHazardsService } from '../services/camgoHazardsService';
 import { fetchLiveWebHazards } from '../services/webHazardFetcher';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { formatTimeTo12Hour } from '../utils/highlandLogic';
 import { CamLogo } from './CamLogo';
-import { BUSINESS_TAXONOMY } from '../data/businessTaxonomy';
+import { BUSINESS_TAXONOMY, normalizeHomestayTaxonomySubCategory } from '../data/businessTaxonomy';
 import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
 import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
@@ -130,6 +130,7 @@ import {
   ChevronRight,
   BookOpen,
   Camera,
+  QrCode,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -3026,6 +3027,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const [isSavingGatewayNotice, setIsSavingGatewayNotice] = useState(false);
   const [gatewayNoticeFeedback, setGatewayNoticeFeedback] = useState<string | null>(null);
+  const [isUploadingAdminQr, setIsUploadingAdminQr] = useState(false);
+  const [adminQrFeedback, setAdminQrFeedback] = useState<string | null>(null);
+  const [selectedQrVendorId, setSelectedQrVendorId] = useState<string>('');
 
   useEffect(() => {
     const unsub = firebaseService.subscribePaymentGatewayNotice((cfg) => {
@@ -3073,6 +3077,95 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setGatewayNoticeFeedback('Failed to save notice text: ' + (err?.message || 'Unknown error'));
     } finally {
       setIsSavingGatewayNotice(false);
+    }
+  };
+
+  const handleUploadPlatformDepositQr = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingAdminQr(true);
+    setAdminQrFeedback(null);
+    try {
+      const compressed = await compressQrCodeImageFile(file);
+      const saved = await firebaseService.savePaymentGatewayNotice({
+        ...gatewayNotice,
+        paymentQrUrl: compressed,
+      });
+      setGatewayNotice(saved);
+      setAdminQrFeedback('Platform default RM30 Deposit QR Code updated and synced.');
+      addActivity('Updated platform default RM30 Deposit QR Code');
+    } catch (err: any) {
+      setAdminQrFeedback(err?.message || 'Failed to upload QR Code image.');
+    } finally {
+      setIsUploadingAdminQr(false);
+    }
+  };
+
+  const handleRemovePlatformDepositQr = async () => {
+    setIsUploadingAdminQr(true);
+    setAdminQrFeedback(null);
+    try {
+      const saved = await firebaseService.savePaymentGatewayNotice({
+        ...gatewayNotice,
+        paymentQrUrl: '',
+      });
+      setGatewayNotice(saved);
+      setAdminQrFeedback('Cleared platform default RM30 Deposit QR Code.');
+      addActivity('Removed platform default RM30 Deposit QR Code');
+    } catch (err: any) {
+      setAdminQrFeedback(err?.message || 'Failed to remove QR Code.');
+    } finally {
+      setIsUploadingAdminQr(false);
+    }
+  };
+
+  const handleUploadVendorDepositQrAdmin = async (
+    vendorId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !vendorId) return;
+    setIsUploadingAdminQr(true);
+    setAdminQrFeedback(null);
+    try {
+      const compressed = await compressQrCodeImageFile(file);
+      const updated = await firebaseService.updateVendorPaymentQr(vendorId, compressed);
+      setVendorListingsState(firebaseService.getVendorListings());
+      setAccommodationListings(firebaseService.getAccommodationListings());
+      if (selectedVendorForAdmin && selectedVendorForAdmin.id === vendorId && updated) {
+        setSelectedVendorForAdmin(updated);
+      }
+      setAdminQrFeedback(
+        `Saved RM30 Deposit QR Code for ${updated?.businessName || 'selected homestay vendor'}.`
+      );
+      addActivity(`Uploaded RM30 Deposit QR Code for ${updated?.businessName || vendorId}`);
+    } catch (err: any) {
+      setAdminQrFeedback(err?.message || 'Failed to upload vendor QR Code.');
+    } finally {
+      setIsUploadingAdminQr(false);
+    }
+  };
+
+  const handleRemoveVendorDepositQrAdmin = async (vendorId: string) => {
+    if (!vendorId) return;
+    setIsUploadingAdminQr(true);
+    setAdminQrFeedback(null);
+    try {
+      await firebaseService.updateVendorPaymentQr(vendorId, null);
+      setVendorListingsState(firebaseService.getVendorListings());
+      setAccommodationListings(firebaseService.getAccommodationListings());
+      if (selectedVendorForAdmin && selectedVendorForAdmin.id === vendorId) {
+        setSelectedVendorForAdmin((prev) =>
+          prev ? { ...prev, paymentQrUrl: undefined, paymentQrUpdatedAt: undefined } : prev
+        );
+      }
+      setAdminQrFeedback('Removed custom vendor QR Code.');
+    } catch (err: any) {
+      setAdminQrFeedback(err?.message || 'Failed to remove vendor QR Code.');
+    } finally {
+      setIsUploadingAdminQr(false);
     }
   };
 
@@ -4902,6 +4995,180 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
             </form>
+
+            {/* Select Payment Gateway for RM30 Deposit — QR Code Management */}
+            <div className="pt-5 border-t border-stone-800 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                    <QrCode className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-stone-100">
+                      Select Payment Gateway for RM30 Deposit — QR Code Image
+                    </h4>
+                    <p className="text-xs text-stone-400">
+                      Upload a default DuitNow / Bank QR or assign a specific QR Code to any homestay vendor. Guests see this scannable QR in Section 3.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {adminQrFeedback && (
+                <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 font-medium">
+                  {adminQrFeedback}
+                </div>
+              )}
+
+              {/* Platform Default QR Card */}
+              <div className="p-4 rounded-2xl bg-stone-950/90 border border-stone-800 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {safeSrc(gatewayNotice.paymentQrUrl) ? (
+                    <div className="p-1.5 bg-white rounded-xl shrink-0 border border-stone-700">
+                      <img
+                        src={safeSrc(gatewayNotice.paymentQrUrl)}
+                        alt="Platform Default Deposit QR"
+                        className="w-20 h-20 object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-20 h-20 rounded-xl bg-stone-900 border border-dashed border-stone-700 flex items-center justify-center text-stone-500 shrink-0">
+                      <QrCode className="w-7 h-7" />
+                    </div>
+                  )}
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-xs font-bold text-white block">
+                      Platform Default RM30 Deposit QR Code
+                    </span>
+                    <span className="text-[11px] text-stone-400 block">
+                      Shown whenever a homestay unit has not uploaded its own custom QR code (compressed &le;400px, &lt;150KB).
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow">
+                    {isUploadingAdminQr ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>{gatewayNotice.paymentQrUrl ? 'Replace Default QR' : 'Upload Default QR'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={isUploadingAdminQr}
+                      className="hidden"
+                      onChange={handleUploadPlatformDepositQr}
+                    />
+                  </label>
+                  {gatewayNotice.paymentQrUrl && (
+                    <button
+                      type="button"
+                      disabled={isUploadingAdminQr}
+                      onClick={handleRemovePlatformDepositQr}
+                      className="px-3 py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/35 text-rose-200 text-xs font-bold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Per-Vendor Homestay QR Assignment */}
+              <div className="p-4 rounded-2xl bg-stone-950/90 border border-stone-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white">
+                    Per-Vendor / Homestay Deposit QR Code Override
+                  </span>
+                  <span className="text-[10px] font-mono text-stone-400">
+                    {vendorListingsState.filter((v) => v.category === 'accommodation' || String(v.subCategory || '').includes('homestay')).length} Stays Vendors
+                  </span>
+                </div>
+
+                {(() => {
+                  const stayVendors = vendorListingsState.filter(
+                    (v) =>
+                      v.category === 'accommodation' ||
+                      String(v.subCategory || '').startsWith('realestate_') ||
+                      String(v.subCategory || '').includes('homestay')
+                  );
+                  const activeQrVendor =
+                    stayVendors.find((v) => v.id === selectedQrVendorId) || stayVendors[0] || null;
+
+                  if (!activeQrVendor) {
+                    return (
+                      <p className="text-xs text-stone-500 italic">
+                        No accommodation/homestay vendors registered yet.
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-3">
+                      <select
+                        value={activeQrVendor.id}
+                        onChange={(e) => setSelectedQrVendorId(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white font-semibold cursor-pointer"
+                      >
+                        {stayVendors.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.businessName} ({v.township}) {v.paymentQrUrl ? '✓ QR Uploaded' : '— No Custom QR'}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="flex flex-wrap items-center justify-between gap-4 p-3 rounded-xl bg-stone-900 border border-stone-800">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {safeSrc(activeQrVendor.paymentQrUrl) ? (
+                            <div className="p-1.5 bg-white rounded-xl border border-stone-700 shrink-0">
+                              <img
+                                src={safeSrc(activeQrVendor.paymentQrUrl)}
+                                alt={`${activeQrVendor.businessName} QR`}
+                                className="w-16 h-16 object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <div className="w-16 h-16 rounded-xl bg-stone-950 border border-dashed border-stone-700 flex items-center justify-center text-stone-500 shrink-0">
+                              <QrCode className="w-6 h-6" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold text-white block truncate">
+                              {activeQrVendor.businessName}
+                            </span>
+                            <span className="text-[11px] text-stone-400 block">
+                              {activeQrVendor.paymentQrUrl
+                                ? 'Custom vendor QR active in Section 3 checkout.'
+                                : 'Using platform default QR (upload to customize for this vendor).'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{activeQrVendor.paymentQrUrl ? 'Replace QR' : 'Upload Vendor QR'}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              disabled={isUploadingAdminQr}
+                              className="hidden"
+                              onChange={(ev) => handleUploadVendorDepositQrAdmin(activeQrVendor.id, ev)}
+                            />
+                          </label>
+                          {activeQrVendor.paymentQrUrl && (
+                            <button
+                              type="button"
+                              disabled={isUploadingAdminQr}
+                              onClick={() => handleRemoveVendorDepositQrAdmin(activeQrVendor.id)}
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/35 text-rose-200 text-xs font-bold cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
           </div>
           )}
 
@@ -6489,7 +6756,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Category Mapping &amp; Sector Override (Taxonomy Sync)
                   </label>
                   <select
-                    value={selectedVendorForAdmin.subCategory || 'fb_restaurants_cafes'}
+                    value={normalizeHomestayTaxonomySubCategory(selectedVendorForAdmin.subCategory || 'fb_restaurants_cafes')}
                     onChange={(e) => {
                       const selectedSub = e.target.value;
                       const mainCat = mapSubCategoryToMainCategory(selectedSub);
@@ -8641,7 +8908,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div>
                         <label className="text-xs font-bold text-stone-300 block mb-1">Business Sector &amp; Category</label>
                         <select
-                          value={newVendorSubCategory}
+                          value={normalizeHomestayTaxonomySubCategory(newVendorSubCategory)}
                           onChange={(e) => setNewVendorSubCategory(e.target.value as SubCategory)}
                           className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none focus:border-amber-500"
                         >

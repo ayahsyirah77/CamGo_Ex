@@ -108,3 +108,69 @@ export async function compressBackgroundImageFile(
     img.src = rawDataUrl;
   });
 }
+
+/**
+ * Compresses an uploaded DuitNow / Payment QR image on an HTML canvas (max 400x400px,
+ * crisp white background, strictly < 150KB Base64 data URL) for Firestore doc storage.
+ */
+export async function compressQrCodeImageFile(file: File): Promise<string> {
+  const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+  if (!allowedTypes.includes(file.type.toLowerCase())) {
+    throw new Error('Please upload a valid PNG, JPG, WebP, or GIF QR code image.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const MAX_BYTES = 148 * 1024; // Strictly under 150KB budget
+
+  return await new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Could not decode the uploaded QR code image.'));
+    img.onload = () => {
+      try {
+        const maxDim = 400;
+        const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height));
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable for QR compression.'));
+          return;
+        }
+
+        // Paint crisp white background so transparent PNG QR codes always stay scannable
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        // Prefer PNG if compact enough for ultra-sharp QR modules, otherwise WebP/JPEG under 148KB
+        const pngDataUrl = canvas.toDataURL('image/png');
+        if (pngDataUrl.length <= MAX_BYTES) {
+          resolve(pngDataUrl);
+          return;
+        }
+
+        for (const mime of ['image/webp', 'image/jpeg']) {
+          for (const q of [0.9, 0.82, 0.72, 0.62, 0.5]) {
+            const candidate = canvas.toDataURL(mime, q);
+            if (candidate.startsWith(`data:${mime}`) && candidate.length <= MAX_BYTES) {
+              resolve(candidate);
+              return;
+            }
+          }
+        }
+
+        resolve(canvas.toDataURL('image/jpeg', 0.45));
+      } catch {
+        reject(new Error('Failed to compress QR code image.'));
+      }
+    };
+    img.src = rawDataUrl;
+  });
+}
+

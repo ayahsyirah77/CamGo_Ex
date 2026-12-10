@@ -211,7 +211,10 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
           p.subCategory === 'homestay_apartment' ||
           p.subCategory === 'homestay_landed' ||
           p.subCategory === 'realestate_vacation_homestay' ||
-          /homestay|apartment|villa|suite/i.test(p.name),
+          p.subCategory === 'realestate_vacation_homestay_landed' ||
+          p.subCategory === 'realestate_vacation_homestay_apartment' ||
+          p.subCategory === 'realestate_vacation_homestay_terrace' ||
+          /homestay|apartment|villa|suite|terrace/i.test(p.name),
       },
       {
         id: 'chalets_glamping',

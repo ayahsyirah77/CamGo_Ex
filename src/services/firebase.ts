@@ -137,6 +137,7 @@ export interface PaymentGatewayNoticeConfig {
   enabled: boolean;
   title: string;
   message: string;
+  paymentQrUrl?: string;
   updatedAt?: number;
 }
 
@@ -3457,6 +3458,9 @@ class FirebaseStorageService {
         listing.subCategory === 'hostels_roomstay' ||
         listing.subCategory === 'hotels_resorts' ||
         (listing.subCategory as string) === 'realestate_vacation_homestay' ||
+        (listing.subCategory as string) === 'realestate_vacation_homestay_landed' ||
+        (listing.subCategory as string) === 'realestate_vacation_homestay_apartment' ||
+        (listing.subCategory as string) === 'realestate_vacation_homestay_terrace' ||
         (listing.subCategory as string) === 'realestate_agritourism_farm');
 
     if (isAccomVendor && !options?.skipAccomSync) {
@@ -4550,10 +4554,35 @@ class FirebaseStorageService {
     const updated = [booking, ...bookings.filter((b) => b.id !== booking.id)];
     this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_BOOKINGS, JSON.stringify(updated));
     if (db) {
+      const cleanBooking: Record<string, any> = Object.fromEntries(
+        Object.entries(booking).filter(([, v]) => v !== undefined)
+      );
+      if (Array.isArray(cleanBooking.bundledPerks) && cleanBooking.bundledPerks.length === 0) {
+        delete cleanBooking.bundledPerks;
+      }
+      const trimOrder = [
+        'invoiceToken',
+        'notes',
+        'whatsappStatus',
+        'expiresAt',
+        'isUnlocked',
+        ...(cleanBooking.paymentProofUrl ? ['paymentProofName'] : []),
+      ];
+      for (const optionalKey of trimOrder) {
+        if (Object.keys(cleanBooking).length <= 35) break;
+        if (optionalKey in cleanBooking) {
+          delete cleanBooking[optionalKey];
+        }
+      }
       try {
-        await setDoc(doc(db, 'accommodation_bookings', booking.id), booking);
+        await setDoc(doc(db, 'accommodation_bookings', booking.id), cleanBooking);
       } catch (e) {
         console.error('Error saving accommodation booking to Firestore:', e);
+      }
+      try {
+        await setDoc(doc(db, 'bookings', booking.id), cleanBooking);
+      } catch (e) {
+        console.warn('Error syncing booking record to Firestore bookings collection:', e);
       }
     }
     this.notify();
@@ -4668,6 +4697,9 @@ class FirebaseStorageService {
         v.subCategory === 'hostels_roomstay' ||
         v.subCategory === 'hotels_resorts' ||
         (v.subCategory as string) === 'realestate_vacation_homestay' ||
+        (v.subCategory as string) === 'realestate_vacation_homestay_landed' ||
+        (v.subCategory as string) === 'realestate_vacation_homestay_apartment' ||
+        (v.subCategory as string) === 'realestate_vacation_homestay_terrace' ||
         (v.subCategory as string) === 'realestate_agritourism_farm';
 
       if (isAccomVendor) {
@@ -4912,6 +4944,7 @@ class FirebaseStorageService {
         ),
         verifiedHost: v.verificationStatus === 'verified',
         ownerPortalSlug: (v.businessName || 'host').toLowerCase().replace(/[^a-z0-9]/g, '-'),
+        paymentQrUrl: v.paymentQrUrl || existing?.paymentQrUrl,
         units,
         roomTypes: unitRooms,
         amenityAddons: unit ? unit.amenityAddons : accom?.amenityAddons ?? existing?.amenityAddons,
@@ -5713,6 +5746,7 @@ class FirebaseStorageService {
         enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : DEFAULT_PAYMENT_GATEWAY_NOTICE.enabled,
         title: typeof parsed?.title === 'string' && parsed.title.trim() ? parsed.title : DEFAULT_PAYMENT_GATEWAY_NOTICE.title,
         message: typeof parsed?.message === 'string' && parsed.message.trim() ? parsed.message : DEFAULT_PAYMENT_GATEWAY_NOTICE.message,
+        paymentQrUrl: typeof parsed?.paymentQrUrl === 'string' ? parsed.paymentQrUrl : '',
         updatedAt: typeof parsed?.updatedAt === 'number' ? parsed.updatedAt : undefined,
       };
     } catch {
@@ -5734,6 +5768,10 @@ class FirebaseStorageService {
         typeof partial.message === 'string'
           ? partial.message.trim() || DEFAULT_PAYMENT_GATEWAY_NOTICE.message
           : current.message,
+      paymentQrUrl:
+        typeof partial.paymentQrUrl === 'string'
+          ? partial.paymentQrUrl.trim()
+          : current.paymentQrUrl || '',
       updatedAt: Date.now(),
     };
     this.setLocalStorageItem(STORAGE_KEYS.PAYMENT_GATEWAY_NOTICE, JSON.stringify(next));
@@ -5749,6 +5787,36 @@ class FirebaseStorageService {
     }
     this.notify();
     return next;
+  }
+
+  public async updateVendorPaymentQr(
+    vendorId: string,
+    qrUrl: string | null
+  ): Promise<VendorListing | null> {
+    const cleanQr = typeof qrUrl === 'string' ? qrUrl.trim() : '';
+    const existing = this.getVendorListingById(vendorId);
+    if (existing) {
+      const updated: VendorListing = {
+        ...existing,
+        paymentQrUrl: cleanQr || undefined,
+        paymentQrUpdatedAt: cleanQr ? new Date().toISOString() : undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.saveVendorListing(updated);
+      return updated;
+    }
+
+    // Fallback if accommodation listing exists independently without a vendor record
+    const accoms = this.getAccommodationListings();
+    const targetAccom = accoms.find((a) => a.id === vendorId || a.vendorId === vendorId);
+    if (targetAccom) {
+      const updatedAccom: AccommodationListing = {
+        ...targetAccom,
+        paymentQrUrl: cleanQr || undefined,
+      };
+      await this.saveAccommodationListing(updatedAccom);
+    }
+    return null;
   }
 
   public subscribePaymentGatewayNotice(
@@ -5784,6 +5852,7 @@ class FirebaseStorageService {
                 typeof data?.message === 'string' && data.message.trim()
                   ? data.message
                   : DEFAULT_PAYMENT_GATEWAY_NOTICE.message,
+              paymentQrUrl: typeof data?.paymentQrUrl === 'string' ? data.paymentQrUrl : '',
               updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : undefined,
             };
             this.setLocalStorageItem(STORAGE_KEYS.PAYMENT_GATEWAY_NOTICE, JSON.stringify(synced));

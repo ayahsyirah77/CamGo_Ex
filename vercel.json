@@ -97,6 +97,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/invoice/:bookingRef",
+      "destination": "/api/invoice?bookingRef=:bookingRef"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

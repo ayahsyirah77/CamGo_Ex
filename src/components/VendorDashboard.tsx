@@ -69,10 +69,13 @@ import {
   FileCheck2,
   Image as ImageIcon,
   Smartphone,
+  FileDown,
 } from 'lucide-react';
 import { safeSrc, safeExternalUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { isAllowedAdminEmail } from '../utils/adminAuth';
 import { pushNotificationService } from '../services/pushNotificationService';
+import { compressQrCodeImageFile } from '../utils/imageCompression';
+import { downloadOfficialInvoicePdf } from '../utils/invoiceGenerator';
 import { VendorPwaInstaller } from './VendorPwaInstaller';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import QRCode from 'qrcode';
@@ -80,6 +83,7 @@ import {
   BUSINESS_TAXONOMY,
   findBusinessSector,
   findBusinessCategory,
+  normalizeHomestayTaxonomySubCategory,
   BusinessSector,
   BusinessCategoryItem,
 } from '../data/businessTaxonomy';
@@ -278,9 +282,66 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [showMinimalOwnerView, setShowMinimalOwnerView] = useState(false);
   const [showValueAddedBundles, setShowValueAddedBundles] = useState(false);
   const [bookingProofPreviewUrl, setBookingProofPreviewUrl] = useState<string | null>(null);
+  const [isUploadingPaymentQr, setIsUploadingPaymentQr] = useState(false);
+  const [paymentQrFeedback, setPaymentQrFeedback] = useState<string | null>(null);
   const [pushPermission, setPushPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   );
+
+  const handleUploadVendorPaymentQr = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeVendor) return;
+    setIsUploadingPaymentQr(true);
+    setPaymentQrFeedback(null);
+    try {
+      const targetId = activeVendor.id;
+      const compressedDataUrl = await compressQrCodeImageFile(file);
+      const updatedVendor = await firebaseService.updateVendorPaymentQr(targetId, compressedDataUrl);
+      if (updatedVendor) {
+        setActiveVendor((prev) =>
+          prev && prev.id === targetId
+            ? {
+                ...prev,
+                paymentQrUrl: updatedVendor.paymentQrUrl,
+                paymentQrUpdatedAt: updatedVendor.paymentQrUpdatedAt,
+              }
+            : prev
+        );
+      }
+      setPaymentQrFeedback('QR Code uploaded & synced for RM30 deposit checkout.');
+      setSaveNotification(`Updated RM30 Deposit QR Code for "${activeVendor.businessName}"!`);
+      setTimeout(() => setSaveNotification(null), 3500);
+    } catch (err: any) {
+      setPaymentQrFeedback(err?.message || 'Could not process QR Code image.');
+    } finally {
+      setIsUploadingPaymentQr(false);
+    }
+  };
+
+  const handleRemoveVendorPaymentQr = async () => {
+    if (!activeVendor) return;
+    setIsUploadingPaymentQr(true);
+    setPaymentQrFeedback(null);
+    try {
+      const targetId = activeVendor.id;
+      await firebaseService.updateVendorPaymentQr(targetId, null);
+      setActiveVendor((prev) =>
+        prev && prev.id === targetId
+          ? {
+              ...prev,
+              paymentQrUrl: undefined,
+              paymentQrUpdatedAt: undefined,
+            }
+          : prev
+      );
+      setPaymentQrFeedback('Removed custom QR Code.');
+    } catch (err: any) {
+      setPaymentQrFeedback(err?.message || 'Failed to remove QR Code.');
+    } finally {
+      setIsUploadingPaymentQr(false);
+    }
+  };
 
   const handleEnablePhonePush = async () => {
     const res = await pushNotificationService.requestPermission();
@@ -1430,7 +1491,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               <div>
                 <label className="block text-stone-300 mb-1 font-semibold">2. Category &amp; Business Nature (Taxonomy Synchronized) *</label>
                 <select
-                  value={newBizSubCategory}
+                  value={normalizeHomestayTaxonomySubCategory(newBizSubCategory)}
                   onChange={(e) => {
                     const selectedSub = e.target.value;
                     setNewBizSubCategory(selectedSub);
@@ -2503,7 +2564,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                       Business Sector &amp; Category Nature (Comprehensive Taxonomy)
                     </label>
                     <select
-                      value={activeVendor.subCategory || 'fb_restaurants_cafes'}
+                      value={normalizeHomestayTaxonomySubCategory(activeVendor.subCategory || 'fb_restaurants_cafes')}
                       onClick={(e) => e.stopPropagation()}
                       onMouseDown={(e) => e.stopPropagation()}
                       onTouchStart={(e) => e.stopPropagation()}
@@ -2702,6 +2763,83 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                       ))
                     )}
                   </div>
+                </div>
+
+                {/* Select Payment Gateway for RM30 Deposit — QR Code Image Upload */}
+                <div className="space-y-3 pt-3 border-t border-stone-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="text-xs font-bold text-white flex items-center gap-2">
+                        <QrCode className="w-4 h-4 text-emerald-400" />
+                        <span>Select Payment Gateway for RM30 Deposit — QR Code Image</span>
+                      </label>
+                      <p className="text-[11px] text-stone-400 mt-0.5">
+                        Upload your DuitNow / Bank QR Code for <strong className="text-stone-200">{activeVendor.businessName}</strong>. Automatically compressed (&le;400px, &lt;150KB) and displayed to guests in Section 3.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow">
+                        {isUploadingPaymentQr ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{activeVendor.paymentQrUrl ? 'Replace QR Code' : 'Upload QR Code'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          disabled={isUploadingPaymentQr}
+                          className="hidden"
+                          onChange={handleUploadVendorPaymentQr}
+                        />
+                      </label>
+                      {activeVendor.paymentQrUrl && (
+                        <button
+                          type="button"
+                          disabled={isUploadingPaymentQr}
+                          onClick={handleRemoveVendorPaymentQr}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/35 text-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {safeSrc(activeVendor.paymentQrUrl) ? (
+                    <div className="p-3 rounded-2xl bg-stone-900 border border-emerald-500/35 flex flex-wrap items-center gap-4">
+                      <div className="p-2 bg-white rounded-xl border border-stone-700 shrink-0">
+                        <img
+                          src={safeSrc(activeVendor.paymentQrUrl)}
+                          alt={`${activeVendor.businessName} RM30 Deposit QR`}
+                          className="w-28 h-28 object-contain"
+                        />
+                      </div>
+                      <div className="space-y-1 text-xs min-w-0 flex-1">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Active on Lock Homestay Dates Section 3
+                        </span>
+                        <p className="text-stone-300 font-medium">
+                          Guests booking <strong className="text-white">{activeVendor.businessName}</strong> can scan or save this QR to pay the RM30.00 deposit and upload their receipt.
+                        </p>
+                        {activeVendor.paymentQrUpdatedAt && (
+                          <p className="text-[10px] text-stone-400 font-mono">
+                            Updated: {new Date(activeVendor.paymentQrUpdatedAt).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 rounded-xl bg-stone-950 border border-dashed border-stone-800 text-[11px] text-stone-400">
+                      No custom QR Code uploaded for this unit yet. Platform default QR (if set by Admin) or FPX/Card options will be shown.
+                    </div>
+                  )}
+
+                  {paymentQrFeedback && (
+                    <p className="text-[11px] text-emerald-300 font-semibold">{paymentQrFeedback}</p>
+                  )}
                 </div>
 
                 {/* Verified Dietary & Halal Certifications (Available for Food & Beverage vendors only) */}
@@ -4388,6 +4526,67 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                     );
                   })()}
 
+                  {/* 4B. RM30 DEPOSIT QR CODE IMAGE MANAGEMENT */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-stone-950/80 border border-emerald-500/30 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <QrCode className="w-4 h-4 text-emerald-400" />
+                          <span>Select Payment Gateway for RM30 Deposit — QR Code Image</span>
+                        </h3>
+                        <p className="text-xs text-stone-400 mt-0.5">
+                          Active unit: <strong className="text-emerald-300">{activeVendor?.businessName}</strong> · Displayed in Section 3 when guests lock dates.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow">
+                          {isUploadingPaymentQr ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="w-3.5 h-3.5" />
+                          )}
+                          <span>{activeVendor?.paymentQrUrl ? 'Replace QR' : 'Upload QR'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            disabled={isUploadingPaymentQr}
+                            className="hidden"
+                            onChange={handleUploadVendorPaymentQr}
+                          />
+                        </label>
+                        {activeVendor?.paymentQrUrl && (
+                          <button
+                            type="button"
+                            disabled={isUploadingPaymentQr}
+                            onClick={handleRemoveVendorPaymentQr}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/35 text-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {safeSrc(activeVendor?.paymentQrUrl) && (
+                      <div className="flex items-center gap-3 p-3 rounded-xl bg-stone-900 border border-stone-800">
+                        <div className="p-1.5 bg-white rounded-lg shrink-0">
+                          <img
+                            src={safeSrc(activeVendor?.paymentQrUrl)}
+                            alt="Deposit QR Preview"
+                            className="w-20 h-20 object-contain"
+                          />
+                        </div>
+                        <div className="text-xs space-y-1">
+                          <span className="text-emerald-300 font-bold block">Scannable RM30 Deposit QR Ready</span>
+                          <span className="text-stone-400 text-[11px] block">
+                            Compressed to stay under 150KB for instant mobile loading.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* 5. LIVE BOOKINGS LIST WITH 30-MIN WHATSAPP STATE MACHINE */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -4481,6 +4680,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                                       <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-stone-800 text-emerald-300 border border-white/10">
                                         {booking.bookingCode}
                                       </span>
+                                      {booking.invoiceNumber && (
+                                        <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-teal-950 text-teal-300 border border-teal-500/30">
+                                          {booking.invoiceNumber}
+                                        </span>
+                                      )}
                                       <span
                                         className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
                                           isPending
@@ -4499,6 +4703,24 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                                       </span>
                                       <span>•</span>
                                       <span className="text-stone-400">{booking.roomTypeName || 'Family Suite'}</span>
+                                      {booking.vehiclePlateNumber && (
+                                        <>
+                                          <span>•</span>
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-800 text-amber-300 font-mono text-[10px] font-bold">
+                                            <Car className="w-3 h-3" />
+                                            {booking.vehiclePlateNumber}
+                                          </span>
+                                        </>
+                                      )}
+                                      {booking.numberOfGuests && (
+                                        <>
+                                          <span>•</span>
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-800 text-teal-300 text-[10px] font-bold">
+                                            <Users className="w-3 h-3" />
+                                            {booking.numberOfGuests} Guest{booking.numberOfGuests > 1 ? 's' : ''}
+                                          </span>
+                                        </>
+                                      )}
                                       <span>•</span>
                                       <span className="text-[10px] font-mono uppercase text-teal-300">
                                         {booking.bookingType === 'instant' ? 'Type A: Instant' : 'Type B: 30m Request'}
@@ -4656,8 +4878,8 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                                 )}
 
                                 {/* Card Bottom Actions */}
-                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
-                                  <div className="flex items-center gap-2">
+                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5 flex-wrap">
+                                  <div className="flex items-center gap-2 flex-wrap">
                                     <button
                                       type="button"
                                       onClick={() => setSelectedBookingForVoucher(booking)}
@@ -4665,6 +4887,20 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                                     >
                                       <QrCode className="w-3.5 h-3.5 text-emerald-400" />
                                       <span>View Pay-to-Reveal Voucher</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        downloadOfficialInvoicePdf({
+                                          booking,
+                                          checkInWindow: activeVendor?.sectorSpecifics?.accommodation?.checkInWindow || '15:00',
+                                          checkOutWindow: activeVendor?.sectorSpecifics?.accommodation?.checkOutWindow || '12:00',
+                                        })
+                                      }
+                                      className="px-3 py-1.5 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/35 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <FileDown className="w-3.5 h-3.5 text-teal-400" />
+                                      <span>Download Invoice PDF</span>
                                     </button>
                                   </div>
 
@@ -6309,6 +6545,16 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                     <span className="text-[10px] text-stone-400 uppercase font-bold block">Guest Details</span>
                     <p className="font-bold text-white truncate">{selectedBookingForVoucher.customerName || selectedBookingForVoucher.guestName}</p>
                     <p className="text-stone-300 text-[11px]">{selectedBookingForVoucher.customerPhone || selectedBookingForVoucher.guestPhone}</p>
+                    {selectedBookingForVoucher.vehiclePlateNumber && (
+                      <p className="text-amber-300 font-mono text-[10px] font-bold">
+                        Plate: {selectedBookingForVoucher.vehiclePlateNumber}
+                      </p>
+                    )}
+                    {selectedBookingForVoucher.numberOfGuests && (
+                      <p className="text-teal-300 text-[10px] font-bold">
+                        Guests: {selectedBookingForVoucher.numberOfGuests}
+                      </p>
+                    )}
                   </div>
                   <div className="p-2.5 rounded-xl bg-stone-900 border border-stone-800 space-y-0.5">
                     <span className="text-[10px] text-stone-400 uppercase font-bold block">Host Contact</span>
@@ -6356,7 +6602,21 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               </div>
 
               {/* Actions */}
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadOfficialInvoicePdf({
+                      booking: selectedBookingForVoucher,
+                      checkInWindow: activeVendor?.sectorSpecifics?.accommodation?.checkInWindow || '15:00',
+                      checkOutWindow: activeVendor?.sectorSpecifics?.accommodation?.checkOutWindow || '12:00',
+                    })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>Download PDF Invoice</span>
+                </button>
                 {selectedBookingForVoucher.status !== 'checked_in' && (
                   <button
                     onClick={async () => {

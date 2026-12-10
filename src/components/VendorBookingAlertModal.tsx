@@ -17,6 +17,8 @@ import {
   Smartphone,
   Sparkles,
   Image as ImageIcon,
+  Car,
+  Users,
 } from 'lucide-react';
 import { VendorBookingAlert } from '../types';
 import { firebaseService, UserProfile } from '../services/firebase';
@@ -210,7 +212,20 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
           ) : (
             displayedAlerts.map((alert) => {
               const cleanGuestWa = (alert.guestPhone || '').replace(/\D/g, '');
-              const waMessage = `Hi ${alert.guestName}, we received your booking ${alert.bookingCode} (${alert.itemSummary}) and deposit of RM${alert.depositPaidRm} via CamGo. Looking forward to hosting you!`;
+              const normalizedGuestWa = cleanGuestWa.startsWith('0')
+                ? `60${cleanGuestWa.slice(1)}`
+                : cleanGuestWa.startsWith('1') && cleanGuestWa.length >= 9 && cleanGuestWa.length <= 10
+                ? `60${cleanGuestWa}`
+                : cleanGuestWa;
+              const waMessage = [
+                `Hi ${alert.guestName}, we received your booking ${alert.bookingCode}${alert.invoiceNumber ? ` (${alert.invoiceNumber})` : ''} for ${alert.itemSummary} and deposit of RM${alert.depositPaidRm} via CamGo.`,
+                alert.vehiclePlateNumber ? `Vehicle Plate: ${alert.vehiclePlateNumber}` : null,
+                alert.numberOfGuests ? `Guests: ${alert.numberOfGuests}` : null,
+                alert.invoiceUrl ? `Official Invoice: ${alert.invoiceUrl}` : null,
+                `Looking forward to hosting you!`,
+              ]
+                .filter(Boolean)
+                .join('\n');
               const hasImageProof =
                 Boolean(alert.paymentProofUrl) &&
                 (alert.paymentProofUrl!.startsWith('data:image') ||
@@ -244,6 +259,11 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
                           {alert.bookingType === 'accommodation' ? 'Homestay RM30 Lock' : 'Motorbike Rental'}
                         </span>
                         <span className="font-mono text-xs font-black text-amber-300">{alert.bookingCode}</span>
+                        {alert.invoiceNumber && (
+                          <span className="px-2 py-0.5 rounded-full bg-stone-800 text-teal-300 border border-teal-500/30 font-mono text-[10px] font-bold">
+                            {alert.invoiceNumber}
+                          </span>
+                        )}
                       </div>
                       <h3 className="font-bold text-sm sm:text-base text-white truncate">
                         {alert.vendorName} — {alert.itemSummary}
@@ -270,6 +290,22 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
                         <Phone className="w-3 h-3" />
                         <span>{alert.guestPhone}</span>
                       </p>
+                      {(alert.vehiclePlateNumber || alert.numberOfGuests) && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {alert.vehiclePlateNumber && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-900 border border-stone-700 text-amber-300 font-mono font-bold text-[10px]">
+                              <Car className="w-3 h-3" />
+                              {alert.vehiclePlateNumber}
+                            </span>
+                          )}
+                          {alert.numberOfGuests && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-900 border border-stone-700 text-teal-300 font-bold text-[10px]">
+                              <Users className="w-3 h-3" />
+                              {alert.numberOfGuests} Guest{alert.numberOfGuests > 1 ? 's' : ''}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {alert.guestEmail && (
                         <p className="text-stone-400 flex items-center gap-1.5 truncate">
                           <Mail className="w-3 h-3" />
@@ -353,9 +389,9 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
                     </span>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {cleanGuestWa && (
+                      {normalizedGuestWa && (
                         <a
-                          href={`https://wa.me/${cleanGuestWa}?text=${encodeURIComponent(waMessage)}`}
+                          href={`https://wa.me/${normalizedGuestWa}?text=${encodeURIComponent(waMessage)}`}
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}

@@ -53,6 +53,7 @@ import { MotorbikeRentalModal } from './components/MotorbikeRentalModal';
 import { MasjidSurauModal } from './components/MasjidSurauModal';
 import { OfflineTrailEngineModal } from './components/OfflineTrailEngineModal';
 import { EmergencyContactTrackerView } from './components/EmergencyContactTrackerView';
+import { VerifiedInvoiceView } from './components/VerifiedInvoiceView';
 import { EmergencySosWidget } from './components/EmergencySosWidget';
 import { VoiceLanguageManager } from './components/VoiceLanguageManager';
 import { MobileStickyFooter } from './components/MobileStickyFooter';
@@ -229,6 +230,23 @@ function getInitialTrailTrackParams(): { sessionId: string; token: string | null
   };
 }
 
+function getInitialInvoiceRouteParams(): { bookingRef: string; token: string } | null {
+  if (typeof window === 'undefined') return null;
+  const match = window.location.pathname.match(/^\/invoice\/([^/]+)\/?$/i);
+  if (!match?.[1]) return null;
+  const params = new URLSearchParams(window.location.search);
+  let decodedRef = match[1];
+  try {
+    decodedRef = decodeURIComponent(match[1]);
+  } catch {
+    decodedRef = match[1];
+  }
+  return {
+    bookingRef: decodedRef.trim(),
+    token: params.get('token')?.trim() || '',
+  };
+}
+
 export default function App() {
   usePwaAutoUpdate();
   const [language, setLanguage] = useState<Language>('en');
@@ -285,6 +303,10 @@ export default function App() {
     sessionId: string;
     token: string | null;
   } | null>(getInitialTrailTrackParams);
+  const [invoiceRouteParams, setInvoiceRouteParams] = useState<{
+    bookingRef: string;
+    token: string;
+  } | null>(getInitialInvoiceRouteParams);
   const [isFindMyPartyOpen, setIsFindMyPartyOpen] = useState<boolean>(
     () => checkIsBeaconInvite() || checkIsPartyAppRoute()
   );
@@ -344,9 +366,9 @@ export default function App() {
     });
   }, []);
 
-  // Lock body scroll when splash or capsule modal is open (never lock when dedicated ?track= tracker page is active)
+  // Lock body scroll when splash or capsule modal is open (never lock when dedicated ?track= or /invoice/ page is active)
   useEffect(() => {
-    if (trailTrackParams?.sessionId) {
+    if (trailTrackParams?.sessionId || invoiceRouteParams?.bookingRef) {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
       return;
@@ -364,7 +386,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [trailTrackParams?.sessionId, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
+  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -720,6 +742,8 @@ export default function App() {
         setIsChatOpen(false);
       }
 
+      setInvoiceRouteParams(getInitialInvoiceRouteParams());
+
       if (checkIsMapRoute()) {
         setIsMapModalOpen(true);
       }
@@ -1000,6 +1024,22 @@ export default function App() {
             url.searchParams.delete('trailTrack');
             url.searchParams.delete('token');
             window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          }
+        }}
+      />
+    );
+  }
+
+  // Dedicated Tokenized Official PDF Deposit Invoice verification portal (/invoice/:bookingRef?token=...)
+  if (invoiceRouteParams?.bookingRef) {
+    return (
+      <VerifiedInvoiceView
+        bookingRef={invoiceRouteParams.bookingRef}
+        token={invoiceRouteParams.token}
+        onBackToHome={() => {
+          setInvoiceRouteParams(null);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/');
           }
         }}
       />

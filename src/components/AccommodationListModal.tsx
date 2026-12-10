@@ -32,6 +32,10 @@ import {
   BellRing,
   Users,
   Bath,
+  Car,
+  ZoomIn,
+  Download,
+  FileDown,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AccommodationListing, AccommodationBooking, Township, Language } from '../types';
@@ -46,6 +50,11 @@ import {
   PriceValue,
 } from '../utils/priceRange';
 import { getRevealedBundledPerks } from '../utils/valueAddedBundles';
+import {
+  generateAndDispatchBookingInvoice,
+  downloadOfficialInvoicePdf,
+  InvoiceDispatchDeliveryStatus,
+} from '../utils/invoiceGenerator';
 
 const CAMERON_TOWNSHIP_ORDER: string[] = [
   'Tanah Rata',
@@ -197,7 +206,10 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('+601');
   const [guestEmail, setGuestEmail] = useState('');
-  const [selectedGateway, setSelectedGateway] = useState<'billplz' | 'toyyibpay' | 'stripe'>('billplz');
+  const [vehiclePlateNumber, setVehiclePlateNumber] = useState('');
+  const [numberOfGuests, setNumberOfGuests] = useState('1');
+  const [selectedGateway, setSelectedGateway] = useState<'billplz' | 'toyyibpay' | 'stripe' | 'duitnow_qr'>('billplz');
+  const [isZoomedPaymentQrOpen, setIsZoomedPaymentQrOpen] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentProofUrl, setPaymentProofUrl] = useState<string | null>(null);
   const [paymentProofName, setPaymentProofName] = useState<string>('');
@@ -216,11 +228,36 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   const [unlockedBooking, setUnlockedBooking] = useState<AccommodationBooking | null>(null);
   const [voucherQrUrl, setVoucherQrUrl] = useState<string | null>(null);
   const [hostWhatsAppUrl, setHostWhatsAppUrl] = useState<string>('');
+  const [guestWhatsAppUrl, setGuestWhatsAppUrl] = useState<string>('');
+  const [latestInvoicePdfBase64, setLatestInvoicePdfBase64] = useState<string | undefined>(undefined);
+  const [latestInvoiceDelivery, setLatestInvoiceDelivery] = useState<InvoiceDispatchDeliveryStatus | null>(null);
+  const [unlockedCheckInWindow, setUnlockedCheckInWindow] = useState<string>('15:00');
+  const [unlockedCheckOutWindow, setUnlockedCheckOutWindow] = useState<string>('12:00');
 
   // Admin-controlled RM30 Deposit Payment Gateway Temporary Unavailable Notice
   const [paymentGatewayNotice, setPaymentGatewayNotice] = useState<PaymentGatewayNoticeConfig>(() =>
     firebaseService.getPaymentGatewayNotice()
   );
+
+  const resolvedPaymentQrUrl = useMemo(() => {
+    if (!activeListingForBooking) return '';
+    if (activeListingForBooking.paymentQrUrl?.trim()) {
+      return activeListingForBooking.paymentQrUrl.trim();
+    }
+    const matchedVendor = firebaseService
+      .getVendorListings()
+      .find(
+        (v) =>
+          v.id === activeListingForBooking.vendorId ||
+          v.id === activeListingForBooking.id ||
+          v.businessName.toLowerCase().trim() ===
+            (activeListingForBooking.realBusinessName || '').toLowerCase().trim()
+      );
+    if (matchedVendor?.paymentQrUrl?.trim()) {
+      return matchedVendor.paymentQrUrl.trim();
+    }
+    return paymentGatewayNotice.paymentQrUrl?.trim() || '';
+  }, [activeListingForBooking, paymentGatewayNotice.paymentQrUrl]);
 
   // Load listings & subscribe to payment gateway notice on mount
   useEffect(() => {
@@ -710,17 +747,28 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     }
   };
 
-  // Handle Guest Booking Submit, Proof of Payment Routing, Vendor Alert Push & Automated Host WhatsApp
+  // Handle Guest Booking Submit, Proof of Payment Routing, Vendor Alert Push & Automated PDF Invoice + WhatsApp Dispatch
   const handleLockHomestay = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingFormError(null);
+    const trimmedPlate = vehiclePlateNumber.trim().toUpperCase();
+    const parsedGuestCount = Math.floor(Number(numberOfGuests));
     if (!activeListingForBooking || !guestName.trim() || !guestPhone.trim()) {
       setBookingFormError('Please fill in your Full Name and WhatsApp Phone Number before submitting.');
       return;
     }
+    if (!trimmedPlate) {
+      setBookingFormError('Please enter your Vehicle Plate Number (e.g. VKA 1234) before submitting.');
+      return;
+    }
+    if (!Number.isFinite(parsedGuestCount) || parsedGuestCount < 1) {
+      setBookingFormError('Please enter a valid Number of Guests (minimum 1).');
+      return;
+    }
 
     const gatewayPaused = paymentGatewayNotice.enabled;
-    if (!gatewayPaused && !paymentProofUrl && !paymentReference.trim()) {
+    const allowQrBypassPause = Boolean(resolvedPaymentQrUrl && selectedGateway === 'duitnow_qr');
+    if ((!gatewayPaused || allowQrBypassPause) && !paymentProofUrl && !paymentReference.trim()) {
       setBookingFormError('Please upload your Proof of Payment receipt or enter your Transaction Reference ID before submitting.');
       return;
     }
@@ -749,71 +797,29 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         matchedVendor?.contactPhone ||
         '+60123456789';
       const hostWaDigits = formatMalaysiaWhatsAppDigits(hostWaRaw);
+      const guestWaDigits = formatMalaysiaWhatsAppDigits(guestPhone.trim());
 
       const chosenUnitRoomLabel =
         selectedRoomOption?.label ||
         `${activeListingForBooking.code} Standard Room`;
       const chosenUnitCode = selectedRoomOption?.unitCode || activeListingForBooking.code;
+      const checkInWindow =
+        selectedRoomOption?.checkInWindow || activeListingForBooking.checkInWindow || '15:00';
+      const checkOutWindow =
+        selectedRoomOption?.checkOutWindow || activeListingForBooking.checkOutWindow || '12:00';
 
       const activePropertyTitle =
         activeListingForBooking.propertyName?.trim() ||
         activeListingForBooking.realBusinessName?.trim() ||
         chosenUnitCode;
 
-      const effectiveGateway: AccommodationBooking['paymentGateway'] = gatewayPaused
-        ? 'manual_transfer'
-        : selectedGateway;
+      const effectiveGateway: AccommodationBooking['paymentGateway'] =
+        gatewayPaused && !allowQrBypassPause ? 'manual_transfer' : selectedGateway;
       const hasProofOrRef = Boolean(paymentProofUrl || paymentReference.trim());
       const depositStatus: AccommodationBooking['depositPaymentStatus'] =
-        hasProofOrRef || !gatewayPaused ? 'paid' : 'unpaid';
+        hasProofOrRef || !gatewayPaused || allowQrBypassPause ? 'paid' : 'unpaid';
 
-      const proofLine =
-        paymentProofUrl && !paymentProofUrl.startsWith('data:')
-          ? `Proof of Payment Link: ${paymentProofUrl}`
-          : paymentProofName
-          ? `Proof of Payment Uploaded: ${paymentProofName} (View receipt in CamGo Vendor Alerts)`
-          : paymentReference.trim()
-          ? `Proof Reference: ${paymentReference.trim()}`
-          : `Proof Status: Guest requested booking confirmation (no receipt uploaded yet)`;
-
-      const paymentStatusLabel =
-        depositStatus === 'paid'
-          ? `RM30 Deposit: PAID / RECEIPT ATTACHED (${effectiveGateway.toUpperCase().replace('_', ' ')})`
-          : `RM30 Deposit: PENDING DIRECT ARRANGEMENT (Online Gateway Temporarily Unavailable)`;
-
-      const hostWaText = [
-        `*CamGo New Booking Submission (${bookingCode})*`,
-        `Unit / Room: ${chosenUnitRoomLabel}`,
-        `Homestay: ${activePropertyTitle} (${activeListingForBooking.township})`,
-        `Guest Name: ${guestName.trim()}`,
-        `Guest Phone: ${guestPhone.trim()}`,
-        guestEmail.trim() ? `Guest Email: ${guestEmail.trim()}` : null,
-        `Check-In: ${checkInDate}`,
-        `Check-Out: ${checkOutDate} (${nights} night${nights > 1 ? 's' : ''})`,
-        `Total Stay Rate: RM ${totalPrice}`,
-        paymentStatusLabel,
-        `Door Balance: RM ${depositStatus === 'paid' ? balanceToCollect : totalPrice}`,
-        paymentReference.trim() ? `Transaction Ref: ${paymentReference.trim()}` : null,
-        proofLine,
-        `View Vendor Alert & Receipt: https://camgo.my/vendor`,
-        `Please reply to guest to confirm check-in arrangement.`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const builtWaUrl = `https://wa.me/${hostWaDigits}?text=${encodeURIComponent(hostWaText)}`;
-      setHostWhatsAppUrl(builtWaUrl);
-
-      // Launch WhatsApp synchronously inside user click gesture so mobile/desktop browsers do not block it
-      if (hostWaDigits) {
-        try {
-          window.open(builtWaUrl, '_blank', 'noopener,noreferrer');
-        } catch (waErr) {
-          console.warn('WhatsApp popup fallback shown in confirmation modal:', waErr);
-        }
-      }
-
-      const newBooking: AccommodationBooking = {
+      const baseBooking: AccommodationBooking = {
         id: `cg_bk_${Date.now()}`,
         bookingCode,
         homestayId: vendorId,
@@ -827,6 +833,8 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         customerName: guestName.trim(),
         customerPhone: guestPhone.trim(),
         customerEmail: guestEmail.trim() || undefined,
+        vehiclePlateNumber: trimmedPlate,
+        numberOfGuests: parsedGuestCount,
         checkInDate,
         checkOutDate,
         nights,
@@ -858,6 +866,78 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           : 'Guest submitted booking confirmation directly to vendor (online gateway temporarily unavailable).',
       };
 
+      const invoiceResult = await generateAndDispatchBookingInvoice({
+        booking: baseBooking,
+        checkInWindow,
+        checkOutWindow,
+      });
+
+      const newBooking: AccommodationBooking = {
+        ...baseBooking,
+        invoiceNumber: invoiceResult.invoiceNumber,
+        invoiceToken: invoiceResult.invoiceToken,
+        invoiceUrl: invoiceResult.invoiceUrl,
+      };
+
+      const proofLine =
+        paymentProofUrl && !paymentProofUrl.startsWith('data:')
+          ? `Proof of Payment Link: ${paymentProofUrl}`
+          : paymentProofName
+          ? `Proof of Payment Uploaded: ${paymentProofName} (View receipt in CamGo Vendor Alerts)`
+          : paymentReference.trim()
+          ? `Proof Reference: ${paymentReference.trim()}`
+          : `Proof Status: Guest requested booking confirmation (no receipt uploaded yet)`;
+
+      const paymentStatusLabel =
+        depositStatus === 'paid'
+          ? `RM30 Deposit: PAID / RECEIPT ATTACHED (${effectiveGateway.toUpperCase().replace(/_/g, ' ')})`
+          : `RM30 Deposit: PENDING DIRECT ARRANGEMENT (Online Gateway Temporarily Unavailable)`;
+
+      const hostWaText = [
+        `*CamGo New Booking & Invoice (${invoiceResult.invoiceNumber})*`,
+        `Booking Ref: ${bookingCode}`,
+        `Unit / Room: ${chosenUnitRoomLabel}`,
+        `Homestay: ${activePropertyTitle} (${activeListingForBooking.township})`,
+        `Guest Name: ${guestName.trim()}`,
+        `Guest Phone: ${guestPhone.trim()}`,
+        `Vehicle Plate: ${trimmedPlate}`,
+        `Number of Guests: ${parsedGuestCount}`,
+        guestEmail.trim() ? `Guest Email: ${guestEmail.trim()}` : null,
+        `Check-In: ${checkInDate} (${checkInWindow})`,
+        `Check-Out: ${checkOutDate} (${checkOutWindow}) · ${nights} night${nights > 1 ? 's' : ''}`,
+        `Total Stay Rate: RM ${totalPrice}`,
+        paymentStatusLabel,
+        `Balance Payable at Check-In: RM ${newBooking.balanceToCollect}`,
+        paymentReference.trim() ? `Transaction Ref: ${paymentReference.trim()}` : null,
+        proofLine,
+        `Official PDF Invoice: ${invoiceResult.invoiceUrl}`,
+        `View Vendor Alert & Receipt: https://camgo.my/vendor`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const guestWaText = [
+        `*CamGo Official Booking & Deposit Invoice (${invoiceResult.invoiceNumber})*`,
+        `Status: PAID - RM 30.00 DEPOSIT`,
+        `Stay: ${activePropertyTitle} (${chosenUnitCode} · ${activeListingForBooking.township})`,
+        `Dates: ${checkInDate} (${checkInWindow}) -> ${checkOutDate} (${checkOutWindow})`,
+        `Vehicle Plate: ${trimmedPlate} · Guests: ${parsedGuestCount}`,
+        `Balance Payable to Host at Check-In: RM ${newBooking.balanceToCollect}`,
+        `Unlocked Host Contact: ${activeListingForBooking.ownerName} (${hostWaRaw})`,
+        `Download Official Invoice PDF: ${invoiceResult.invoiceUrl}`,
+      ].join('\n');
+
+      setHostWhatsAppUrl(
+        hostWaDigits ? `https://wa.me/${hostWaDigits}?text=${encodeURIComponent(hostWaText)}` : ''
+      );
+      setGuestWhatsAppUrl(
+        guestWaDigits ? `https://wa.me/${guestWaDigits}?text=${encodeURIComponent(guestWaText)}` : ''
+      );
+      setLatestInvoicePdfBase64(invoiceResult.pdfBase64);
+      setLatestInvoiceDelivery(invoiceResult.delivery);
+      setUnlockedCheckInWindow(checkInWindow);
+      setUnlockedCheckOutWindow(checkOutWindow);
+
       await firebaseService.saveAccommodationBooking(newBooking);
 
       // Dispatch Real-Time Vendor Booking & Proof Alert (triggers instant phone push notification + banner + alert modal)
@@ -872,6 +952,8 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         guestName: newBooking.customerName,
         guestPhone: newBooking.customerPhone,
         guestEmail: newBooking.customerEmail,
+        vehiclePlateNumber: trimmedPlate,
+        numberOfGuests: parsedGuestCount,
         itemSummary: `${chosenUnitRoomLabel} (${nights} night${nights > 1 ? 's' : ''})`,
         checkInOrStart: checkInDate,
         checkOutOrEnd: checkOutDate,
@@ -882,6 +964,8 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         paymentReference: paymentReference.trim() || undefined,
         paymentProofUrl: paymentProofUrl || undefined,
         paymentProofName: paymentProofName || undefined,
+        invoiceNumber: invoiceResult.invoiceNumber,
+        invoiceUrl: invoiceResult.invoiceUrl,
         whatsappNotified: true,
       });
 
@@ -891,6 +975,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
       setPaymentProofUrl(null);
       setPaymentProofName('');
       setPaymentReference('');
+      setVehiclePlateNumber('');
+      setNumberOfGuests('1');
+      setIsZoomedPaymentQrOpen(false);
     } catch (err) {
       console.error('Booking submission error:', err);
       setBookingFormError('Could not complete booking submission. Please try again.');
@@ -1659,7 +1746,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                   2. Guest Details (For Host WhatsApp Voucher)
                 </span>
                 <div>
-                  <label className="text-[11px] font-bold text-stone-300 block mb-1">Full Name</label>
+                  <label className="text-[11px] font-bold text-stone-300 block mb-1">Full Name *</label>
                   <input
                     type="text"
                     value={guestName}
@@ -1669,9 +1756,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                     className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-white text-xs focus:outline-none focus:border-emerald-500"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] font-bold text-stone-300 block mb-1">WhatsApp Phone</label>
+                    <label className="text-[11px] font-bold text-stone-300 block mb-1">WhatsApp Phone *</label>
                     <input
                       type="text"
                       value={guestPhone}
@@ -1682,7 +1769,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-stone-300 block mb-1">Email (Optional)</label>
+                    <label className="text-[11px] font-bold text-stone-300 block mb-1">Email (Optional — For Invoice PDF)</label>
                     <input
                       type="email"
                       value={guestEmail}
@@ -1692,17 +1779,55 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-300 block mb-1">
+                      Vehicle Plate Number *
+                    </label>
+                    <div className="relative">
+                      <Car className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={vehiclePlateNumber}
+                        onChange={(e) => setVehiclePlateNumber(e.target.value.toUpperCase())}
+                        onBlur={() => setVehiclePlateNumber((prev) => prev.trim().toUpperCase())}
+                        placeholder="e.g. VKA 1234"
+                        required
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-white font-mono uppercase text-xs focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-300 block mb-1">
+                      Number of Guests *
+                    </label>
+                    <div className="relative">
+                      <Users className="w-3.5 h-3.5 text-teal-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        step={1}
+                        value={numberOfGuests}
+                        onChange={(e) => setNumberOfGuests(e.target.value)}
+                        placeholder="1"
+                        required
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-white font-mono tabular-nums text-xs focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Payment Gateway Selection */}
-              <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-black uppercase text-emerald-400 tracking-wider block">
                     3. Select Payment Gateway for RM30 Deposit
                   </span>
                   {paymentGatewayNotice.enabled && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
-                      Temporarily Unavailable
+                      Online Gateway Paused
                     </span>
                   )}
                 </div>
@@ -1721,30 +1846,86 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                   </div>
                 )}
 
-                <div className={`grid grid-cols-3 gap-2 ${paymentGatewayNotice.enabled ? 'opacity-45 pointer-events-none select-none' : ''}`}>
+                <div className={`grid ${resolvedPaymentQrUrl ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2`}>
                   {[
-                    { id: 'billplz', name: 'Billplz', sub: 'FPX / Maybank2u' },
-                    { id: 'toyyibpay', name: 'ToyyibPay', sub: 'FPX Direct' },
-                    { id: 'stripe', name: 'Stripe', sub: 'Visa / Mastercard' },
-                  ].map((gw) => (
-                    <button
-                      key={gw.id}
-                      type="button"
-                      disabled={paymentGatewayNotice.enabled}
-                      onClick={() => setSelectedGateway(gw.id as any)}
-                      className={`p-2.5 rounded-xl border text-center transition-all ${
-                        paymentGatewayNotice.enabled
-                          ? 'bg-stone-900 border-stone-800 text-stone-500 cursor-not-allowed'
-                          : selectedGateway === gw.id
-                          ? 'bg-emerald-500/20 border-emerald-400 text-white font-bold cursor-pointer'
-                          : 'bg-stone-900 border-stone-800 text-stone-400 cursor-pointer'
-                      }`}
-                    >
-                      <span className="font-bold text-xs block">{gw.name}</span>
-                      <span className="text-[10px] text-stone-400">{gw.sub}</span>
-                    </button>
-                  ))}
+                    { id: 'billplz', name: 'Billplz', sub: 'FPX / Maybank2u', isQr: false },
+                    { id: 'toyyibpay', name: 'ToyyibPay', sub: 'FPX Direct', isQr: false },
+                    { id: 'stripe', name: 'Stripe', sub: 'Visa / Mastercard', isQr: false },
+                    ...(resolvedPaymentQrUrl
+                      ? [{ id: 'duitnow_qr', name: 'DuitNow QR', sub: 'Scan & Pay RM30', isQr: true }]
+                      : []),
+                  ].map((gw) => {
+                    const isDisabled = paymentGatewayNotice.enabled && !gw.isQr;
+                    return (
+                      <button
+                        key={gw.id}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => setSelectedGateway(gw.id as any)}
+                        className={`p-2.5 rounded-xl border text-center transition-all ${
+                          isDisabled
+                            ? 'bg-stone-900 border-stone-800 text-stone-500 opacity-45 cursor-not-allowed'
+                            : selectedGateway === gw.id
+                            ? 'bg-emerald-500/20 border-emerald-400 text-white font-bold cursor-pointer'
+                            : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer'
+                        }`}
+                      >
+                        <span className="font-bold text-xs block">{gw.name}</span>
+                        <span className="text-[10px] text-stone-400">{gw.sub}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {/* Vendor / Admin Uploaded Deposit QR Code Card */}
+                {safeSrc(resolvedPaymentQrUrl) && (
+                  <div className="p-3 rounded-2xl bg-stone-900/95 border border-emerald-500/35 flex flex-col sm:flex-row items-center gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsZoomedPaymentQrOpen(true)}
+                      className="p-2 bg-white rounded-xl shadow-lg border border-stone-700 shrink-0 cursor-pointer hover:scale-[1.02] transition-transform"
+                      title="Tap to zoom QR code"
+                    >
+                      <img
+                        src={safeSrc(resolvedPaymentQrUrl)}
+                        alt="RM30 Deposit Payment QR Code"
+                        className="w-28 h-28 object-contain"
+                      />
+                    </button>
+                    <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
+                      <div>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold uppercase">
+                          <QrCode className="w-3 h-3" />
+                          <span>Scan &amp; Pay RM30.00 Deposit</span>
+                        </span>
+                        <p className="text-[11px] text-stone-300 mt-1 leading-relaxed">
+                          Scan with your banking app or eWallet, pay <strong className="text-white">RM 30.00</strong>, then upload your receipt or reference ID in Section 4 below.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedGateway('duitnow_qr');
+                            setIsZoomedPaymentQrOpen(true);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Zoom QR</span>
+                        </button>
+                        <a
+                          href={safeSrc(resolvedPaymentQrUrl)}
+                          download={`CamGo-Deposit-QR-${activeListingForBooking.code}.png`}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Save QR</span>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 4. Proof of Payment Upload & Transaction Reference */}
@@ -2050,15 +2231,33 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
               </div>
 
               {/* Submitted Guest & Proof of Payment Summary */}
-              <div className="p-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs space-y-1">
+              <div className="p-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs space-y-1.5">
+                {unlockedBooking.invoiceNumber && (
+                  <div className="flex items-center justify-between pb-1 border-b border-stone-800">
+                    <span className="text-stone-400">Official Invoice:</span>
+                    <span className="font-mono font-bold text-teal-300">{unlockedBooking.invoiceNumber}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400">Guest:</span>
                   <span className="font-bold text-white">{unlockedBooking.customerName} ({unlockedBooking.customerPhone})</span>
                 </div>
+                {(unlockedBooking.vehiclePlateNumber || unlockedBooking.numberOfGuests) && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-400">Vehicle / Guests:</span>
+                    <span className="font-mono font-bold text-amber-300">
+                      {unlockedBooking.vehiclePlateNumber || 'N/A'} · {unlockedBooking.numberOfGuests || 1} Guest{(unlockedBooking.numberOfGuests || 1) > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-stone-400">Unlocked Host:</span>
+                  <span className="font-bold text-emerald-300">{unlockedBooking.ownerName} ({unlockedBooking.ownerPhone})</span>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400">Gateway / Ref:</span>
                   <span className="font-mono text-emerald-300 uppercase">
-                    {unlockedBooking.paymentGateway} {unlockedBooking.paymentReference ? `· ${unlockedBooking.paymentReference}` : ''}
+                    {unlockedBooking.paymentGateway.replace(/_/g, ' ')} {unlockedBooking.paymentReference ? `· ${unlockedBooking.paymentReference}` : ''}
                   </span>
                 </div>
                 {unlockedBooking.paymentProofName && (
@@ -2069,31 +2268,80 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 )}
               </div>
 
-              {/* Host WhatsApp Notification CTA */}
-              <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-bold text-stone-400 block uppercase">Host WhatsApp Notification</span>
-                  <span className="font-bold text-xs text-emerald-400 block truncate">{unlockedBooking.ownerPhone}</span>
+              {latestInvoiceDelivery && (
+                <div className="p-2.5 rounded-xl bg-stone-900/80 border border-stone-800 text-[11px] text-stone-300 space-y-1">
+                  <span className="font-bold text-emerald-300 block">Automated Invoice Delivery Status:</span>
+                  <p>
+                    {latestInvoiceDelivery.whatsappApiConfigured && (latestInvoiceDelivery.hostDispatched || latestInvoiceDelivery.guestDispatched)
+                      ? 'WhatsApp Business API dispatched official PDF invoice automatically.'
+                      : 'Official PDF Invoice generated & ready for instant download or 1-tap WhatsApp delivery below.'}
+                    {latestInvoiceDelivery.emailDispatched ? ' Email copy with PDF sent to guest.' : ''}
+                  </p>
                 </div>
-                <a
-                  href={
-                    hostWhatsAppUrl ||
-                    `https://wa.me/${(unlockedBooking.ownerPhone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
-                      `CamGo Paid Booking ${unlockedBooking.bookingCode}\nStay: ${unlockedBooking.homestayName}\nGuest: ${unlockedBooking.customerName} (${unlockedBooking.customerPhone})\nDates: ${unlockedBooking.checkInDate} to ${unlockedBooking.checkOutDate}\nGateway: ${unlockedBooking.paymentGateway.toUpperCase()} · RM30 PAID\nDoor Balance: RM${unlockedBooking.balanceToCollect}`
-                    )}`
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow cursor-pointer shrink-0"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>Send Proof on WhatsApp</span>
-                </a>
+              )}
+
+              {/* Download Official PDF Invoice CTA */}
+              <button
+                type="button"
+                onClick={() =>
+                  downloadOfficialInvoicePdf({
+                    booking: unlockedBooking,
+                    checkInWindow: unlockedCheckInWindow,
+                    checkOutWindow: unlockedCheckOutWindow,
+                    pdfBase64: latestInvoicePdfBase64,
+                  })
+                }
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-stone-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              >
+                <FileDown className="w-4 h-4 shrink-0" />
+                <span>Download Official PDF Invoice ({unlockedBooking.invoiceNumber || `INV-${unlockedBooking.bookingCode}`})</span>
+              </button>
+
+              {/* Host & Guest WhatsApp Notification CTAs */}
+              <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold text-stone-400 block uppercase">Host WhatsApp Voucher</span>
+                    <span className="font-bold text-xs text-emerald-400 block truncate">{unlockedBooking.ownerPhone}</span>
+                  </div>
+                  <a
+                    href={
+                      hostWhatsAppUrl ||
+                      `https://wa.me/${(unlockedBooking.ownerPhone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                        `CamGo Paid Booking ${unlockedBooking.bookingCode}\nInvoice: ${unlockedBooking.invoiceNumber || `INV-${unlockedBooking.bookingCode}`}\nStay: ${unlockedBooking.homestayName}\nGuest: ${unlockedBooking.customerName} (${unlockedBooking.customerPhone})\nVehicle: ${unlockedBooking.vehiclePlateNumber || 'N/A'} · Guests: ${unlockedBooking.numberOfGuests || 1}\nDates: ${unlockedBooking.checkInDate} to ${unlockedBooking.checkOutDate}\nDoor Balance: RM${unlockedBooking.balanceToCollect}`
+                      )}`
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow cursor-pointer shrink-0"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Send to Host</span>
+                  </a>
+                </div>
+
+                {guestWhatsAppUrl && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-emerald-500/20">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold text-stone-400 block uppercase">Guest Copy (WhatsApp)</span>
+                      <span className="font-bold text-xs text-teal-300 block truncate">{unlockedBooking.customerPhone}</span>
+                    </div>
+                    <a
+                      href={guestWhatsAppUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-teal-500/40 text-teal-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Send Copy to Me</span>
+                    </a>
+                  </div>
+                )}
               </div>
 
               {/* Cash at door reminder */}
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
-                <span className="text-xs text-amber-300 font-semibold">Pay at Check-In:</span>
+                <span className="text-xs text-amber-300 font-semibold">Balance Payable to Host at Check-In:</span>
                 <span className="text-base font-black text-amber-300">RM {unlockedBooking.balanceToCollect}</span>
               </div>
             </div>
@@ -2104,6 +2352,50 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             >
               Done / Return to Stays
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Zoomed Deposit QR Code Lightbox */}
+      {isZoomedPaymentQrOpen && safeSrc(resolvedPaymentQrUrl) && (
+        <div
+          className="fixed inset-0 z-[165] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md"
+          onClick={() => setIsZoomedPaymentQrOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-stone-900 border border-emerald-500/45 rounded-3xl p-5 space-y-4 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase text-emerald-300 tracking-wider">
+                RM30 Deposit QR Code
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsZoomedPaymentQrOpen(false)}
+                className="p-1.5 rounded-full bg-stone-800 text-stone-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-white rounded-2xl inline-block shadow-xl">
+              <img
+                src={safeSrc(resolvedPaymentQrUrl)}
+                alt="Zoomed RM30 Deposit QR"
+                className="w-64 h-64 object-contain"
+              />
+            </div>
+            <p className="text-xs text-stone-300">
+              Scan to pay <strong className="text-emerald-300">RM 30.00</strong> deposit, then upload your receipt in Section 4.
+            </p>
+            <a
+              href={safeSrc(resolvedPaymentQrUrl)}
+              download={`CamGo-Deposit-QR-${activeListingForBooking?.code || 'stay'}.png`}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              <span>Save QR Code Image</span>
+            </a>
           </div>
         </div>
       )}

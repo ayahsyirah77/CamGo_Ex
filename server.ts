@@ -16,6 +16,8 @@ import extractSpatialIntentHandler from './api/ai/extract-spatial-intent';
 import generateItineraryHandler from './api/ai/generate-itinerary';
 import prayerTimesHandler from './api/prayer-times';
 import trafficLiveHandler from './api/traffic-live';
+import generateInvoiceHandler from './api/generate-invoice';
+import invoiceHandler from './api/invoice';
 import { runCamGoAI, stripMarkdownCodeFences } from './api/aiRouter';
 import {
   applyApiSecurityHeaders,
@@ -1998,6 +2000,14 @@ Use Google Search grounding to find accurate, up-to-date answers from the live w
 
   // Live Highland Traffic Telemetry Endpoint (TomTom + Grounded AI + Regional Feeds)
   app.all('/api/traffic-live', (req, res) => trafficLiveHandler(req as any, res as any));
+
+  // Automated PDF Deposit Invoice Generation & Token-Verified Retrieval
+  app.all('/api/generate-invoice', (req, res) => generateInvoiceHandler(req as any, res as any));
+  app.all('/api/invoice', (req, res) => invoiceHandler(req as any, res as any));
+  app.all('/api/invoice/:bookingRef', (req, res) => {
+    req.query = { ...(req.query || {}), bookingRef: req.params.bookingRef };
+    return invoiceHandler(req as any, res as any);
+  });
 
   app.use(express.static(path.resolve(__dirname, 'public')));
 

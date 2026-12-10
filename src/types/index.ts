@@ -109,6 +109,9 @@ export type SubCategory =
   | 'retail_auto_parts'
   | 'realestate_residential'
   | 'realestate_vacation_homestay'
+  | 'realestate_vacation_homestay_landed'
+  | 'realestate_vacation_homestay_apartment'
+  | 'realestate_vacation_homestay_terrace'
   | 'realestate_commercial'
   | 'realestate_agritourism_farm'
   | 'rental_car_van'
@@ -1026,7 +1029,9 @@ export interface VendorListing {
 
   // Commission & Admin Overrides
   commissionRatePercent?: number; // Custom admin override commission rate (%)
-  
+  paymentQrUrl?: string; // Compressed QR code image (<150KB data URL or hosted URL) for RM30 deposit
+  paymentQrUpdatedAt?: string;
+
   // Dynamic Sector-Specific Fields & Toggles
   sectorSpecifics?: VendorSectorSpecifics;
 
@@ -1039,6 +1044,8 @@ export interface VendorListing {
   createdAt: string;
   updatedAt: string;
 }
+
+export type VendorProfile = VendorListing;
 
 export interface VendorVoucher {
   id: string;
@@ -1323,6 +1330,8 @@ export interface AccommodationBooking {
   guestName?: string; // Guest name alias
   guestPhone?: string; // Guest phone alias
   customerEmail?: string;
+  vehiclePlateNumber?: string;
+  numberOfGuests?: number;
   checkInDate: string;
   checkOutDate: string;
   nights: number;
@@ -1333,10 +1342,13 @@ export interface AccommodationBooking {
   bookingType: 'instant' | 'request'; // Type A: Instant Confirm | Type B: Request to Book (30-min SLA)
   status: 'pending_owner_approval' | 'confirmed' | 'rejected' | 'auto_refunded' | 'checked_in' | 'completed';
   depositPaymentStatus: 'paid' | 'refunded' | 'unpaid';
-  paymentGateway: 'billplz' | 'toyyibpay' | 'stripe' | 'manual_transfer';
+  paymentGateway: 'billplz' | 'toyyibpay' | 'stripe' | 'duitnow_qr' | 'manual_transfer';
   paymentProofUrl?: string;
   paymentProofName?: string;
   paymentReference?: string;
+  invoiceNumber?: string;
+  invoiceToken?: string;
+  invoiceUrl?: string;
   isUnlocked: boolean; // Pay to reveal trigger
   qrVoucherCode: string;
   bundledPerks: string[];
@@ -1345,6 +1357,8 @@ export interface AccommodationBooking {
   whatsappStatus: 'sent' | 'replied_yes' | 'replied_no' | 'timed_out';
   notes?: string;
 }
+
+export type HomestayBooking = AccommodationBooking;
 
 export interface AccommodationListing {
   id: string;
@@ -1382,6 +1396,7 @@ export interface AccommodationListing {
   verifiedHost: boolean;
   ownerPortalSlug?: string;
   whatsappNumber?: string;
+  paymentQrUrl?: string;
   units?: AccommodationUnitConfig[];
   roomTypes?: AccommodationSpecifics['roomTypes'];
   amenityAddons?: AccommodationSpecifics['amenityAddons'];
@@ -1409,6 +1424,8 @@ export interface VendorBookingAlert {
   guestName: string;
   guestPhone: string;
   guestEmail?: string;
+  vehiclePlateNumber?: string;
+  numberOfGuests?: number;
   itemSummary: string;
   checkInOrStart: string;
   checkOutOrEnd: string;
@@ -1419,6 +1436,8 @@ export interface VendorBookingAlert {
   paymentReference?: string;
   paymentProofUrl?: string;
   paymentProofName?: string;
+  invoiceNumber?: string;
+  invoiceUrl?: string;
   whatsappNotified?: boolean;
   status: 'new' | 'acknowledged' | 'confirmed' | 'completed';
   isRead: boolean;
