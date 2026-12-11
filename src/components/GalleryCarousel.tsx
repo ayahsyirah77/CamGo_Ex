@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { EventNotification, GalleryItem, Language, Place, Township } from '../types';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
-import { isEventExpired } from '../utils/eventExpiration';
+import { isEventExpired, isGalleryItemExpired } from '../utils/eventExpiration';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
 interface GalleryCarouselProps {
@@ -101,12 +101,18 @@ function buildEventPlace(evt: EventNotification): Place {
 }
 
 export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
-  items,
+  items: rawItems,
   language = 'en',
   onSelectPlace,
   onOpenFullPage,
 }) => {
   const isBm = language === 'bm';
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const items = rawItems.filter((item) => !isGalleryItemExpired(item, nowMs));
   const [currentIndex, setCurrentIndex] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
@@ -363,6 +369,16 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                 {/* Card Copy & Action */}
                 <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
                   <div className="space-y-1.5">
+                    {(item.eventDate || item.date) && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                        <Calendar className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {item.eventDateTo && item.eventDate && item.eventDateTo !== item.eventDate
+                            ? `${item.eventDate} to ${item.eventDateTo}`
+                            : item.eventDate || item.date}
+                        </span>
+                      </div>
+                    )}
                     <h3 className="text-base sm:text-lg font-heading font-bold text-stone-100 leading-snug line-clamp-1 group-hover/card:text-emerald-300 transition-colors">
                       {title}
                     </h3>
@@ -450,7 +466,7 @@ interface HighlandGalleryFullPageProps {
 
 export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = ({
   isOpen,
-  items,
+  items: rawItems,
   events = [],
   initialItem = null,
   language = 'en',
@@ -458,6 +474,14 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
   onSelectPlace,
 }) => {
   const isBm = language === 'bm';
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!isOpen) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [isOpen]);
+  const items = rawItems.filter((item) => !isGalleryItemExpired(item, nowMs));
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const swipeStartXRef = useRef<number | null>(null);
@@ -500,7 +524,7 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
 
   if (!shouldRender) return null;
 
-  const activeEvents = events.filter((evt) => !isEventExpired(evt));
+  const activeEvents = events.filter((evt) => !isEventExpired(evt, nowMs));
   const activeItem = items[activeIndex] || items[0] || null;
   const activeTitle = activeItem ? (isBm ? activeItem.titleBm || activeItem.title : activeItem.title) : '';
   const activeDesc = activeItem ? (isBm ? activeItem.descriptionBm || activeItem.description : activeItem.description) : '';
@@ -732,6 +756,21 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                       <span className="inline-flex items-center gap-1">
                         <User className="w-3.5 h-3.5 text-stone-400" />
                         <span>{activeItem.photographer}</span>
+                      </span>
+                    </>
+                  )}
+                  {(activeItem.eventDate || activeItem.date) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>
+                          {activeItem.eventDateTo &&
+                          activeItem.eventDate &&
+                          activeItem.eventDateTo !== activeItem.eventDate
+                            ? `${activeItem.eventDate} to ${activeItem.eventDateTo}`
+                            : activeItem.eventDate || activeItem.date}
+                        </span>
                       </span>
                     </>
                   )}

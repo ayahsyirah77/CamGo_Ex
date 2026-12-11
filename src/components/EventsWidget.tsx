@@ -11,7 +11,12 @@ interface EventsWidgetProps {
 }
 
 export const EventsWidget: React.FC<EventsWidgetProps> = ({ events, language }) => {
-  const activeEvents = events.filter((evt) => !isEventExpired(evt));
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const activeEvents = events.filter((evt) => !isEventExpired(evt, nowMs));
   return (
     <div className="glass-panel rounded-3xl p-6 sm:p-7 border border-emerald-500/20 shadow-2xl relative overflow-hidden group">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">

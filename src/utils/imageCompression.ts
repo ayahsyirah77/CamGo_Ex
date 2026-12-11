@@ -174,3 +174,73 @@ export async function compressQrCodeImageFile(file: File): Promise<string> {
   });
 }
 
+/**
+ * Compresses a classified/job posting photo to a compact Base64 Data URL (< 140KB)
+ * so up to 5 uploaded images fit comfortably inside Firestore and localStorage limits.
+ */
+export async function compressClassifiedImageFile(file: File): Promise<string> {
+  const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+  const lowerType = (file.type || '').toLowerCase();
+  if (!lowerType.startsWith('image/') && !allowedTypes.includes(lowerType)) {
+    throw new Error('Please upload a valid JPG, PNG, WebP, or GIF image file.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const MAX_BYTES = 140 * 1024;
+
+  return await new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Could not decode the selected image.'));
+    img.onload = () => {
+      try {
+        const maxDim = 960;
+        const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height));
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable for image compression.'));
+          return;
+        }
+
+        ctx.fillStyle = '#1c1917';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        for (const mime of ['image/webp', 'image/jpeg']) {
+          for (const q of [0.84, 0.72, 0.6, 0.48]) {
+            const candidate = canvas.toDataURL(mime, q);
+            if (candidate.startsWith(`data:${mime}`) && candidate.length <= MAX_BYTES) {
+              resolve(candidate);
+              return;
+            }
+          }
+        }
+
+        const smallestCanvas = document.createElement('canvas');
+        const fallbackScale = Math.min(1, 640 / Math.max(1, img.width, img.height));
+        smallestCanvas.width = Math.max(1, Math.round(img.width * fallbackScale));
+        smallestCanvas.height = Math.max(1, Math.round(img.height * fallbackScale));
+        const sCtx = smallestCanvas.getContext('2d');
+        if (sCtx) {
+          sCtx.fillStyle = '#1c1917';
+          sCtx.fillRect(0, 0, smallestCanvas.width, smallestCanvas.height);
+          sCtx.drawImage(img, 0, 0, smallestCanvas.width, smallestCanvas.height);
+          resolve(smallestCanvas.toDataURL('image/jpeg', 0.65));
+          return;
+        }
+
+        resolve(canvas.toDataURL('image/jpeg', 0.45));
+      } catch {
+        reject(new Error('Failed to compress selected image.'));
+      }
+    };
+    img.src = rawDataUrl;
+  });
+}

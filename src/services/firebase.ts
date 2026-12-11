@@ -31,7 +31,8 @@ import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, onSnapshot, update
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
-import { partitionEventsByExpiry } from '../utils/eventExpiration';
+import { partitionEventsByExpiry, partitionGalleryByExpiry } from '../utils/eventExpiration';
+import { isSafeMediaUrl } from '../utils/safeMedia';
 import {
   HAZARD_AUTO_EXPIRY_MS,
   isContinuousHazardAlert,
@@ -453,6 +454,7 @@ export const PARK_VIEW_VENDOR_LISTING: VendorListing = {
 class FirebaseStorageService {
   private currentUser: UserProfile | null = null;
   private prunedExpiredEventIds = new Set<string>();
+  private prunedExpiredGalleryIds = new Set<string>();
   private prunedExpiredHazardIds = new Set<string>();
   private listeners: (() => void)[] = [];
   private loungeListeners: ((posts: LoungePost[]) => void)[] = [];
@@ -612,10 +614,16 @@ class FirebaseStorageService {
 
       // 2. Real-time Gallery Listener
       onSnapshot(collection(db, 'gallery'), (snap) => {
-        const cloudGallery = snap.docs.map((d) => d.data() as GalleryItem);
-        this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(cloudGallery));
+        const cloudGallery = snap.docs.map((d) => ({
+          ...(d.data() as GalleryItem),
+          id: (d.data() as GalleryItem)?.id || d.id,
+        }));
+        const activeGallery = this.pruneExpiredGalleryItems(cloudGallery, true);
+        if (activeGallery.length === cloudGallery.length) {
+          this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(activeGallery));
+        }
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('gallery-updated', { detail: cloudGallery }));
+          window.dispatchEvent(new CustomEvent('gallery-updated', { detail: activeGallery }));
         }
         this.notify();
       }, (err) => console.warn('Realtime gallery listener warning:', err));
@@ -908,7 +916,9 @@ class FirebaseStorageService {
       // 13. Real-time Classifieds / Jobs Listener
       onSnapshot(collection(db, 'jobs'), (snap) => {
         if (!snap.empty) {
-          const cloudJobs = snap.docs.map((d) => d.data() as JobClassified);
+          const cloudJobs = snap.docs.map((d) =>
+            this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
+          );
           const mergedMap = new Map<string, JobClassified>();
           cloudJobs.forEach((j) => {
             if (j && j.id) mergedMap.set(j.id, j);
@@ -2058,26 +2068,58 @@ class FirebaseStorageService {
     return places;
   }
 
+  private pruneExpiredGalleryItems(rawItems: GalleryItem[], persistLocal = true): GalleryItem[] {
+    if (!Array.isArray(rawItems)) return [];
+    const { active, expired } = partitionGalleryByExpiry(rawItems);
+    if (expired.length > 0) {
+      if (persistLocal) {
+        this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(active));
+      }
+      if (db) {
+        expired.forEach((item) => {
+          if (item.id && !this.prunedExpiredGalleryIds.has(item.id)) {
+            this.prunedExpiredGalleryIds.add(item.id);
+            deleteDoc(doc(db, 'gallery', item.id)).catch((err) => {
+              console.warn('[FirebaseService] Failed to auto-remove expired gallery item:', item.id, err);
+            });
+          }
+        });
+      }
+    }
+    return active;
+  }
+
   public getGallery(): GalleryItem[] {
     const saved = localStorage.getItem(STORAGE_KEYS.GALLERY);
     if (saved) {
-      try { return JSON.parse(saved); } catch { return INITIAL_GALLERY; }
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return this.pruneExpiredGalleryItems(parsed, true);
+        }
+      } catch {
+        return this.pruneExpiredGalleryItems(INITIAL_GALLERY, false);
+      }
     }
-    return INITIAL_GALLERY;
+    return this.pruneExpiredGalleryItems(INITIAL_GALLERY, false);
   }
 
   public async saveGalleryItem(item: GalleryItem): Promise<GalleryItem[]> {
     const items = this.getGallery();
-    const updated = [item, ...items.filter(i => i.id !== item.id)];
-    this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(updated));
+    const updatedRaw = [item, ...items.filter(i => i.id !== item.id)];
+    const activeUpdated = this.pruneExpiredGalleryItems(updatedRaw, true);
+    const savedWasPruned = !activeUpdated.some((i) => i.id === item.id);
+    if (!savedWasPruned) {
+      this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(activeUpdated));
+    }
     
     // Dispatch immediate event for snappy UI
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('gallery-updated', { detail: updated }));
+      window.dispatchEvent(new CustomEvent('gallery-updated', { detail: activeUpdated }));
     }
 
     // Sync directly to Firestore
-    if (db) {
+    if (db && !savedWasPruned) {
       try {
         const cleanItem = Object.fromEntries(
           Object.entries(item).filter(([_, v]) => v !== undefined)
@@ -2089,7 +2131,7 @@ class FirebaseStorageService {
       }
     }
     this.notify();
-    return updated;
+    return activeUpdated;
   }
 
   public async deleteGalleryItem(id: string): Promise<GalleryItem[]> {
@@ -2597,32 +2639,68 @@ class FirebaseStorageService {
     return INITIAL_MOBILE_HOME_CARDS;
   }
 
+  private sanitizeJobClassified(job: JobClassified): JobClassified {
+    const rawImages: string[] = [
+      ...(Array.isArray(job.images) ? job.images : []),
+      ...(typeof job.imageUrl === 'string' ? [job.imageUrl] : []),
+    ];
+    const seen = new Set<string>();
+    const safeImages: string[] = [];
+    for (const candidate of rawImages) {
+      if (typeof candidate !== 'string') continue;
+      const trimmed = candidate.trim();
+      if (trimmed && isSafeMediaUrl(trimmed) && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        safeImages.push(trimmed);
+        if (safeImages.length >= 5) break;
+      }
+    }
+
+    const sanitized: JobClassified = { ...job };
+    if (safeImages.length > 0) {
+      sanitized.images = safeImages;
+      sanitized.imageUrl = safeImages[0];
+    } else {
+      delete sanitized.images;
+      delete sanitized.imageUrl;
+    }
+    return sanitized;
+  }
+
   public getJobs(): JobClassified[] {
     const saved = localStorage.getItem(STORAGE_KEYS.JOBS);
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.map((j) => this.sanitizeJobClassified(j));
+        }
+        return INITIAL_JOBS;
       } catch {
         return INITIAL_JOBS;
       }
     }
-    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(INITIAL_JOBS));
+    this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(INITIAL_JOBS));
     return INITIAL_JOBS;
   }
 
   public saveJob(newJob: JobClassified): JobClassified[] {
+    const sanitizedJob = this.sanitizeJobClassified(newJob);
     const jobs = this.getJobs();
-    const existingIdx = jobs.findIndex((j) => j.id === newJob.id);
+    const existingIdx = jobs.findIndex((j) => j.id === sanitizedJob.id);
     let updated: JobClassified[];
     if (existingIdx >= 0) {
       updated = [...jobs];
-      updated[existingIdx] = newJob;
+      updated[existingIdx] = sanitizedJob;
     } else {
-      updated = [newJob, ...jobs];
+      updated = [sanitizedJob, ...jobs];
     }
-    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(updated));
+    this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(updated));
     if (db) {
-      setDoc(doc(db, 'jobs', newJob.id), newJob, { merge: true }).catch((e) => {
+      const cleanJob = Object.fromEntries(
+        Object.entries(sanitizedJob).filter(([_, v]) => v !== undefined)
+      );
+      setDoc(doc(db, 'jobs', sanitizedJob.id), cleanJob, { merge: true }).catch((e) => {
         console.warn('Error saving job classified to Firestore:', e);
       });
     }
@@ -2635,7 +2713,7 @@ class FirebaseStorageService {
 
   public deleteJob(id: string): JobClassified[] {
     const jobs = this.getJobs().filter((j) => j.id !== id);
-    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(jobs));
+    this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(jobs));
     if (db) {
       deleteDoc(doc(db, 'jobs', id)).catch((e) => {
         console.warn('Error deleting job classified from Firestore:', e);

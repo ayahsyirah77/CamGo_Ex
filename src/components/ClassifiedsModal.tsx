@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { JobClassified, Language, Township } from '../types';
 import { firebaseService, UserProfile } from '../services/firebase';
 import { getFirebaseAuthHeaders } from '../utils/adminAuth';
+import { compressClassifiedImageFile } from '../utils/imageCompression';
+import { safeSrc } from '../utils/safeMedia';
 import {
   Briefcase,
   Search,
@@ -17,8 +19,47 @@ import {
   Loader2,
   Trash2,
   Send,
+  ImagePlus,
+  Link2,
+  ChevronLeft,
+  ChevronRight,
+  ZoomIn,
 } from 'lucide-react';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+
+const MAX_CLASSIFIED_IMAGES = 5;
+
+function resolveJobImages(job: Pick<JobClassified, 'images' | 'imageUrl'>): string[] {
+  const rawList: string[] = [
+    ...(Array.isArray(job.images) ? job.images : []),
+    ...(typeof job.imageUrl === 'string' ? [job.imageUrl] : []),
+  ];
+  const seen = new Set<string>();
+  const resolved: string[] = [];
+  for (const item of rawList) {
+    const clean = safeSrc(item);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      resolved.push(clean);
+      if (resolved.length >= MAX_CLASSIFIED_IMAGES) break;
+    }
+  }
+  return resolved;
+}
+
+function validateExternalImageUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 interface ClassifiedsModalProps {
   isOpen: boolean;
@@ -61,6 +102,16 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
   const [postSalary, setPostSalary] = useState('');
   const [postDescription, setPostDescription] = useState('');
   const [postContact, setPostContact] = useState('');
+  const [postImages, setPostImages] = useState<string[]>([]);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [isCompressingImages, setIsCompressingImages] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [lightboxState, setLightboxState] = useState<{
+    title: string;
+    images: string[];
+    index: number;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [postSuccessMsg, setPostSuccessMsg] = useState<string | null>(null);
 
@@ -79,6 +130,27 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
     return () => window.removeEventListener('jobs-updated', handleJobsUpdated);
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!lightboxState) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxState(null);
+      } else if (e.key === 'ArrowRight' && lightboxState.images.length > 1) {
+        setLightboxState((prev) =>
+          prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+        );
+      } else if (e.key === 'ArrowLeft' && lightboxState.images.length > 1) {
+        setLightboxState((prev) =>
+          prev
+            ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+            : null
+        );
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [lightboxState]);
+
   if (!shouldRender) return null;
 
   const handleOpenPostModal = () => {
@@ -89,7 +161,111 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
     setPostSalary('');
     setPostDescription('');
     setPostContact(currentUser?.email || '');
+    setPostImages([]);
+    setImageUrlInput('');
+    setImageError(null);
+    setIsCompressingImages(false);
     setShowPostModal(true);
+  };
+
+  const handleAddImageUrl = () => {
+    setImageError(null);
+    if (postImages.length >= MAX_CLASSIFIED_IMAGES) {
+      setImageError(
+        language === 'bm'
+          ? `Maksimum ${MAX_CLASSIFIED_IMAGES} gambar dibenarkan.`
+          : `Maximum ${MAX_CLASSIFIED_IMAGES} images allowed.`
+      );
+      return;
+    }
+    const validUrl = validateExternalImageUrl(imageUrlInput);
+    if (!validUrl) {
+      setImageError(
+        language === 'bm'
+          ? 'Sila masukkan pautan URL gambar https:// atau http:// yang sah.'
+          : 'Please enter a valid https:// or http:// image URL.'
+      );
+      return;
+    }
+    if (postImages.includes(validUrl)) {
+      setImageError(
+        language === 'bm' ? 'URL gambar ini telah ditambah.' : 'This image URL is already added.'
+      );
+      return;
+    }
+    setPostImages((prev) => [...prev, validUrl].slice(0, MAX_CLASSIFIED_IMAGES));
+    setImageUrlInput('');
+  };
+
+  const handleUploadImageFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setImageError(null);
+
+    const remainingSlots = MAX_CLASSIFIED_IMAGES - postImages.length;
+    if (remainingSlots <= 0) {
+      setImageError(
+        language === 'bm'
+          ? `Maksimum ${MAX_CLASSIFIED_IMAGES} gambar dibenarkan.`
+          : `Maximum ${MAX_CLASSIFIED_IMAGES} images allowed.`
+      );
+      e.target.value = '';
+      return;
+    }
+
+    const files = Array.from(fileList).slice(0, remainingSlots);
+    const skippedCount = fileList.length - files.length;
+
+    setIsCompressingImages(true);
+    try {
+      const compressedUrls: string[] = [];
+      for (const file of files) {
+        const dataUrl = await compressClassifiedImageFile(file);
+        if (safeSrc(dataUrl)) {
+          compressedUrls.push(dataUrl);
+        }
+      }
+      setPostImages((prev) => {
+        const merged = [...prev];
+        for (const url of compressedUrls) {
+          if (!merged.includes(url) && merged.length < MAX_CLASSIFIED_IMAGES) {
+            merged.push(url);
+          }
+        }
+        return merged;
+      });
+      if (skippedCount > 0) {
+        setImageError(
+          language === 'bm'
+            ? `Hanya ${remainingSlots} slot gambar lagi tersedia (had ${MAX_CLASSIFIED_IMAGES} gambar).`
+            : `Added up to the ${MAX_CLASSIFIED_IMAGES}-image limit (${skippedCount} extra skipped).`
+        );
+      }
+    } catch (err: any) {
+      setImageError(
+        err?.message ||
+          (language === 'bm'
+            ? 'Gagal memproses gambar yang dimuat naik.'
+            : 'Failed to process uploaded image.')
+      );
+    } finally {
+      setIsCompressingImages(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemovePostImage = (indexToRemove: number) => {
+    setImageError(null);
+    setPostImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const handleMakeCoverImage = (indexToPromote: number) => {
+    if (indexToPromote <= 0) return;
+    setPostImages((prev) => {
+      const target = prev[indexToPromote];
+      if (!target) return prev;
+      return [target, ...prev.filter((_, idx) => idx !== indexToPromote)];
+    });
   };
 
   const handleSubmitClassified = async (e: React.FormEvent) => {
@@ -99,6 +275,11 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
     setIsSubmitting(true);
     try {
       const cleanCompany = postCompany.trim() || currentUser?.displayName || 'Highland Community Member';
+      const sanitizedImages = postImages
+        .map((url) => safeSrc(url))
+        .filter((url): url is string => Boolean(url))
+        .slice(0, MAX_CLASSIFIED_IMAGES);
+
       const newJob: JobClassified = {
         id: 'job-usr-' + Date.now().toString(36),
         title: postTitle.trim(),
@@ -113,6 +294,9 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
         isUserCreated: true,
         authorEmail: currentUser?.email || 'guest@camgo.my',
         authorName: currentUser?.displayName || cleanCompany,
+        ...(sanitizedImages.length > 0
+          ? { images: sanitizedImages, imageUrl: sanitizedImages[0] }
+          : {}),
       };
 
       const updated = firebaseService.saveJob(newJob);
@@ -477,6 +661,7 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
               {filteredJobs.map((job) => {
                 const contactInfo = getContactLink(job.contact);
                 const isUserListing = Boolean(job.isUserCreated || job.authorEmail);
+                const jobImages = resolveJobImages(job);
 
                 return (
                   <div
@@ -487,7 +672,72 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
                       <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-emerald-500/10 to-transparent pointer-events-none rounded-tr-2xl" />
                     )}
 
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
+                      {/* Multi-Image Preview Gallery (up to 5 images) */}
+                      {jobImages.length > 0 && (
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxState({
+                                title: job.title,
+                                images: jobImages,
+                                index: 0,
+                              })
+                            }
+                            className="relative w-full h-40 rounded-xl overflow-hidden bg-stone-950 border border-white/10 block group/img cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                            aria-label={`${job.title} (${jobImages.length} photos)`}
+                          >
+                            <img
+                              src={jobImages[0]}
+                              alt={job.title}
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover/img:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent pointer-events-none" />
+                            <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-lg bg-black/75 backdrop-blur-md border border-white/15 text-[10px] font-mono font-bold text-stone-100 flex items-center gap-1">
+                              <ZoomIn className="w-3 h-3 text-emerald-400" />
+                              <span>
+                                {jobImages.length === 1
+                                  ? language === 'bm'
+                                    ? 'Lihat'
+                                    : 'View'
+                                  : `1 / ${jobImages.length}`}
+                              </span>
+                            </span>
+                          </button>
+
+                          {jobImages.length > 1 && (
+                            <div className="grid grid-cols-5 gap-1.5">
+                              {jobImages.map((imgSrc, idx) => (
+                                <button
+                                  key={`${job.id}-thumb-${idx}`}
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxState({
+                                      title: job.title,
+                                      images: jobImages,
+                                      index: idx,
+                                    })
+                                  }
+                                  className="relative h-11 rounded-lg overflow-hidden bg-stone-950 border border-white/10 hover:border-emerald-400/70 transition-colors cursor-pointer"
+                                  aria-label={`Photo ${idx + 1} of ${jobImages.length}`}
+                                >
+                                  <img
+                                    src={imgSrc}
+                                    alt={`${job.title} ${idx + 1}`}
+                                    referrerPolicy="no-referrer"
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Top Row: Type Badge + Salary/Price Tag */}
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-1.5">
@@ -593,7 +843,7 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
           onClick={() => setShowPostModal(false)}
         >
           <div
-            className="glass-panel w-full max-w-lg rounded-3xl p-5 sm:p-6 bg-stone-900 border border-emerald-500/40 shadow-2xl relative my-auto"
+            className="glass-panel w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl p-5 sm:p-6 bg-stone-900 border border-emerald-500/40 shadow-2xl relative my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -738,6 +988,141 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
                 />
               </div>
 
+              {/* Multi-Image Upload & Image URL Section (Up to 5 images) */}
+              <div className="p-3 rounded-2xl bg-stone-950/70 border border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-stone-200 font-bold flex items-center gap-1.5">
+                    <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>
+                      {language === 'bm'
+                        ? 'Gambar Iklan (Muat Naik / URL)'
+                        : 'Photos (Upload or Image URL)'}
+                    </span>
+                  </label>
+                  <span className="font-mono text-[11px] font-bold text-emerald-400">
+                    {postImages.length} / {MAX_CLASSIFIED_IMAGES}
+                  </span>
+                </div>
+
+                {/* Upload File & Add Image URL Row */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp,image/gif"
+                    multiple
+                    onChange={handleUploadImageFiles}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={postImages.length >= MAX_CLASSIFIED_IMAGES || isCompressingImages}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-50 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    {isCompressingImages ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isCompressingImages
+                        ? language === 'bm'
+                          ? 'Memproses...'
+                          : 'Processing...'
+                        : language === 'bm'
+                        ? 'Muat Naik Gambar'
+                        : 'Upload Photos'}
+                    </span>
+                  </button>
+
+                  <div className="flex-1 flex gap-1.5 min-w-0">
+                    <div className="relative flex-1 min-w-0">
+                      <Link2 className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="url"
+                        value={imageUrlInput}
+                        disabled={postImages.length >= MAX_CLASSIFIED_IMAGES}
+                        onChange={(e) => setImageUrlInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddImageUrl();
+                          }
+                        }}
+                        placeholder={
+                          language === 'bm'
+                            ? 'Tampal URL gambar https://...'
+                            : 'Paste https:// image URL...'
+                        }
+                        className="w-full min-h-[40px] pl-8 pr-2.5 py-2 rounded-xl bg-stone-800 border border-white/10 focus:border-emerald-500 disabled:opacity-50 text-stone-100 outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        postImages.length >= MAX_CLASSIFIED_IMAGES || !imageUrlInput.trim()
+                      }
+                      onClick={handleAddImageUrl}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-50 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/40 font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      {language === 'bm' ? 'Tambah' : 'Add URL'}
+                    </button>
+                  </div>
+                </div>
+
+                {imageError && (
+                  <p className="text-[11px] text-rose-400 font-medium">{imageError}</p>
+                )}
+
+                {/* Uploaded / Linked Images Preview Grid */}
+                {postImages.length > 0 ? (
+                  <div className="grid grid-cols-5 gap-2 pt-1">
+                    {postImages.map((imgSrc, idx) => (
+                      <div
+                        key={`post-img-${idx}`}
+                        className="relative aspect-square rounded-xl overflow-hidden bg-stone-900 border border-white/15 group/thumb"
+                      >
+                        <img
+                          src={imgSrc}
+                          alt={`Listing preview ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        {idx === 0 ? (
+                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-emerald-600/90 text-[9px] font-bold text-white">
+                            {language === 'bm' ? 'Utama' : 'Cover'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleMakeCoverImage(idx)}
+                            className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 hover:bg-emerald-600 text-[9px] font-bold text-stone-200 hover:text-white cursor-pointer transition-colors"
+                            title={language === 'bm' ? 'Jadikan gambar utama' : 'Set as cover'}
+                          >
+                            #{idx + 1}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePostImage(idx)}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/80 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer transition-colors"
+                          aria-label={`Remove image ${idx + 1}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-stone-500">
+                    {language === 'bm'
+                      ? 'Pilihan: Muat naik dari peranti atau tampal sehingga 5 URL gambar untuk menarik lebih perhatian.'
+                      : 'Optional: Upload photos or paste up to 5 image URLs. First photo appears as the cover.'}
+                  </p>
+                )}
+              </div>
+
               <div className="flex gap-3 pt-3 border-t border-white/10">
                 <button
                   type="button"
@@ -748,7 +1133,7 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isCompressingImages}
                   className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
                 >
                   {isSubmitting ? (
@@ -760,6 +1145,107 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Viewer for Classified Listing Photos */}
+      {lightboxState && (
+        <div
+          className="fixed inset-0 z-[140] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxState.title}
+          onClick={() => setLightboxState(null)}
+        >
+          <div
+            className="w-full max-w-3xl flex flex-col gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 text-stone-100">
+              <div className="min-w-0">
+                <h4 className="text-sm sm:text-base font-bold truncate">{lightboxState.title}</h4>
+                <p className="text-xs font-mono text-stone-400">
+                  {lightboxState.index + 1} / {lightboxState.images.length}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxState(null)}
+                className="min-h-[44px] min-w-[44px] rounded-full bg-stone-800 hover:bg-stone-700 text-stone-200 border border-white/15 flex items-center justify-center cursor-pointer shrink-0"
+                aria-label="Close photo viewer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative w-full max-h-[70vh] rounded-2xl bg-stone-950 border border-white/10 flex items-center justify-center overflow-hidden p-2">
+              <img
+                src={lightboxState.images[lightboxState.index]}
+                alt={`${lightboxState.title} ${lightboxState.index + 1}`}
+                referrerPolicy="no-referrer"
+                className="w-auto h-auto max-w-full max-h-[66vh] object-contain rounded-lg"
+              />
+              {lightboxState.images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxState((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              index: (prev.index - 1 + prev.images.length) % prev.images.length,
+                            }
+                          : null
+                      )
+                    }
+                    className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+                    aria-label="Previous photo"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxState((prev) =>
+                        prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+                      )
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+                    aria-label="Next photo"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {lightboxState.images.length > 1 && (
+              <div className="flex items-center justify-center gap-2 overflow-x-auto py-1">
+                {lightboxState.images.map((src, idx) => (
+                  <button
+                    key={`lb-thumb-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      setLightboxState((prev) => (prev ? { ...prev, index: idx } : null))
+                    }
+                    className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                      idx === lightboxState.index
+                        ? 'border-emerald-400 scale-105'
+                        : 'border-white/15 opacity-65 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={src}
+                      alt={`Thumbnail ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

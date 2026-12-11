@@ -633,24 +633,27 @@ export default function App() {
     };
     window.addEventListener('places-updated', handlePlacesUpdated);
 
-    const handleEventsUpdated = (e: any) => {
-      if (Array.isArray(e?.detail)) {
-        setEvents(firebaseService.getEvents());
-      } else {
-        setEvents(firebaseService.getEvents());
-      }
+    const handleEventsUpdated = () => {
+      setEvents(firebaseService.getEvents());
     };
     window.addEventListener('events-updated', handleEventsUpdated);
+
+    const handleGalleryUpdated = () => {
+      setGalleryItems(firebaseService.getGallery());
+    };
+    window.addEventListener('gallery-updated', handleGalleryUpdated);
 
     const handleVisibilityPruneEvents = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         setEvents(firebaseService.getEvents());
+        setGalleryItems(firebaseService.getGallery());
         setHazards(firebaseService.getHazardAlerts());
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityPruneEvents);
     const eventExpiryInterval = window.setInterval(() => {
       setEvents(firebaseService.getEvents());
+      setGalleryItems(firebaseService.getGallery());
       setHazards(firebaseService.getHazardAlerts());
     }, 5 * 60 * 1000);
 
@@ -814,6 +817,7 @@ export default function App() {
       window.removeEventListener('hazard-alerts-updated', handleHazardsUpdated);
       window.removeEventListener('places-updated', handlePlacesUpdated);
       window.removeEventListener('events-updated', handleEventsUpdated);
+      window.removeEventListener('gallery-updated', handleGalleryUpdated);
       document.removeEventListener('visibilitychange', handleVisibilityPruneEvents);
       window.clearInterval(eventExpiryInterval);
       window.removeEventListener('online', handleOnlineFlushTrails);

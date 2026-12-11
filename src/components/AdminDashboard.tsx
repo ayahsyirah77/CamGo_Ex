@@ -1993,6 +1993,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [galleryImageUrl, setGalleryImageUrl] = useState('');
   const [galleryLat, setGalleryLat] = useState('');
   const [galleryLng, setGalleryLng] = useState('');
+  const [galleryEventDate, setGalleryEventDate] = useState('');
+  const [galleryEventDateTo, setGalleryEventDateTo] = useState('');
 
   // Event Form States
   const [eventTitle, setEventTitle] = useState('');
@@ -2615,6 +2617,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setGalleryImageUrl('');
     setGalleryLat('');
     setGalleryLng('');
+    setGalleryEventDate('');
+    setGalleryEventDateTo('');
     setShowGalleryModal(true);
   };
 
@@ -2630,6 +2634,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setGalleryImageUrl(item.imageUrl || '');
     setGalleryLat(typeof item.lat === 'number' && Number.isFinite(item.lat) ? String(item.lat) : '');
     setGalleryLng(typeof item.lng === 'number' && Number.isFinite(item.lng) ? String(item.lng) : '');
+    setGalleryEventDate(item.eventDate || item.date || '');
+    setGalleryEventDateTo(item.eventDateTo || '');
     setShowGalleryModal(true);
   };
 
@@ -2643,6 +2649,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const finalImg = galleryImageUrl || existingItem?.imageUrl || FALLBACK_IMAGE;
       const parsedLat = galleryLat.trim() !== '' ? parseFloat(galleryLat.trim()) : NaN;
       const parsedLng = galleryLng.trim() !== '' ? parseFloat(galleryLng.trim()) : NaN;
+      const cleanEventDate = galleryEventDate.trim();
+      const cleanEventDateTo = galleryEventDateTo.trim();
 
       const savedItem: GalleryItem = {
         ...(existingItem || {}),
@@ -2659,6 +2667,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         uploadedAt: existingItem?.uploadedAt || new Date().toISOString().split('T')[0],
         photographer: existingItem?.photographer || currentUser?.displayName || 'Admin Curator',
       };
+
+      if (cleanEventDate) {
+        savedItem.eventDate = cleanEventDate;
+        savedItem.date = cleanEventDateTo && cleanEventDateTo !== cleanEventDate
+          ? `${cleanEventDate} to ${cleanEventDateTo}`
+          : cleanEventDate;
+      } else {
+        delete savedItem.eventDate;
+        delete savedItem.date;
+      }
+
+      if (cleanEventDateTo) {
+        savedItem.eventDateTo = cleanEventDateTo;
+      } else {
+        delete savedItem.eventDateTo;
+      }
 
       if (Number.isFinite(parsedLat) && parsedLat !== 0) {
         savedItem.lat = parsedLat;
@@ -2680,6 +2704,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setEditingGalleryId(null);
       setGalleryLat('');
       setGalleryLng('');
+      setGalleryEventDate('');
+      setGalleryEventDateTo('');
     } catch (err: any) {
       console.error('Error saving gallery item:', err);
       window.alert('Failed to save gallery item: ' + (err?.message || 'Unknown error'));
@@ -7620,7 +7646,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <th>Title</th>
                     <th>Category</th>
                     <th>Township</th>
-                    <th>Elevation</th>
+                    <th>Event Date</th>
                     <th className="text-right">Action</th>
                   </tr>
                 </thead>
@@ -7648,7 +7674,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </div>
                           )}
                         </td>
-                        <td className="font-mono text-stone-400">{item.elevation}</td>
+                        <td className="font-mono text-stone-400">
+                          {item.eventDate ? (
+                            <span className="text-amber-300">
+                              {item.eventDateTo && item.eventDateTo !== item.eventDate
+                                ? `${item.eventDate} → ${item.eventDateTo}`
+                                : item.eventDate}
+                            </span>
+                          ) : (
+                            <span className="text-stone-500">{item.elevation || '—'}</span>
+                          )}
+                        </td>
                         <td className="text-right py-2">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
@@ -8685,6 +8721,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
+                <div className="rounded-xl bg-amber-500/5 border border-amber-500/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>Event / Happening Date (Optional)</span>
+                    </span>
+                    <span className="text-[10px] text-amber-400/90 font-medium">
+                      Auto-removes 24h after past
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-300 block mb-1">Date From</label>
+                      <input
+                        type="date"
+                        value={galleryEventDate}
+                        onChange={(e) => setGalleryEventDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-300 block mb-1">Date To (Optional)</label>
+                      <input
+                        type="date"
+                        value={galleryEventDateTo}
+                        onChange={(e) => setGalleryEventDateTo(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="rounded-xl bg-stone-800/50 border border-white/10 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
@@ -8859,6 +8927,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   </div>
                 </div>
+                <p className="text-[11px] text-amber-400/90">
+                  Events automatically expire and remove 24 hours after the end date has passed.
+                </p>
 
                 <div>
                   <label className="text-xs font-bold text-stone-300 block mb-1">Location (Township)</label>

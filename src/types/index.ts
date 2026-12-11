@@ -531,6 +531,9 @@ export interface GalleryItem {
   description: string;
   descriptionBm?: string;
   uploadedAt?: string;
+  eventDate?: string;
+  eventDateTo?: string;
+  date?: string;
 }
 
 export interface LoungePostReply {
@@ -583,6 +586,8 @@ export interface JobClassified {
   isUserCreated?: boolean;
   authorEmail?: string;
   authorName?: string;
+  images?: string[];
+  imageUrl?: string;
 }
 
 export type TravelerMode =
