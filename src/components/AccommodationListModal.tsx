@@ -935,7 +935,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         ...baseBooking,
         invoiceNumber: invoiceResult.invoiceNumber,
         invoiceToken: invoiceResult.invoiceToken,
-        invoiceUrl: invoiceResult.invoiceUrl,
+        invoiceUrl: invoiceResult.pdfDownloadUrl,
       };
 
       const proofLine =
@@ -969,8 +969,12 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         `Balance Payable at Check-In: RM ${newBooking.balanceToCollect}`,
         paymentReference.trim() ? `Transaction Ref: ${paymentReference.trim()}` : null,
         proofLine,
-        `Official PDF Invoice: ${invoiceResult.invoiceUrl}`,
-        `View Vendor Alert & Receipt: https://camgo.my/vendor`,
+        `Official PDF Invoice: ${invoiceResult.pdfDownloadUrl}`,
+        `View Vendor Alert & Receipt: ${
+          typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)
+            ? window.location.origin
+            : 'https://camgo.my'
+        }/vendor`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -983,7 +987,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         `Vehicle Plate: ${trimmedPlate} · Guests: ${parsedGuestCount}`,
         `Balance Payable to Host at Check-In: RM ${newBooking.balanceToCollect}`,
         `Unlocked Host Contact: ${activeListingForBooking.ownerName} (${hostWaRaw})`,
-        `Download Official Invoice PDF: ${invoiceResult.invoiceUrl}`,
+        `Download Official Invoice PDF: ${invoiceResult.pdfDownloadUrl}`,
       ].join('\n');
 
       setHostWhatsAppUrl(
@@ -1024,7 +1028,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         paymentProofUrl: paymentProofUrl || undefined,
         paymentProofName: paymentProofName || undefined,
         invoiceNumber: invoiceResult.invoiceNumber,
-        invoiceUrl: invoiceResult.invoiceUrl,
+        invoiceUrl: invoiceResult.pdfDownloadUrl,
         whatsappNotified: true,
       });
 
@@ -1254,36 +1258,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       Math.max(0, galleryList.length - 1)
                     );
                     const activePhotoUrl = galleryList[activePhotoIdx] || stay.coverImage;
-                    const enabledAddons = (stay.amenityAddons || []).filter((a) => a.enabled);
-
-                    const rawWeekday = hasPriceValue(stay.weekdayPricePerNight)
-                      ? stay.weekdayPricePerNight
-                      : stay.pricePerNight > 0
-                      ? stay.pricePerNight
-                      : undefined;
-                    const rawWeekend = hasPriceValue(stay.weekendPricePerNight)
-                      ? stay.weekendPricePerNight
-                      : undefined;
-                    const rawHoliday = hasPriceValue(stay.holidayPricePerNight)
-                      ? stay.holidayPricePerNight
-                      : hasPriceValue(stay.peakPricePerNight)
-                      ? stay.peakPricePerNight
-                      : undefined;
                     const hasLiveReviews = Boolean(
                       stay.reviewCount && stay.reviewCount > 0 && stay.rating > 0
                     );
-                    const firstActiveRaw = [rawWeekday, rawWeekend, rawHoliday].find((r) =>
-                      hasPriceValue(r)
-                    );
-                    const lowestActiveNumeric =
-                      [rawWeekday, rawWeekend, rawHoliday]
-                        .map((r) => parseRateValue(r))
-                        .find((n) => n > 0) ?? 0;
-                    const doorBalanceDisplay =
-                      lowestActiveNumeric > 0
-                        ? Math.max(0, lowestActiveNumeric - 30)
-                        : stay.balanceToCollect;
-                    const doorBalanceIsRange = isPriceRangeText(firstActiveRaw);
 
                     return (
                       <div
@@ -1291,7 +1268,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                         className="h-full rounded-2xl bg-stone-900/95 border border-emerald-500/40 shadow-2xl shadow-emerald-950/30 flex flex-col justify-between overflow-hidden group relative"
                       >
                         {/* Top Image & Badges */}
-                        <div className="relative h-[132px] shrink-0 overflow-hidden bg-stone-950">
+                        <div className="relative h-[148px] shrink-0 overflow-hidden bg-stone-950">
                           <img
                             src={safeSrc(activePhotoUrl, DEFAULT_PLACE_IMAGE)}
                             alt={displayPropertyName}
@@ -1373,190 +1350,31 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           </div>
                         </div>
 
-                        {/* Body Content */}
+                        {/* Clean Scannable Card Body */}
                         <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
-                          <div className="space-y-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <h4 className="font-black text-sm text-white leading-snug group-hover:text-emerald-300 transition-colors line-clamp-1">
-                                  {displayPropertyName}
-                                </h4>
-                                <p className="text-[11px] text-stone-400 line-clamp-1">
-                                  Unit {stay.code} · {stay.proximityDesc}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveMoreStay(stay);
-                                  setLightboxPhotoIdx(null);
-                                }}
-                                className="shrink-0 px-2.5 py-1 rounded-lg bg-stone-800/90 hover:bg-stone-700 border border-teal-500/30 text-[10.5px] font-bold text-teal-300 flex items-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <Images className="w-3 h-3" />
-                                <span>More</span>
-                              </button>
-                            </div>
-
-                            {/* Capacity & Property Specs: Max Guests, Bathrooms & Bedrooms */}
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-stone-200 font-medium tabular-nums">
-                              <span className="inline-flex items-center gap-1">
-                                <Users className="w-3 h-3 text-emerald-400 shrink-0" />
-                                {stay.maxGuests > 0 ? `Max ${stay.maxGuests} Guests` : 'Max Guests: —'}
-                              </span>
-                              <span aria-hidden="true" className="text-stone-600">·</span>
-                              <span className="inline-flex items-center gap-1">
-                                <Bath className="w-3 h-3 text-cyan-400 shrink-0" />
-                                {stay.bathrooms > 0
-                                  ? `${stay.bathrooms} ${stay.bathrooms === 1 ? 'Bath' : 'Baths'}`
-                                  : 'Baths: —'}
-                              </span>
-                              {stay.bedrooms > 0 && (
-                                <>
-                                  <span aria-hidden="true" className="text-stone-600">·</span>
-                                  <span className="inline-flex items-center gap-1">
-                                    <BedDouble className="w-3 h-3 text-amber-300 shrink-0" />
-                                    {stay.bedrooms} {stay.bedrooms === 1 ? 'Bed' : 'Beds'}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-
-                            {/* Check-in / Check-out Times (Dedicated Row) */}
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-stone-200 font-mono">
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-teal-400 shrink-0" />
-                                In: {stay.checkInWindow || 'Not set'} · Out: {stay.checkOutWindow || 'Not set'}
-                              </span>
-                            </div>
-
-                            {/* Parking Facilities & Availability + Kitchen Information (Dedicated Row) */}
-                            {(() => {
-                              const parkingLabel = formatParkingTypeLabel(stay.parkingType);
-                              const kitchenLabel = formatKitchenStatusLabel(
-                                stay.cookingPermitted,
-                                stay.kitchenNotes
-                              );
-                              return (
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-stone-300">
-                                  <span className="inline-flex items-center gap-1 font-medium text-stone-200">
-                                    <ParkingCircle className="w-3 h-3 text-sky-400 shrink-0" />
-                                    <span>{parkingLabel}</span>
-                                  </span>
-                                  {kitchenLabel && (
-                                    <>
-                                      <span aria-hidden="true" className="text-stone-600">·</span>
-                                      <span className="inline-flex items-center gap-1 font-medium text-emerald-300">
-                                        <Utensils className="w-3 h-3 text-amber-300 shrink-0" />
-                                        <span>{kitchenLabel}</span>
-                                      </span>
-                                    </>
-                                  )}
-                                </div>
-                              );
-                            })()}
-
-                            {/* Amenities / CamGo Exclusive Perks (only shown when revealed by Admin/Vendor) */}
-                            {(() => {
-                              const visibleBundles = getRevealedBundledPerks(
-                                stay.valueAddedBundlesConfig
-                              );
-                              if (!stay.breakfastIncluded && visibleBundles.length === 0 && enabledAddons.length === 0) {
-                                return null;
-                              }
-                              return (
-                                <div className="flex flex-wrap gap-1">
-                                  {stay.breakfastIncluded && (
-                                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap">
-                                      <Coffee className="w-2.5 h-2.5" />
-                                      Breakfast
-                                    </span>
-                                  )}
-                                  {visibleBundles.map((perk, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-semibold line-clamp-1 max-w-[185px]"
-                                    >
-                                      {perk}
-                                    </span>
-                                  ))}
-                                  {enabledAddons.slice(0, 1).map((addon) => (
-                                    <span
-                                      key={addon.id}
-                                      className="px-2 py-0.5 rounded-md bg-stone-800 text-stone-200 border border-stone-700 text-[10px] font-medium"
-                                    >
-                                      +{addon.name} (RM{addon.priceRm})
-                                    </span>
-                                  ))}
-                                </div>
-                              );
-                            })()}
-
-                            {/* Three-Tier Nightly Rates (RM / Night or Range) */}
-                            <div className="grid grid-cols-3 gap-1.5 pt-1">
-                              <div className="px-1.5 py-1.5 rounded-lg bg-stone-950/90 border border-stone-800 text-center">
-                                <span className="block text-[9px] font-semibold text-stone-400 leading-tight">
-                                  Weekdays
-                                </span>
-                                <span className="block text-[10.5px] font-black text-emerald-300 tabular-nums leading-tight mt-0.5 break-words">
-                                  {formatPriceDisplay(rawWeekday)}
-                                </span>
-                              </div>
-                              <div className="px-1.5 py-1.5 rounded-lg bg-stone-950/90 border border-stone-800 text-center">
-                                <span className="block text-[9px] font-semibold text-stone-400 leading-tight">
-                                  Weekends
-                                </span>
-                                <span className="block text-[10.5px] font-black text-amber-300 tabular-nums leading-tight mt-0.5 break-words">
-                                  {formatPriceDisplay(rawWeekend)}
-                                </span>
-                              </div>
-                              <div className="px-1.5 py-1.5 rounded-lg bg-stone-950/90 border border-stone-800 text-center">
-                                <span className="block text-[9px] font-semibold text-stone-400 leading-tight">
-                                  Holidays
-                                </span>
-                                <span className="block text-[10.5px] font-black text-rose-300 tabular-nums leading-tight mt-0.5 break-words">
-                                  {formatPriceDisplay(rawHoliday)}
-                                </span>
-                              </div>
-                            </div>
+                          <div className="min-w-0 space-y-1">
+                            <h4 className="font-black text-sm text-white leading-snug group-hover:text-emerald-300 transition-colors line-clamp-1">
+                              {displayPropertyName}
+                            </h4>
+                            <p className="text-[11px] text-stone-400 line-clamp-2">
+                              Unit {stay.code} · {stay.proximityDesc}
+                            </p>
                           </div>
 
-                          {/* Financial Breakdown & CTA */}
-                          <div className="pt-2.5 border-t border-stone-800 space-y-2 shrink-0">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-stone-400">Lock Fee:</span>
-                                <span className="font-black text-emerald-400">RM 30</span>
-                                <span className="text-[10px] text-stone-500 font-mono">(FPX/Card)</span>
-                              </div>
-                              <div className="text-stone-400 tabular-nums">
-                                Door Balance:{' '}
-                                <strong className="text-amber-300 font-bold">
-                                  {lowestActiveNumeric > 0
-                                    ? doorBalanceIsRange
-                                      ? `From RM ${doorBalanceDisplay}`
-                                      : `RM ${doorBalanceDisplay}`
-                                    : 'Rate pending'}
-                                </strong>
-                              </div>
-                            </div>
-
+                          <div className="pt-2.5 border-t border-stone-800/80 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setActiveListingForBooking(stay)}
-                              disabled={isSoldOut}
-                              className={`w-full min-h-[40px] py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg cursor-pointer ${
-                                isSoldOut
-                                  ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                                  : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 hover:shadow-emerald-950/80 active:scale-[0.98]'
-                              }`}
+                              onClick={() => {
+                                setActiveMoreStay(stay);
+                                setLightboxPhotoIdx(null);
+                              }}
+                              className="w-full min-h-[42px] py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg cursor-pointer bg-emerald-500 hover:bg-emerald-400 text-stone-950 hover:shadow-emerald-950/80 active:scale-[0.98]"
                             >
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>{isSoldOut ? 'Sold Out Today' : 'Pay RM30 & Lock Room'}</span>
+                              <Info className="w-3.5 h-3.5" />
+                              <span>More Info</span>
                             </button>
                           </div>
                         </div>
-
                       </div>
                     );
                   })}
@@ -1567,7 +1385,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         )}
       </div>
 
-      {/* FULL-PAGE STAY GALLERY & PROPERTY DETAILS ("MORE") VIEW */}
+      {/* POP-UP MODAL: FULL PROPERTY DETAILS, SPECS, RATES & GALLERY ("MORE INFO") */}
       {resolvedMoreStay && (() => {
         const stay = resolvedMoreStay;
         const photos = resolvedMorePhotos.length > 0 ? resolvedMorePhotos : [DEFAULT_PLACE_IMAGE];
@@ -1604,340 +1422,358 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           lightboxPhotoIdx !== null ? Math.min(lightboxPhotoIdx, Math.max(0, photos.length - 1)) : null;
 
         return (
-          <div className="fixed inset-0 z-[135] bg-stone-950 text-stone-100 overflow-y-auto no-scrollbar">
-            {/* Sticky Full-Page Header */}
-            <div className="sticky top-0 z-30 bg-stone-950/95 backdrop-blur-xl border-b border-stone-800 px-4 sm:px-6 py-3">
-              <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLightboxPhotoIdx(null);
-                      setActiveMoreStay(null);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 cursor-pointer transition-colors shrink-0"
-                  >
-                    <ArrowLeft className="w-4 h-4 text-emerald-400" />
-                    <span>Back to Stays</span>
-                  </button>
-                  <span className="px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-white font-mono font-bold text-[11px] shrink-0">
-                    {stay.code}
-                  </span>
-                  {isAvailable && (
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-stone-950 text-[10px] font-black uppercase whitespace-nowrap">
-                      Properties Available
-                    </span>
-                  )}
-                  {isLimited && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-400 text-stone-950 text-[10px] font-black uppercase whitespace-nowrap">
-                      Limited Units
-                    </span>
-                  )}
-                  {isSoldOut && (
-                    <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-black uppercase whitespace-nowrap">
-                      Fully Booked
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isSoldOut}
-                    onClick={() => setActiveListingForBooking(stay)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
-                      isSoldOut
-                        ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                        : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 shadow-lg'
-                    }`}
-                  >
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>{isSoldOut ? 'Sold Out Today' : 'Pay RM30 & Lock Room'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLightboxPhotoIdx(null);
-                      setActiveMoreStay(null);
-                    }}
-                    aria-label="Close stay details"
-                    className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Full-Page Body (Starts directly with Property Title, Unit Code & Location) */}
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-              {/* Property Information + Pricing Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Left 2 Columns: Property Header, Info & Photo Gallery Grid */}
-                <div className="lg:col-span-2 space-y-5">
-                  <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <h2 className="text-xl sm:text-2xl font-black text-white">{displayName}</h2>
-                        <p className="text-xs sm:text-sm text-stone-300 mt-0.5">
-                          Unit {stay.code} · {stay.proximityDesc}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 mt-2">
-                          <span className="px-2.5 py-0.5 rounded-md bg-stone-950 border border-stone-800 text-xs font-bold text-stone-200 inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                            {stay.township}
-                          </span>
-                          {hasLiveReviews ? (
-                            <span className="px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-400/30 text-xs font-bold text-amber-300 tabular-nums">
-                              ★ {stay.rating.toFixed(1)} ({stay.reviewCount} reviews)
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-0.5 rounded-md bg-stone-950 border border-stone-800 text-xs font-semibold text-stone-300">
-                              New / No ratings yet
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {stay.bookingType === 'instant' ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          Instant Confirm
+          <>
+            <div
+              className="fixed inset-0 z-[135] flex items-center justify-center p-2.5 sm:p-5 bg-black/85 backdrop-blur-md"
+              onClick={() => {
+                setLightboxPhotoIdx(null);
+                setActiveMoreStay(null);
+              }}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${displayName} property details`}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-5xl max-h-[92vh] bg-stone-950 border border-emerald-500/35 rounded-3xl shadow-2xl text-stone-100 flex flex-col overflow-hidden"
+              >
+                {/* Pop-Up Modal Header */}
+                <div className="shrink-0 bg-stone-950/95 backdrop-blur-xl border-b border-stone-800 px-4 sm:px-6 py-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLightboxPhotoIdx(null);
+                          setActiveMoreStay(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 cursor-pointer transition-colors shrink-0"
+                      >
+                        <ArrowLeft className="w-4 h-4 text-emerald-400" />
+                        <span>Back</span>
+                      </button>
+                      <span className="px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-white font-mono font-bold text-[11px] shrink-0">
+                        {stay.code}
+                      </span>
+                      {isAvailable && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-stone-950 text-[10px] font-black uppercase whitespace-nowrap">
+                          Properties Available
                         </span>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5" />
-                          30m Host SLA
+                      )}
+                      {isLimited && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-400 text-stone-950 text-[10px] font-black uppercase whitespace-nowrap">
+                          Limited Units
+                        </span>
+                      )}
+                      {isSoldOut && (
+                        <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-black uppercase whitespace-nowrap">
+                          Fully Booked
                         </span>
                       )}
                     </div>
 
-                    {/* Key Specs Pills */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
-                        <span className="text-[10px] uppercase font-bold text-stone-500 block">
-                          Capacity
-                        </span>
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1">
-                          <Users className="w-3.5 h-3.5 text-emerald-400" />
-                          {stay.maxGuests > 0 ? `Max ${stay.maxGuests} Guests` : 'On request'}
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
-                        <span className="text-[10px] uppercase font-bold text-stone-500 block">
-                          Bathrooms
-                        </span>
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1">
-                          <Bath className="w-3.5 h-3.5 text-cyan-400" />
-                          {stay.bathrooms > 0
-                            ? `${stay.bathrooms} ${stay.bathrooms === 1 ? 'Bath' : 'Baths'}`
-                            : 'Standard'}
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
-                        <span className="text-[10px] uppercase font-bold text-stone-500 block">
-                          Bedrooms
-                        </span>
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1">
-                          <BedDouble className="w-3.5 h-3.5 text-amber-300" />
-                          {stay.bedrooms > 0
-                            ? `${stay.bedrooms} ${stay.bedrooms === 1 ? 'Bedroom' : 'Bedrooms'}`
-                            : 'Studio / Suite'}
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
-                        <span className="text-[10px] uppercase font-bold text-stone-500 block">
-                          Check-In / Out
-                        </span>
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1 font-mono">
-                          <Clock className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                          {stay.checkInWindow || '15:00'} / {stay.checkOutWindow || '12:00'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Description & Facilities */}
-                  <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-4">
-                    <div>
-                      <h3 className="text-sm font-black text-white mb-1.5">Property Overview</h3>
-                      <p className="text-xs sm:text-sm text-stone-300 leading-relaxed whitespace-pre-line">
-                        {stay.description ||
-                          `Verified Cameron Highlands accommodation (${stay.code}) in ${stay.township}. Lock your dates securely with a RM30 deposit.`}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-800">
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                        <span className="text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
-                          <ParkingCircle className="w-4 h-4 text-sky-400" />
-                          {parkingLabel}
-                        </span>
-                        {stay.parkingDetails && (
-                          <p className="text-xs text-stone-400">{stay.parkingDetails}</p>
-                        )}
-                      </div>
-                      <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                        <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
-                          <Utensils className="w-4 h-4 text-amber-300" />
-                          {kitchenLabel || 'Standard Stay Pantry'}
-                        </span>
-                        {stay.kitchenNotes && (
-                          <p className="text-xs text-stone-400">{stay.kitchenNotes}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    {(stay.breakfastIncluded || visibleBundles.length > 0 || enabledAddons.length > 0) && (
-                      <div className="pt-2 border-t border-stone-800 space-y-2">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                          Included Perks &amp; Add-Ons
-                        </h4>
-                        <div className="flex flex-wrap gap-2">
-                          {stay.breakfastIncluded && (
-                            <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs font-bold inline-flex items-center gap-1.5">
-                              <Coffee className="w-3.5 h-3.5" />
-                              Breakfast Included
-                            </span>
-                          )}
-                          {visibleBundles.map((perk, idx) => (
-                            <span
-                              key={`more-perk-${idx}`}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 text-xs font-semibold"
-                            >
-                              {perk}
-                            </span>
-                          ))}
-                          {enabledAddons.map((addon) => (
-                            <span
-                              key={`more-addon-${addon.id}`}
-                              className="px-2.5 py-1 rounded-lg bg-stone-800 text-stone-200 border border-stone-700 text-xs font-medium"
-                            >
-                              +{addon.name} (RM{addon.priceRm})
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="pt-2 border-t border-stone-800">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">
-                        House Rules &amp; Check-In Policy
-                      </h4>
-                      <p className="text-xs text-stone-300 leading-relaxed whitespace-pre-line">
-                        {stay.houseRules ||
-                          'Observe quiet hours after 11:00 PM & present your CamGo booking voucher upon check-in.'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Full Uploaded Photo Gallery Grid (Click to Enlarge Popup) */}
-                  <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black text-white flex items-center gap-2">
-                        <Images className="w-4 h-4 text-emerald-400" />
-                        <span>Stay Photo Gallery ({photos.length})</span>
-                      </h3>
-                      <span className="text-[11px] text-emerald-300/90 font-medium inline-flex items-center gap-1">
-                        <ZoomIn className="w-3.5 h-3.5" />
-                        Click any photo to view larger
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {photos.map((photoUrl, idx) => (
-                        <button
-                          key={`more-grid-${idx}`}
-                          type="button"
-                          onClick={() => setLightboxPhotoIdx(idx)}
-                          className="group relative aspect-video rounded-xl overflow-hidden border border-stone-800 hover:border-emerald-400/70 transition-all cursor-pointer"
-                        >
-                          <img
-                            src={safeSrc(photoUrl, DEFAULT_PLACE_IMAGE)}
-                            alt={`${displayName} gallery ${idx + 1}`}
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
-                            <span className="opacity-0 group-hover:opacity-100 transition-opacity px-2.5 py-1 rounded-lg bg-black/80 border border-white/20 text-[10px] font-bold text-white inline-flex items-center gap-1">
-                              <ZoomIn className="w-3 h-3 text-emerald-400" />
-                              Enlarge
-                            </span>
-                          </div>
-                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white">
-                            {idx === 0 ? 'Cover' : `Photo ${idx + 1}`}
-                          </span>
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSoldOut}
+                        onClick={() => setActiveListingForBooking(stay)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+                          isSoldOut
+                            ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 shadow-lg'
+                        }`}
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>{isSoldOut ? 'Sold Out Today' : 'Pay RM30 & Lock Property'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLightboxPhotoIdx(null);
+                          setActiveMoreStay(null);
+                        }}
+                        aria-label="Close stay details"
+                        className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                {/* Right Column: Rates & Booking Summary */}
-                <div className="space-y-4">
-                  <div className="p-5 rounded-2xl bg-stone-900 border border-emerald-500/35 space-y-4 sticky top-20 shadow-2xl">
-                    <div className="flex items-center justify-between border-b border-stone-800 pb-3">
-                      <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                        Nightly Rates &amp; Lock Fee
-                      </span>
-                      <span className="font-mono text-xs font-bold text-stone-300">{stay.code}</span>
+                {/* Scrollable Pop-Up Modal Body */}
+                <div
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5 space-y-5"
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                >
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    {/* Left 2 Columns: Property Header, Info & Photo Gallery Grid */}
+                    <div className="lg:col-span-2 space-y-5">
+                      <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h2 className="text-xl sm:text-2xl font-black text-white">{displayName}</h2>
+                            <p className="text-xs sm:text-sm text-stone-300 mt-0.5">
+                              Unit {stay.code} · {stay.proximityDesc}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 mt-2">
+                              <span className="px-2.5 py-0.5 rounded-md bg-stone-950 border border-stone-800 text-xs font-bold text-stone-200 inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                                {stay.township}
+                              </span>
+                              {hasLiveReviews ? (
+                                <span className="px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-400/30 text-xs font-bold text-amber-300 tabular-nums">
+                                  ★ {stay.rating.toFixed(1)} ({stay.reviewCount} reviews)
+                                </span>
+                              ) : (
+                                <span className="px-2.5 py-0.5 rounded-md bg-stone-950 border border-stone-800 text-xs font-semibold text-stone-300">
+                                  New / No ratings yet
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {stay.bookingType === 'instant' ? (
+                            <span className="px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5">
+                              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                              Instant Confirm
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5" />
+                              30m Host SLA
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Key Specs Pills */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
+                            <span className="text-[10px] uppercase font-bold text-stone-500 block">
+                              Capacity
+                            </span>
+                            <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1">
+                              <Users className="w-3.5 h-3.5 text-emerald-400" />
+                              {stay.maxGuests > 0 ? `Max ${stay.maxGuests} Guests` : 'On request'}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
+                            <span className="text-[10px] uppercase font-bold text-stone-500 block">
+                              Bathrooms
+                            </span>
+                            <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1">
+                              <Bath className="w-3.5 h-3.5 text-cyan-400" />
+                              {stay.bathrooms > 0
+                                ? `${stay.bathrooms} ${stay.bathrooms === 1 ? 'Bath' : 'Baths'}`
+                                : 'Standard'}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
+                            <span className="text-[10px] uppercase font-bold text-stone-500 block">
+                              Bedrooms
+                            </span>
+                            <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1">
+                              <BedDouble className="w-3.5 h-3.5 text-amber-300" />
+                              {stay.bedrooms > 0
+                                ? `${stay.bedrooms} ${stay.bedrooms === 1 ? 'Bed' : 'Beds'}`
+                                : 'Studio / Suite'}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800">
+                            <span className="text-[10px] uppercase font-bold text-stone-500 block">
+                              Check-In / Out
+                            </span>
+                            <span className="text-xs font-bold text-white flex items-center gap-1.5 mt-1 font-mono">
+                              <Clock className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                              In: {stay.checkInWindow || '15:00'} · Out: {stay.checkOutWindow || '12:00'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Description & Facilities */}
+                      <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-4">
+                        <div>
+                          <h3 className="text-sm font-black text-white mb-1.5">Property Overview</h3>
+                          <p className="text-xs sm:text-sm text-stone-300 leading-relaxed whitespace-pre-line">
+                            {stay.description ||
+                              `Verified Cameron Highlands accommodation (${stay.code}) in ${stay.township}. Lock your dates securely with a RM30 deposit.`}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-800">
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
+                            <span className="text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
+                              <ParkingCircle className="w-4 h-4 text-sky-400" />
+                              {parkingLabel}
+                            </span>
+                            {stay.parkingDetails && (
+                              <p className="text-xs text-stone-400">{stay.parkingDetails}</p>
+                            )}
+                          </div>
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
+                            <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                              <Utensils className="w-4 h-4 text-amber-300" />
+                              {kitchenLabel || 'Standard Stay Pantry'}
+                            </span>
+                            {stay.kitchenNotes && (
+                              <p className="text-xs text-stone-400">{stay.kitchenNotes}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        {(stay.breakfastIncluded || visibleBundles.length > 0 || enabledAddons.length > 0) && (
+                          <div className="pt-2 border-t border-stone-800 space-y-2">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                              Included Perks &amp; Add-Ons
+                            </h4>
+                            <div className="flex flex-wrap gap-2">
+                              {stay.breakfastIncluded && (
+                                <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs font-bold inline-flex items-center gap-1.5">
+                                  <Coffee className="w-3.5 h-3.5" />
+                                  Breakfast Included
+                                </span>
+                              )}
+                              {visibleBundles.map((perk, idx) => (
+                                <span
+                                  key={`more-perk-${idx}`}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 text-xs font-semibold"
+                                >
+                                  {perk}
+                                </span>
+                              ))}
+                              {enabledAddons.map((addon) => (
+                                <span
+                                  key={`more-addon-${addon.id}`}
+                                  className="px-2.5 py-1 rounded-lg bg-stone-800 text-stone-200 border border-stone-700 text-xs font-medium"
+                                >
+                                  +{addon.name} (RM{addon.priceRm})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="pt-2 border-t border-stone-800">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">
+                            House Rules &amp; Check-In Policy
+                          </h4>
+                          <p className="text-xs text-stone-300 leading-relaxed whitespace-pre-line">
+                            {stay.houseRules ||
+                              'Observe quiet hours after 11:00 PM & present your CamGo booking voucher upon check-in.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Full Uploaded Photo Gallery Grid (Click to Enlarge Popup) */}
+                      <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-black text-white flex items-center gap-2">
+                            <Images className="w-4 h-4 text-emerald-400" />
+                            <span>Stay Photo Gallery ({photos.length})</span>
+                          </h3>
+                          <span className="text-[11px] text-emerald-300/90 font-medium inline-flex items-center gap-1">
+                            <ZoomIn className="w-3.5 h-3.5" />
+                            Click any photo to view larger
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                          {photos.map((photoUrl, idx) => (
+                            <button
+                              key={`more-grid-${idx}`}
+                              type="button"
+                              onClick={() => setLightboxPhotoIdx(idx)}
+                              className="group relative aspect-video rounded-xl overflow-hidden border border-stone-800 hover:border-emerald-400/70 transition-all cursor-pointer"
+                            >
+                              <img
+                                src={safeSrc(photoUrl, DEFAULT_PLACE_IMAGE)}
+                                alt={`${displayName} gallery ${idx + 1}`}
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
+                                <span className="opacity-0 group-hover:opacity-100 transition-opacity px-2.5 py-1 rounded-lg bg-black/80 border border-white/20 text-[10px] font-bold text-white inline-flex items-center gap-1">
+                                  <ZoomIn className="w-3 h-3 text-emerald-400" />
+                                  Enlarge
+                                </span>
+                              </div>
+                              <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white">
+                                {idx === 0 ? 'Cover' : `Photo ${idx + 1}`}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-stone-400">Weekdays (Sun – Thu)</span>
-                        <span className="font-black text-emerald-300 tabular-nums">
-                          {formatPriceDisplay(rawWeekday)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-stone-400">Weekends (Fri – Sun)</span>
-                        <span className="font-black text-amber-300 tabular-nums">
-                          {formatPriceDisplay(rawWeekend)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                        <span className="text-stone-400">School &amp; Public Holidays</span>
-                        <span className="font-black text-rose-300 tabular-nums">
-                          {formatPriceDisplay(rawHoliday)}
-                        </span>
+                    {/* Right Column: Rates & Booking Summary */}
+                    <div className="space-y-4">
+                      <div className="p-5 rounded-2xl bg-stone-900 border border-emerald-500/35 space-y-4 lg:sticky lg:top-0 shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                          <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                            Nightly Rates &amp; Lock Fee
+                          </span>
+                          <span className="font-mono text-xs font-bold text-stone-300">{stay.code}</span>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                            <span className="text-stone-400">Weekdays (Sun – Thu)</span>
+                            <span className="font-black text-emerald-300 tabular-nums">
+                              {formatPriceDisplay(rawWeekday)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                            <span className="text-stone-400">Weekends (Fri – Sun)</span>
+                            <span className="font-black text-amber-300 tabular-nums">
+                              {formatPriceDisplay(rawWeekend)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                            <span className="text-stone-400">School &amp; Public Holidays</span>
+                            <span className="font-black text-rose-300 tabular-nums">
+                              {formatPriceDisplay(rawHoliday)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/25 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-stone-300">Lock Fee (FPX/Card):</span>
+                            <span className="font-black text-emerald-400">RM 30.00</span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-stone-300">Door Balance:</span>
+                            <span className="font-bold text-amber-300 tabular-nums">
+                              {lowestActiveNumeric > 0
+                                ? doorBalanceIsRange
+                                  ? `From RM ${doorBalanceDisplay}`
+                                  : `RM ${doorBalanceDisplay}`
+                                : 'Rate pending'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-[11px] text-stone-400 flex items-start gap-2">
+                          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                          <span>
+                            Exact street address and verified host contact unlock immediately after RM30 deposit confirmation.
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isSoldOut}
+                          onClick={() => setActiveListingForBooking(stay)}
+                          className={`w-full py-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                            isSoldOut
+                              ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 shadow-lg'
+                          }`}
+                        >
+                          <Lock className="w-4 h-4" />
+                          <span>{isSoldOut ? 'Sold Out Today' : 'Pay RM30 & Lock Property'}</span>
+                        </button>
                       </div>
                     </div>
-
-                    <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/25 space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-stone-300">Deposit Lock Fee:</span>
-                        <span className="font-black text-emerald-400">RM 30.00</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-stone-300">Est. Door Balance:</span>
-                        <span className="font-bold text-amber-300 tabular-nums">
-                          {lowestActiveNumeric > 0
-                            ? doorBalanceIsRange
-                              ? `From RM ${doorBalanceDisplay}`
-                              : `RM ${doorBalanceDisplay}`
-                            : 'Rate pending'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-[11px] text-stone-400 flex items-start gap-2">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>
-                        Exact street address and verified host contact unlock immediately after RM30 deposit confirmation.
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isSoldOut}
-                      onClick={() => setActiveListingForBooking(stay)}
-                      className={`w-full py-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                        isSoldOut
-                          ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                          : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 shadow-lg'
-                      }`}
-                    >
-                      <Lock className="w-4 h-4" />
-                      <span>{isSoldOut ? 'Sold Out Today' : 'Pay RM30 & Lock Room'}</span>
-                    </button>
                   </div>
                 </div>
               </div>
@@ -2006,7 +1842,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 </div>
               </div>
             )}
-          </div>
+          </>
         );
       })()}
 

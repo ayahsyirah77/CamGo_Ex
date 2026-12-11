@@ -82,6 +82,19 @@ export function resolveVendorSectorKey(
 }
 
 export function mapSubCategoryToMainCategory(subCategory: string): MainCategory {
+  if (subCategory === 'masjid_surau' || subCategory === 'jumaat_masjid' || subCategory === 'other_surau') {
+    return 'masjid_surau';
+  }
+  if (
+    subCategory === 'buddhist_taoist_temple' ||
+    subCategory === 'hindu_temple' ||
+    subCategory === 'christian_church' ||
+    subCategory === 'sikh_gurdwara' ||
+    subCategory === 'other_place_of_worship' ||
+    subCategory === 'places_of_worship'
+  ) {
+    return 'place_of_worship';
+  }
   const sector = findBusinessSector(subCategory);
   if (sector.id === 'food_beverage') return 'food';
   if (sector.id === 'retail_products') return 'shopping';

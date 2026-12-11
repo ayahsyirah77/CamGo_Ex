@@ -43,9 +43,14 @@ import {
 } from '../services/firebase';
 import { compressBackgroundImageFile, compressQrCodeImageFile } from '../utils/imageCompression';
 import { camgoHazardsService } from '../services/camgoHazardsService';
+import {
+  HAZARD_AUTO_EXPIRY_MS,
+  formatTimeTo12Hour,
+  isContinuousHazardAlert,
+  isHazardAlertExpired24h,
+} from '../utils/highlandLogic';
 import { fetchLiveWebHazards } from '../services/webHazardFetcher';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
-import { formatTimeTo12Hour } from '../utils/highlandLogic';
 import { CamLogo } from './CamLogo';
 import { BUSINESS_TAXONOMY, normalizeHomestayTaxonomySubCategory } from '../data/businessTaxonomy';
 import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
@@ -1308,6 +1313,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     severity: 'low' | 'moderate' | 'high' | 'critical';
     status: string;
     corridorStatus: CorridorLaneState;
+    isContinuous?: boolean;
     rawRef?: any;
   } | null>(null);
   const [pendingDeleteTickerAlert, setPendingDeleteTickerAlert] = useState<{
@@ -1360,6 +1366,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       severity: 'low' | 'moderate' | 'high' | 'critical';
       status: string;
       corridorStatus: CorridorLaneState;
+      isContinuous: boolean;
+      isExpired24h: boolean;
       updatedAt: string;
       rawRef: any;
     }> = [];
@@ -1383,6 +1391,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             : 'moderate',
         status: h.status || 'active',
         corridorStatus: (h.corridorStatus || h.laneState || (h.status === 'cleared' ? 'cleared' : 'caution')) as CorridorLaneState,
+        isContinuous: isContinuousHazardAlert(h),
+        isExpired24h: h.status === 'active' && isHazardAlertExpired24h(h),
         updatedAt: h.updatedAt || h.reportedAt || h.timestamp || '',
         rawRef: h,
       });
@@ -1407,6 +1417,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             : 'moderate',
         status: h.status || 'active',
         corridorStatus: (h.corridorStatus || h.laneState || 'caution') as CorridorLaneState,
+        isContinuous: isContinuousHazardAlert(h),
+        isExpired24h: h.status !== 'cleared' && isHazardAlertExpired24h(h),
         updatedAt: h.lastVerified || h.timestamp || h.reportedAt || '',
         rawRef: h,
       });
@@ -1437,6 +1449,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             : t.status === 'smooth'
             ? 'cleared'
             : 'caution',
+        isContinuous: false,
+        isExpired24h: false,
         updatedAt: t.updatedAt || t.reportedTime || '',
         rawRef: t,
       });
@@ -1474,13 +1488,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         severity,
         status,
         corridorStatus,
+        isContinuous,
         rawRef,
       } = editingTickerAlert;
       const cleanText = text.trim();
       const cleanBm = textBm.trim() || cleanText;
       const cleanDetails = details.trim() || cleanText;
       const corridorValue = corridorTag === 'General' ? 'LOCAL' : corridorTag;
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const continuousFlag = Boolean(isContinuous);
 
       if (sourceCollection === 'camgo_hazards') {
         const nextStatus: 'active' | 'cleared' | 'pending' =
@@ -1516,10 +1533,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             active: nextStatus === 'active',
             stillThereVotes: 0,
             clearedVotes: 0,
+            createdAt: nowIso,
             reportedAt: nowIso,
             timestamp: nowIso,
             updatedAt: nowIso,
-            expiresAt: Date.now() + 36 * 60 * 60 * 1000,
+            isContinuous: continuousFlag,
+            isPersistent: continuousFlag,
+            expiresAt: continuousFlag ? 'never' : nowMs + HAZARD_AUTO_EXPIRY_MS,
           };
           await camgoHazardsService.upsertActiveHazard(newDoc);
         } else {
@@ -1542,11 +1562,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               status: nextStatus,
               corridorStatus,
               laneState: corridorStatus,
+              isContinuous: continuousFlag,
+              isPersistent: continuousFlag,
             },
             rawRef
           );
         }
       } else if (sourceCollection === 'hazard_alerts') {
+        const createdIso = rawRef?.createdAt || rawRef?.reportedAt || rawRef?.timestamp || nowIso;
+        const baseMs = Date.parse(createdIso);
         const updatedAlert: HazardAlert = {
           ...(rawRef || {}),
           id,
@@ -1560,8 +1584,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           roadRoute: corridorTag,
           location: rawRef?.location || (corridorTag === 'General' ? 'Cameron Highlands' : corridorTag),
           source: rawRef?.source || 'CamGo Admin',
-          timestamp: nowIso,
+          createdAt: createdIso,
+          timestamp: rawRef?.timestamp || createdIso,
           lastVerified: nowIso,
+          isContinuous: continuousFlag,
+          isPersistent: continuousFlag,
+          expiresAt: continuousFlag
+            ? 'never'
+            : Number.isFinite(baseMs)
+            ? baseMs + HAZARD_AUTO_EXPIRY_MS
+            : nowMs + HAZARD_AUTO_EXPIRY_MS,
         };
         const updatedList = await firebaseService.saveHazardAlert(updatedAlert);
         setTickerHazardAlerts(updatedList);
@@ -1835,6 +1867,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [placeLat, setPlaceLat] = useState('4.4932');
   const [placeLng, setPlaceLng] = useState('101.3888');
   const [placeElevation, setPlaceElevation] = useState('1,540 m');
+  const [placePriceRange, setPlacePriceRange] = useState('');
+  const [placeIsFree, setPlaceIsFree] = useState(false);
+  const [placeWhatsappNumber, setPlaceWhatsappNumber] = useState('');
+  const [placeGoogleMapsUrl, setPlaceGoogleMapsUrl] = useState('');
+  const [placeWazeUrl, setPlaceWazeUrl] = useState('');
+  const [placeRecommendedAlternative, setPlaceRecommendedAlternative] = useState('');
   const [placeTags, setPlaceTags] = useState('Highlands, Must Visit');
   const [placeImageUrl, setPlaceImageUrl] = useState(FALLBACK_IMAGE);
   
@@ -1910,6 +1948,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { key: 'masjid_surau', label: 'Masjid & Surau' },
       { key: 'jumaat_masjid', label: 'Masjid (Jumaat)' },
       { key: 'other_surau', label: 'Surau' },
+    ],
+    place_of_worship: [
+      { key: 'buddhist_taoist_temple', label: 'Buddhist & Taoist Temple' },
+      { key: 'hindu_temple', label: 'Hindu Temple' },
+      { key: 'christian_church', label: 'Church & Chapel' },
+      { key: 'sikh_gurdwara', label: 'Gurdwara Sahib' },
+      { key: 'other_place_of_worship', label: 'Other Place of Worship' },
+      { key: 'places_of_worship', label: 'Places of Worship (General)' },
     ],
     attraction: [
       { key: 'attractions_sightseeing', label: 'Attractions & Sightseeing' },
@@ -2342,6 +2388,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setPlaceLat(info.lat.toFixed(4));
     setPlaceLng(info.lng.toFixed(4));
     setPlaceElevation(info.elevation);
+    setPlacePriceRange('');
+    setPlaceIsFree(false);
+    setPlaceWhatsappNumber('');
+    setPlaceGoogleMapsUrl('');
+    setPlaceWazeUrl('');
+    setPlaceRecommendedAlternative('');
     setPlaceTags('Highland, Must Visit');
     setPlaceImageUrl(FALLBACK_IMAGE);
     setHasCheckTimes(false);
@@ -2370,7 +2422,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setPlaceName(place.name || '');
     setPlaceNameBm(place.nameBm || place.name || '');
     setPlaceCategory(place.category);
-    setPlaceSubCategory(place.subCategory || 'agritourism_plantations');
+    const fallbackSub = subCategoryOptions[place.category]?.[0]?.key || 'attractions_sightseeing';
+    setPlaceSubCategory(place.subCategory || fallbackSub);
     setPlaceTownship(place.township);
     setPlaceDescription(place.description || '');
     setPlaceDescriptionBm(place.descriptionBm || place.description || '');
@@ -2380,7 +2433,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTimeTo(place.operatingHours?.to || '22:30');
     setIsOpenNow(place.operatingHours?.isOpen ?? true);
     setIsOpen24Hours(place.operatingHours?.isOpen24Hours ?? false);
-    setIsPlaceClosed(false);
+    setIsPlaceClosed(
+      place.operatingHours?.isOpen === false &&
+        !(place.operatingHours?.weeklySchedule && place.operatingHours.weeklySchedule.some((d) => d.isOpen))
+    );
     setPlaceRealTimeStatus(place.realTimeStatus || 'open');
     setPlaceDiyHarvestStatus(place.diyHarvestStatus || 'none');
     setPlaceParkingStatus(place.parkingStatus || 'private_available');
@@ -2428,6 +2484,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setPlaceLat(place.coordinates?.lat?.toString() || defaultCoords.lat.toString());
     setPlaceLng(place.coordinates?.lng?.toString() || defaultCoords.lng.toString());
     setPlaceElevation(place.elevation || defaultCoords.elevation);
+    setPlacePriceRange(place.priceRange || '');
+    setPlaceIsFree(Boolean(place.isFree));
+    setPlaceWhatsappNumber(place.whatsappNumber || '');
+    setPlaceGoogleMapsUrl(place.googleMapsUrl || '');
+    setPlaceWazeUrl(place.wazeUrl || '');
+    setPlaceRecommendedAlternative(place.recommendedAlternative || '');
     setPlaceTags(place.tags?.join(', ') || 'Highland, Must Visit');
     setPlaceImageUrl(place.imageUrl || FALLBACK_IMAGE);
     
@@ -2472,7 +2534,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         description: placeDescription,
         descriptionBm: placeDescriptionBm || placeDescription,
         location: placeLocation || `${placeTownship}, Cameron Highlands, Pahang`,
-        contact: placeContact || '',
+        contact: placeContact.trim(),
+        whatsappNumber: placeWhatsappNumber.trim() || undefined,
+        googleMapsUrl: placeGoogleMapsUrl.trim() || undefined,
+        wazeUrl: placeWazeUrl.trim() || undefined,
+        recommendedAlternative: placeRecommendedAlternative.trim() || undefined,
         operatingHours: {
           from: isPlaceClosed ? '-' : (firstOpenDay ? firstOpenDay.from : timeFrom),
           to: isPlaceClosed ? '-' : (firstOpenDay ? firstOpenDay.to : timeTo),
@@ -2484,9 +2550,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           lat: Number(finalLat.toFixed(5)),
           lng: Number(finalLng.toFixed(5)),
         },
-        elevation: placeElevation || info.elevation,
-        rating: existingPlace?.rating ?? 4.8,
-        reviewsCount: existingPlace?.reviewsCount ?? 1,
+        elevation: placeElevation.trim() || info.elevation,
+        priceRange: placePriceRange.trim() || (placeIsFree ? 'Free Admission' : undefined),
+        isFree: placeIsFree,
+        rating: existingPlace?.rating ?? 0,
+        reviewsCount: existingPlace?.reviewsCount ?? 0,
         tags: placeTags
           .split(',')
           .map((t) => t.trim())
@@ -2504,15 +2572,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       if (placeDiyHarvestStatus !== 'none') {
         rawPlace.diyHarvestStatus = placeDiyHarvestStatus;
+      } else {
+        delete rawPlace.diyHarvestStatus;
       }
       if (placeRoomAvailabilityStatus !== 'none') {
         rawPlace.roomAvailabilityStatus = placeRoomAvailabilityStatus;
+      } else {
+        delete rawPlace.roomAvailabilityStatus;
       }
 
-      // Safely attach check times if enabled, otherwise omit them completely
+      // Safely attach check times if enabled, otherwise remove stale values
       if (hasCheckTimes) {
         if (placeCheckIn) rawPlace.checkIn = placeCheckIn;
         if (placeCheckOut) rawPlace.checkOut = placeCheckOut;
+      } else {
+        delete rawPlace.checkIn;
+        delete rawPlace.checkOut;
       }
 
       // Strip out undefined values before Firestore write
@@ -5785,6 +5860,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       severity: 'moderate',
                       status: 'active',
                       corridorStatus: 'caution',
+                      isContinuous: false,
                     })
                   }
                   className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
@@ -5908,6 +5984,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="px-2 py-0.5 rounded-md bg-stone-900 border border-white/10 text-[10px] font-mono text-stone-400">
                           {row.sourceCollection}
                         </span>
+                        {row.isContinuous ? (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-300 uppercase">
+                            CONTINUOUS
+                          </span>
+                        ) : row.isExpired24h ? (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-950/60 border border-rose-500/35 text-[10px] font-mono font-bold text-rose-300 uppercase">
+                            EXPIRED &gt;24H
+                          </span>
+                        ) : null}
                       </div>
 
                       <h5 className="text-sm font-bold text-white leading-snug">{row.text}</h5>
@@ -5930,6 +6015,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             severity: row.severity,
                             status: row.status,
                             corridorStatus: row.corridorStatus,
+                            isContinuous: row.isContinuous,
                             rawRef: row.rawRef,
                           })
                         }
@@ -6206,6 +6292,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <span className="text-[11px] font-bold text-stone-300 uppercase">
                                 {typeEmoji[item.type] || '⚠️'} {item.type.replace('_', ' ')}
                               </span>
+                              {isContinuousHazardAlert(item) ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 uppercase">
+                                  CONTINUOUS
+                                </span>
+                              ) : isActive && isHazardAlertExpired24h(item) ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 uppercase">
+                                  AUTO-EXPIRED (&gt;24H)
+                                </span>
+                              ) : null}
                             </div>
 
                             <h5 className="font-bold text-white text-sm line-clamp-1">
@@ -6266,6 +6361,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     : 'moderate',
                                 status: item.status || 'active',
                                 corridorStatus: (item.corridorStatus || item.laneState || 'caution') as CorridorLaneState,
+                                isContinuous: isContinuousHazardAlert(item),
                                 rawRef: item,
                               })
                             }
@@ -7458,7 +7554,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {places.map((p) => (
                       <tr key={p.id} className="hover:bg-white/5">
                         <td className="py-2.5 font-bold text-stone-200">{p.name}</td>
-                        <td className="capitalize text-stone-400">{p.category}</td>
+                        <td className="capitalize text-stone-400">
+                          {p.category === 'place_of_worship'
+                            ? 'Place of Worship'
+                            : p.category === 'masjid_surau'
+                              ? 'Masjid & Surau'
+                              : p.category.replace(/_/g, ' ')}
+                        </td>
                         <td className="text-emerald-400">{p.township}</td>
                         <td className="font-mono text-stone-400">{p.elevation}</td>
                         <td className="text-right py-2">
@@ -7861,6 +7963,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <option value="local_services">Local Services, Amenities & Parking</option>
                       <option value="shopping">Shopping & Local Produce</option>
                       <option value="masjid_surau">Masjid & Surau</option>
+                      <option value="place_of_worship">Place of Worship</option>
                     </select>
                   </div>
                   <div>
@@ -7956,14 +8059,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                   <div>
                     <label className="text-xs font-bold text-stone-300 block mb-1">
+                      Elevation (e.g. 1,540 m)
+                    </label>
+                    <input
+                      type="text"
+                      value={placeElevation}
+                      onChange={(e) => setPlaceElevation(e.target.value)}
+                      placeholder="e.g. 1,540 m"
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">
                       Contact Phone
                     </label>
                     <input
                       type="text"
                       value={placeContact}
                       onChange={(e) => setPlaceContact(e.target.value)}
+                      placeholder="+60 5-491 1234"
                       className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
                     />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">
+                      WhatsApp Number (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={placeWhatsappNumber}
+                      onChange={(e) => setPlaceWhatsappNumber(e.target.value)}
+                      placeholder="+6012-3456789"
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">
+                      Pricing / Admission Rate
+                    </label>
+                    <input
+                      type="text"
+                      value={placePriceRange}
+                      onChange={(e) => setPlacePriceRange(e.target.value)}
+                      placeholder="e.g. RM 15 - RM 45 or Free"
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                    />
+                    <label className="inline-flex items-center gap-1.5 mt-1.5 text-[11px] text-emerald-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={placeIsFree}
+                        onChange={(e) => setPlaceIsFree(e.target.checked)}
+                        className="rounded border-white/20 bg-stone-800 text-emerald-500 focus:ring-0"
+                      />
+                      <span>Free Entry / No Charge</span>
+                    </label>
                   </div>
                 </div>
 
@@ -8356,6 +8505,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
                     />
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">Google Maps URL (Optional)</label>
+                    <input
+                      type="text"
+                      value={placeGoogleMapsUrl}
+                      onChange={(e) => setPlaceGoogleMapsUrl(e.target.value)}
+                      placeholder="https://maps.google.com/..."
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-stone-300 block mb-1">Waze URL (Optional)</label>
+                    <input
+                      type="text"
+                      value={placeWazeUrl}
+                      onChange={(e) => setPlaceWazeUrl(e.target.value)}
+                      placeholder="https://waze.com/ul?..."
+                      className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-stone-300 block mb-1">Visitor Notes / Route Advisory (Optional)</label>
+                  <input
+                    type="text"
+                    value={placeRecommendedAlternative}
+                    onChange={(e) => setPlaceRecommendedAlternative(e.target.value)}
+                    placeholder="e.g. Best visited before 10 AM or park at town square"
+                    className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
+                  />
                 </div>
 
                 <div>
@@ -11815,6 +11998,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-white/15 text-white outline-none focus:border-amber-400"
                   />
                 </div>
+
+                {editingTickerAlert.sourceCollection !== 'traffic_alerts' && (
+                  <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-stone-950/90 border border-white/10 hover:border-amber-400/40 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingTickerAlert.isContinuous)}
+                      onChange={(e) =>
+                        setEditingTickerAlert((prev) =>
+                          prev ? { ...prev, isContinuous: e.target.checked } : null
+                        )
+                      }
+                      className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer shrink-0"
+                    />
+                    <div className="space-y-0.5">
+                      <span className="font-bold text-white block">
+                        Continuous / Ongoing Warning (Exempt from 24h Auto-Expiry)
+                      </span>
+                      <span className="text-[11px] text-stone-400 block leading-snug">
+                        Keep persistent road closures, active landslides, or prolonged weather advisories visible past 24 hours until manually cleared or resolved.
+                      </span>
+                    </div>
+                  </label>
+                )}
               </div>
 
               <div className="px-5 py-3.5 bg-stone-950 border-t border-white/10 flex items-center justify-end gap-2">

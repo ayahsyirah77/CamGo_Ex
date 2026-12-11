@@ -13,7 +13,11 @@ import {
 import { CamgoHazard, CorridorLaneState } from '../types';
 import {
   CLEARED_VOTE_EXPIRY_THRESHOLD,
+  HAZARD_AUTO_EXPIRY_MS,
   applyHazardConsensusVote,
+  getHazardPublicationMs,
+  isContinuousHazardAlert,
+  parseHazardExpiryTimestampMs,
 } from '../utils/highlandLogic';
 import { getFirebaseAuthHeaders } from '../utils/adminAuth';
 
@@ -23,7 +27,7 @@ export const CAMGO_HAZARDS_COLLECTION = 'camgo_hazards';
 const LOCAL_STORAGE_HAZARDS_KEY = 'camgo_hazards_geo_v1';
 const LOCAL_USER_VOTES_KEY = 'camgo_hazard_user_votes_v1';
 const LOCAL_CLEARED_BASELINES_KEY = 'camgo_cleared_baseline_hazards_v1';
-const BASELINE_TTL_MS = 36 * 60 * 60 * 1000;
+const BASELINE_TTL_MS = HAZARD_AUTO_EXPIRY_MS;
 
 enum OperationType {
   CREATE = 'create',
@@ -81,11 +85,20 @@ export function isStaleBatu22FullClosure(h: any, nowMs = Date.now()): boolean {
 
 function isHazardActive(h: any, nowMs = Date.now()): boolean {
   if (!h) return false;
-  if (h.status === 'cleared' || h.active === false) return false;
+  if (h.status === 'cleared' || h.status === 'resolved' || h.active === false) return false;
+  if (h.corridorStatus === 'cleared' || h.laneState === 'cleared') return false;
   if (h.status !== 'active' && h.active !== true) return false;
+
+  // Continuous / ongoing hazards stay active indefinitely until manually cleared or resolved
+  if (isContinuousHazardAlert(h)) return true;
+
   if (isStaleBatu22FullClosure(h, nowMs)) return false;
+
+  const pubMs = getHazardPublicationMs(h);
+  if (pubMs !== null && nowMs - pubMs >= BASELINE_TTL_MS) return false;
+
   if (h.expiresAt !== undefined && h.expiresAt !== null) {
-    const expMs = parseExpiryMs(h.expiresAt);
+    const expMs = parseHazardExpiryTimestampMs(h.expiresAt) ?? parseExpiryMs(h.expiresAt);
     if (expMs !== null && expMs <= nowMs) return false;
   }
   return true;
@@ -698,10 +711,26 @@ class CamgoHazardsService {
       this.getCachedActiveHazards().find((h) => h.id === hazardId) ||
       buildAuthoritativeCorridorNotices().find((h) => h.id === hazardId);
 
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     const nextStatus = updates.status || existing?.status || 'active';
     const nextTitle = (updates.title ?? existing?.title ?? 'Road Alert').trim();
     const nextDesc = (updates.description ?? existing?.description ?? nextTitle).trim();
+    const nextContinuous =
+      typeof updates.isContinuous === 'boolean'
+        ? updates.isContinuous
+        : isContinuousHazardAlert(existing);
+
+    const baseTimestamp = existing?.createdAt || existing?.reportedAt || existing?.timestamp || nowIso;
+    const baseMs = Date.parse(baseTimestamp);
+    const calculatedExpiry =
+      nextStatus !== 'active'
+        ? existing?.expiresAt || nowMs
+        : nextContinuous
+        ? 'never'
+        : Number.isFinite(baseMs)
+        ? baseMs + BASELINE_TTL_MS
+        : nowMs + BASELINE_TTL_MS;
 
     const mergedRaw: CamgoHazard = {
       id: hazardId,
@@ -734,13 +763,13 @@ class CamgoHazardsService {
       active: nextStatus === 'active',
       stillThereVotes: typeof existing?.stillThereVotes === 'number' ? existing.stillThereVotes : 0,
       clearedVotes: typeof existing?.clearedVotes === 'number' ? existing.clearedVotes : 0,
-      reportedAt: existing?.reportedAt || nowIso,
-      timestamp: existing?.timestamp || nowIso,
+      createdAt: baseTimestamp,
+      reportedAt: existing?.reportedAt || baseTimestamp,
+      timestamp: existing?.timestamp || baseTimestamp,
       updatedAt: nowIso,
-      expiresAt:
-        nextStatus === 'active'
-          ? Date.now() + BASELINE_TTL_MS
-          : existing?.expiresAt || Date.now(),
+      isContinuous: nextContinuous,
+      isPersistent: nextContinuous,
+      expiresAt: calculatedExpiry,
       ...(nextStatus === 'cleared' ? { clearedAt: nowIso } : {}),
     };
 

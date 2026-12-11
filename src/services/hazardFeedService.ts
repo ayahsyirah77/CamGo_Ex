@@ -2,6 +2,7 @@ import { HazardAlert } from '../types';
 import { db } from '../lib/firebase';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { CAMGO_HAZARDS_COLLECTION, isStaleBatu22FullClosure } from './camgoHazardsService';
+import { isHazardAlertExpired24h } from '../utils/highlandLogic';
 import {
   isServerHazardApiSkipped,
   markServerHazardApiSkipped,
@@ -124,7 +125,7 @@ function mapRawHazardToAlert(item: any): HazardAlert {
       : 'hazard';
 
   const nowIso = new Date().toISOString();
-  const reportedAt = String(item?.reportedAt || item?.timestamp || nowIso);
+  const reportedAt = String(item?.reportedAt || item?.createdAt || item?.timestamp || nowIso);
 
   const rawLat = Number(item?.lat);
   const rawLng = Number(item?.lng);
@@ -171,6 +172,10 @@ function mapRawHazardToAlert(item: any): HazardAlert {
     referenceNo: String(item?.id || 'CAMGO-FEED'),
     agencyHotline: agency === 'PDRM' ? '+60 5-491 1222' : agency === 'MDCH' ? '+60 5-491 1455' : '+60 5-491 1040',
     isVerifiedAgency: true,
+    isContinuous: Boolean(item?.isContinuous || item?.isPersistent || item?.expiresAt === 'never'),
+    isPersistent: Boolean(item?.isPersistent || item?.isContinuous || item?.expiresAt === 'never'),
+    createdAt: typeof item?.createdAt === 'string' ? item.createdAt : reportedAt,
+    expiresAt: item?.expiresAt,
     reportedTime: formattedReportedTime,
     reportedAt,
     lastVerified: nowIso,
@@ -211,7 +216,10 @@ class HazardFeedService {
         if (snap && !snap.empty) {
           const validDocs = snap.docs
             .map((d) => ({ id: d.id, ...(d.data() as any) }))
-            .filter((item) => !isStaleBatu22FullClosure(item));
+            .filter(
+              (item) =>
+                !isStaleBatu22FullClosure(item) && !isHazardAlertExpired24h(item)
+            );
           if (validDocs.length > 0) {
             return validDocs.map((item) => mapRawHazardToAlert(item));
           }
@@ -235,12 +243,13 @@ class HazardFeedService {
       { headers: { Accept: 'application/json' } }
     );
 
-    const resolvedAlerts: HazardAlert[] =
+    const rawAlerts: HazardAlert[] =
       Array.isArray(data?.alerts) && data.alerts.length > 0
         ? data.alerts
         : Array.isArray(data?.hazards) && data.hazards.length > 0
         ? data.hazards.map(mapRawHazardToAlert)
         : [];
+    const resolvedAlerts = rawAlerts.filter((item) => !isHazardAlertExpired24h(item));
 
     if (resolvedAlerts.length > 0) {
       localStorage.setItem('camgo_hazards', JSON.stringify(resolvedAlerts));
@@ -254,7 +263,7 @@ class HazardFeedService {
     }
 
     if (data?.ok) {
-      // Live feed returned successfully with zero active road incidents in the past 72 hours
+      // Live feed returned zero active (within 24h or continuous) incidents
       const baseline = await this.readFirestoreFallbackAlerts();
       localStorage.setItem('camgo_hazards', JSON.stringify(baseline));
       if (typeof window !== 'undefined') {
@@ -291,9 +300,9 @@ class HazardFeedService {
       );
 
       if (Array.isArray(feedData?.alerts) && feedData.alerts.length > 0) {
-        fetchedAlerts = feedData.alerts;
+        fetchedAlerts = feedData.alerts.filter((a) => !isHazardAlertExpired24h(a));
       } else if (Array.isArray(feedData?.hazards) && feedData.hazards.length > 0) {
-        fetchedAlerts = feedData.hazards.map(mapRawHazardToAlert);
+        fetchedAlerts = feedData.hazards.map(mapRawHazardToAlert).filter((a) => !isHazardAlertExpired24h(a));
       }
 
       // If API returned zero active incidents or is unavailable, read Firestore camgo_hazards or neutral baseline notices

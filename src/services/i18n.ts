@@ -26,6 +26,7 @@ export const translations = {
     dir_shopping: 'Shopping & Local Produce',
     dir_services_utilities: 'Services & Utilities',
     dir_masjid_surau: 'Masjid & Surau',
+    dir_place_of_worship: 'Place of Worship',
     dir_attraction: 'Travel & Highland Tourism',
     dir_business: 'Shopping & Local Produce',
 
@@ -126,6 +127,7 @@ export const translations = {
     dir_shopping: 'Beli-belah & Hasil Tempatan',
     dir_services_utilities: 'Perkhidmatan & Utiliti',
     dir_masjid_surau: 'Masjid & Surau',
+    dir_place_of_worship: 'Rumah Ibadat',
     dir_attraction: 'Pelancongan & Tarikan Tanah Tinggi',
     dir_business: 'Beli-belah & Hasil Tempatan',
 

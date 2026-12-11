@@ -17,6 +17,7 @@ import {
   getTodayDayName,
 } from '../utils/highlandLogic';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { getSubCategoryLabel } from './DirectorySection';
 import { voiceLocalizationService } from '../services/voiceLocalizationService';
 import { normalizeNavigationText, navigationTtsService } from '../services/navigationTtsService';
 import { BUS_SCHEDULES, TANAH_RATA_BUS_TERMINAL } from '../data/busSchedules';
@@ -5058,6 +5059,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       case 'masjid_surau':
         return { pinColor: '#15803d', iconEmoji: '🕌', label: 'Masjid & Surau' };
 
+      case 'place_of_worship':
+        if (subCat === 'buddhist_taoist_temple') return { pinColor: '#b45309', iconEmoji: '🏯', label: 'Buddhist & Taoist Temple' };
+        if (subCat === 'hindu_temple') return { pinColor: '#c2410c', iconEmoji: '🛕', label: 'Hindu Temple' };
+        if (subCat === 'christian_church') return { pinColor: '#4f46e5', iconEmoji: '⛪', label: 'Church & Chapel' };
+        if (subCat === 'sikh_gurdwara') return { pinColor: '#d97706', iconEmoji: '🙏', label: 'Gurdwara Sahib' };
+        return { pinColor: '#9333ea', iconEmoji: '🛕', label: 'Place of Worship' };
+
       case 'services_utilities':
         if (subCat === 'cooking_gas_delivery') return { pinColor: '#6366f1', iconEmoji: '🔥', label: 'Gas Delivery' };
         if (subCat === 'shoe_repair_cobbler') return { pinColor: '#6366f1', iconEmoji: '👞', label: 'Shoe Repair / Cobbler' };
@@ -5543,6 +5551,36 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                             <span className="text-sm">🛍️</span>
                             <span className="text-xs font-semibold">
                               {language === 'bm' ? 'Membeli-belah & Pasar' : 'Shopping & Markets'}
+                            </span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCategory('masjid_surau', 'all')}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                            activeCategory === 'masjid_surau'
+                              ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
+                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm">🕌</span>
+                            <span className="text-xs font-semibold">Masjid &amp; Surau</span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCategory('place_of_worship', 'all')}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                            activeCategory === 'place_of_worship'
+                              ? 'bg-purple-600/30 border-purple-400/70 text-purple-100 font-bold'
+                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm">🛕</span>
+                            <span className="text-xs font-semibold">
+                              {language === 'bm' ? 'Rumah Ibadat' : 'Place of Worship'}
                             </span>
                           </div>
                         </button>
@@ -6605,18 +6643,21 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                               <span className="text-[9px] font-extrabold uppercase tracking-wider text-emerald-400 px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30">
                                 {selectedPlace.township}
                               </span>
+                              <span className="text-[9px] font-bold text-cyan-300 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30">
+                                {getSubCategoryLabel(selectedPlace.subCategory)}
+                              </span>
                               {selectedPlace.elevation && (
                                 <span className="text-[9px] font-mono text-stone-400">
                                   {selectedPlace.elevation}
                                 </span>
                               )}
                             </div>
-                            <h3 className="text-sm sm:text-base font-black text-white mt-0.5 leading-snug line-clamp-1">
+                            <h3 className="text-sm sm:text-base font-black text-white mt-0.5 leading-snug break-words">
                               {language === 'bm' ? selectedPlace.nameBm || selectedPlace.name : selectedPlace.name}
                             </h3>
                             <div className="flex items-center gap-2 text-[11px] sm:text-xs text-stone-400 mt-0.5">
                               <span className="text-amber-400 font-bold">★ {selectedPlace.rating}</span>
-                              <span>({selectedPlace.reviewsCount || 85} reviews)</span>
+                              <span>({selectedPlace.reviewsCount || 0} reviews)</span>
                             </div>
                           </div>
                         </div>
@@ -6718,20 +6759,55 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                           </button>
                         </div>
 
-                        <div className="p-2.5 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1 text-[11px] sm:text-xs text-stone-300">
+                        <div className="p-2.5 rounded-2xl bg-stone-950/80 border border-white/10 space-y-1.5 text-[11px] sm:text-xs text-stone-300">
                           <p className="leading-relaxed">
-                            {language === 'bm' ? selectedPlace.descriptionBm : selectedPlace.description}
+                            {language === 'bm' ? selectedPlace.descriptionBm || selectedPlace.description : selectedPlace.description}
                           </p>
-                          {selectedPlace.contact &&
-                            selectedPlace.contact.trim() !== '' &&
-                            selectedPlace.contact !== '+60 5-491 1234' && (
-                              <div className="flex items-center gap-1.5 text-emerald-400 font-mono text-[11px] pt-1">
-                                <Phone className="w-3 h-3 shrink-0" />
-                                <a href={`tel:${selectedPlace.contact}`} className="underline hover:text-emerald-300">
-                                  {selectedPlace.contact}
-                                </a>
-                              </div>
-                            )}
+                          {selectedPlace.location && (
+                            <div className="text-stone-300">
+                              <span className="text-stone-400 font-semibold">Address: </span>
+                              <span>{selectedPlace.location}</span>
+                            </div>
+                          )}
+                          {(selectedPlace.priceRange || selectedPlace.isFree) && (
+                            <div className="text-amber-300 font-semibold">
+                              Rate: {selectedPlace.priceRange || (language === 'bm' ? 'Percuma' : 'Free Entry')}
+                            </div>
+                          )}
+                          {selectedPlace.operatingHours?.from && (
+                            <div className="text-stone-300 font-mono text-[10.5px]">
+                              Hours: {selectedPlace.operatingHours.isOpen24Hours
+                                ? '24 Hours'
+                                : `${selectedPlace.operatingHours.from} – ${selectedPlace.operatingHours.to}`}
+                            </div>
+                          )}
+                          {(selectedPlace.checkIn || selectedPlace.checkOut) && (
+                            <div className="text-sky-300 font-mono text-[10.5px]">
+                              Check-in: {selectedPlace.checkIn || '-'} · Check-out: {selectedPlace.checkOut || '-'}
+                            </div>
+                          )}
+                          {(selectedPlace.totalBays !== undefined || selectedPlace.availableBays !== undefined) && (
+                            <div className="text-cyan-300 font-mono text-[10.5px]">
+                              Parking Bays: {selectedPlace.availableBays ?? '-'} / {selectedPlace.totalBays ?? '-'}
+                            </div>
+                          )}
+                          {selectedPlace.contact && selectedPlace.contact.trim() !== '' && (
+                            <div className="flex items-center gap-1.5 text-emerald-400 font-mono text-[11px] pt-0.5">
+                              <Phone className="w-3 h-3 shrink-0" />
+                              <a href={`tel:${selectedPlace.contact}`} className="underline hover:text-emerald-300">
+                                {selectedPlace.contact}
+                              </a>
+                            </div>
+                          )}
+                          {selectedPlace.tags && selectedPlace.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {selectedPlace.tags.map((t, idx) => (
+                                <span key={idx} className="px-1.5 py-0.5 rounded bg-stone-800 text-[10px] font-mono text-stone-300">
+                                  #{t}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -6870,10 +6946,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                                 <MapPin className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
                               </div>
                             )}
-                            <div className="min-w-0 flex-1 overflow-hidden pr-0.5">
+                            <div className="min-w-0 flex-1 pr-0.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[9px] font-extrabold uppercase tracking-wider text-emerald-400 px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 truncate max-w-[130px]">
+                                <span className="text-[9px] font-extrabold uppercase tracking-wider text-emerald-400 px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20">
                                   {selectedPlace.township}
+                                </span>
+                                <span className="text-[9px] font-bold text-cyan-300 px-1.5 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/20">
+                                  {getSubCategoryLabel(selectedPlace.subCategory)}
                                 </span>
                                 {selectedPlace.elevation && (
                                   <span className="text-[9px] font-mono text-stone-400 shrink-0">
@@ -6881,13 +6960,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                                   </span>
                                 )}
                               </div>
-                              <h3 className="text-xs sm:text-base font-extrabold text-white mt-1 leading-snug line-clamp-1 break-words truncate">
+                              <h3 className="text-xs sm:text-base font-extrabold text-white mt-1 leading-snug break-words">
                                 {language === 'bm' ? selectedPlace.nameBm || selectedPlace.name : selectedPlace.name}
                               </h3>
-                              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-stone-400 mt-0.5 truncate">
+                              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-stone-400 mt-0.5">
                                 <span className="text-amber-400 font-bold shrink-0">★ {selectedPlace.rating}</span>
-                                <span className="truncate">
-                                  ({selectedPlace.reviewsCount || 85} {language === 'bm' ? 'ulasan' : 'reviews'})
+                                <span>
+                                  ({selectedPlace.reviewsCount || 0} {language === 'bm' ? 'ulasan' : 'reviews'})
                                 </span>
                               </div>
                             </div>
@@ -7026,16 +7105,53 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                               </span>
                               <span className="text-[10px] text-stone-500 group-open:rotate-180 transition-transform shrink-0">▼</span>
                             </summary>
-                            <div className="mt-2 space-y-2 pt-2 border-t border-white/5 text-stone-300 text-[11px] overflow-hidden">
+                            <div className="mt-2 space-y-1.5 pt-2 border-t border-white/5 text-stone-300 text-[11px] overflow-hidden">
                               <p className="leading-relaxed break-words">
-                                {language === 'bm' ? selectedPlace.descriptionBm : selectedPlace.description}
+                                {language === 'bm' ? selectedPlace.descriptionBm || selectedPlace.description : selectedPlace.description}
                               </p>
-                              {selectedPlace.contact && selectedPlace.contact.trim() !== '' && selectedPlace.contact !== '+60 5-491 1234' && (
+                              {selectedPlace.location && (
+                                <div className="break-words">
+                                  <span className="text-stone-400 font-semibold">Address: </span>
+                                  <span>{selectedPlace.location}</span>
+                                </div>
+                              )}
+                              {(selectedPlace.priceRange || selectedPlace.isFree) && (
+                                <div className="text-amber-300 font-semibold">
+                                  Rate: {selectedPlace.priceRange || (language === 'bm' ? 'Percuma' : 'Free Entry')}
+                                </div>
+                              )}
+                              {selectedPlace.operatingHours?.from && (
+                                <div className="font-mono text-[10.5px]">
+                                  Hours: {selectedPlace.operatingHours.isOpen24Hours
+                                    ? '24 Hours'
+                                    : `${selectedPlace.operatingHours.from} – ${selectedPlace.operatingHours.to}`}
+                                </div>
+                              )}
+                              {(selectedPlace.checkIn || selectedPlace.checkOut) && (
+                                <div className="text-sky-300 font-mono text-[10.5px]">
+                                  Check-in: {selectedPlace.checkIn || '-'} · Check-out: {selectedPlace.checkOut || '-'}
+                                </div>
+                              )}
+                              {(selectedPlace.totalBays !== undefined || selectedPlace.availableBays !== undefined) && (
+                                <div className="text-cyan-300 font-mono text-[10.5px]">
+                                  Parking Bays: {selectedPlace.availableBays ?? '-'} / {selectedPlace.totalBays ?? '-'}
+                                </div>
+                              )}
+                              {selectedPlace.contact && selectedPlace.contact.trim() !== '' && (
                                 <div className="flex items-center gap-1.5 text-emerald-400 font-mono text-[11px] break-all">
                                   <Phone className="w-3 h-3 shrink-0" />
-                                  <a href={`tel:${selectedPlace.contact}`} className="underline hover:text-emerald-300 truncate">
+                                  <a href={`tel:${selectedPlace.contact}`} className="underline hover:text-emerald-300">
                                     {selectedPlace.contact}
                                   </a>
+                                </div>
+                              )}
+                              {selectedPlace.tags && selectedPlace.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {selectedPlace.tags.map((t, idx) => (
+                                    <span key={idx} className="px-1.5 py-0.5 rounded bg-stone-800 text-[10px] font-mono text-stone-300">
+                                      #{t}
+                                    </span>
+                                  ))}
                                 </div>
                               )}
                             </div>

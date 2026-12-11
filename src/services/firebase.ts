@@ -32,6 +32,11 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
 import { partitionEventsByExpiry } from '../utils/eventExpiration';
+import {
+  HAZARD_AUTO_EXPIRY_MS,
+  isContinuousHazardAlert,
+  isHazardAlertExpired24h,
+} from '../utils/highlandLogic';
 import { hasPriceValue, parseRateValue } from '../utils/priceRange';
 import { isAllowedAdminEmail, getFirebaseAuthHeaders } from '../utils/adminAuth';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
@@ -448,6 +453,7 @@ export const PARK_VIEW_VENDOR_LISTING: VendorListing = {
 class FirebaseStorageService {
   private currentUser: UserProfile | null = null;
   private prunedExpiredEventIds = new Set<string>();
+  private prunedExpiredHazardIds = new Set<string>();
   private listeners: (() => void)[] = [];
   private loungeListeners: ((posts: LoungePost[]) => void)[] = [];
   
@@ -652,10 +658,11 @@ class FirebaseStorageService {
 
       // 6. Real-time Hazard Alerts Listener
       onSnapshot(collection(db, 'hazard_alerts'), (snap) => {
-        const cloudHazards = snap.docs.map((d) => d.data() as HazardAlert);
-        this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(cloudHazards));
+        const cloudHazards = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
+        const activeHazards = this.pruneExpiredHazardAlerts(cloudHazards, true);
+        this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(activeHazards));
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: cloudHazards }));
+          window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: activeHazards }));
         }
         this.notify();
       }, (err) => console.warn('Realtime hazard listener warning:', err));
@@ -1723,35 +1730,46 @@ class FirebaseStorageService {
 
           const placeObj: Place = {
             id: listing.id,
-            name: listing.businessName,
-            nameBm: listing.businessName,
-            category: listing.category as any,
-            subCategory: listing.subCategory as any,
-            township: listing.township,
-            location: listing.address,
-            contact: listing.contactPhone,
-            whatsappNumber: listing.whatsappNumber,
-            description: listing.description,
-            descriptionBm: listing.description,
-            operatingHours: listing.operatingHours,
-            realTimeStatus: listing.realTimeStatus,
-            diyHarvestStatus: listing.diyHarvestStatus,
-            parkingStatus: listing.parkingStatus,
-            roomAvailabilityStatus: listing.roomAvailabilityStatus,
+            name: existingByMatch?.updatedByAdmin ? existingByMatch.name : listing.businessName,
+            nameBm: existingByMatch?.nameBm || listing.businessName,
+            category: (existingByMatch?.updatedByAdmin ? existingByMatch.category : listing.category) as any,
+            subCategory: (existingByMatch?.updatedByAdmin ? existingByMatch.subCategory : listing.subCategory) as any,
+            township: existingByMatch?.updatedByAdmin ? existingByMatch.township : listing.township,
+            location: existingByMatch?.updatedByAdmin && existingByMatch.location ? existingByMatch.location : listing.address,
+            contact: existingByMatch?.updatedByAdmin && existingByMatch.contact !== undefined ? existingByMatch.contact : listing.contactPhone,
+            whatsappNumber: existingByMatch?.whatsappNumber || listing.whatsappNumber,
+            description: existingByMatch?.updatedByAdmin && existingByMatch.description ? existingByMatch.description : listing.description,
+            descriptionBm: existingByMatch?.descriptionBm || listing.description,
+            operatingHours: existingByMatch?.updatedByAdmin && existingByMatch.operatingHours ? existingByMatch.operatingHours : listing.operatingHours,
+            realTimeStatus: existingByMatch?.updatedByAdmin && existingByMatch.realTimeStatus ? existingByMatch.realTimeStatus : listing.realTimeStatus,
+            diyHarvestStatus: existingByMatch?.diyHarvestStatus ?? listing.diyHarvestStatus,
+            parkingStatus: existingByMatch?.updatedByAdmin && existingByMatch.parkingStatus ? existingByMatch.parkingStatus : listing.parkingStatus,
+            roomAvailabilityStatus: existingByMatch?.roomAvailabilityStatus ?? listing.roomAvailabilityStatus,
             verificationStatus: listing.verificationStatus,
-            dietaryTags: listing.dietaryTags,
-            imageUrl: listing.coverImage || 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=800&q=80',
-            coordinates: listing.coordinates || { lat: 4.49, lng: 101.39 },
-            elevation: '1,500 m',
-            tags: ['Verified Vendor', listing.township, 'Highland'],
-            priceRange: 'RM 10 - RM 100',
+            dietaryTags: existingByMatch?.dietaryTags?.length ? existingByMatch.dietaryTags : listing.dietaryTags,
+            imageUrl: (existingByMatch?.updatedByAdmin && existingByMatch.imageUrl ? existingByMatch.imageUrl : listing.coverImage) || 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=800&q=80',
+            coordinates: existingByMatch?.updatedByAdmin && existingByMatch.coordinates ? existingByMatch.coordinates : (listing.coordinates || { lat: 4.49, lng: 101.39 }),
+            elevation: existingByMatch?.elevation || '1,500 m',
+            tags: existingByMatch?.tags && existingByMatch.tags.length > 0 ? existingByMatch.tags : ['Verified Vendor', listing.township, 'Highland'],
+            priceRange: existingByMatch?.priceRange,
+            isFree: existingByMatch?.isFree,
+            totalBays: existingByMatch?.totalBays ?? (listing as any).totalBays,
+            availableBays: existingByMatch?.availableBays ?? (listing as any).availableBays,
+            checkIn: existingByMatch?.checkIn,
+            checkOut: existingByMatch?.checkOut,
+            includeInPlanner: existingByMatch?.includeInPlanner,
+            evChargers: existingByMatch?.evChargers,
+            trafficStatus: existingByMatch?.trafficStatus,
+            recommendedAlternative: existingByMatch?.recommendedAlternative,
             rating: computedPlaceRating,
             reviewsCount: matchedExistingReviews.length,
             reviews: matchedExistingReviews.length > 0 ? matchedExistingReviews : existingByMatch?.reviews,
             isSponsored: listing.isSponsored,
             createdAt: listing.createdAt,
-            wazeUrl: listing.wazeUrl,
-            googleMapsUrl: listing.googleMapsUrl,
+            updatedByAdmin: existingByMatch?.updatedByAdmin,
+            updatedAt: existingByMatch?.updatedAt,
+            wazeUrl: existingByMatch?.wazeUrl || listing.wazeUrl,
+            googleMapsUrl: existingByMatch?.googleMapsUrl || listing.googleMapsUrl,
           };
 
           if (existingByMatch) {
@@ -1966,6 +1984,7 @@ class FirebaseStorageService {
           township: newPlace.township,
           address: newPlace.location || existingVendor.address,
           contactPhone: newPlace.contact || existingVendor.contactPhone,
+          whatsappNumber: newPlace.whatsappNumber || existingVendor.whatsappNumber,
           description: newPlace.description || existingVendor.description,
           operatingHours: newPlace.operatingHours || existingVendor.operatingHours,
           realTimeStatus: newPlace.realTimeStatus || existingVendor.realTimeStatus,
@@ -1976,6 +1995,8 @@ class FirebaseStorageService {
           dietaryTags: newPlace.dietaryTags || existingVendor.dietaryTags,
           coverImage: newPlace.imageUrl || existingVendor.coverImage,
           coordinates: newPlace.coordinates || existingVendor.coordinates,
+          wazeUrl: newPlace.wazeUrl || existingVendor.wazeUrl,
+          googleMapsUrl: newPlace.googleMapsUrl || existingVendor.googleMapsUrl,
           updatedAt: new Date().toISOString(),
         };
         updatedVendorListings[vendorIdx] = syncedVendor;
@@ -2691,6 +2712,37 @@ class FirebaseStorageService {
     return updated;
   }
 
+  private pruneExpiredHazardAlerts(rawAlerts: HazardAlert[], persistLocal = true): HazardAlert[] {
+    if (!Array.isArray(rawAlerts)) return [];
+    const nowMs = Date.now();
+    const active: HazardAlert[] = [];
+    const expired: HazardAlert[] = [];
+    for (const item of rawAlerts) {
+      if (!item) continue;
+      if (isHazardAlertExpired24h(item, nowMs)) {
+        expired.push(item);
+      } else {
+        active.push(item);
+      }
+    }
+    if (expired.length > 0) {
+      if (persistLocal) {
+        this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(active));
+      }
+      if (db) {
+        expired.forEach((h) => {
+          if (h.id && !this.prunedExpiredHazardIds.has(h.id)) {
+            this.prunedExpiredHazardIds.add(h.id);
+            deleteDoc(doc(db, 'hazard_alerts', h.id)).catch((err) => {
+              console.warn('[FirebaseService] Failed to auto-remove expired hazard alert:', h.id, err);
+            });
+          }
+        });
+      }
+    }
+    return active;
+  }
+
   public getHazardAlerts(): HazardAlert[] {
     const LEGACY_STATIC_IDS = new Set([
       'jkr-ch-059-lata-iskandar',
@@ -2704,13 +2756,16 @@ class FirebaseStorageService {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const cleaned = parsed.filter((item: HazardAlert) => !LEGACY_STATIC_IDS.has(item?.id));
-          if (cleaned.length !== parsed.length) {
-            const next = cleaned.length > 0 ? cleaned : INITIAL_HAZARDS;
-            localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(next));
-            return next;
+          const withoutLegacy = parsed.filter((item: HazardAlert) => !LEGACY_STATIC_IDS.has(item?.id));
+          const active = this.pruneExpiredHazardAlerts(withoutLegacy, true);
+          if (active.length !== parsed.length) {
+            if (active.length === 0) {
+              localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(INITIAL_HAZARDS));
+              return INITIAL_HAZARDS;
+            }
+            localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(active));
           }
-          return cleaned;
+          return active;
         }
       } catch {
         return INITIAL_HAZARDS;
@@ -2720,8 +2775,26 @@ class FirebaseStorageService {
   }
 
   public async saveHazardAlert(alert: HazardAlert): Promise<HazardAlert[]> {
+    const nowIso = new Date().toISOString();
+    const continuous = isContinuousHazardAlert(alert);
+    const preparedAlert: HazardAlert = {
+      ...alert,
+      createdAt: alert.createdAt || alert.reportedAt || alert.timestamp || nowIso,
+      timestamp: alert.timestamp || nowIso,
+      ...(continuous
+        ? { isContinuous: true, isPersistent: true }
+        : {
+            isContinuous: false,
+            isPersistent: false,
+            expiresAt:
+              typeof alert.expiresAt === 'number' && alert.expiresAt > Date.now()
+                ? alert.expiresAt
+                : Date.now() + HAZARD_AUTO_EXPIRY_MS,
+          }),
+    };
     const alerts = this.getHazardAlerts();
-    const updated = [alert, ...alerts.filter(a => a.id !== alert.id)];
+    const updatedRaw = [preparedAlert, ...alerts.filter((a) => a.id !== preparedAlert.id)];
+    const updated = this.pruneExpiredHazardAlerts(updatedRaw, true);
     localStorage.setItem(STORAGE_KEYS.HAZARDS, JSON.stringify(updated));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: updated }));
@@ -2730,9 +2803,9 @@ class FirebaseStorageService {
     if (db) {
       try {
         const clean = Object.fromEntries(
-          Object.entries(alert).filter(([_, v]) => v !== undefined && v !== null)
+          Object.entries(preparedAlert).filter(([_, v]) => v !== undefined && v !== null)
         );
-        await setDoc(doc(db, 'hazard_alerts', alert.id), clean, { merge: true });
+        await setDoc(doc(db, 'hazard_alerts', preparedAlert.id), clean, { merge: true });
       } catch (e) {
         console.error("Error saving hazard alert to Firestore:", e);
       }

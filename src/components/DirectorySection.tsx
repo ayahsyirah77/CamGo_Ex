@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Place, MainCategory, SubCategory, Township, Language } from '../types';
 import { firebaseService } from '../services/firebase';
@@ -38,13 +38,13 @@ import {
   BedDouble,
   ArrowRight,
   ArrowLeft,
-  ChevronRight,
   BatteryCharging,
   FileText,
   Smartphone,
   Cpu,
 } from 'lucide-react';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
+import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
 
 export const SUB_CATEGORY_LABELS: Record<string, string> = {
   // Food & Beverages
@@ -82,6 +82,7 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   property_real_estate: 'Property & Real Estate',
   event_business_support: 'Event & Business Support',
   public_toilets_restrooms: 'Public Toilets & Restrooms',
+  parking: 'Parking',
   // Shopping & Local Produce
   fresh_markets_produce: 'Fresh Markets & Produce',
   souvenirs_handicrafts: 'Souvenirs & Handicrafts',
@@ -100,10 +101,71 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   laundry_dry_cleaning: 'Laundry & Dry Cleaning',
   housekeeping_maid: 'Housekeeping & Maid Services',
   cooking_gas_delivery: 'Cooking Gas Delivery',
+  shoe_repair_cobbler: 'Shoe Repair / Cobbler',
+  tailor: 'Tailor',
+  caretaker_babysitter: 'Caretaker / Babysitter',
   // Masjid & Surau
   masjid_surau: 'Masjid & Surau',
   jumaat_masjid: 'Masjid (Jumaat)',
   other_surau: 'Surau',
+  // Place of Worship
+  buddhist_taoist_temple: 'Buddhist & Taoist Temple',
+  hindu_temple: 'Hindu Temple',
+  christian_church: 'Church & Chapel',
+  sikh_gurdwara: 'Gurdwara Sahib',
+  other_place_of_worship: 'Other Place of Worship',
+  places_of_worship: 'Places of Worship',
+  // Legacy & Business Taxonomy Labels
+  agritourism_plantations: 'Tea Plantations & Agro Farms',
+  floral_sanctuary: 'Floral & Lavender Gardens',
+  eco_adventure: 'Eco Adventure & Trails',
+  culture_history: 'Culture & Heritage',
+  tours_nature: 'Nature & Guided Tours',
+  transport_rental: 'Transport Rental',
+  automotive_repair: 'Automotive Repair',
+  locksmith_hardware: 'Locksmith & Hardware',
+  logistics_delivery: 'Logistics & Delivery',
+  convenience_wellness: 'Convenience & Wellness',
+  retail_products: 'Retail & Products',
+  recreation_leisure: 'Recreation & Leisure',
+  fb_restaurants_cafes: 'Restaurants & Cafes',
+  fb_fast_food: 'Fast Food & Quick Service',
+  fb_bakeries: 'Bakeries & Confectionery',
+  fb_cloud_kitchens: 'Cloud Kitchens',
+  fb_food_trucks: 'Food Trucks & Street Carts',
+  fb_beverage_boba: 'Specialty Beverages & Tea',
+  fb_catering: 'Event Catering',
+  retail_fashion: 'Fashion & Apparel Retail',
+  retail_electronics: 'Electronics & Tech Retail',
+  retail_home_furniture: 'Home & Furniture Retail',
+  retail_groceries_produce: 'Groceries & Fresh Produce',
+  retail_beauty_skincare: 'Beauty & Skincare',
+  retail_books_stationery: 'Books & Stationery',
+  retail_auto_parts: 'Auto Parts & Accessories',
+  realestate_residential: 'Residential Property',
+  realestate_vacation_homestay: 'Vacation Homestay',
+  realestate_vacation_homestay_landed: 'Homestay (Landed)',
+  realestate_vacation_homestay_apartment: 'Homestay (Apartment)',
+  realestate_vacation_homestay_terrace: 'Homestay (Double-Storey Terrace)',
+  realestate_commercial: 'Commercial Property',
+  realestate_agritourism_farm: 'Agritourism Stay & Farm',
+  rental_car_van: 'Car & Van Rental',
+  rental_motorcycle_scooter: 'Motorcycle & Scooter Rental',
+  rental_powersports_marine: 'ATV & Powersports Rental',
+  rental_heavy_machinery: 'Heavy Machinery Rental',
+  rental_photo_audio: 'Photo & Audio Equipment Rental',
+  services_home_carpentry: 'Home Repair & Carpentry',
+  services_cleaning_pest: 'Cleaning & Pest Control',
+  services_auto_repair: 'Auto Repair & Workshop',
+  services_it_software: 'IT & Software Services',
+  services_consulting: 'Consulting & Advisory',
+  services_photo_events: 'Photography & Events',
+  services_surprise_delivery: 'Surprise Delivery',
+  services_surprise_planner: 'Surprise & Event Planner',
+  tourism_tours_packages: 'Tours & Excursion Packages',
+  tourism_ticketing_attractions: 'Ticketing & Attractions',
+  tourism_event_venues: 'Event Spaces & Venues',
+  tourism_agritourism_farm: 'Agritourism & Farm Tours',
 };
 
 export function getSubCategoryLabel(subCategoryKey?: string): string {
@@ -147,7 +209,6 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   const [currentCategory, setCurrentCategory] = useState<MainCategory>(selectedCategory || 'food');
   const [currentSubCategory, setCurrentSubCategory] = useState<SubCategory | undefined>(selectedSubCategory);
   const [isCategoryFullPageOpen, setIsCategoryFullPageOpen] = useState(false);
-  const categoryCarouselRef = useRef<HTMLDivElement>(null);
 
   // Sync with prop changes if parent updates
   React.useEffect(() => {
@@ -209,6 +270,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
     { key: 'shopping', labelKey: 'dir_shopping', icon: '🛍️' },
     { key: 'services_utilities', labelKey: 'dir_services_utilities', icon: '🛠️' },
     { key: 'masjid_surau', labelKey: 'dir_masjid_surau', icon: '🕌' },
+    { key: 'place_of_worship', labelKey: 'dir_place_of_worship', icon: '🛕' },
   ];
 
   // Subcategories with direct display labels and icons
@@ -233,6 +295,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'hostels_roomstay', label: 'Hostels / Roomstay' },
       { key: 'homestay_apartment', label: 'Homestay (Apartment)' },
       { key: 'homestay_landed', label: 'Homestay (Landed)' },
+      { key: 'homestay', label: 'Homestays' },
       { key: 'camping_glamping', label: 'Camping & Glamping' },
     ],
     transport: [
@@ -241,6 +304,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'auto_repair_roadside', label: 'Auto Repair & Roadside', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'tyre_shop', label: 'Tyre Shop', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'car_battery_shop', label: 'Car Battery Shop', icon: <BatteryCharging className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'car_bike_rentals', label: 'Car & Bike Rentals', icon: <Car className="w-3.5 h-3.5 inline mr-1" /> },
     ],
     local_services: [
       { key: 'clinic_hospital', label: 'Clinic / Hospital', icon: <HeartPulse className="w-3.5 h-3.5 inline mr-1" /> },
@@ -250,6 +314,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'property_real_estate', label: 'Property & Real Estate', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'event_business_support', label: 'Event & Business Support', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'public_toilets_restrooms', label: 'Public Toilets & Restrooms', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'parking', label: 'Parking', icon: <Car className="w-3.5 h-3.5 inline mr-1" /> },
     ],
     shopping: [
       { key: 'fresh_markets_produce', label: 'Fresh Markets & Produce', icon: <ShoppingBag className="w-3.5 h-3.5 inline mr-1" /> },
@@ -270,11 +335,21 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'laundry_dry_cleaning', label: 'Laundry & Dry Cleaning', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'housekeeping_maid', label: 'Housekeeping & Maid Services', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'cooking_gas_delivery', label: 'Cooking Gas Delivery', icon: <Truck className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'shoe_repair_cobbler', label: 'Shoe Repair / Cobbler', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'tailor', label: 'Tailor', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'caretaker_babysitter', label: 'Caretaker / Babysitter', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
     ],
     masjid_surau: [
        { key: 'masjid_surau', label: 'Masjid & Surau' },
        { key: 'jumaat_masjid', label: 'Masjid (Jumaat)' },
        { key: 'other_surau', label: 'Surau' },
+    ],
+    place_of_worship: [
+      { key: 'buddhist_taoist_temple', label: 'Buddhist & Taoist Temple' },
+      { key: 'hindu_temple', label: 'Hindu Temple' },
+      { key: 'christian_church', label: 'Church & Chapel' },
+      { key: 'sikh_gurdwara', label: 'Gurdwara Sahib' },
+      { key: 'other_place_of_worship', label: 'Other Place of Worship' },
     ],
   };
 
@@ -413,57 +488,48 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           </div>
         </div>
 
-        {/* Horizontal Swipeable Category Cards Carousel with Right-Arrow Scroll Indicator */}
-        <div className="relative">
-          <div
-            ref={categoryCarouselRef}
-            className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory touch-pan-x pb-1.5 pr-9 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            {mainCategories.map((cat) => {
-              const isActive = isCategoryMatch(currentCategory, cat.key);
-              const catPlaceCount = places.filter((p) =>
-                isCategoryMatch(p.category, cat.key) && !(p.category === 'transport' && p.subCategory === 'car_bike_rentals')
-              ).length;
-              return (
-                <button
-                  key={cat.key}
-                  type="button"
-                  onClick={() => handleSelectCategoryInternal(cat.key, undefined, true)}
-                  className={`min-w-[148px] sm:min-w-[172px] shrink-0 snap-start p-2.5 sm:p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-2 relative overflow-hidden group min-h-[58px] ${
-                    isActive
-                      ? 'bg-gradient-to-br from-emerald-950/90 via-emerald-900/50 to-stone-900 border-emerald-500/80 shadow-lg shadow-emerald-950/60 ring-2 ring-emerald-500/30 text-white'
-                      : 'bg-stone-900/90 border-white/10 hover:border-emerald-500/40 hover:bg-stone-800/90 text-stone-300 hover:text-white'
-                  }`}
-                >
-                  {isActive && (
-                    <div className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-                  )}
-                  <span className="text-base sm:text-xl shrink-0 w-8 h-8 rounded-xl bg-white/5 group-hover:scale-105 transition-transform flex items-center justify-center">
-                    {cat.icon}
+        {/* Horizontal Swipeable Category Cards Carousel with Left/Right Scroll & Edge Fade Indicators */}
+        <ScrollableCapsuleBar
+          language={language}
+          scrollerClassName="gap-2.5 pb-1.5"
+          fadeFromClass="from-stone-950"
+          fadeViaClass="via-stone-950/75"
+          ariaLabel={language === 'bm' ? 'Kategori Direktori' : 'Directory Categories'}
+        >
+          {mainCategories.map((cat) => {
+            const isActive = isCategoryMatch(currentCategory, cat.key);
+            const catPlaceCount = places.filter((p) =>
+              isCategoryMatch(p.category, cat.key) && !(p.category === 'transport' && p.subCategory === 'car_bike_rentals')
+            ).length;
+            return (
+              <button
+                key={cat.key}
+                type="button"
+                onClick={() => handleSelectCategoryInternal(cat.key, undefined, true)}
+                className={`min-w-[148px] sm:min-w-[172px] shrink-0 snap-start p-2.5 sm:p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-2 relative overflow-hidden group min-h-[58px] ${
+                  isActive
+                    ? 'bg-gradient-to-br from-emerald-950/90 via-emerald-900/50 to-stone-900 border-emerald-500/80 shadow-lg shadow-emerald-950/60 ring-2 ring-emerald-500/30 text-white'
+                    : 'bg-stone-900/90 border-white/10 hover:border-emerald-500/40 hover:bg-stone-800/90 text-stone-300 hover:text-white'
+                }`}
+              >
+                {isActive && (
+                  <div className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
+                )}
+                <span className="text-base sm:text-xl shrink-0 w-8 h-8 rounded-xl bg-white/5 group-hover:scale-105 transition-transform flex items-center justify-center">
+                  {cat.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <span className={`no-mobile-clamp text-[10.5px] sm:text-xs font-bold block leading-tight break-normal whitespace-normal tracking-tight ${isActive ? 'text-emerald-200' : 'text-stone-100'}`}>
+                    {getTranslation(language, cat.labelKey)}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <span className={`no-mobile-clamp text-[10.5px] sm:text-xs font-bold block leading-tight break-normal whitespace-normal tracking-tight ${isActive ? 'text-emerald-200' : 'text-stone-100'}`}>
-                      {getTranslation(language, cat.labelKey)}
-                    </span>
-                    <span className="text-[9px] text-stone-400 font-mono block mt-0.5">
-                      {catPlaceCount} {language === 'bm' ? 'senarai' : 'listings'}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => categoryCarouselRef.current?.scrollBy({ left: 220, behavior: 'smooth' })}
-            aria-label="Scroll more directory categories"
-            className="absolute right-0.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-stone-950/90 hover:bg-stone-900 border border-emerald-400/50 text-emerald-300 shadow-xl flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
+                  <span className="text-[9px] text-stone-400 font-mono block mt-0.5 tabular-nums">
+                    {catPlaceCount} {language === 'bm' ? 'senarai' : 'listings'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </ScrollableCapsuleBar>
 
         {/* Prompt to open full-page verified place cards */}
         <div className="pt-1 flex items-center justify-between gap-2 text-[11px] text-stone-400">
@@ -525,7 +591,13 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
             >
               <div className="max-w-6xl mx-auto space-y-4">
                 {/* Quick Category Switcher Carousel Inside Full-Page View */}
-                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <ScrollableCapsuleBar
+                  language={language}
+                  showHintOnMount={false}
+                  fadeFromClass="from-stone-950"
+                  fadeViaClass="via-stone-950/75"
+                  ariaLabel={language === 'bm' ? 'Penukar Kategori' : 'Category Switcher'}
+                >
                   {mainCategories.map((cat) => {
                     const isActive = isCategoryMatch(currentCategory, cat.key);
                     return (
@@ -533,7 +605,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                         key={`fp-${cat.key}`}
                         type="button"
                         onClick={() => handleSelectCategoryInternal(cat.key, undefined, false)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 flex items-center gap-1.5 border cursor-pointer transition-all ${
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 snap-start flex items-center gap-1.5 border cursor-pointer transition-all min-h-[40px] whitespace-nowrap ${
                           isActive
                             ? 'bg-emerald-600 text-white border-emerald-400 shadow'
                             : 'bg-stone-900 text-stone-300 border-white/10 hover:bg-stone-800'
@@ -544,7 +616,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                       </button>
                     );
                   })}
-                </div>
+                </ScrollableCapsuleBar>
 
                 {/* Search & Filters Banner */}
                 <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-stone-900 via-stone-900/95 to-emerald-950/40 border border-emerald-500/30 shadow-xl flex flex-col gap-3">
@@ -770,16 +842,27 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                           </div>
 
                           <div className="my-0.5 min-w-0">
-                            <h4 className="no-mobile-clamp text-xs sm:text-sm font-bold text-stone-100 group-hover:text-emerald-300 transition-colors line-clamp-2 leading-snug break-words">
+                            <h4 className="no-mobile-clamp text-xs sm:text-sm font-bold text-stone-100 group-hover:text-emerald-300 transition-colors leading-snug break-words">
                               {language === 'bm' ? place.nameBm || place.name : place.name}
                             </h4>
+                            {place.location && (
+                              <p className="text-[10px] text-stone-400 mt-0.5 break-words">{place.location}</p>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1 my-0.5">
-                            <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-medium text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 px-2 py-0.5 rounded-md max-w-full">
+                            <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-medium text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 px-2 py-0.5 rounded-md">
                               <span className="w-1 h-1 rounded-full bg-emerald-400 shrink-0" />
-                              <span className="truncate">{getSubCategoryLabel(place.subCategory)}</span>
+                              <span>{getSubCategoryLabel(place.subCategory)}</span>
                             </span>
+                            {(place.priceRange || place.isFree) && (
+                              <span className="text-[9.5px] font-semibold text-amber-300 bg-amber-950/60 border border-amber-500/30 px-1.5 py-0.5 rounded-md">
+                                {place.priceRange || (language === 'bm' ? 'Percuma' : 'Free')}
+                              </span>
+                            )}
+                            {place.elevation && (
+                              <span className="text-[9.5px] font-mono text-stone-400">{place.elevation}</span>
+                            )}
                           </div>
 
                           <div className="flex items-center justify-between text-[10px] text-stone-400 font-mono pt-1.5 border-t border-white/5 mt-auto">
@@ -923,10 +1006,25 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                     <h3 className="text-xl sm:text-2xl font-heading font-extrabold text-emerald-400 tracking-tight">
                       {language === 'bm' ? selectedPlacePopup.nameBm || selectedPlacePopup.name : selectedPlacePopup.name}
                     </h3>
+                    {selectedPlacePopup.nameBm &&
+                      selectedPlacePopup.nameBm.trim() !== selectedPlacePopup.name.trim() && (
+                        <p className="text-xs text-stone-400 mt-0.5">
+                          {language === 'bm' ? selectedPlacePopup.name : selectedPlacePopup.nameBm}
+                        </p>
+                      )}
 
                     <p className="text-xs sm:text-sm text-stone-300 mt-2.5 leading-relaxed">
-                      {language === 'bm' ? selectedPlacePopup.descriptionBm : selectedPlacePopup.description}
+                      {language === 'bm'
+                        ? selectedPlacePopup.descriptionBm || selectedPlacePopup.description
+                        : selectedPlacePopup.description}
                     </p>
+                    {selectedPlacePopup.descriptionBm &&
+                      selectedPlacePopup.description &&
+                      selectedPlacePopup.descriptionBm.trim() !== selectedPlacePopup.description.trim() && (
+                        <p className="text-xs text-stone-400 mt-1.5 leading-relaxed italic">
+                          {language === 'bm' ? selectedPlacePopup.description : selectedPlacePopup.descriptionBm}
+                        </p>
+                      )}
 
                     {/* Operational Status Badges */}
                     <div className="mt-3">
@@ -938,6 +1036,64 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                         roomAvailabilityStatus={selectedPlacePopup.roomAvailabilityStatus}
                         language={language}
                       />
+                    </div>
+
+                    {/* Full Admin Location, Coordinates, Contact, Bays & Pricing Details */}
+                    <div className="mt-3 p-3 rounded-2xl bg-stone-950/80 border border-white/10 space-y-2 text-xs text-stone-300">
+                      {selectedPlacePopup.location && (
+                        <div>
+                          <span className="text-stone-400 font-semibold">Address: </span>
+                          <span>{selectedPlacePopup.location}</span>
+                        </div>
+                      )}
+                      {selectedPlacePopup.coordinates && (
+                        <div className="font-mono text-[11px] text-cyan-300">
+                          GPS: {Number(selectedPlacePopup.coordinates.lat).toFixed(5)}, {Number(selectedPlacePopup.coordinates.lng).toFixed(5)}
+                        </div>
+                      )}
+                      {(selectedPlacePopup.contact || selectedPlacePopup.whatsappNumber) && (
+                        <div className="flex flex-wrap gap-3">
+                          {selectedPlacePopup.contact && (
+                            <a href={`tel:${selectedPlacePopup.contact.replace(/[^+\d]/g, '')}`} className="text-emerald-400 font-bold hover:underline">
+                              Tel: {selectedPlacePopup.contact}
+                            </a>
+                          )}
+                          {selectedPlacePopup.whatsappNumber && (
+                            <a
+                              href={`https://wa.me/${selectedPlacePopup.whatsappNumber.replace(/[^\d]/g, '')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-emerald-300 font-bold hover:underline"
+                            >
+                              WhatsApp: {selectedPlacePopup.whatsappNumber}
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {(selectedPlacePopup.totalBays !== undefined || selectedPlacePopup.availableBays !== undefined) && (
+                        <div>
+                          <span className="text-stone-400 font-semibold">Parking Bays: </span>
+                          <span className="font-mono text-stone-200">
+                            {selectedPlacePopup.availableBays !== undefined ? `${selectedPlacePopup.availableBays} available` : ''}
+                            {selectedPlacePopup.availableBays !== undefined && selectedPlacePopup.totalBays !== undefined ? ' / ' : ''}
+                            {selectedPlacePopup.totalBays !== undefined ? `${selectedPlacePopup.totalBays} total` : ''}
+                          </span>
+                        </div>
+                      )}
+                      {(selectedPlacePopup.checkIn || selectedPlacePopup.checkOut) && (
+                        <div>
+                          <span className="text-stone-400 font-semibold">Check-in / Out: </span>
+                          <span className="font-mono text-stone-200">
+                            {selectedPlacePopup.checkIn || '-'} / {selectedPlacePopup.checkOut || '-'}
+                          </span>
+                        </div>
+                      )}
+                      {selectedPlacePopup.recommendedAlternative && (
+                        <div className="text-amber-300">
+                          <span className="font-semibold">Note: </span>
+                          <span>{selectedPlacePopup.recommendedAlternative}</span>
+                        </div>
+                      )}
                     </div>
 
                     {(selectedPlacePopup.subCategory === 'clinic_hospital' ||

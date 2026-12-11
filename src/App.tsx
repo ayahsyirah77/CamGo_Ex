@@ -23,6 +23,7 @@ import { weatherService } from './services/weather';
 import { firebaseService, UserProfile } from './services/firebase';
 import { hazardFeedService } from './services/hazardFeedService';
 import { fetchLiveWebHazards } from './services/webHazardFetcher';
+import { isHazardAlertExpired24h } from './utils/highlandLogic';
 import { pushNotificationService } from './services/pushNotificationService';
 import { flushPendingTrailSessions } from './services/trailSafetyService';
 import {
@@ -74,6 +75,7 @@ import { FarmTicketMatrixModal } from './components/FarmTicketMatrixModal';
 import { SmartParkingEvModal } from './components/SmartParkingEvModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ForeignerMedicalChargesModal } from './components/ForeignerMedicalChargesModal';
+import { LocalLingoModal } from './components/LocalLingoModal';
 import { MenuTranslatorModal } from './components/MenuTranslatorModal';
 import { BusScheduleModal } from './components/BusScheduleModal';
 import { TaxiFareCalculator } from './components/TaxiFareCalculator';
@@ -242,7 +244,7 @@ function getInitialInvoiceRouteParams(): { bookingRef: string; token: string } |
     decodedRef = match[1];
   }
   return {
-    bookingRef: decodedRef.trim(),
+    bookingRef: decodedRef.trim().replace(/\.pdf$/i, ''),
     token: params.get('token')?.trim() || '',
   };
 }
@@ -327,6 +329,7 @@ export default function App() {
   const [isFarmMatrixOpen, setIsFarmMatrixOpen] = useState(false);
   const [isParkingEvOpen, setIsParkingEvOpen] = useState(false);
   const [isForeignerMedicalOpen, setIsForeignerMedicalOpen] = useState(false);
+  const [isLocalLingoOpen, setIsLocalLingoOpen] = useState(false);
   const [isTranslatorOpen, setIsTranslatorOpen] = useState(false);
   const [isBusScheduleOpen, setIsBusScheduleOpen] = useState(false);
   const [isTaxiCalculatorOpen, setIsTaxiCalculatorOpen] = useState(false);
@@ -373,7 +376,7 @@ export default function App() {
       document.body.style.paddingRight = '';
       return;
     }
-    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
+    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isLocalLingoOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -386,7 +389,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
+  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isLocalLingoOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -422,6 +425,8 @@ export default function App() {
       if (manifestLink) manifestLink.setAttribute('href', '/manifest.json');
       if (appleTitle) appleTitle.setAttribute('content', 'CamGo');
       if (
+        !invoiceRouteParams?.bookingRef &&
+        !pathname.startsWith('/invoice') &&
         window.history?.replaceState &&
         (pathname.startsWith('/vendor') || pathname.startsWith('/trails') || pathname.startsWith('/party'))
       ) {
@@ -607,7 +612,7 @@ export default function App() {
 
     const handleHazardsUpdated = (e: any) => {
       if (Array.isArray(e?.detail)) {
-        setHazards(e.detail);
+        setHazards(e.detail.filter((item: HazardAlert) => !isHazardAlertExpired24h(item)));
       } else {
         setHazards(firebaseService.getHazardAlerts());
       }
@@ -640,11 +645,13 @@ export default function App() {
     const handleVisibilityPruneEvents = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         setEvents(firebaseService.getEvents());
+        setHazards(firebaseService.getHazardAlerts());
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityPruneEvents);
     const eventExpiryInterval = window.setInterval(() => {
       setEvents(firebaseService.getEvents());
+      setHazards(firebaseService.getHazardAlerts());
     }, 5 * 60 * 1000);
 
     const unsubUser = firebaseService.subscribeUser(() => {
@@ -689,6 +696,9 @@ export default function App() {
 
     const handleOpenForeignerMedical = () => setIsForeignerMedicalOpen(true);
     window.addEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
+
+    const handleOpenLocalLingo = () => setIsLocalLingoOpen(true);
+    window.addEventListener('open-local-lingo', handleOpenLocalLingo);
 
     const handleOpenTranslator = () => setIsTranslatorOpen(true);
     window.addEventListener('open-menu-translator', handleOpenTranslator);
@@ -790,6 +800,7 @@ export default function App() {
       window.removeEventListener('open-interactive-map', handleOpenMap);
       window.removeEventListener('open-community-report', handleOpenCommunityReport);
       window.removeEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
+      window.removeEventListener('open-local-lingo', handleOpenLocalLingo);
       window.removeEventListener('open-menu-translator', handleOpenTranslator);
       window.removeEventListener('open-bus-schedule', handleOpenBusSchedule);
       window.removeEventListener('open-bus-schedules', handleOpenBusSchedule);
@@ -946,6 +957,10 @@ export default function App() {
       setIsForeignerMedicalOpen(false);
       return true;
     }
+    if (isLocalLingoOpen) {
+      setIsLocalLingoOpen(false);
+      return true;
+    }
     if (isBusScheduleOpen) {
       setIsBusScheduleOpen(false);
       return true;
@@ -993,6 +1008,7 @@ export default function App() {
     isParkingEvOpen,
     isTranslatorOpen,
     isForeignerMedicalOpen,
+    isLocalLingoOpen,
     isBusScheduleOpen,
     isTaxiCalculatorOpen,
     isUserDashboardOpen,
@@ -1399,7 +1415,7 @@ export default function App() {
           onOpenMasjid={() => setIsMasjidModalOpen(true)}
           onOpenParkingEv={() => setIsParkingEvOpen(true)}
           onOpenCurrency={() => setIsCurrencyOpen(true)}
-          onOpenHospitalFee={() => setIsForeignerMedicalOpen(true)}
+          onOpenLocalLingo={() => setIsLocalLingoOpen(true)}
           onOpenDirectories={() => {
             setExploreInitialState({ mode: 'main' });
             setIsDirectoriesModalOpen(true);
@@ -2011,6 +2027,12 @@ export default function App() {
       <ForeignerMedicalChargesModal
         isOpen={isForeignerMedicalOpen}
         onClose={() => setIsForeignerMedicalOpen(false)}
+        language={language}
+      />
+
+      <LocalLingoModal
+        isOpen={isLocalLingoOpen}
+        onClose={() => setIsLocalLingoOpen(false)}
         language={language}
       />
 

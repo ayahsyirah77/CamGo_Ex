@@ -13,6 +13,12 @@ import {
   CAMGO_HAZARDS_COLLECTION,
   isStaleBatu22FullClosure,
 } from './camgoHazardsService';
+import {
+  HAZARD_AUTO_EXPIRY_MS,
+  getHazardPublicationMs,
+  isContinuousHazardAlert,
+  parseHazardExpiryTimestampMs,
+} from '../utils/highlandLogic';
 
 export type { CamGoHazard, CamGoCorridor };
 
@@ -58,7 +64,7 @@ const DEBUNKED_KEYWORDS = [
   'recycled video',
 ];
 
-const HAZARD_TTL_MS = 36 * 60 * 60 * 1000; // 36-hour TTL for camgo_hazards
+const HAZARD_TTL_MS = HAZARD_AUTO_EXPIRY_MS; // 24-hour TTL for camgo_hazards unless continuous
 
 interface LandmarkGeoRule {
   keywords: string[];
@@ -595,7 +601,7 @@ function buildDeterministicSlug(
 }
 
 function computeExpiresAtUnix(_type: NormalizedHazardCategory, nowMs: number): number {
-  return nowMs + HAZARD_TTL_MS; // Strict 36-hour active TTL
+  return nowMs + HAZARD_TTL_MS; // Strict 24-hour active TTL unless continuous
 }
 
 function formatPassableStatus(rawStatus: unknown, combinedText: string): string {
@@ -669,11 +675,14 @@ function parseHazardExpiryMs(expiresAt: unknown): number | null {
 
 function isDocActiveAndNonExpired(data: Record<string, any> | undefined, nowMs: number): boolean {
   if (!data) return false;
-  if (data.status === 'cleared' || data.active === false) return false;
+  if (data.status === 'cleared' || data.status === 'resolved' || data.active === false) return false;
   if (data.status !== 'active' && data.active !== true) return false;
+  if (isContinuousHazardAlert(data)) return true;
   if (isStaleBatu22FullClosure(data, nowMs)) return false;
+  const pubMs = getHazardPublicationMs(data);
+  if (pubMs !== null && nowMs - pubMs >= HAZARD_TTL_MS) return false;
   if (data.expiresAt !== undefined && data.expiresAt !== null) {
-    const expMs = parseHazardExpiryMs(data.expiresAt);
+    const expMs = parseHazardExpiryTimestampMs(data.expiresAt) ?? parseHazardExpiryMs(data.expiresAt);
     if (expMs !== null && expMs <= nowMs) return false;
   }
   return true;

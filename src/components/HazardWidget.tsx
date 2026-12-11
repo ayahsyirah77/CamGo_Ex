@@ -4,6 +4,7 @@ import { hazardFeedService, OFFICIAL_AGENCIES } from '../services/hazardFeedServ
 import { camgoHazardsService } from '../services/camgoHazardsService';
 import { fetchLiveWebHazards } from '../services/webHazardFetcher';
 import { audioService } from '../services/audioService';
+import { isContinuousHazardAlert, isHazardAlertExpired24h } from '../utils/highlandLogic';
 import {
   AlertTriangle,
   ShieldAlert,
@@ -242,6 +243,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
   const [liveCamgoHazards, setLiveCamgoHazards] = useState<CamgoHazard[]>(() =>
     camgoHazardsService.getCachedActiveHazards()
   );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // 90 km Proximity Guard States
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -304,9 +306,14 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
       }
     });
 
+    const expiryTimer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+
     return () => {
       active = false;
       unsubCamgo();
+      window.clearInterval(expiryTimer);
     };
   }, []);
 
@@ -351,7 +358,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
     Array<HazardAlert & { isWebSearch?: boolean; distanceMeters?: number | null }>
   >(() => {
     const camgoAsAlerts = liveCamgoHazards
-      .filter((h) => h && h.status !== 'cleared' && h.active !== false)
+      .filter((h) => h && !isHazardAlertExpired24h(h, nowMs))
       .map((h) => {
         const isWeb = h.verifiedBy === 'web_search';
         const severity: HazardAlert['severity'] =
@@ -397,7 +404,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
               : h.type === 'weather'
               ? 'fog'
               : h.type,
-          reportedAt:
+          reportedTime:
             h.reportedAt || h.updatedAt
               ? new Date(h.reportedAt || h.updatedAt || '').toLocaleString([], {
                   month: 'short',
@@ -406,6 +413,11 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
                   minute: '2-digit',
                 })
               : 'Live',
+          reportedAt: h.reportedAt || h.createdAt || h.timestamp,
+          createdAt: h.createdAt || h.reportedAt || h.timestamp,
+          expiresAt: h.expiresAt,
+          isContinuous: isContinuousHazardAlert(h),
+          isPersistent: isContinuousHazardAlert(h),
           status: h.passableStatus || (isWeb ? 'Live Web Report' : 'Active Pin'),
           source: h.sourceName || h.source || (isWeb ? 'Malaysian News / JKR' : 'CamGo Live'),
           sourceUrl: h.sourceUrl,
@@ -420,9 +432,10 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
         } as HazardAlert & { isWebSearch?: boolean };
       });
 
-    // Deduplicate by normalized id/title so camgo & feeds don't double-render
+    // Deduplicate by normalized id/title and drop non-continuous alerts older than 24h
     const dedupMap = new Map<string, HazardAlert & { isWebSearch?: boolean }>();
     for (const item of [...camgoAsAlerts, ...hazards]) {
+      if (!item || isHazardAlertExpired24h(item, nowMs)) continue;
       const key = item.id || item.title.toLowerCase();
       if (!dedupMap.has(key)) {
         dedupMap.set(key, item);
@@ -442,7 +455,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
         distanceMeters,
       };
     });
-  }, [liveCamgoHazards, hazards, userCoords]);
+  }, [liveCamgoHazards, hazards, userCoords, nowMs]);
 
   // Actionable hazards within 90 km of user's GPS
   const nearbyHazards90Km = useMemo(() => {
@@ -958,12 +971,29 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
                         </span>
                       </>
                     )}
-                    {(hazard.reportedAt || hazard.reportedTime) && (
+                    {(hazard.reportedTime || hazard.reportedAt) && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3 h-3 text-stone-500" />
-                          {hazard.reportedAt || hazard.reportedTime}
+                          {hazard.reportedTime ||
+                            (/\b20\d{2}\b/.test(String(hazard.reportedAt || '')) &&
+                            !Number.isNaN(Date.parse(String(hazard.reportedAt)))
+                              ? new Date(String(hazard.reportedAt)).toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })
+                              : hazard.reportedAt)}
+                        </span>
+                      </>
+                    )}
+                    {isContinuousHazardAlert(hazard) && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-amber-300">
+                          {isBm ? 'Amaran Berterusan' : 'Ongoing Advisory'}
                         </span>
                       </>
                     )}

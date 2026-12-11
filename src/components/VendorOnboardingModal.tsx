@@ -533,6 +533,8 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                           travel_tourism: 'agrotourism_farms',
                           services_utilities: 'plumbing_electrical',
                           local_services: 'clinic_hospital',
+                          masjid_surau: 'masjid_surau',
+                          place_of_worship: 'buddhist_taoist_temple',
                         };
                         setSubCategory(subMap[nextCat] || 'plumbing_electrical');
                       }
@@ -546,6 +548,8 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
                     <option value="transport">Transport & Mobility Services</option>
                     <option value="local_services">Local Services & Amenities</option>
                     <option value="shopping">Shopping & Local Produce</option>
+                    <option value="masjid_surau">Masjid & Surau</option>
+                    <option value="place_of_worship">Place of Worship</option>
                   </select>
                 </div>
 

@@ -67,9 +67,10 @@ export const VerifiedInvoiceView: React.FC<VerifiedInvoiceViewProps> = ({
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
 
   const serverPdfUrl = useMemo(() => {
-    const safeRef = encodeURIComponent(bookingRef.trim());
+    const cleanRef = bookingRef.trim().replace(/\.pdf$/i, '');
+    const safeRef = encodeURIComponent(cleanRef);
     const safeToken = encodeURIComponent(token.trim());
-    return `/api/invoice/${safeRef}?token=${safeToken}`;
+    return `/api/invoice/${safeRef}.pdf?token=${safeToken}`;
   }, [bookingRef, token]);
 
   useEffect(() => {

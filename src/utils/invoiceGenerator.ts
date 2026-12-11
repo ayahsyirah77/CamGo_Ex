@@ -13,9 +13,23 @@ export interface GeneratedInvoiceResult {
   invoiceNumber: string;
   invoiceToken: string;
   invoiceUrl: string;
+  pdfDownloadUrl: string;
   timestampMyt: string;
   pdfBase64?: string;
   delivery: InvoiceDispatchDeliveryStatus;
+}
+
+function resolveClientOrigin(): string {
+  if (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)) {
+    return window.location.origin;
+  }
+  return 'https://camgo.my';
+}
+
+function toAbsoluteUrl(rawOrPath: string, origin: string): string {
+  if (/^https?:\/\//i.test(rawOrPath)) return rawOrPath;
+  if (rawOrPath.startsWith('/')) return `${origin}${rawOrPath}`;
+  return `${origin}/${rawOrPath}`;
 }
 
 export function formatMalaysiaTimestamp(isoOrDate?: string): string {
@@ -55,11 +69,15 @@ export async function generateAndDispatchBookingInvoice(params: {
   checkOutWindow?: string;
 }): Promise<GeneratedInvoiceResult> {
   const { booking, checkInWindow = '15:00', checkOutWindow = '12:00' } = params;
+  const origin = resolveClientOrigin();
   const fallbackNumber = `INV-${booking.bookingCode}`;
   const fallbackToken = createClientFallbackToken(booking.bookingCode);
-  const fallbackUrl = `https://camgo.my/invoice/${encodeURIComponent(
+  const fallbackUrl = `${origin}/invoice/${encodeURIComponent(
     booking.bookingCode
   )}?token=${encodeURIComponent(fallbackToken)}`;
+  const fallbackPdfUrl = `${origin}/api/invoice/${encodeURIComponent(
+    booking.bookingCode
+  )}.pdf?token=${encodeURIComponent(fallbackToken)}`;
 
   try {
     const resp = await fetch('/api/generate-invoice', {
@@ -97,10 +115,22 @@ export async function generateAndDispatchBookingInvoice(params: {
     if (resp.ok) {
       const data = await resp.json();
       if (data?.success && data?.invoiceToken) {
+        const directPdfPath = `/api/invoice/${encodeURIComponent(
+          booking.bookingCode
+        )}.pdf?token=${encodeURIComponent(data.invoiceToken)}`;
+        const resolvedPdfUrl = toAbsoluteUrl(data.pdfDownloadUrl || directPdfPath, origin);
+        const resolvedPortalUrl = toAbsoluteUrl(
+          data.invoiceUrl ||
+            `/invoice/${encodeURIComponent(booking.bookingCode)}?token=${encodeURIComponent(
+              data.invoiceToken
+            )}`,
+          origin
+        );
         return {
           invoiceNumber: data.invoiceNumber || fallbackNumber,
           invoiceToken: data.invoiceToken,
-          invoiceUrl: data.invoiceUrl || fallbackUrl,
+          invoiceUrl: resolvedPortalUrl,
+          pdfDownloadUrl: resolvedPdfUrl,
           timestampMyt: data.timestampMyt || formatMalaysiaTimestamp(booking.createdAt),
           pdfBase64: typeof data.pdfBase64 === 'string' ? data.pdfBase64 : undefined,
           delivery: {
@@ -120,6 +150,7 @@ export async function generateAndDispatchBookingInvoice(params: {
     invoiceNumber: fallbackNumber,
     invoiceToken: fallbackToken,
     invoiceUrl: fallbackUrl,
+    pdfDownloadUrl: fallbackPdfUrl,
     timestampMyt: formatMalaysiaTimestamp(booking.createdAt),
     delivery: {
       whatsappApiConfigured: false,
@@ -168,7 +199,7 @@ export async function downloadOfficialInvoicePdf(params: {
   const printableW = pageWidth - 88;
   const invoiceUrl =
     booking.invoiceUrl ||
-    `https://camgo.my/invoice/${encodeURIComponent(booking.bookingCode)}`;
+    `${resolveClientOrigin()}/api/invoice/${encodeURIComponent(booking.bookingCode)}.pdf`;
 
   // Header Bar
   doc.setFillColor(6, 78, 59);

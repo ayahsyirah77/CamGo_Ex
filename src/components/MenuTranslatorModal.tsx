@@ -377,6 +377,9 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
   // Frame-diff & concurrency locks
   const isScanningRef = useRef(false);
+  const activeTranslateAbortRef = useRef<AbortController | null>(null);
+  const scanGenerationRef = useRef(0);
+  const userAbortedScanRef = useRef(false);
   const lastCompletedAtRef = useRef(0);
   const rateLimitUntilRef = useRef(0);
   const prevPollSigRef = useRef<Uint8Array | null>(null);
@@ -433,6 +436,15 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      scanGenerationRef.current += 1;
+      if (activeTranslateAbortRef.current) {
+        try {
+          activeTranslateAbortRef.current.abort();
+        } catch {
+          // ignore abort failure
+        }
+        activeTranslateAbortRef.current = null;
+      }
       stopCameraStream();
       stopSpeech();
       isScanningRef.current = false;
@@ -649,9 +661,19 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   // Reset & manage lifecycle when modal opens/closes or mode switches
   useEffect(() => {
     if (!isOpen) {
+      scanGenerationRef.current += 1;
+      if (activeTranslateAbortRef.current) {
+        try {
+          activeTranslateAbortRef.current.abort();
+        } catch {
+          // ignore abort failure
+        }
+        activeTranslateAbortRef.current = null;
+      }
       stopCameraStream();
       stopSpeech();
       isScanningRef.current = false;
+      setIsCompressing(false);
       setIsTranslating(false);
       setShowHistoryPanel(false);
       setErrorState(null);
@@ -760,6 +782,8 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
       if (isScanningRef.current) return false;
       isScanningRef.current = true;
+      const myGen = scanGenerationRef.current;
+      userAbortedScanRef.current = false;
 
       if (isMountedRef.current) {
         setIsTranslating(true);
@@ -770,6 +794,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       }
 
       const fetchController = new AbortController();
+      activeTranslateAbortRef.current = fetchController;
       const timeoutHandle = window.setTimeout(() => fetchController.abort(), TRANSLATE_FETCH_TIMEOUT_MS);
 
       try {
@@ -794,7 +819,14 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         });
 
         const data = await response.json().catch(() => ({}));
-        if (!isMountedRef.current || !isOpenRef.current) return false;
+        if (
+          !isMountedRef.current ||
+          !isOpenRef.current ||
+          userAbortedScanRef.current ||
+          scanGenerationRef.current !== myGen
+        ) {
+          return false;
+        }
 
         if (!response.ok) {
           if (response.status === 429 || data?.code === 'RATE_LIMITED') {
@@ -873,7 +905,14 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         }
         return true;
       } catch (err: any) {
-        if (!isMountedRef.current || !isOpenRef.current) return false;
+        if (
+          !isMountedRef.current ||
+          !isOpenRef.current ||
+          userAbortedScanRef.current ||
+          scanGenerationRef.current !== myGen
+        ) {
+          return false;
+        }
         const msg = String(err?.message || '');
         const isAbortTimeout = err?.name === 'AbortError' || /abort|timed out/i.test(msg);
         if (isAutoLive && isAbortTimeout) {
@@ -906,11 +945,16 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         return false;
       } finally {
         window.clearTimeout(timeoutHandle);
-        isScanningRef.current = false;
-        lastCompletedAtRef.current = Date.now();
-        if (isMountedRef.current) {
-          setIsTranslating(false);
-          setMotionState('steady');
+        if (activeTranslateAbortRef.current === fetchController) {
+          activeTranslateAbortRef.current = null;
+        }
+        if (scanGenerationRef.current === myGen) {
+          isScanningRef.current = false;
+          lastCompletedAtRef.current = Date.now();
+          if (isMountedRef.current) {
+            setIsTranslating(false);
+            setMotionState('steady');
+          }
         }
       }
     },
@@ -1151,25 +1195,93 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     });
   };
 
+  const handleResetAndCancelScan = useCallback(() => {
+    scanGenerationRef.current += 1;
+    userAbortedScanRef.current = true;
+    if (activeTranslateAbortRef.current) {
+      try {
+        activeTranslateAbortRef.current.abort();
+      } catch {
+        // ignore abort error
+      }
+      activeTranslateAbortRef.current = null;
+    }
+    isScanningRef.current = false;
+    stopSpeech();
+    setIsCompressing(false);
+    setIsTranslating(false);
+    setCompressedImage(null);
+    setResult(null);
+    setSelectedRegion(null);
+    setErrorState(null);
+    setFrozenFrameUrl(null);
+    setIsFrozen(false);
+    setIsAutoScanPaused(false);
+    setMotionState('steady');
+    setCooldownUntilMs(0);
+    setSpeechNotice(null);
+    setCopiedField(null);
+    setShowHistoryPanel(false);
+    rateLimitUntilRef.current = 0;
+    lastCompletedAtRef.current = 0;
+    prevPollSigRef.current = null;
+    lastScannedSigRef.current = null;
+    lastScannedLangRef.current = '';
+    steadyCountRef.current = 0;
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+  }, [stopSpeech]);
+
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    scanGenerationRef.current += 1;
+    const myGen = scanGenerationRef.current;
+    userAbortedScanRef.current = false;
+    if (activeTranslateAbortRef.current) {
+      try {
+        activeTranslateAbortRef.current.abort();
+      } catch {
+        // ignore abort error
+      }
+      activeTranslateAbortRef.current = null;
+    }
+    isScanningRef.current = false;
+    setIsTranslating(false);
 
     stopCameraStream();
     setMode('manual');
     setShowHistoryPanel(false);
     setErrorState(null);
     setResult(null);
+    setSelectedRegion(null);
     setIsCompressing(true);
 
     try {
       const compressed = await compressImageFile(file);
+      if (
+        !isMountedRef.current ||
+        !isOpenRef.current ||
+        userAbortedScanRef.current ||
+        scanGenerationRef.current !== myGen
+      ) {
+        return;
+      }
       setCompressedImage(compressed);
       setVideoDims({ width: compressed.width, height: compressed.height });
       setIsCompressing(false);
       await sendTranslateRequest(compressed, targetLanguage, 'photo');
     } catch (err: any) {
+      if (
+        !isMountedRef.current ||
+        !isOpenRef.current ||
+        userAbortedScanRef.current ||
+        scanGenerationRef.current !== myGen
+      ) {
+        return;
+      }
       setIsCompressing(false);
       setErrorState({
         message:
@@ -1215,13 +1327,6 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         }
       }
     }
-  };
-
-  const handleResetManual = () => {
-    stopSpeech();
-    setCompressedImage(null);
-    setResult(null);
-    setErrorState(null);
   };
 
   const handleCopy = async (text: string, field: string) => {
@@ -1509,6 +1614,29 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleResetAndCancelScan}
+              className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                isCompressing || isTranslating || speakingId !== null
+                  ? 'bg-rose-600/90 hover:bg-rose-500 text-white border-rose-400 shadow-sm'
+                  : 'bg-stone-900 hover:bg-stone-800 text-stone-200 border-white/10'
+              }`}
+              aria-label={isBm ? 'Set Semula / Batal Imbasan' : 'Reset / Cancel Scan'}
+            >
+              {isCompressing || isTranslating || speakingId !== null ? (
+                <>
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>{isBm ? 'Batal' : 'Cancel'}</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{isBm ? 'Set Semula' : 'Reset'}</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setShowHistoryPanel((v) => !v)}
@@ -1900,15 +2028,25 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     <span className="hidden sm:inline">AR</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => triggerLiveFrameScan(true)}
-                    disabled={isTranslating}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 border border-teal-300/70 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isTranslating ? 'animate-spin' : ''}`} />
-                    <span>{isBm ? 'Imbas Semula' : 'Refresh Scan'}</span>
-                  </button>
+                  {isTranslating ? (
+                    <button
+                      type="button"
+                      onClick={handleResetAndCancelScan}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-600/95 hover:bg-rose-500 border border-rose-300/70 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-all active:scale-95 whitespace-nowrap shrink-0"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>{isBm ? 'Batal Imbas' : 'Cancel Scan'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => triggerLiveFrameScan(true)}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 border border-teal-300/70 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-all active:scale-95 whitespace-nowrap shrink-0"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Imbas Semula' : 'Refresh Scan'}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -2431,12 +2569,24 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleResetManual}
-                      disabled={isTranslating}
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/15 text-stone-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      onClick={handleResetAndCancelScan}
+                      className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isTranslating || isCompressing
+                          ? 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white'
+                          : 'bg-stone-800 hover:bg-stone-700 border-white/15 text-stone-100'
+                      }`}
                     >
-                      <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{isBm ? 'Ambil Semula / Pilih Lain' : 'Retake / Choose Another'}</span>
+                      {isTranslating || isCompressing ? (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>{isBm ? 'Batal & Set Semula' : 'Cancel & Reset'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{isBm ? 'Set Semula / Pilih Lain' : 'Reset / Choose Another'}</span>
+                        </>
+                      )}
                     </button>
 
                     {!isTranslating && (
@@ -2488,6 +2638,16 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                       ? 'Mengenal pasti menu, harga dan nota konteks Malaysia.'
                       : 'Extracting items, prices, and local Malaysian context notes.'}
                   </p>
+                </div>
+                <div className="pt-1 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={handleResetAndCancelScan}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-500 border border-rose-400/60 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-md"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>{isBm ? 'Batal Imbasan & Set Semula' : 'Cancel Scan & Reset'}</span>
+                  </button>
                 </div>
               </section>
             )}

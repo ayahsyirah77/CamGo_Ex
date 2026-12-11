@@ -26,12 +26,26 @@ import {
   Siren,
   Filter,
   BookOpen,
+  MessageCircle,
+  Compass,
+  Calendar,
+  Zap,
+  CheckCircle2,
 } from 'lucide-react';
 import { Place, PlaceReview, Township, MainCategory, SubCategory, Language } from '../types';
 import { TOWNSHIP_PORTALS, OFFICIAL_PORTALS } from '../data/initialData';
 import { safeSrc } from '../utils/safeMedia';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import { firebaseService } from '../services/firebase';
+import { getSubCategoryLabel } from './DirectorySection';
+import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
+import { OperationalStatusBadges } from './OperationalStatusBadges';
+import {
+  isCurrentlyOpen,
+  formatTimeTo12Hour,
+  getTodayDaySchedule,
+  getTodayDayName,
+} from '../utils/highlandLogic';
 
 import imgMicroclimate from '../assets/images/highland_microclimate_bg_1792858360291.jpg';
 import imgDirectory from '../assets/images/highland_directory_bg_1792858363583.jpg';
@@ -72,7 +86,9 @@ export type ExploreCategoryKey =
   | 'stays_homestays'
   | 'retail_markets'
   | 'essential_services'
-  | 'transport_rentals';
+  | 'transport_rentals'
+  | 'masjid_surau'
+  | 'place_of_worship';
 
 interface SubFilterOption {
   id: string;
@@ -92,6 +108,17 @@ interface ExploreCategoryDef {
   subFilters: SubFilterOption[];
 }
 
+const exactSub = (
+  id: SubCategory,
+  label: string,
+  labelBm: string
+): SubFilterOption => ({
+  id,
+  label,
+  labelBm,
+  matcher: (p) => p.subCategory === id,
+});
+
 export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
   {
     id: 'food_beverages',
@@ -103,46 +130,11 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
     accentText: 'text-amber-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      {
-        id: 'cafes',
-        label: 'Cafes & Tea Houses',
-        labelBm: 'Kafe & Rumah Teh',
-        matcher: (p) =>
-          p.subCategory === 'cafes' ||
-          p.subCategory === 'fb_restaurants_cafes' ||
-          /cafe|tea|teh|kopi|coffee/i.test(`${p.name} ${p.tags?.join(' ') || ''}`),
-      },
-      {
-        id: 'steamboats',
-        label: 'Steamboat & Grill',
-        labelBm: 'Stimbot & Gril',
-        matcher: (p) =>
-          p.subCategory === 'steamboats' ||
-          /steamboat|stimbot|grill|bbq|charcoal/i.test(`${p.name} ${p.tags?.join(' ') || ''}`),
-      },
-      {
-        id: 'local_mamak',
-        label: 'Local & Mamak',
-        labelBm: 'Masakan Tempatan & Mamak',
-        matcher: (p) =>
-          p.subCategory === 'dining' ||
-          p.subCategory === 'night_markets_street' ||
-          p.subCategory === 'fb_fast_food' ||
-          p.subCategory === 'fb_food_trucks' ||
-          /mamak|nasi|goreng|halal|local|curry|warung|street/i.test(
-            `${p.name} ${p.description} ${p.tags?.join(' ') || ''}`
-          ),
-      },
-      {
-        id: 'bakeries',
-        label: 'Bakeries & Desserts',
-        labelBm: 'Bakeri & Pencuci Mulut',
-        matcher: (p) =>
-          p.subCategory === 'fb_bakeries' ||
-          /bakery|bakeri|scone|cake|pastry|dessert|ice cream|tart|waffle/i.test(
-            `${p.name} ${p.description} ${p.tags?.join(' ') || ''}`
-          ),
-      },
+      exactSub('dining', 'Restaurants & Dining', 'Restoran & Sajian'),
+      exactSub('steamboats', 'Steamboat', 'Stimbot'),
+      exactSub('cafes', 'Cafes & Bakeries', 'Kafe & Bakeri'),
+      exactSub('night_markets_street', 'Night Markets & Street Food', 'Pasar Malam & Makanan Jalanan'),
+      exactSub('bars_nightlife', 'Bars & Nightlife', 'Bar & Hiburan Malam'),
     ],
   },
   {
@@ -155,35 +147,10 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
     accentText: 'text-emerald-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      {
-        id: 'agrotourism_farms',
-        label: 'Tea & Berry Farms',
-        labelBm: 'Ladang Teh & Strawberi',
-        matcher: (p) =>
-          p.subCategory === 'agrotourism_farms' ||
-          p.subCategory === 'tourism_agritourism_farm' ||
-          /farm|ladang|tea|teh|strawberry|strawberi|bee|lavender|cactus/i.test(
-            `${p.name} ${p.tags?.join(' ') || ''}`
-          ),
-      },
-      {
-        id: 'attractions_sightseeing',
-        label: 'Sightseeing & Parks',
-        labelBm: 'Taman & Tinjauan',
-        matcher: (p) =>
-          p.subCategory === 'attractions_sightseeing' ||
-          p.subCategory === 'tourism_ticketing_attractions' ||
-          /park|flora|garden|view|temple|muzium|museum/i.test(`${p.name} ${p.tags?.join(' ') || ''}`),
-      },
-      {
-        id: 'outdoor_adventure',
-        label: 'Trails & Nature',
-        labelBm: 'Denai & Alam Semula Jadi',
-        matcher: (p) =>
-          p.subCategory === 'outdoor_adventure' ||
-          p.subCategory === 'tour_agencies_guides' ||
-          /mossy|forest|trail|hiking|waterfall|tour|4x4/i.test(`${p.name} ${p.tags?.join(' ') || ''}`),
-      },
+      exactSub('attractions_sightseeing', 'Attractions & Sightseeing', 'Tarikan & Bersiar-siar'),
+      exactSub('agrotourism_farms', 'Agrotourism & Farms', 'Agropelancongan & Ladang'),
+      exactSub('outdoor_adventure', 'Outdoor & Adventure', 'Aktiviti Luar & Pengembaraan'),
+      exactSub('tour_agencies_guides', 'Tour Agencies & Guides', 'Agensi Pelancongan & Pemandu'),
     ],
   },
   {
@@ -196,36 +163,14 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
     accentText: 'text-sky-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      {
-        id: 'hotels_resorts',
-        label: 'Hotels & Resorts',
-        labelBm: 'Hotel & Resort',
-        matcher: (p) => p.subCategory === 'hotels_resorts' || /hotel|resort/i.test(p.name),
-      },
-      {
-        id: 'homestay',
-        label: 'Homestays & Apartments',
-        labelBm: 'Inap Desa & Pangsapuri',
-        matcher: (p) =>
-          p.subCategory === 'homestay' ||
-          p.subCategory === 'homestay_apartment' ||
-          p.subCategory === 'homestay_landed' ||
-          p.subCategory === 'realestate_vacation_homestay' ||
-          p.subCategory === 'realestate_vacation_homestay_landed' ||
-          p.subCategory === 'realestate_vacation_homestay_apartment' ||
-          p.subCategory === 'realestate_vacation_homestay_terrace' ||
-          /homestay|apartment|villa|suite|terrace/i.test(p.name),
-      },
-      {
-        id: 'chalets_glamping',
-        label: 'Chalets & Glamping',
-        labelBm: 'Chalet & Glamping',
-        matcher: (p) =>
-          p.subCategory === 'chalets' ||
-          p.subCategory === 'camping_glamping' ||
-          p.subCategory === 'guesthouses' ||
-          /chalet|glamping|camp|cabin|lodge/i.test(p.name),
-      },
+      exactSub('hotels_resorts', 'Hotels & Resorts', 'Hotel & Resort'),
+      exactSub('guesthouses', 'Guesthouses', 'Rumah Tetamu'),
+      exactSub('chalets', 'Chalets', 'Chalet'),
+      exactSub('hostels_roomstay', 'Hostels / Roomstay', 'Asrama & Bilik Sewa'),
+      exactSub('homestay_apartment', 'Homestay (Apartment)', 'Inap Desa (Pangsapuri)'),
+      exactSub('homestay_landed', 'Homestay (Landed)', 'Inap Desa (Bertanah)'),
+      exactSub('homestay', 'Homestays', 'Inap Desa'),
+      exactSub('camping_glamping', 'Camping & Glamping', 'Perkhemahan & Glamping'),
     ],
   },
   {
@@ -238,61 +183,45 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
     accentText: 'text-rose-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      {
-        id: 'fresh_markets_produce',
-        label: 'Fresh Produce & Markets',
-        labelBm: 'Pasar & Hasil Segar',
-        matcher: (p) =>
-          p.subCategory === 'fresh_markets_produce' ||
-          p.subCategory === 'retail_groceries_produce' ||
-          /market|pasar|produce|veggie|farm/i.test(p.name),
-      },
-      {
-        id: 'souvenirs_handicrafts',
-        label: 'Souvenirs & Retail',
-        labelBm: 'Cenderamata & Kedai',
-        matcher: (p) =>
-          p.subCategory === 'souvenirs_handicrafts' ||
-          p.subCategory === 'convenience_groceries' ||
-          p.subCategory === 'retail_apparel',
-      },
+      exactSub('fresh_markets_produce', 'Fresh Markets & Produce', 'Pasar Segar & Hasil Tani'),
+      exactSub('souvenirs_handicrafts', 'Souvenirs & Handicrafts', 'Cenderamata & Kraftangan'),
+      exactSub('convenience_groceries', 'Convenience & Groceries', 'Kedai Serbaneka & Runcit'),
+      exactSub('retail_apparel', 'Retail & Apparel', 'Runcit & Pakaian'),
+      exactSub('hardware_store', 'Hardware Store', 'Kedai Perkakasan'),
+      exactSub('lighting_store', 'Lighting Store', 'Kedai Lampu'),
+      exactSub('furniture', 'Furniture', 'Perabot'),
+      exactSub('telecommunication', 'Telecommunication', 'Telekomunikasi'),
+      exactSub('gadgets', 'Gadgets', 'Gajet'),
     ],
   },
   {
     id: 'essential_services',
     title: 'Essential Services',
     titleBm: 'Perkhidmatan Penting',
-    mainCategories: ['local_services', 'services_utilities', 'masjid_surau'],
+    mainCategories: ['local_services', 'services_utilities'],
     icon: <Stethoscope className="w-4 h-4" />,
     accentBg: 'bg-teal-500/15',
     accentText: 'text-teal-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      {
-        id: 'clinic_hospital',
-        label: 'Clinics & Medical',
-        labelBm: 'Klinik & Hospital',
-        matcher: (p) => p.subCategory === 'clinic_hospital' || p.subCategory === 'health_wellness',
-      },
-      {
-        id: 'masjid_surau',
-        label: 'Masjid & Surau',
-        labelBm: 'Masjid & Surau',
-        matcher: (p) =>
-          p.category === 'masjid_surau' ||
-          p.subCategory === 'masjid_surau' ||
-          p.subCategory === 'jumaat_masjid' ||
-          p.subCategory === 'other_surau',
-      },
-      {
-        id: 'amenities_utilities',
-        label: 'Banks, Laundry & Utilities',
-        labelBm: 'Bank, Dobi & Utiliti',
-        matcher: (p) =>
-          p.subCategory !== 'clinic_hospital' &&
-          p.category !== 'masjid_surau' &&
-          p.subCategory !== 'masjid_surau',
-      },
+      exactSub('clinic_hospital', 'Clinic / Hospital', 'Klinik & Hospital'),
+      exactSub('health_wellness', 'Health & Wellness', 'Kesihatan & Kesejahteraan'),
+      exactSub('banking_financial', 'Banking & Financial', 'Perbankan & Kewangan'),
+      exactSub('logistics_freight', 'Logistics & Freight', 'Logistik & Kurier'),
+      exactSub('property_real_estate', 'Property & Real Estate', 'Hartanah & Sewaan'),
+      exactSub('event_business_support', 'Event & Business Support', 'Sokongan Acara & Perniagaan'),
+      exactSub('public_toilets_restrooms', 'Public Toilets & Restrooms', 'Tandas Awam'),
+      exactSub('parking', 'Parking', 'Tempat Letak Kereta'),
+      exactSub('plumbing_electrical', 'Plumbing & Electrical', 'Paip & Elektrik'),
+      exactSub('locksmith_access', 'Locksmith & Access Services', 'Tukang Kunci & Akses'),
+      exactSub('carpentry_construction', 'Carpentry & Construction', 'Pertukangan & Pembinaan'),
+      exactSub('pest_control', 'Pest Control & Fumigation', 'Kawalan Serangga Perosak'),
+      exactSub('laundry_dry_cleaning', 'Laundry & Dry Cleaning', 'Dobi & Cucian Kering'),
+      exactSub('housekeeping_maid', 'Housekeeping & Maid Services', 'Pengemasan & Pembantu'),
+      exactSub('cooking_gas_delivery', 'Cooking Gas Delivery', 'Penghantaran Gas Memasak'),
+      exactSub('shoe_repair_cobbler', 'Shoe Repair / Cobbler', 'Baiki Kasut'),
+      exactSub('tailor', 'Tailor', 'Tukang Jahit'),
+      exactSub('caretaker_babysitter', 'Caretaker / Babysitter', 'Penjaga & Pengasuh'),
     ],
   },
   {
@@ -305,29 +234,77 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
     accentText: 'text-cyan-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      {
-        id: 'rentals',
-        label: 'Bike & Car Rentals',
-        labelBm: 'Sewa Motosikal & Kereta',
-        matcher: (p) =>
-          p.subCategory === 'car_bike_rentals' ||
-          p.subCategory === 'rental_motorcycle_scooter' ||
-          p.subCategory === 'rental_car_van',
-      },
-      {
-        id: 'fuel_ev_auto',
-        label: 'Fuel, EV & Workshops',
-        labelBm: 'Minyak, EV & Bengkel',
-        matcher: (p) =>
-          p.subCategory === 'fuel_ev_charging' ||
-          p.subCategory === 'auto_repair_roadside' ||
-          p.subCategory === 'tyre_shop' ||
-          p.subCategory === 'car_battery_shop' ||
-          p.subCategory === 'taxi_ehailing',
-      },
+      exactSub('fuel_ev_charging', 'Fuel & EV Charging', 'Stesen Minyak & Pengecas EV'),
+      exactSub('taxi_ehailing', 'Taxi & E-Hailing', 'Teksi & E-Hailing'),
+      exactSub('auto_repair_roadside', 'Auto Repair & Roadside', 'Bengkel & Bantuan Jalan'),
+      exactSub('tyre_shop', 'Tyre Shop', 'Kedai Tayar'),
+      exactSub('car_battery_shop', 'Car Battery Shop', 'Kedai Bateri Kereta'),
+      exactSub('car_bike_rentals', 'Car & Bike Rentals', 'Sewaan Kereta & Motosikal'),
+    ],
+  },
+  {
+    id: 'masjid_surau',
+    title: 'Masjid & Surau',
+    titleBm: 'Masjid & Surau',
+    mainCategories: ['masjid_surau'],
+    icon: <Landmark className="w-4 h-4" />,
+    accentBg: 'bg-emerald-500/15',
+    accentText: 'text-emerald-400',
+    subFilters: [
+      { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
+      exactSub('masjid_surau', 'Masjid & Surau', 'Masjid & Surau'),
+      exactSub('jumaat_masjid', 'Masjid (Jumaat)', 'Masjid (Jumaat)'),
+      exactSub('other_surau', 'Surau', 'Surau'),
+    ],
+  },
+  {
+    id: 'place_of_worship',
+    title: 'Place of Worship',
+    titleBm: 'Rumah Ibadat',
+    mainCategories: ['place_of_worship'],
+    icon: <Landmark className="w-4 h-4" />,
+    accentBg: 'bg-purple-500/15',
+    accentText: 'text-purple-400',
+    subFilters: [
+      { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
+      exactSub('buddhist_taoist_temple', 'Buddhist & Taoist Temple', 'Tokong Buddha & Tao'),
+      exactSub('hindu_temple', 'Hindu Temple', 'Kuil Hindu'),
+      exactSub('christian_church', 'Church & Chapel', 'Gereja & Gereja Kecil'),
+      exactSub('sikh_gurdwara', 'Gurdwara Sahib', 'Gurdwara Sahib'),
+      exactSub('other_place_of_worship', 'Other Place of Worship', 'Rumah Ibadat Lain'),
+      exactSub('places_of_worship', 'Places of Worship', 'Rumah Ibadat Umum'),
     ],
   },
 ];
+
+function buildDynamicSubFilters(
+  def: ExploreCategoryDef,
+  categoryPlaces: Place[]
+): (SubFilterOption & { count: number })[] {
+  const knownIds = new Set(def.subFilters.map((s) => s.id));
+  const merged: SubFilterOption[] = [...def.subFilters];
+
+  for (const p of categoryPlaces) {
+    if (p.subCategory && !knownIds.has(p.subCategory)) {
+      knownIds.add(p.subCategory);
+      const label = getSubCategoryLabel(p.subCategory);
+      merged.push({
+        id: p.subCategory,
+        label,
+        labelBm: label,
+        matcher: (item) => item.subCategory === p.subCategory,
+      });
+    }
+  }
+
+  return merged.map((sub) => ({
+    ...sub,
+    count:
+      sub.id === 'all'
+        ? categoryPlaces.length
+        : categoryPlaces.filter((p) => sub.matcher(p)).length,
+  }));
+}
 
 export function mapMainCategoryToExploreKey(cat?: MainCategory): ExploreCategoryKey {
   if (cat === 'food') return 'food_beverages';
@@ -335,7 +312,9 @@ export function mapMainCategoryToExploreKey(cat?: MainCategory): ExploreCategory
   if (cat === 'accommodation') return 'stays_homestays';
   if (cat === 'shopping' || cat === 'business') return 'retail_markets';
   if (cat === 'transport') return 'transport_rentals';
-  if (cat === 'local_services' || cat === 'services_utilities' || cat === 'masjid_surau') {
+  if (cat === 'masjid_surau') return 'masjid_surau';
+  if (cat === 'place_of_worship') return 'place_of_worship';
+  if (cat === 'local_services' || cat === 'services_utilities') {
     return 'essential_services';
   }
   return 'food_beverages';
@@ -343,21 +322,7 @@ export function mapMainCategoryToExploreKey(cat?: MainCategory): ExploreCategory
 
 export function mapSubCategoryToFilterId(sub?: SubCategory): string {
   if (!sub) return 'all';
-  if (sub === 'cafes' || sub === 'fb_restaurants_cafes') return 'cafes';
-  if (sub === 'steamboats') return 'steamboats';
-  if (sub === 'dining' || sub === 'night_markets_street' || sub === 'fb_fast_food') return 'local_mamak';
-  if (sub === 'fb_bakeries') return 'bakeries';
-  if (sub === 'agrotourism_farms' || sub === 'tourism_agritourism_farm') return 'agrotourism_farms';
-  if (sub === 'attractions_sightseeing' || sub === 'tourism_ticketing_attractions') return 'attractions_sightseeing';
-  if (sub === 'outdoor_adventure' || sub === 'tour_agencies_guides') return 'outdoor_adventure';
-  if (sub === 'hotels_resorts') return 'hotels_resorts';
-  if (sub === 'homestay' || sub === 'homestay_apartment' || sub === 'homestay_landed') return 'homestay';
-  if (sub === 'chalets' || sub === 'camping_glamping' || sub === 'guesthouses') return 'chalets_glamping';
-  if (sub === 'fresh_markets_produce' || sub === 'retail_groceries_produce') return 'fresh_markets_produce';
-  if (sub === 'clinic_hospital' || sub === 'health_wellness') return 'clinic_hospital';
-  if (sub === 'masjid_surau' || sub === 'jumaat_masjid' || sub === 'other_surau') return 'masjid_surau';
-  if (sub === 'car_bike_rentals' || sub === 'rental_motorcycle_scooter' || sub === 'rental_car_van') return 'rentals';
-  return 'all';
+  return sub;
 }
 
 export interface ExploreInitialState {
@@ -389,14 +354,6 @@ const getPlaceFallbackImage = (cat: MainCategory): string => {
   if (cat === 'transport') return imgTraffic;
   if (cat === 'shopping' || cat === 'business') return imgDirectory;
   return imgCulture;
-};
-
-const formatEstimatedRate = (p: Place, isBm: boolean): string => {
-  if (p.category === 'accommodation') return isBm ? 'Lihat Kadar' : 'Direct Lock';
-  if (p.category === 'food') return 'RM15–45';
-  if (p.category === 'travel_tourism' || p.category === 'attraction') return isBm ? 'Masuk / Tiket' : 'Visit / Entry';
-  if (p.category === 'transport') return isBm ? 'Sewa / Servis' : 'Rental / Service';
-  return isBm ? 'Disahkan' : 'Verified';
 };
 
 export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
@@ -538,30 +495,51 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         p.name.toLowerCase().includes(q) ||
         (p.nameBm && p.nameBm.toLowerCase().includes(q)) ||
         p.township.toLowerCase().includes(q) ||
+        (p.location && p.location.toLowerCase().includes(q)) ||
         p.description.toLowerCase().includes(q) ||
+        (p.descriptionBm && p.descriptionBm.toLowerCase().includes(q)) ||
+        (p.subCategory && getSubCategoryLabel(p.subCategory).toLowerCase().includes(q)) ||
+        (p.contact && p.contact.toLowerCase().includes(q)) ||
+        (p.priceRange && p.priceRange.toLowerCase().includes(q)) ||
         (p.tags && p.tags.some((t) => t.toLowerCase().includes(q)))
     );
   }, [places, searchQuery]);
 
-  const categoryDetailPlaces = useMemo(() => {
-    const def = activeCategoryDef;
-    const subDef = def.subFilters.find((s) => s.id === activeSubFilter) || def.subFilters[0];
+  const activeCategoryPlacesBase = useMemo(() => {
     return searchFilteredPlaces.filter((p) => {
-      if (!def.mainCategories.includes(p.category)) return false;
+      if (!activeCategoryDef.mainCategories.includes(p.category)) return false;
       if (categoryTownshipFilter !== 'All' && p.township !== categoryTownshipFilter) return false;
-      return subDef.matcher(p);
+      return true;
     });
-  }, [searchFilteredPlaces, activeCategoryDef, activeSubFilter, categoryTownshipFilter]);
+  }, [searchFilteredPlaces, activeCategoryDef, categoryTownshipFilter]);
+
+  const activeSubFiltersList = useMemo(
+    () => buildDynamicSubFilters(activeCategoryDef, activeCategoryPlacesBase),
+    [activeCategoryDef, activeCategoryPlacesBase]
+  );
+
+  const townshipCategoryPlacesBase = useMemo(() => {
+    return places.filter(
+      (p) => p.township === selectedTownship && townshipCategoryDef.mainCategories.includes(p.category)
+    );
+  }, [places, selectedTownship, townshipCategoryDef]);
+
+  const townshipSubFiltersList = useMemo(
+    () => buildDynamicSubFilters(townshipCategoryDef, townshipCategoryPlacesBase),
+    [townshipCategoryDef, townshipCategoryPlacesBase]
+  );
+
+  const categoryDetailPlaces = useMemo(() => {
+    const subDef =
+      activeSubFiltersList.find((s) => s.id === activeSubFilter) || activeSubFiltersList[0];
+    return activeCategoryPlacesBase.filter((p) => (subDef ? subDef.matcher(p) : true));
+  }, [activeCategoryPlacesBase, activeSubFiltersList, activeSubFilter]);
 
   const townshipDetailPlaces = useMemo(() => {
-    const def = townshipCategoryDef;
-    const subDef = def.subFilters.find((s) => s.id === townshipSubFilter) || def.subFilters[0];
-    return places.filter((p) => {
-      if (p.township !== selectedTownship) return false;
-      if (!def.mainCategories.includes(p.category)) return false;
-      return subDef.matcher(p);
-    });
-  }, [places, selectedTownship, townshipCategoryDef, townshipSubFilter]);
+    const subDef =
+      townshipSubFiltersList.find((s) => s.id === townshipSubFilter) || townshipSubFiltersList[0];
+    return townshipCategoryPlacesBase.filter((p) => (subDef ? subDef.matcher(p) : true));
+  }, [townshipCategoryPlacesBase, townshipSubFiltersList, townshipSubFilter]);
 
   if (!shouldRender) return null;
 
@@ -579,6 +557,25 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   const renderPlaceRowCard = (place: Place) => {
     const isBookmarked = bookmarkedIds.includes(place.id);
     const thumb = safeSrc(place.imageUrl, getPlaceFallbackImage(place.category));
+    const subCatLabel = getSubCategoryLabel(place.subCategory);
+    const openNow = isCurrentlyOpen(place.operatingHours);
+    const todaySched = getTodayDaySchedule(place.operatingHours);
+    const primaryName = isBm && place.nameBm ? place.nameBm : place.name;
+    const secondaryName =
+      isBm
+        ? place.name && place.nameBm && place.name.trim() !== place.nameBm.trim()
+          ? place.name
+          : ''
+        : place.nameBm && place.nameBm.trim() !== place.name.trim()
+          ? place.nameBm
+          : '';
+    const primaryDesc = isBm && place.descriptionBm ? place.descriptionBm : place.description;
+    const hasCoords =
+      place.coordinates &&
+      !isNaN(Number(place.coordinates.lat)) &&
+      !isNaN(Number(place.coordinates.lng)) &&
+      (Number(place.coordinates.lat) !== 0 || Number(place.coordinates.lng) !== 0);
+
     return (
       <div
         key={place.id}
@@ -588,85 +585,250 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') setActiveDetailPlace(place);
         }}
-        className="w-full bg-stone-900/90 rounded-2xl p-2.5 sm:p-3 border border-white/10 shadow-lg hover:border-emerald-400/50 transition-all cursor-pointer flex items-center gap-3 active:scale-[0.99] text-left"
+        className="w-full bg-stone-900/95 rounded-2xl p-3 sm:p-3.5 border border-white/10 shadow-lg hover:border-emerald-400/50 transition-all cursor-pointer flex flex-col gap-2.5 text-left"
       >
-        <div className="w-24 h-20 sm:w-28 sm:h-22 rounded-xl overflow-hidden bg-stone-950 border border-white/10 shrink-0 relative">
-          <img
-            src={thumb}
-            alt={isBm && place.nameBm ? place.nameBm : place.name}
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              e.currentTarget.src = getPlaceFallbackImage(place.category);
-            }}
-            className="w-full h-full object-cover"
-          />
-        </div>
-
-        <div className="flex-1 min-w-0 space-y-1">
-          <div className="flex items-start justify-between gap-2">
-            <h4 className="font-heading font-extrabold text-[14px] sm:text-[15px] text-white leading-snug line-clamp-1">
-              {isBm && place.nameBm ? place.nameBm : place.name}
-            </h4>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleBookmark(place.id);
+        {/* Top Media + Identity Row */}
+        <div className="flex items-start gap-3">
+          <div className="w-24 h-24 sm:w-28 sm:h-24 rounded-xl overflow-hidden bg-stone-950 border border-white/10 shrink-0 relative">
+            <img
+              src={thumb}
+              alt={primaryName}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = getPlaceFallbackImage(place.category);
               }}
-              aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark place'}
-              className="p-1 text-stone-400 hover:text-rose-400 shrink-0 cursor-pointer"
-            >
-              <Heart className={`w-4 h-4 ${isBookmarked ? 'fill-rose-500 text-rose-500' : ''}`} />
-            </button>
+              className="w-full h-full object-cover"
+            />
           </div>
 
-          <div className="flex items-center gap-1 text-xs text-stone-400">
-            <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span className="truncate">{place.township}</span>
-            {place.elevation && (
-              <span className="text-[11px] text-stone-500 shrink-0">· {place.elevation}</span>
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-[15px] text-white leading-snug break-words">
+                  {primaryName}
+                </h4>
+                {secondaryName && (
+                  <p className="text-[11px] text-stone-400 leading-snug break-words">{secondaryName}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleBookmark(place.id);
+                }}
+                aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark place'}
+                className="p-1 text-stone-400 hover:text-rose-400 shrink-0 cursor-pointer"
+              >
+                <Heart className={`w-4 h-4 ${isBookmarked ? 'fill-rose-500 text-rose-500' : ''}`} />
+              </button>
+            </div>
+
+            {/* Granular Subcategory + Pricing + Planner Badges */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/35 text-[10.5px] font-bold text-emerald-300">
+                {subCatLabel}
+              </span>
+              {(place.priceRange || place.isFree) && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-950/70 border border-amber-500/35 text-[10.5px] font-bold text-amber-300">
+                  {place.priceRange || (isBm ? 'Masuk Percuma' : 'Free Entry')}
+                </span>
+              )}
+              {place.includeInPlanner && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/70 border border-cyan-500/35 text-[10px] font-bold text-cyan-300">
+                  <Compass className="w-3 h-3" />
+                  <span>{isBm ? 'Perancang Laluan' : 'Itinerary Ready'}</span>
+                </span>
+              )}
+            </div>
+
+            {/* Township, Elevation & Rating */}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-300">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="font-semibold text-stone-100">{place.township}</span>
+              </span>
+              {place.elevation && (
+                <span className="text-[11px] font-mono text-stone-400">{place.elevation}</span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                {place.reviewsCount > 0 && place.rating > 0 ? (
+                  <>
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                    <span className="font-bold text-stone-200 tabular-nums">
+                      {place.rating.toFixed(1)}
+                    </span>
+                    <span className="text-stone-400 text-[11px] tabular-nums">
+                      ({place.reviewsCount})
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-stone-400 text-[11px]">
+                    {isBm ? 'Baharu · Belum ada penilaian' : 'New / No ratings yet'}
+                  </span>
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Full Description */}
+        {primaryDesc && (
+          <p className="text-xs text-stone-300 leading-relaxed break-words">{primaryDesc}</p>
+        )}
+
+        {/* Operational Status Badges & Bays */}
+        {(place.realTimeStatus ||
+          place.diyHarvestStatus ||
+          place.parkingStatus ||
+          place.roomAvailabilityStatus ||
+          place.totalBays !== undefined ||
+          place.availableBays !== undefined ||
+          !openNow) && (
+          <div className="space-y-1.5">
+            <OperationalStatusBadges
+              realTimeStatus={place.realTimeStatus}
+              isClosed={!openNow}
+              diyHarvestStatus={place.diyHarvestStatus}
+              parkingStatus={place.parkingStatus}
+              roomAvailabilityStatus={place.roomAvailabilityStatus}
+              language={language}
+              compact
+            />
+            {(place.totalBays !== undefined || place.availableBays !== undefined) && (
+              <div className="text-[11px] font-mono text-cyan-300">
+                {isBm ? 'Petak Parkir: ' : 'Parking Bays: '}
+                {place.availableBays !== undefined ? `${place.availableBays} ${isBm ? 'tersedia' : 'available'}` : ''}
+                {place.availableBays !== undefined && place.totalBays !== undefined ? ' / ' : ''}
+                {place.totalBays !== undefined ? `${place.totalBays} ${isBm ? 'jumlah' : 'total'}` : ''}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Complete Admin Metadata Grid: Address, GPS, Operating Hours, Check-in/out, Contact/WhatsApp */}
+        <div className="rounded-xl bg-stone-950/75 border border-white/10 p-2.5 space-y-1.5 text-[11.5px] text-stone-300">
+          {place.location && (
+            <div className="flex items-start gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
+              <span className="break-words">{place.location}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              {place.operatingHours?.isOpen24Hours ? (
+                <span className="font-bold text-emerald-300">
+                  {isBm ? 'Dibuka 24 Jam' : 'Open 24 Hours'}
+                </span>
+              ) : !openNow && place.operatingHours?.isOpen === false ? (
+                <span className="font-bold text-rose-400">{isBm ? 'Ditutup' : 'Closed'}</span>
+              ) : todaySched ? (
+                todaySched.isOpen ? (
+                  <span className="text-stone-200">
+                    {todaySched.day}: {formatTimeTo12Hour(todaySched.from)} – {formatTimeTo12Hour(todaySched.to)}
+                  </span>
+                ) : (
+                  <span className="text-rose-400 font-semibold">
+                    {todaySched.day}: {isBm ? 'Tutup' : 'Closed'}
+                  </span>
+                )
+              ) : place.operatingHours?.from && place.operatingHours?.to ? (
+                <span className="text-stone-200">
+                  {place.operatingHours.from} – {place.operatingHours.to}
+                </span>
+              ) : (
+                <span className="text-emerald-400">{isBm ? 'Dibuka' : 'Open Now'}</span>
+              )}
+            </div>
+
+            {(place.checkIn || place.checkOut) && (
+              <div className="text-sky-300 font-mono text-[11px]">
+                {isBm ? 'Daftar Masuk/Keluar: ' : 'Check-in/out: '}
+                {place.checkIn || '-'} / {place.checkOut || '-'}
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs">
-            {place.reviewsCount > 0 && place.rating > 0 ? (
-              <>
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
-                <span className="font-bold text-stone-200 tabular-nums">
-                  {place.rating.toFixed(1)}
-                </span>
-                <span className="text-stone-400 text-[11px] tabular-nums">
-                  ({place.reviewsCount} {isBm ? 'ulasan' : 'reviews'})
-                </span>
-              </>
-            ) : (
-              <span className="text-stone-400 text-[11px]">
-                {isBm ? 'Baharu · Belum ada penilaian' : 'New / No ratings yet'}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {place.contact && (
+              <a
+                href={`tel:${place.contact.replace(/[^+\d]/g, '')}`}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 text-cyan-300 font-bold hover:underline"
+              >
+                <Phone className="w-3 h-3 shrink-0" />
+                <span>{place.contact}</span>
+              </a>
+            )}
+            {place.whatsappNumber && (
+              <a
+                href={`https://wa.me/${place.whatsappNumber.replace(/[^\d]/g, '')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 text-emerald-300 font-bold hover:underline"
+              >
+                <MessageCircle className="w-3 h-3 shrink-0" />
+                <span>WA: {place.whatsappNumber}</span>
+              </a>
+            )}
+            {hasCoords && (
+              <span className="font-mono text-[10.5px] text-stone-400">
+                GPS: {Number(place.coordinates.lat).toFixed(5)}, {Number(place.coordinates.lng).toFixed(5)}
               </span>
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <span className="text-xs font-extrabold text-emerald-300">
-              {formatEstimatedRate(place, isBm)}
-            </span>
-            <span
-              className={`text-[10px] font-bold ${
-                place.operatingHours?.isOpen === false ? 'text-rose-400' : 'text-emerald-400'
-              }`}
-            >
-              {place.operatingHours?.isOpen === false
-                ? isBm
-                  ? 'Tutup'
-                  : 'Closed'
-                : place.operatingHours?.from && place.operatingHours?.to
-                  ? `${place.operatingHours.from}–${place.operatingHours.to}`
-                  : isBm
-                    ? 'Dibuka'
-                    : 'Open Now'}
-            </span>
-          </div>
+          {place.recommendedAlternative && (
+            <div className="text-amber-300 text-[11px] break-words">
+              <span className="font-bold">{isBm ? 'Nota Pelawat: ' : 'Visitor Note: '}</span>
+              <span>{place.recommendedAlternative}</span>
+            </div>
+          )}
+
+          {place.evChargers && place.evChargers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-cyan-300">
+              <Zap className="w-3 h-3 shrink-0" />
+              <span>
+                {place.evChargers
+                  .map(
+                    (ev) =>
+                      `${ev.operator ? ev.operator + ' ' : ''}${ev.type} ${ev.powerKw}kW${
+                        ev.available !== undefined && ev.total !== undefined
+                          ? ` (${ev.available}/${ev.total})`
+                          : ''
+                      }`
+                  )
+                  .join(' · ')}
+              </span>
+            </div>
+          )}
         </div>
+
+        {/* Dietary Tags + Custom Tags (All tags rendered without omission) */}
+        {((place.dietaryTags && place.dietaryTags.length > 0) ||
+          (place.tags && place.tags.length > 0)) && (
+          <div className="flex flex-wrap gap-1.5">
+            {place.dietaryTags?.map((dt) => (
+              <span
+                key={`diet-${dt}`}
+                className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300 uppercase"
+              >
+                {dt.replace(/_/g, ' ')}
+              </span>
+            ))}
+            {place.tags?.map((tag, idx) => (
+              <span
+                key={`tag-${idx}`}
+                className="px-2 py-0.5 rounded-md bg-stone-800 border border-white/10 text-[10.5px] font-mono text-stone-300"
+              >
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -1004,7 +1166,11 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
             </section>
 
             {/* Quick Interactive Category Jump Bar */}
-            <section className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <ScrollableCapsuleBar
+              language={language}
+              className="-mx-4 px-4 sm:mx-0 sm:px-0"
+              ariaLabel={isBm ? 'Kategori Direktori' : 'Directory Categories'}
+            >
               {EXPLORE_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
@@ -1015,13 +1181,13 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                     setCategoryTownshipFilter('All');
                     setSubView('category_detail');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-stone-900/90 border border-white/10 hover:border-cyan-400/60 text-stone-200 text-xs font-bold shadow-sm shrink-0 cursor-pointer min-h-[40px]"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-stone-900/90 border border-white/10 hover:border-cyan-400/60 text-stone-200 text-xs font-bold shadow-sm shrink-0 snap-start cursor-pointer min-h-[44px] whitespace-nowrap"
                 >
                   <span className={cat.accentText}>{cat.icon}</span>
                   <span>{isBm ? cat.titleBm : cat.title}</span>
                 </button>
               ))}
-            </section>
+            </ScrollableCapsuleBar>
 
             {/* BOTTOM SECTION: Categorized Directory Feeds */}
             <div className="space-y-6">
@@ -1234,7 +1400,11 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
               )}
 
               {/* Category Tabs Inside Selected Township */}
-              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <ScrollableCapsuleBar
+                language={language}
+                showHintOnMount={false}
+                ariaLabel={isBm ? 'Tab Kategori Pekan' : 'Township Category Tabs'}
+              >
                 {EXPLORE_CATEGORIES.map((cat) => {
                   const isActive = townshipCategoryKey === cat.id;
                   const countInTown = places.filter(
@@ -1248,7 +1418,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                         setTownshipCategoryKey(cat.id);
                         setTownshipSubFilter('all');
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border shrink-0 transition-all cursor-pointer min-h-[40px] ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border shrink-0 snap-start transition-all cursor-pointer min-h-[44px] whitespace-nowrap ${
                         isActive
                           ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
                           : 'bg-stone-900 text-stone-300 border-white/10 hover:border-white/25'
@@ -1256,31 +1426,34 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                     >
                       <span>{cat.icon}</span>
                       <span>{isBm ? cat.titleBm : cat.title}</span>
-                      <span className={`text-[11px] ${isActive ? 'text-emerald-100' : 'text-stone-400'}`}>
+                      <span className={`text-[11px] tabular-nums ${isActive ? 'text-emerald-100' : 'text-stone-400'}`}>
                         ({countInTown})
                       </span>
                     </button>
                   );
                 })}
-              </div>
+              </ScrollableCapsuleBar>
 
-              {/* Dynamic Subcategory Filter Chips */}
-              {townshipCategoryDef.subFilters.length > 1 && (
-                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {townshipCategoryDef.subFilters.map((sub) => {
+              {/* Dynamic Granular Subcategory Filter Chips */}
+              {townshipSubFiltersList.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 sm:gap-2 pb-1">
+                  {townshipSubFiltersList.map((sub) => {
                     const isSubActive = townshipSubFilter === sub.id;
                     return (
                       <button
                         key={sub.id}
                         type="button"
                         onClick={() => setTownshipSubFilter(sub.id)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold border shrink-0 transition-colors cursor-pointer min-h-[34px] ${
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer min-h-[34px] inline-flex items-center gap-1.5 ${
                           isSubActive
                             ? 'bg-cyan-600 text-white border-cyan-500'
                             : 'bg-stone-900 text-stone-300 border-white/10 hover:border-cyan-400/60'
                         }`}
                       >
-                        {isBm ? sub.labelBm : sub.label}
+                        <span>{isBm ? sub.labelBm : sub.label}</span>
+                        <span className={`text-[10px] tabular-nums ${isSubActive ? 'text-cyan-100' : 'text-stone-400'}`}>
+                          ({sub.count})
+                        </span>
                       </button>
                     );
                   })}
@@ -1321,7 +1494,11 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         {topTab === 'discover' && subView === 'category_detail' && (
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 space-y-4">
             {/* Category Switcher Strip */}
-            <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <ScrollableCapsuleBar
+              language={language}
+              showHintOnMount={false}
+              ariaLabel={isBm ? 'Penukar Kategori' : 'Category Switcher'}
+            >
               {EXPLORE_CATEGORIES.map((cat) => {
                 const isSelected = cat.id === activeCategoryKey;
                 return (
@@ -1332,7 +1509,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                       setActiveCategoryKey(cat.id);
                       setActiveSubFilter('all');
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold border shrink-0 transition-all cursor-pointer min-h-[40px] ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold border shrink-0 snap-start transition-all cursor-pointer min-h-[44px] whitespace-nowrap ${
                       isSelected
                         ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
                         : 'bg-stone-900 text-stone-300 border-white/10 hover:border-white/25'
@@ -1343,25 +1520,28 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                   </button>
                 );
               })}
-            </div>
+            </ScrollableCapsuleBar>
 
-            {/* Township Dropdown + Subcategory Filter Chips */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {activeCategoryDef.subFilters.map((sub) => {
+            {/* Township Dropdown + All Individual Granular Subcategory Filter Chips */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+              <div className="flex flex-wrap gap-1.5 sm:gap-2 pb-1 flex-1">
+                {activeSubFiltersList.map((sub) => {
                   const isActive = activeSubFilter === sub.id;
                   return (
                     <button
                       key={sub.id}
                       type="button"
                       onClick={() => setActiveSubFilter(sub.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border shrink-0 transition-colors cursor-pointer min-h-[36px] ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer min-h-[36px] inline-flex items-center gap-1.5 ${
                         isActive
                           ? 'bg-cyan-600 text-white border-cyan-500 shadow-xs'
                           : 'bg-stone-900 text-stone-300 border-white/10 hover:border-cyan-400/60'
                       }`}
                     >
-                      {isBm ? sub.labelBm : sub.label}
+                      <span>{isBm ? sub.labelBm : sub.label}</span>
+                      <span className={`text-[10px] tabular-nums ${isActive ? 'text-cyan-100' : 'text-stone-400'}`}>
+                        ({sub.count})
+                      </span>
                     </button>
                   );
                 })}
@@ -1414,10 +1594,10 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         )}
       </div>
 
-      {/* PLACE DETAIL MODAL SHEET */}
+      {/* PLACE DETAIL MODAL SHEET (Displays 100% of Admin Data) */}
       {activeDetailPlace && (
         <div className="fixed inset-0 z-[160] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-lg bg-stone-900 text-stone-100 border border-white/15 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col">
+          <div className="w-full max-w-xl bg-stone-900 text-stone-100 border border-white/15 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col">
             <div className="relative h-52 sm:h-60 bg-stone-950 shrink-0">
               <img
                 src={safeSrc(activeDetailPlace.imageUrl, getPlaceFallbackImage(activeDetailPlace.category))}
@@ -1428,7 +1608,17 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                 }}
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-transparent to-black/30" />
+              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/95 via-stone-950/35 to-black/30" />
+              <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                {activeDetailPlace.elevation && (
+                  <span className="px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-[11px] font-mono font-bold text-emerald-300 border border-white/15">
+                    {activeDetailPlace.elevation}
+                  </span>
+                )}
+                <span className="px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-[11px] font-bold text-cyan-300 border border-white/15">
+                  {getSubCategoryLabel(activeDetailPlace.subCategory)}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveDetailPlace(null)}
@@ -1437,13 +1627,19 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
-              <div className="absolute bottom-3 left-4 right-4 text-white">
-                <h3 className="text-lg sm:text-xl font-heading font-black leading-snug">
+              <div className="absolute bottom-3 left-4 right-4 text-white space-y-1">
+                <h3 className="text-lg sm:text-xl font-heading font-black leading-snug break-words">
                   {isBm && activeDetailPlace.nameBm ? activeDetailPlace.nameBm : activeDetailPlace.name}
                 </h3>
-                <div className="flex items-center gap-2 text-xs text-stone-200 mt-1">
+                {activeDetailPlace.nameBm &&
+                  activeDetailPlace.nameBm.trim() !== activeDetailPlace.name.trim() && (
+                    <p className="text-xs text-stone-300 break-words">
+                      {isBm ? activeDetailPlace.name : activeDetailPlace.nameBm}
+                    </p>
+                  )}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-200">
                   <MapPin className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-                  <span>{activeDetailPlace.township}</span>
+                  <span className="font-semibold">{activeDetailPlace.township}</span>
                   <span>·</span>
                   {activeDetailPlace.reviewsCount > 0 && activeDetailPlace.rating > 0 ? (
                     <>
@@ -1462,37 +1658,251 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-sm">
-              <p className="text-stone-300 leading-relaxed text-xs sm:text-sm">
-                {isBm && activeDetailPlace.descriptionBm
-                  ? activeDetailPlace.descriptionBm
-                  : activeDetailPlace.description}
-              </p>
-
-              <div className="space-y-2 text-xs text-stone-300 bg-stone-950/85 rounded-2xl p-3.5 border border-white/10">
-                <div className="flex items-start gap-2">
-                  <Building2 className="w-4 h-4 text-stone-400 shrink-0 mt-0.5" />
-                  <span>{activeDetailPlace.location}</span>
+              {/* Operational Badges & Status Indicators */}
+              <div className="space-y-2">
+                <OperationalStatusBadges
+                  realTimeStatus={activeDetailPlace.realTimeStatus}
+                  isClosed={!isCurrentlyOpen(activeDetailPlace.operatingHours)}
+                  diyHarvestStatus={activeDetailPlace.diyHarvestStatus}
+                  parkingStatus={activeDetailPlace.parkingStatus}
+                  roomAvailabilityStatus={activeDetailPlace.roomAvailabilityStatus}
+                  language={language}
+                />
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {(activeDetailPlace.priceRange || activeDetailPlace.isFree) && (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-950/70 border border-amber-500/35 text-amber-300 font-bold">
+                      {activeDetailPlace.priceRange || (isBm ? 'Masuk Percuma' : 'Free Admission')}
+                    </span>
+                  )}
+                  {(activeDetailPlace.totalBays !== undefined || activeDetailPlace.availableBays !== undefined) && (
+                    <span className="px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 font-mono font-semibold">
+                      {isBm ? 'Petak Parkir: ' : 'Parking Bays: '}
+                      {activeDetailPlace.availableBays !== undefined ? `${activeDetailPlace.availableBays} ${isBm ? 'kosong' : 'available'}` : ''}
+                      {activeDetailPlace.availableBays !== undefined && activeDetailPlace.totalBays !== undefined ? ' / ' : ''}
+                      {activeDetailPlace.totalBays !== undefined ? `${activeDetailPlace.totalBays} ${isBm ? 'jumlah' : 'total'}` : ''}
+                    </span>
+                  )}
+                  {activeDetailPlace.includeInPlanner && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/70 border border-emerald-500/30 text-emerald-300 font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Aktif Dalam Perancang Jadual' : 'Included in Itinerary Planner'}</span>
+                    </span>
+                  )}
                 </div>
-                {activeDetailPlace.operatingHours?.from && (
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-stone-400 shrink-0" />
+              </div>
+
+              {/* Bilingual Descriptions */}
+              <div className="space-y-1.5">
+                <p className="text-stone-200 leading-relaxed text-xs sm:text-sm break-words">
+                  {isBm && activeDetailPlace.descriptionBm
+                    ? activeDetailPlace.descriptionBm
+                    : activeDetailPlace.description}
+                </p>
+                {activeDetailPlace.descriptionBm &&
+                  activeDetailPlace.description &&
+                  activeDetailPlace.descriptionBm.trim() !== activeDetailPlace.description.trim() && (
+                    <p className="text-stone-400 leading-relaxed text-xs italic break-words">
+                      {isBm ? activeDetailPlace.description : activeDetailPlace.descriptionBm}
+                    </p>
+                  )}
+              </div>
+
+              {/* Complete Admin Metadata Panel */}
+              <div className="space-y-2.5 text-xs text-stone-300 bg-stone-950/85 rounded-2xl p-3.5 border border-white/10">
+                <div className="flex items-start gap-2">
+                  <Building2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-stone-400 font-bold block">
+                      {isBm ? 'Alamat & Lokasi' : 'Address & Location'}
+                    </span>
+                    <span className="text-stone-100 break-words">
+                      {activeDetailPlace.location || `${activeDetailPlace.township}, Cameron Highlands`}
+                    </span>
+                  </div>
+                </div>
+
+                {activeDetailPlace.coordinates && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-cyan-300">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        GPS: {Number(activeDetailPlace.coordinates.lat).toFixed(5)},{' '}
+                        {Number(activeDetailPlace.coordinates.lng).toFixed(5)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={
+                          activeDetailPlace.googleMapsUrl ||
+                          `https://www.google.com/maps/search/?api=1&query=${activeDetailPlace.coordinates.lat},${activeDetailPlace.coordinates.lng}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 font-bold text-[11px] hover:bg-sky-500/25 inline-flex items-center gap-1"
+                      >
+                        <span>Google Maps</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <a
+                        href={
+                          activeDetailPlace.wazeUrl ||
+                          `https://waze.com/ul?ll=${activeDetailPlace.coordinates.lat},${activeDetailPlace.coordinates.lng}&navigate=yes`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 font-bold text-[11px] hover:bg-indigo-500/25 inline-flex items-center gap-1"
+                      >
+                        <span>Waze</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {(activeDetailPlace.contact || activeDetailPlace.whatsappNumber) && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-white/5">
+                    {activeDetailPlace.contact && (
+                      <a
+                        href={`tel:${activeDetailPlace.contact.replace(/[^+\d]/g, '')}`}
+                        className="inline-flex items-center gap-1.5 font-bold text-cyan-400 hover:underline"
+                      >
+                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                        <span>{activeDetailPlace.contact}</span>
+                      </a>
+                    )}
+                    {activeDetailPlace.whatsappNumber && (
+                      <a
+                        href={`https://wa.me/${activeDetailPlace.whatsappNumber.replace(/[^\d]/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-bold text-emerald-400 hover:underline"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>WhatsApp: {activeDetailPlace.whatsappNumber}</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {(activeDetailPlace.checkIn || activeDetailPlace.checkOut) && (
+                  <div className="flex items-center gap-2 pt-1 border-t border-white/5 font-mono text-sky-300">
+                    <Clock className="w-4 h-4 shrink-0" />
                     <span>
-                      {activeDetailPlace.operatingHours.from} – {activeDetailPlace.operatingHours.to}
+                      {isBm ? 'Daftar Masuk:' : 'Check-in:'} {activeDetailPlace.checkIn || '-'} ·{' '}
+                      {isBm ? 'Daftar Keluar:' : 'Check-out:'} {activeDetailPlace.checkOut || '-'}
                     </span>
                   </div>
                 )}
-                {activeDetailPlace.contact && (
-                  <div className="flex items-center gap-2">
-                    <Phone className="w-4 h-4 text-stone-400 shrink-0" />
-                    <a
-                      href={`tel:${activeDetailPlace.contact.replace(/[^+\d]/g, '')}`}
-                      className="font-bold text-cyan-400 hover:underline"
-                    >
-                      {activeDetailPlace.contact}
-                    </a>
+
+                {activeDetailPlace.recommendedAlternative && (
+                  <div className="pt-1 border-t border-white/5 text-amber-300 break-words">
+                    <span className="font-bold">{isBm ? 'Nota / Laluan Alternatif: ' : 'Visitor Note / Advisory: '}</span>
+                    <span>{activeDetailPlace.recommendedAlternative}</span>
+                  </div>
+                )}
+
+                {activeDetailPlace.evChargers && activeDetailPlace.evChargers.length > 0 && (
+                  <div className="pt-1 border-t border-white/5 space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider text-cyan-400 font-bold flex items-center gap-1">
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>{isBm ? 'Pengecas EV Tersedia' : 'EV Chargers Available'}</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeDetailPlace.evChargers.map((ev, idx) => (
+                        <span
+                          key={idx}
+                          className="px-2 py-0.5 rounded-md bg-cyan-950/70 border border-cyan-500/30 text-[11px] font-mono text-cyan-200"
+                        >
+                          {ev.operator ? `${ev.operator} · ` : ''}
+                          {ev.type} {ev.powerKw}kW
+                          {ev.plugType ? ` (${ev.plugType})` : ''}
+                          {ev.available !== undefined && ev.total !== undefined
+                            ? ` · ${ev.available}/${ev.total}`
+                            : ''}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
+
+              {/* Operating Hours & Full 7-Day Weekly Schedule */}
+              <div className="bg-stone-950/85 rounded-2xl p-3.5 border border-white/10 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4" />
+                    <span>{isBm ? 'Waktu Operasi' : 'Operating Hours'}</span>
+                  </span>
+                  <span className="font-mono text-stone-200">
+                    {activeDetailPlace.operatingHours?.isOpen24Hours
+                      ? isBm
+                        ? 'Dibuka 24 Jam'
+                        : 'Open 24 Hours'
+                      : activeDetailPlace.operatingHours?.isOpen === false
+                        ? isBm
+                          ? 'Ditutup'
+                          : 'Closed'
+                        : activeDetailPlace.operatingHours?.from && activeDetailPlace.operatingHours?.to
+                          ? `${activeDetailPlace.operatingHours.from} – ${activeDetailPlace.operatingHours.to}`
+                          : isBm
+                            ? 'Dibuka'
+                            : 'Open'}
+                  </span>
+                </div>
+
+                {activeDetailPlace.operatingHours?.weeklySchedule &&
+                  activeDetailPlace.operatingHours.weeklySchedule.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-2 border-t border-white/10">
+                      {activeDetailPlace.operatingHours.weeklySchedule.map((day) => {
+                        const isToday = day.day === getTodayDayName();
+                        return (
+                          <div
+                            key={day.day}
+                            className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-mono border ${
+                              isToday
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 font-bold'
+                                : 'bg-stone-900/80 border-white/5 text-stone-300'
+                            }`}
+                          >
+                            <span>{day.day.slice(0, 3)}</span>
+                            {day.isOpen ? (
+                              <span>
+                                {formatTimeTo12Hour(day.from)} – {formatTimeTo12Hour(day.to)}
+                              </span>
+                            ) : (
+                              <span className="text-rose-400 font-bold">
+                                {isBm ? 'TUTUP' : 'CLOSED'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+              </div>
+
+              {/* Dietary Tags & All Custom Tags */}
+              {((activeDetailPlace.dietaryTags && activeDetailPlace.dietaryTags.length > 0) ||
+                (activeDetailPlace.tags && activeDetailPlace.tags.length > 0)) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeDetailPlace.dietaryTags?.map((dt) => (
+                    <span
+                      key={`detail-diet-${dt}`}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300 uppercase"
+                    >
+                      {dt.replace(/_/g, ' ')}
+                    </span>
+                  ))}
+                  {activeDetailPlace.tags?.map((tag, i) => (
+                    <span
+                      key={`detail-tag-${i}`}
+                      className="px-2.5 py-1 rounded-lg bg-stone-800 border border-white/10 text-xs font-mono text-stone-200"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {/* Visitor Reviews & Rating Section */}
               <form

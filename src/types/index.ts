@@ -15,7 +15,8 @@ export type MainCategory =
   | 'services_utilities'
   | 'attraction'
   | 'business'
-  | 'masjid_surau';
+  | 'masjid_surau'
+  | 'place_of_worship';
 
 export type SubCategory =
   // Food & Beverages
@@ -88,6 +89,11 @@ export type SubCategory =
   | 'floral_sanctuary'
   | 'culture_history'
   | 'places_of_worship'
+  | 'buddhist_taoist_temple'
+  | 'hindu_temple'
+  | 'christian_church'
+  | 'sikh_gurdwara'
+  | 'other_place_of_worship'
   | 'masjid_surau'
   | 'jumaat_masjid'
   | 'other_surau'
@@ -342,6 +348,10 @@ export interface HazardAlert {
   actionTakenBm?: string;
   agencyHotline?: string;
   isVerifiedAgency?: boolean;
+  isContinuous?: boolean;
+  isPersistent?: boolean;
+  createdAt?: string;
+  expiresAt?: string | number;
   lastVerified?: string;
   lat?: number;
   lng?: number;
@@ -399,7 +409,10 @@ export interface CamGoHazard {
   sourceName: string;
   sourceUrl: string;
   reportedAt: string; // ISO date string
-  expiresAt: number; // Unix timestamp (36h TTL)
+  createdAt?: string;
+  expiresAt: number; // Unix timestamp (24h TTL unless continuous)
+  isContinuous?: boolean;
+  isPersistent?: boolean;
   verified?: boolean;
 }
 
@@ -454,9 +467,12 @@ export interface CamgoHazard {
     | 'web_search_grounding'
     | 'google_news_rss_fallback';
   reportedAt?: string;
+  createdAt?: string;
   timestamp: string;
   updatedAt?: string;
   expiresAt?: string | number;
+  isContinuous?: boolean;
+  isPersistent?: boolean;
   clearedAt?: string;
 }
 

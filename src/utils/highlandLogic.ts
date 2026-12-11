@@ -221,3 +221,96 @@ export function buildNextSosRetryState<T extends { attempts?: number; status?: s
   };
 }
 
+export const HAZARD_AUTO_EXPIRY_MS = 24 * 60 * 60 * 1000;
+
+export function isContinuousHazardAlert(alert: any): boolean {
+  if (!alert || typeof alert !== 'object') return false;
+  if (alert.isContinuous === true || alert.isPersistent === true || alert.isOngoing === true) {
+    return true;
+  }
+  if (alert.expiresAt === 'never' || alert.expiresAt === 0) {
+    return true;
+  }
+  return false;
+}
+
+export function isHazardClearedOrResolved(alert: any): boolean {
+  if (!alert || typeof alert !== 'object') return true;
+  if (alert.active === false) return true;
+  const st = String(alert.status || '').toLowerCase().trim();
+  if (st === 'cleared' || st === 'resolved') return true;
+  const cs = String(alert.corridorStatus || alert.laneState || '').toLowerCase().trim();
+  if (cs === 'cleared') return true;
+  return false;
+}
+
+export function getHazardPublicationMs(alert: any): number | null {
+  if (!alert || typeof alert !== 'object') return null;
+  const candidates = [
+    alert.createdAt,
+    alert.reportedAt,
+    alert.timestamp,
+    alert.lastVerified,
+    alert.updatedAt,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return raw < 1e12 ? raw * 1000 : raw;
+    }
+    if (typeof raw === 'string' && raw.trim()) {
+      const trimmed = raw.trim();
+      const lower = trimmed.toLowerCase();
+      if (lower === 'standby' || lower === 'live') continue;
+      // Avoid display-only localized strings without a 4-digit year (e.g. "Dec 11, 05:00 AM")
+      if (!/\b20\d{2}\b/.test(trimmed)) continue;
+      const ms = Date.parse(trimmed);
+      if (Number.isFinite(ms)) return ms;
+    }
+  }
+  return null;
+}
+
+export function parseHazardExpiryTimestampMs(expiresAt: unknown): number | null {
+  if (expiresAt === 'never' || expiresAt === 0) return null;
+  if (typeof expiresAt === 'number' && Number.isFinite(expiresAt)) {
+    return expiresAt < 1e12 ? expiresAt * 1000 : expiresAt;
+  }
+  if (typeof expiresAt === 'string' && expiresAt.trim()) {
+    const asNum = Number(expiresAt);
+    if (Number.isFinite(asNum)) {
+      if (asNum === 0) return null;
+      return asNum < 1e12 ? asNum * 1000 : asNum;
+    }
+    const parsed = Date.parse(expiresAt);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function isHazardAlertExpired24h(alert: any, nowMs: number = Date.now()): boolean {
+  if (!alert) return true;
+  if (isHazardClearedOrResolved(alert)) return true;
+
+  // Continuous / ongoing warnings stay visible past 24h until manually cleared or resolved
+  if (isContinuousHazardAlert(alert)) {
+    return false;
+  }
+
+  // Baseline agency standby monitors stay active
+  if (typeof alert.referenceNo === 'string' && alert.referenceNo.startsWith('CH-MONITOR-')) {
+    return false;
+  }
+
+  const pubMs = getHazardPublicationMs(alert);
+  if (pubMs !== null && nowMs - pubMs >= HAZARD_AUTO_EXPIRY_MS) {
+    return true;
+  }
+
+  if (alert.expiresAt !== undefined && alert.expiresAt !== null) {
+    const expMs = parseHazardExpiryTimestampMs(alert.expiresAt);
+    if (expMs !== null && expMs <= nowMs) return true;
+  }
+
+  return false;
+}
+

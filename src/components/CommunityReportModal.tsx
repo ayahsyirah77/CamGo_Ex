@@ -37,7 +37,7 @@ interface CommunityReportModalProps {
   onSuccess?: () => void;
 }
 
-const HAZARD_TTL_MS = 36 * 60 * 60 * 1000; // 36-hour TTL
+const HAZARD_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour TTL unless marked continuous
 
 interface CorridorChipDef {
   id: 'FT59_TAPAH' | 'FT185_SIMPANG_PULAI' | 'FT185_LOJING' | 'FT102_SG_KOYAN' | 'LOCAL_SPINE';
@@ -232,6 +232,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
   const [severity, setSeverity] = useState<'high' | 'medium' | 'low'>('high');
   const [milestoneInput, setMilestoneInput] = useState<string>('');
   const [notesInput, setNotesInput] = useState<string>('');
+  const [isContinuous, setIsContinuous] = useState<boolean>(false);
 
   // Precise Location Sharing (Get Current GPS or corridor default)
   const [lat, setLat] = useState<number>(4.316);
@@ -363,7 +364,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
     try {
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
-      const expiresAt = nowMs + HAZARD_TTL_MS;
+      const expiresAt = isContinuous ? 'never' : nowMs + HAZARD_TTL_MS;
       const author =
         currentUser?.displayName ||
         currentUser?.email ||
@@ -425,9 +426,12 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
         clearedVotes: 0,
         isProvisional: false,
         extractionMethod: 'deterministic_nlp_fallback',
+        createdAt: nowIso,
         reportedAt: nowIso,
         timestamp: nowIso,
         updatedAt: nowIso,
+        isContinuous,
+        isPersistent: isContinuous,
         expiresAt,
         imageUrl: imageUrl || undefined,
       };
@@ -438,6 +442,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
       setSuccessMessage(true);
       setMilestoneInput('');
       setNotesInput('');
+      setIsContinuous(false);
       setImageUrl('');
       setGpsStatus(null);
       setHasGpsLock(false);
@@ -634,6 +639,27 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                   className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-white/15 text-xs text-white focus:border-emerald-400 outline-none"
                 />
               </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-stone-900/75 border border-white/10 hover:border-amber-400/40 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isContinuous}
+                  onChange={(e) => setIsContinuous(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer shrink-0"
+                />
+                <div className="space-y-0.5 text-xs">
+                  <span className="font-bold text-white block">
+                    {language === 'bm'
+                      ? 'Amaran Berterusan / Berpanjangan (Kekal aktif selepas 24 jam)'
+                      : 'Continuous / Ongoing Warning (Keep active past 24 hours)'}
+                  </span>
+                  <span className="text-[11px] text-stone-400 block leading-snug">
+                    {language === 'bm'
+                      ? 'Secara lalai amaran luput selepas 24 jam. Tandakan untuk penutupan jalan kekal, tanah runtuh aktif atau nasihat cuaca berpanjangan sehingga diselesaikan.'
+                      : 'Standard alerts auto-expire after 24h. Check this for persistent road closures, active landslides, or prolonged weather advisories until manually cleared.'}
+                  </span>
+                </div>
+              </label>
 
               {/* Bilingual Live Ticker Preview */}
               <div className="p-3 rounded-2xl bg-amber-950/30 border border-amber-500/30 space-y-1.5">

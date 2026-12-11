@@ -8,8 +8,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Megaphone, PlusCircle, MapPin, Sparkles, Globe, ShieldCheck } from 'lucide-react';
 import { Language, CamgoHazard } from '../types';
 import { camgoHazardsService } from '../services/camgoHazardsService';
+import {
+  HAZARD_AUTO_EXPIRY_MS,
+  getHazardPublicationMs,
+  isContinuousHazardAlert,
+  isHazardAlertExpired24h,
+} from '../utils/highlandLogic';
 
-const TICKER_TTL_MS = 36 * 60 * 60 * 1000; // Matches 36-hour camgo_hazards TTL
+const TICKER_TTL_MS = HAZARD_AUTO_EXPIRY_MS; // Matches 24-hour camgo_hazards TTL unless continuous
 
 interface CommunityTickerProps {
   language: Language;
@@ -19,7 +25,9 @@ interface CommunityTickerProps {
 
 function getAlertEpochMs(hazard: CamgoHazard | null | undefined): number {
   if (!hazard) return 0;
-  const refTimestamp = hazard.reportedAt || hazard.updatedAt || hazard.timestamp;
+  const pubMs = getHazardPublicationMs(hazard);
+  if (pubMs !== null) return pubMs;
+  const refTimestamp = hazard.updatedAt || hazard.reportedAt || hazard.timestamp;
   if (!refTimestamp) return 0;
   const ms = new Date(refTimestamp).getTime();
   return Number.isFinite(ms) ? ms : 0;
@@ -27,17 +35,11 @@ function getAlertEpochMs(hazard: CamgoHazard | null | undefined): number {
 
 function isTickerAlertFresh(hazard: CamgoHazard | null | undefined, nowMs: number): boolean {
   if (!hazard) return false;
-  if (hazard.status === 'cleared' || hazard.active === false) return false;
-
-  if (hazard.expiresAt !== undefined && hazard.expiresAt !== null) {
-    const expMs =
-      typeof hazard.expiresAt === 'number'
-        ? hazard.expiresAt < 1e12
-          ? hazard.expiresAt * 1000
-          : hazard.expiresAt
-        : new Date(hazard.expiresAt).getTime();
-    if (Number.isFinite(expMs) && expMs <= nowMs) return false;
+  if (hazard.status === 'cleared' || hazard.status === ('resolved' as any) || hazard.active === false) {
+    return false;
   }
+  if (isContinuousHazardAlert(hazard)) return true;
+  if (isHazardAlertExpired24h(hazard, nowMs)) return false;
 
   const alertMs = getAlertEpochMs(hazard);
   if (!alertMs) return false;
@@ -89,8 +91,8 @@ export const CommunityTicker: React.FC<CommunityTickerProps> = ({
           id: 'empty-notice',
           title:
             language === 'bm'
-              ? 'Tiada laporan insiden aktif dalam 36 jam lepas. Klik Ticker Live untuk lapor.'
-              : 'No active road hazard alerts in the last 36h. Tap Live Ticker to post an alert.',
+              ? 'Tiada laporan insiden aktif dalam 24 jam lepas. Klik Ticker Live untuk lapor.'
+              : 'No active road hazard alerts in the last 24h. Tap Live Ticker to post an alert.',
           location: 'CamGo Live',
           severity: 'low',
           isPlaceholder: true,

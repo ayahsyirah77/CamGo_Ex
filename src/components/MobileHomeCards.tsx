@@ -23,7 +23,7 @@ import {
   Wind,
   ArrowUpRight,
   Layers,
-  Hospital,
+  BookOpen,
   ScanText,
   Bus,
   CarTaxiFront,
@@ -61,7 +61,7 @@ interface MobileHomeCardsProps {
   onOpenMasjid?: () => void;
   onOpenParkingEv?: () => void;
   onOpenCurrency?: () => void;
-  onOpenHospitalFee?: () => void;
+  onOpenLocalLingo?: () => void;
   onOpenDirectories?: () => void;
   onOpenPortals?: () => void;
   onOpenTranslator?: () => void;
@@ -91,7 +91,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   onOpenMasjid,
   onOpenParkingEv,
   onOpenCurrency: _onOpenCurrency,
-  onOpenHospitalFee,
+  onOpenLocalLingo,
   onOpenDirectories,
   onOpenPortals,
   onOpenTranslator,
@@ -465,21 +465,22 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </span>
           </button>
 
-          {/* 6. Non-Citizen Hospital Fee */}
+          {/* 6. Local Lingo & Slang */}
           <button
             type="button"
             onClick={() =>
-              onOpenHospitalFee
-                ? onOpenHospitalFee()
-                : window.dispatchEvent(new CustomEvent('open-foreigner-medical-charges'))
+              onOpenLocalLingo
+                ? onOpenLocalLingo()
+                : window.dispatchEvent(new CustomEvent('open-local-lingo'))
             }
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-white/15 hover:border-rose-400/50 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
+            aria-label={language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
+            className="col-span-2 min-h-[58px] px-1.5 py-2 rounded-2xl bg-stone-900/95 border border-amber-500/25 hover:border-amber-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer overflow-hidden"
           >
-            <span className="w-7 h-7 rounded-full bg-rose-500/15 border border-rose-400/35 flex items-center justify-center shrink-0">
-              <Hospital className="w-4 h-4 text-rose-400" />
+            <span className="w-7 h-7 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4 text-amber-400" />
             </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              {language === 'bm' ? 'Fi Hospital' : 'Hospital Fee'}
+            <span className="no-mobile-clamp text-[10.5px] font-bold tracking-tight leading-[1.15] text-center">
+              {language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
             </span>
           </button>
         </div>
