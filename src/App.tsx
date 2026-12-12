@@ -106,7 +106,7 @@ import {
   Car,
   ShieldAlert,
   Calendar,
-  Layers,
+  BookOpen,
   Compass,
   ArrowRightLeft,
   Briefcase,
@@ -1460,7 +1460,7 @@ export default function App() {
           />
         </section>
 
-        {/* Essentials & Community Section (2x2 Grid): Currency, Classifieds, Hospital Fee & Portals */}
+        {/* Essentials & Community Section (2x2 Grid): Currency, Classifieds, Hospital Fee & Local Lingo & Slang */}
         <section
           aria-label={language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
           className={`max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12 transition-opacity duration-500 ease-out delay-200 ${
@@ -1473,7 +1473,7 @@ export default function App() {
                 {language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
               </p>
               <h2 className="text-lg sm:text-2xl font-heading font-extrabold text-stone-100 leading-tight">
-                {language === 'bm' ? 'Utiliti Pelawat, Portal & Komuniti' : 'Traveler Utilities, Portals & Community'}
+                {language === 'bm' ? 'Utiliti Pelawat, Loghat & Komuniti' : 'Traveler Utilities, Lingo & Community'}
               </h2>
             </div>
           </div>
@@ -1557,31 +1557,28 @@ export default function App() {
               </span>
             </button>
 
-            {/* Card 4: Portals */}
+            {/* Card 4: Local Lingo & Slang */}
             <button
               type="button"
-              onClick={() => {
-                setExploreInitialState({ mode: 'official' });
-                setIsPortalsModalOpen(true);
-              }}
-              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-cyan-400/35 hover:border-cyan-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+              onClick={() => setIsLocalLingoOpen(true)}
+              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-amber-400/35 hover:border-amber-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
             >
               <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Layers className="w-5 h-5 sm:w-6 sm:h-6" />
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
                 </div>
                 <div className="min-w-0 space-y-1">
-                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-cyan-200 transition-colors truncate">
-                    {language === 'bm' ? 'Portal Rasmi' : 'Portals'}
+                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-amber-200 transition-colors truncate">
+                    {language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
                   </h3>
                   <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
                     {language === 'bm'
-                      ? 'Portal rasmi agensi kerajaan, MDCH & panduan 9 pekan Cameron.'
-                      : 'Official agency portals, local council services & 9 township hubs.'}
+                      ? 'Ungkapan tempatan, slanga Cameron & panduan frasa harian.'
+                      : 'Authentic Cameron Highland phrases, local slang & everyday expressions.'}
                   </p>
                 </div>
               </div>
-              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-cyan-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
+              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-amber-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
                 <ArrowRight className="w-4 h-4" />
               </span>
             </button>

@@ -23,7 +23,6 @@ import {
   Wind,
   ArrowUpRight,
   Layers,
-  BookOpen,
   ScanText,
   Bus,
   CarTaxiFront,
@@ -465,22 +464,22 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </span>
           </button>
 
-          {/* 6. Local Lingo & Slang */}
+          {/* 6. Parking & EV */}
           <button
             type="button"
             onClick={() =>
-              onOpenLocalLingo
-                ? onOpenLocalLingo()
-                : window.dispatchEvent(new CustomEvent('open-local-lingo'))
+              onOpenParkingEv
+                ? onOpenParkingEv()
+                : window.dispatchEvent(new CustomEvent('open-smart-parking-ev-modal'))
             }
-            aria-label={language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
-            className="col-span-2 min-h-[58px] px-1.5 py-2 rounded-2xl bg-stone-900/95 border border-amber-500/25 hover:border-amber-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer overflow-hidden"
+            aria-label="Parking & EV"
+            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-cyan-500/25 hover:border-cyan-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
           >
-            <span className="w-7 h-7 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
-              <BookOpen className="w-4 h-4 text-amber-400" />
+            <span className="w-7 h-7 rounded-full bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
+              <Zap className="w-4 h-4 text-cyan-400" />
             </span>
-            <span className="no-mobile-clamp text-[10.5px] font-bold tracking-tight leading-[1.15] text-center">
-              {language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
+            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
+              Parking &amp; EV
             </span>
           </button>
         </div>
@@ -781,10 +780,10 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </div>
 
             <div className="pt-0.5 flex items-center justify-between relative z-10">
-              <span className="px-2 py-0.5 rounded-full bg-teal-400 text-stone-950 font-black text-[9.5px]">
+              <span className="text-[10px] text-white font-bold">
                 {language === 'bm' ? 'Buka' : 'Trails'}
               </span>
-              <span className="text-[9px] text-teal-300 font-mono font-bold">GPS SOS</span>
+              <span className="text-[9.5px] text-white font-mono font-bold">GPS SOS</span>
             </div>
           </div>
 
@@ -815,10 +814,10 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
               </div>
 
               <div className="pt-0.5 flex items-center justify-between relative z-10">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-stone-950 font-black text-[9.5px]">
+                <span className="text-[10px] text-white font-bold">
                   {partyCard.buttonText || 'Open'}
                 </span>
-                <span className="text-[9px] text-emerald-300 font-mono font-bold">BEACON</span>
+                <span className="text-[9.5px] text-white font-mono font-bold">BEACON</span>
               </div>
             </div>
           )}
@@ -864,11 +863,11 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </div>
 
             <div className="pt-0.5 flex items-center justify-between gap-1 relative z-10">
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-400 text-stone-950 font-black text-[9.5px] shrink-0">
-                <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+              <span className="inline-flex items-center gap-1 text-[10px] text-white font-bold shrink-0">
+                <ShieldCheck className="w-2.5 h-2.5 shrink-0 text-white" />
                 <span>{language === 'bm' ? 'Disahkan' : 'Verified'}</span>
               </span>
-              <span className="text-[9px] text-emerald-300 font-mono font-bold truncate drop-shadow-sm">
+              <span className="text-[9.5px] text-white font-mono font-bold truncate drop-shadow-sm">
                 {accommodations.length > 0 ? `${accommodations.length} Unit` : 'RM30 LOCK'}
               </span>
             </div>
@@ -915,11 +914,11 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </div>
 
             <div className="pt-0.5 flex items-center justify-between gap-1 relative z-10">
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-cyan-400 text-stone-950 font-black text-[9.5px] shrink-0">
-                <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+              <span className="inline-flex items-center gap-1 text-[10px] text-white font-bold shrink-0">
+                <ShieldCheck className="w-2.5 h-2.5 shrink-0 text-white" />
                 <span>{language === 'bm' ? 'Disahkan' : 'Verified'}</span>
               </span>
-              <span className="text-[9px] text-cyan-300 font-mono font-bold truncate drop-shadow-sm">
+              <span className="text-[9.5px] text-white font-mono font-bold truncate drop-shadow-sm">
                 {motorbikePartners.length > 0 ? `${motorbikePartners.length} ${language === 'bm' ? 'Rakan' : 'Fleets'}` : '2-WHEELS'}
               </span>
             </div>

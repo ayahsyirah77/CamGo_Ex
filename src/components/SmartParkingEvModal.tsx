@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Place, Language } from '../types';
 import {
   Car,
@@ -19,7 +19,8 @@ import {
   Filter,
   ArrowUpRight,
   Loader2,
-  RotateCcw
+  RotateCcw,
+  QrCode,
 } from 'lucide-react';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
@@ -130,6 +131,24 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'ev' | 'bypass'>('all');
   const [selectedTownship, setSelectedTownship] = useState<string>('all');
+  const [showScan2PayModal, setShowScan2PayModal] = useState(false);
+
+  useEffect(() => {
+    if (!showScan2PayModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowScan2PayModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showScan2PayModal]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShowScan2PayModal(false);
+    }
+  }, [isOpen]);
 
   const realHubs = useMemo(() => {
     return places
@@ -342,11 +361,21 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
 
                 <div className="flex items-start gap-2.5">
                   <Zap className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="text-[10px] font-bold text-stone-400 block uppercase tracking-wider">Payment Methods</span>
-                    <p className="text-[11px] text-stone-300 leading-snug">
-                      Processed digitally via <span className="text-cyan-400 font-bold">PahangGo App</span> or physical scratch coupons from local vendors.
-                    </p>
+                  <div className="flex-1 min-w-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] font-bold text-stone-400 block uppercase tracking-wider">Payment Methods</span>
+                      <p className="text-[11px] text-stone-300 leading-snug">
+                        Processed digitally via <span className="text-cyan-400 font-bold">PahangGo App</span> or physical scratch coupons from local vendors.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowScan2PayModal(true)}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-stone-950 font-black text-xs shadow-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+                    >
+                      <QrCode className="w-3.5 h-3.5 shrink-0" />
+                      <span>Scan2Pay</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -672,6 +701,58 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Full-View Modal: MDCH Scan2Pay QR Parkir */}
+      {showScan2PayModal && (
+        <div
+          className="fixed inset-0 z-[160] bg-slate-950/95 backdrop-blur-md flex flex-col overflow-hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scan2Pay Cameron Highlands QR Parkir"
+          onClick={() => setShowScan2PayModal(false)}
+        >
+          <header
+            className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 min-h-[56px] py-2.5 border-b border-white/10 bg-slate-950/90"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <QrCode className="w-5 h-5 text-cyan-400 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h3 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
+                  Scan2Pay @ Cameron Highlands
+                </h3>
+                <p className="no-mobile-clamp text-[11px] font-mono text-cyan-300 leading-tight">
+                  MDCH QR Parkir
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowScan2PayModal(false)}
+              aria-label="Close Scan2Pay"
+              className="min-h-[44px] min-w-[44px] rounded-full bg-stone-800 hover:bg-stone-700 text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </header>
+
+          <div
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex justify-center p-3 sm:p-6"
+            onClick={() => setShowScan2PayModal(false)}
+          >
+            <div
+              className="max-w-xl w-full my-auto flex flex-col items-center justify-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                src="/assets/aistudio/scan3_9bb65ab1.jpeg"
+                alt="MDCH Scan2Pay Cameron Highlands QR Parkir"
+                className="w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
