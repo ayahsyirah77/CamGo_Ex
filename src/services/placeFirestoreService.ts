@@ -1,11 +1,10 @@
-/**
+﻿/**
  * Place Firestore Service
  * Handles data validation, normalization, and persistence of Cameron Highlands
  * place and directory records into Firebase Firestore using Modular SDK v9+.
  */
 
 import {
-  getFirestore,
   collection,
   addDoc,
   serverTimestamp,
@@ -245,7 +244,8 @@ export async function savePlaceToFirestore(placeData: PlaceFormData): Promise<st
     const sanitizedRecord = sanitizePlaceDocument(placeData);
 
     // 3. Resolve Firestore instance (from shared db or getFirestore)
-    const firestoreDb = db || getFirestore(app);
+    if (!db) throw new Error("[placeFirestoreService] Shared Firestore db is not initialized");
+    const firestoreDb = db;
     const placesColRef = collection(firestoreDb, 'places');
 
     // 4. Attach serverTimestamp for audit and sorting
@@ -293,7 +293,8 @@ export async function savePlaceToFirestore(placeData: PlaceFormData): Promise<st
 export async function getPlaceFromFirestore(placeId: string): Promise<Place | null> {
   if (!placeId) return null;
   try {
-    const firestoreDb = db || getFirestore(app);
+    if (!db) throw new Error("[placeFirestoreService] Shared Firestore db is not initialized");
+    const firestoreDb = db;
     const placeDocRef = doc(firestoreDb, 'places', placeId);
     const snap = await getDoc(placeDocRef);
 
@@ -316,7 +317,8 @@ export async function updatePlaceInFirestore(
 ): Promise<boolean> {
   if (!placeId) return false;
   try {
-    const firestoreDb = db || getFirestore(app);
+    if (!db) throw new Error("[placeFirestoreService] Shared Firestore db is not initialized");
+    const firestoreDb = db;
     const placeDocRef = doc(firestoreDb, 'places', placeId);
 
     const updatePayload: Record<string, any> = {
@@ -337,3 +339,5 @@ export async function updatePlaceInFirestore(
     return false;
   }
 }
+
+
