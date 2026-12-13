@@ -87,9 +87,9 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
       <FullPageModalBackdrop modalId="vendor" />
       <div className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden text-stone-100">
         {/* Sticky Header */}
-        <div className="p-4 sm:p-5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0">
+        <header className="px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="relative p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0">
               <BellRing className={`w-5 h-5 sm:w-6 sm:h-6 ${unreadCount > 0 ? 'animate-bounce' : ''}`} />
               {unreadCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
@@ -97,16 +97,16 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
                 </span>
               )}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-xl font-heading font-black text-white truncate">
+                <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                   Vendor Payment &amp; Booking Alerts
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                   Live Sync
                 </span>
               </div>
-              <p className="text-[11px] text-stone-400 truncate">
+              <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                 Instant guest deposit alerts, full contact details &amp; payment proof
               </p>
             </div>
@@ -115,12 +115,12 @@ export const VendorBookingAlertModal: React.FC<VendorBookingAlertModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 transition-colors cursor-pointer shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-colors cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close alerts"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
         {/* Phone Push & Control Bar */}
         <div className="px-4 py-3 bg-stone-900/60 border-b border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">

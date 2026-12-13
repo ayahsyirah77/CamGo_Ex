@@ -351,7 +351,7 @@ export const analyzeWeatherSafety = (weather: WeatherData): WeatherSafetyImpact 
 };
 
 export const WeatherWidget: React.FC<WeatherWidgetProps> = ({ weatherList, language }) => {
-  const [selectedTown, setSelectedTown] = useState<Township>('Brinchang');
+  const [selectedTown, setSelectedTown] = useState<Township>('Tanah Rata');
   const [activeSimulation, setActiveSimulation] = useState<'live' | 'heavy_rain' | 'high_wind' | 'dense_fog'>('live');
   const [showAllAdvisories, setShowAllAdvisories] = useState(false);
 
@@ -375,7 +375,10 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({ weatherList, langu
   };
 
   const baseWeather =
-    weatherList.find((w: WeatherData) => w.township === selectedTown) || weatherList[0] || DEFAULT_WEATHER;
+    weatherList.find((w: WeatherData) => w.township === selectedTown) ||
+    weatherList.find((w: WeatherData) => w.township === 'Tanah Rata') ||
+    weatherList[0] ||
+    DEFAULT_WEATHER;
 
   const currentWeather = useMemo(() => {
     if (activeSimulation === 'heavy_rain') {

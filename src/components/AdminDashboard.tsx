@@ -1,5 +1,6 @@
 // AdminDashboard.tsx
 import React, { useState, useEffect } from 'react';
+import bundledScan2PayPoster from '../assets/images/scan2pay_qr.jpeg';
 import { createPortal } from 'react-dom';
 import { collection, getDocs, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
@@ -2930,7 +2931,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'exploreWeatherBgUrl'
     | 'exploreNoticeAlertBgUrl'
     | 'exploreHighlandMapsBgUrl'
-    | 'exploreItineraryBgUrl';
+    | 'exploreItineraryBgUrl'
+    | 'scan2PayQrUrl';
 
   const INITIAL_VISUAL_BG_BOOL_RECORD: Record<VisualBgSlotKey, boolean> = {
     headerBackgroundUrl: false,
@@ -2941,6 +2943,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     exploreNoticeAlertBgUrl: false,
     exploreHighlandMapsBgUrl: false,
     exploreItineraryBgUrl: false,
+    scan2PayQrUrl: false,
   };
 
   const INITIAL_VISUAL_BG_STATUS_RECORD: Record<
@@ -2955,6 +2958,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     exploreNoticeAlertBgUrl: null,
     exploreHighlandMapsBgUrl: null,
     exploreItineraryBgUrl: null,
+    scan2PayQrUrl: null,
   };
 
   const [savedVisualBgs, setSavedVisualBgs] = useState<VisualBackgroundsConfig>(() =>
@@ -3019,6 +3023,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           prev.exploreItineraryBgUrl === prevSaved.exploreItineraryBgUrl
             ? cfg.exploreItineraryBgUrl
             : prev.exploreItineraryBgUrl,
+        scan2PayQrUrl:
+          prev.scan2PayQrUrl === prevSaved.scan2PayQrUrl
+            ? cfg.scan2PayQrUrl
+            : prev.scan2PayQrUrl,
         updatedAt: cfg.updatedAt,
       }));
     });
@@ -3060,21 +3068,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSlotStatus((prev) => ({ ...prev, [slotKey]: null }));
 
     try {
-      const compressed = await compressBackgroundImageFile(
-        file,
-        slotKey === 'headerBackgroundUrl'
-          ? { maxWidth: 1440, maxHeight: 900, quality: 0.82, maxDataUrlBytes: 320 * 1024 }
-          : { maxWidth: 960, maxHeight: 640, quality: 0.8, maxDataUrlBytes: 260 * 1024 }
-      );
-      const uploadedUrl = await firebaseService.uploadImage(compressed, 'visual_backgrounds');
-      setVisualBgDrafts((prev) => ({ ...prev, [slotKey]: uploadedUrl }));
-      const kb = Math.max(1, Math.round(compressed.size / 1024));
-      setSlotFeedback(
-        slotKey,
-        'info',
-        `Compressed (${kb} KB) and loaded into preview. Click Save / Apply to publish live.`,
-        6000
-      );
+      if (slotKey === 'scan2PayQrUrl') {
+        const compressedQrDataUrl = await compressQrCodeImageFile(file);
+        setVisualBgDrafts((prev) => ({ ...prev, [slotKey]: compressedQrDataUrl }));
+        const kb = Math.max(1, Math.round((compressedQrDataUrl.length * 0.75) / 1024));
+        setSlotFeedback(
+          slotKey,
+          'info',
+          `QR poster prepared (${kb} KB) and loaded into preview. Click Save / Apply to publish live.`,
+          6000
+        );
+      } else {
+        const compressed = await compressBackgroundImageFile(
+          file,
+          slotKey === 'headerBackgroundUrl'
+            ? { maxWidth: 1440, maxHeight: 900, quality: 0.82, maxDataUrlBytes: 320 * 1024 }
+            : { maxWidth: 960, maxHeight: 640, quality: 0.8, maxDataUrlBytes: 260 * 1024 }
+        );
+        const uploadedUrl = await firebaseService.uploadImage(compressed, 'visual_backgrounds');
+        setVisualBgDrafts((prev) => ({ ...prev, [slotKey]: uploadedUrl }));
+        const kb = Math.max(1, Math.round(compressed.size / 1024));
+        setSlotFeedback(
+          slotKey,
+          'info',
+          `Compressed (${kb} KB) and loaded into preview. Click Save / Apply to publish live.`,
+          6000
+        );
+      }
     } catch (err: any) {
       setSlotFeedback(
         slotKey,
@@ -4011,7 +4031,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <button
                     onClick={onClose}
-                    className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+                    className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
                     aria-label="Close"
                   >
                     <X className="w-5 h-5" />
@@ -4099,21 +4119,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ) : (
           <div className="fixed inset-0 z-[55] bg-stone-950 flex flex-col overflow-hidden">
             {/* Full-Page Tool Header */}
-            <div className="shrink-0 z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
-              <div className="flex items-center gap-3 min-w-0">
+            <header className="shrink-0 z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={() => setIsSectionFullPage(false)}
-                  className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  className="px-3 py-2 rounded-xl bg-[#10241c] hover:bg-[#173328] text-emerald-300 border border-white/15 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>All Functions &amp; Tools</span>
                 </button>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-mono uppercase tracking-widest text-emerald-400 font-bold">
                     Admin Full-Page Workspace
                   </div>
-                  <h3 className="text-sm sm:text-lg font-heading font-black text-white truncate">
+                  <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                     {activeNavMeta.label}
                   </h3>
                 </div>
@@ -4136,13 +4156,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+                  className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                   aria-label="Close Admin"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-            </div>
+            </header>
 
             {/* Scrollable Full-Page Body for Active Link */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6 pb-20">
@@ -4471,6 +4491,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       accentBorder: 'border-cyan-500/35',
                       accentBadge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
                       icon: <Bike className="w-4 h-4 text-cyan-400 shrink-0" />,
+                    },
+                    {
+                      key: 'scan2PayQrUrl' as const,
+                      title: 'Scan2Pay @ Cameron Highlands QR Poster',
+                      subtitle: 'MDCH QR Parkir modal poster (Upload QR image or paste URL)',
+                      defaultPreview: bundledScan2PayPoster,
+                      previewLabel: 'Scan2Pay @ Cameron Highlands',
+                      badgeLabel: 'SCAN2PAY QR',
+                      accentBorder: 'border-sky-500/35',
+                      accentBadge: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+                      icon: <QrCode className="w-4 h-4 text-sky-400 shrink-0" />,
                     },
                   ] as const
                 ).map((slot) => {

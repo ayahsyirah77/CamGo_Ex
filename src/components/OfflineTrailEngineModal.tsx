@@ -2954,8 +2954,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     <div className={`fixed inset-0 z-[150] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
       <FullPageModalBackdrop modalId="trails" />
       <div className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden">
-        {/* Clean Full-Width Top Status Strip + Single-Line Title & Action Row */}
-        <div className="shrink-0 z-30 flex flex-col gap-2 px-3.5 sm:px-5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md camgo-stagger-1">
+        {/* Clean Full-Width Top Status Strip + Title & Action Row */}
+        <header className="shrink-0 z-30 flex flex-col gap-2 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md camgo-stagger-1">
           {/* Row 1: Stretches edge-to-edge from top-left to top-right */}
           <div className="w-full flex items-center justify-between gap-2 text-[10px] font-mono font-bold text-stone-300 leading-none">
             <span className="text-emerald-400 uppercase tracking-wider whitespace-nowrap">
@@ -2993,13 +2993,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             </div>
           </div>
 
-          {/* Row 2: Single-Line Title + Controls (no duplicate download icon) */}
-          <div className="w-full flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="p-1.5 sm:p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+          {/* Row 2: Title + Controls */}
+          <div className="w-full flex items-center justify-between gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
                 <Compass className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <h2 className="no-mobile-clamp text-[15px] sm:text-lg font-heading font-black text-stone-100 tracking-tight whitespace-nowrap leading-none">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 {language === 'bm' ? 'Daftar Jejak Pantas' : 'Quick Trail Check-In'}
               </h2>
             </div>
@@ -3013,14 +3013,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 hover:border-emerald-500/50 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
                 aria-label="Close"
               >
-                <X className="w-4 h-4 sm:w-5 sm:h-5" />
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
-        </div>
+        </header>
 
         {/* Overdue Check-Out Automated Alert Banner */}
         {isOverdue && (

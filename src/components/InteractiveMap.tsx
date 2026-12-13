@@ -81,6 +81,8 @@ import {
   FileImage,
   Zap,
   Footprints,
+  ArrowLeft,
+  Search,
 } from 'lucide-react';
 import { TrafficForecastingModule } from './TrafficForecastingModule';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
@@ -827,6 +829,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     };
   }, [isToolsMenuOpen]);
 
+
   // Nearby Attractions Banner & Voice Alert States
   const [dismissedNearbySig, setDismissedNearbySig] = useState<string>('');
   const lastSpokenNearbyRef = useRef<{ sig: string; timestamp: number }>({ sig: '', timestamp: 0 });
@@ -856,6 +859,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const [activeMapType, setActiveMapType] = useState<'osm' | 'satellite' | 'terrain'>('osm');
   const [activeCategory, setActiveCategory] = useState<MainCategory | 'all'>(filterCategory);
   const [activeTownship, setActiveTownship] = useState<Township | 'all'>(filterTownship);
+  const [activeTrafficZone, setActiveTrafficZone] = useState<string>('all');
+  const [isMapSearchOpen, setIsMapSearchOpen] = useState<boolean>(false);
   const [activeSubCategory, setActiveSubCategory] = useState<string | 'all'>('all');
   const [proximityRadius, setProximityRadius] = useState<'all' | '5' | '10' | '25'>('all');
   const [showBusTerminalPin, setShowBusTerminalPin] = useState<boolean>(true);
@@ -1031,6 +1036,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     placesOfInterest: string[] | string;
     attractionsList: string;
   } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      mapInstanceRef.current?.invalidateSize({ animate: false });
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [activeRoute, isCalculatingRoute, selectedPlace, selectedTownshipHubModal, selectedHazardModal, isMapSearchOpen]);
 
   // Dedicated Map Voice Guidance Language State ('bm' = Bahasa Malaysia, 'en' = English)
   const [mapVoiceLang, setMapVoiceLang] = useState<'bm' | 'en'>(() => {
@@ -5334,14 +5346,360 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
   const clampedPitch = Math.min(DRIVER_CAMERA_MAX_PITCH, Math.max(DRIVER_CAMERA_MIN_PITCH, cameraPitch));
 
+  const TRAFFIC_ZONE_FILTERS: {
+    id: string;
+    label: string;
+    coords: [number, number];
+    zoom: number;
+    corridorId?: 'simpang-pulai' | 'tapah' | 'sungai-koyan';
+    township?: Township | 'all';
+  }[] = [
+    { id: 'all', label: language === 'bm' ? 'Semua Zon' : 'All Zones', coords: [4.482, 101.385], zoom: 11, township: 'all' },
+    { id: 'simpang-pulai', label: 'Simpang Pulai', coords: [4.575, 101.312], zoom: 12, corridorId: 'simpang-pulai', township: 'all' },
+    { id: 'tapah', label: 'Tapah Route', coords: [4.331, 101.328], zoom: 12, corridorId: 'tapah', township: 'all' },
+    { id: 'brinchang', label: 'Brinchang', coords: [4.4926, 101.3892], zoom: 14, township: 'Brinchang' },
+    { id: 'tanah-rata', label: 'Tanah Rata', coords: [4.4718, 101.3767], zoom: 14, township: 'Tanah Rata' },
+    { id: 'ringlet', label: 'Ringlet', coords: [4.414, 101.382], zoom: 14, township: 'Ringlet' },
+    { id: 'kea-farm', label: 'Kea Farm', coords: [4.5028, 101.4072], zoom: 14, township: 'Kea Farm' },
+    { id: 'sungai-koyan', label: 'Sungai Koyan', coords: [4.351, 101.528], zoom: 12, corridorId: 'sungai-koyan', township: 'all' },
+  ];
+
+  const handleSelectZoneChip = (zone: (typeof TRAFFIC_ZONE_FILTERS)[number]) => {
+    setActiveTrafficZone(zone.id);
+    if (zone.township !== undefined) {
+      setActiveTownship(zone.township);
+    }
+    if (zone.corridorId) {
+      setSelectedCorridorId(zone.corridorId);
+      handleSelectCorridorOnMap(zone.corridorId);
+    } else if (corridorLayerRef.current && mapInstanceRef.current) {
+      mapInstanceRef.current.removeLayer(corridorLayerRef.current);
+      corridorLayerRef.current = null;
+    }
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo(zone.coords, zone.zoom, { duration: 0.9 });
+    }
+  };
+
   return (
     <div
-      className="flex flex-col h-full w-full relative min-h-0"
+      className="flex flex-col h-full w-full relative min-h-0 bg-[#081410]"
       onPointerDown={() => unlockAudioEngine(false)}
     >
+      {/* DOCKED DARK-EMERALD HEADER + ZONE CHIPS (map_2d746547.jpeg) when browsing map */}
+      {!activeRoute && !isCalculatingRoute && (
+        <header className="shrink-0 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 z-50">
+          <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAllVoiceAlerts();
+                    onClose();
+                  }}
+                  className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
+                  aria-label="Back to home"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
+              <div className="min-w-0 flex-1">
+                <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
+                  {language === 'bm'
+                    ? 'Trafik Langsung & Navigasi CamGo'
+                    : 'CamGo Live Traffic & Navigation'}
+                </h2>
+                <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
+                  {language === 'bm'
+                    ? 'Pemantauan Tanah Tinggi 8-Zon'
+                    : '8-Zone Highland Monitoring'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0e261d] border border-emerald-500/35 text-[9.5px] font-mono font-bold text-emerald-300 tracking-wide whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span>LIVE · UPDATING NOW</span>
+              </span>
+
+              {mapToolsVisibility.searchBar && (
+                <button
+                  type="button"
+                  onClick={() => setIsMapSearchOpen((prev) => !prev)}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                    isMapSearchOpen
+                      ? 'bg-emerald-500 text-stone-950 border-emerald-400'
+                      : 'bg-white/5 hover:bg-white/15 text-stone-200 border-white/10'
+                  }`}
+                  aria-label="Search map places and routes"
+                  title={language === 'bm' ? 'Cari lokasi & laluan' : 'Search places & routes'}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+              )}
+
+              {/* Filter Popover Button */}
+              <div className="relative" ref={filterMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsToolsMenuOpen(false);
+                    setIsFilterMenuOpen((prev) => !prev);
+                  }}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
+                    isFilterMenuOpen ||
+                    proximityRadius !== 'all' ||
+                    activeTownship !== 'all' ||
+                    activeCategory !== 'all'
+                      ? 'bg-emerald-600/90 text-white border-emerald-400/60 shadow-sm'
+                      : 'bg-white/5 hover:bg-white/15 text-stone-200 border-white/10'
+                  }`}
+                  title={language === 'bm' ? 'Tapis Peta' : 'Filter Map'}
+                  aria-expanded={isFilterMenuOpen}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                </button>
+
+                {isFilterMenuOpen && (
+                  <div className="fixed inset-x-2.5 top-[58px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-10 z-[75] sm:w-72 max-h-[68vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3.5 text-stone-100 animate-in fade-in duration-150">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-bold text-stone-200 tracking-wide">
+                        {language === 'bm' ? 'Tapis Direktori & Jarak' : 'Map Filters'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {(activeCategory !== 'all' || proximityRadius !== 'all' || activeTownship !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleResetFilters();
+                              setProximityRadius('all');
+                              setActiveTrafficZone('all');
+                            }}
+                            className="text-[10.5px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                          >
+                            {language === 'bm' ? 'Set Semula' : 'Reset'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsFilterMenuOpen(false)}
+                          className="p-1 rounded-lg bg-white/10 hover:bg-white/15 text-stone-300 hover:text-white cursor-pointer"
+                          aria-label="Close filter menu"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-1">
+                        {language === 'bm' ? 'Radius Berhampiran' : 'Proximity Radius'}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(['all', '5', '10', '25'] as const).map((rad) => (
+                          <button
+                            key={rad}
+                            type="button"
+                            onClick={() => {
+                              if (rad !== 'all' && !userGpsCoords) handleLocateMe();
+                              setProximityRadius(rad);
+                            }}
+                            className={`text-left px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center justify-between border ${
+                              proximityRadius === rad
+                                ? 'bg-emerald-600 text-white border-emerald-400/50'
+                                : 'bg-stone-900/75 hover:bg-stone-800 text-stone-300 border-white/10'
+                            }`}
+                          >
+                            <span>{rad === 'all' ? (language === 'bm' ? 'Semua Jarak' : 'All Range') : `${rad} km`}</span>
+                            {proximityRadius === rad && <span className="text-[10px]">✓</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-white/10">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-1">
+                        {language === 'bm' ? 'Kategori' : 'Categories'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('all', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'all'
+                            ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <span className="text-xs font-semibold">
+                          {language === 'bm' ? 'Semua Kategori' : 'All Highland Spots'}
+                        </span>
+                        {activeCategory === 'all' && <span className="text-[10px] text-emerald-300">✓</span>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('travel_tourism', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'travel_tourism' || activeCategory === 'attraction'
+                            ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🌴</span>
+                          <span className="text-xs font-semibold">
+                            {language === 'bm' ? 'Tarikan & Pelancongan' : 'Attractions & Tourism'}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('accommodation', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'accommodation'
+                            ? 'bg-teal-600/30 border-teal-400/70 text-teal-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🏨</span>
+                          <span className="text-xs font-semibold">
+                            {language === 'bm' ? 'Penginapan & Hotel' : 'Stays & Accommodations'}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('services_utilities', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'services_utilities' || activeCategory === 'local_services'
+                            ? 'bg-blue-600/30 border-blue-400/70 text-blue-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🔧</span>
+                          <span className="text-xs font-semibold">
+                            {language === 'bm' ? 'Perkhidmatan & Utiliti' : 'Services & Utilities'}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('shopping', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'shopping' || activeCategory === 'business'
+                            ? 'bg-pink-600/30 border-pink-400/70 text-pink-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🛍️</span>
+                          <span className="text-xs font-semibold">
+                            {language === 'bm' ? 'Membeli-belah & Pasar' : 'Shopping & Markets'}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('masjid_surau', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'masjid_surau'
+                            ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🕌</span>
+                          <span className="text-xs font-semibold">Masjid &amp; Surau</span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory('place_of_worship', 'all')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          activeCategory === 'place_of_worship'
+                            ? 'bg-purple-600/30 border-purple-400/70 text-purple-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🛕</span>
+                          <span className="text-xs font-semibold">
+                            {language === 'bm' ? 'Rumah Ibadat' : 'Place of Worship'}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBusTerminalPin((prev) => !prev)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          showBusTerminalPin
+                            ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
+                            : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">🚌</span>
+                          <span className="text-xs font-semibold">
+                            {language === 'bm' ? 'Terminal Bas (Terminal Freesia)' : 'Bus Terminal (Terminal Freesia)'}
+                          </span>
+                        </div>
+                        {showBusTerminalPin && <span className="text-[10px] text-emerald-300">✓</span>}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Zone Filter Chips Strip */}
+          <div className="px-3 pb-2.5 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {TRAFFIC_ZONE_FILTERS.map((zone) => {
+              const isSelected = activeTrafficZone === zone.id;
+              return (
+                <button
+                  key={zone.id}
+                  type="button"
+                  onClick={() => handleSelectZoneChip(zone)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                    isSelected
+                      ? 'bg-[#13a86b] text-[#031f14] border-emerald-400 font-bold shadow-sm'
+                      : 'bg-[#0e1f18] hover:bg-[#142a21] text-stone-300 border-white/10'
+                  }`}
+                >
+                  {zone.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Expandable MapSearchBar for destination routing, places & AI queries */}
+          {isMapSearchOpen && mapToolsVisibility.searchBar && (
+            <div className="px-3 pb-2.5">
+              <MapSearchBar
+                mapRef={mapInstanceRef}
+                language={language}
+                localPlaces={livePlaces}
+                corridorItems={TRAFFIC_NAV_ITEMS}
+                tomTomApiKey={typeof window !== 'undefined' ? localStorage.getItem('tomtom_api_key') : null}
+                isAiSearching={isAiSearching}
+                onSelectLocalPlace={handleSelectPlaceOnMap}
+                onSelectCorridor={handleSelectTrafficNav}
+                onAiSearchSubmit={handleAiSearchSubmit}
+                onNavigateGeocodedResult={handleNavigateGeocodedPin}
+                anchorToParent={true}
+              />
+            </div>
+          )}
+        </header>
+      )}
+
       {/* Pinned Itinerary Banner when viewing planned stops on Main Map */}
       {pinnedItineraryStops.length > 0 && !activeRoute && (
-        <div className="pointer-events-auto absolute top-[62px] left-1/2 -translate-x-1/2 z-[45] max-w-[92vw] px-3 py-1.5 rounded-xl bg-emerald-950/92 border border-emerald-400/50 text-emerald-100 text-xs font-semibold flex items-center gap-2.5 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-auto absolute top-[102px] left-1/2 -translate-x-1/2 z-[45] max-w-[92vw] px-3 py-1.5 rounded-xl bg-emerald-950/92 border border-emerald-400/50 text-emerald-100 text-xs font-semibold flex items-center gap-2.5 shadow-xl backdrop-blur-md">
           <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           <span className="truncate">
             {language === 'bm'
@@ -5365,609 +5723,72 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         </div>
       )}
 
-      {/* SLEEK SINGLE-ROW TRANSLUCENT FLOATING HUD BAR */}
-      <div className="pointer-events-none absolute top-3 inset-x-2.5 sm:inset-x-4 z-50 flex justify-center">
-        <div className="w-full max-w-3xl relative">
-          {!activeRoute && !isCalculatingRoute ? (
-            <div className="pointer-events-auto relative rounded-2xl bg-stone-950/78 backdrop-blur-xl border border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.42)] px-2 sm:px-2.5 py-1.5 flex items-center gap-1.5">
-              {/* Search Bar or Map Title */}
-              {mapToolsVisibility.searchBar ? (
-                <MapSearchBar
-                  mapRef={mapInstanceRef}
-                  language={language}
-                  localPlaces={livePlaces}
-                  corridorItems={TRAFFIC_NAV_ITEMS}
-                  tomTomApiKey={typeof window !== 'undefined' ? localStorage.getItem('tomtom_api_key') : null}
-                  isAiSearching={isAiSearching}
-                  onSelectLocalPlace={handleSelectPlaceOnMap}
-                  onSelectCorridor={handleSelectTrafficNav}
-                  onAiSearchSubmit={handleAiSearchSubmit}
-                  onNavigateGeocodedResult={handleNavigateGeocodedPin}
-                  anchorToParent={true}
-                />
-              ) : (
-                <span className="text-xs font-semibold text-emerald-300 px-2 truncate flex-1">
-                  Cameron Highlands Map
+      {/* ACTIVE NAVIGATION OR ROUTE CALCULATION TOP HUD BANNER */}
+      {(activeRoute || isCalculatingRoute) && (
+        <div className="pointer-events-none absolute top-3 inset-x-2.5 sm:inset-x-4 z-50 flex justify-center">
+          <div className="w-full max-w-3xl relative">
+            {activeRoute && mapToolsVisibility.navHud ? (
+              <div className="pointer-events-auto select-none animate-in slide-in-from-top duration-300">
+                <div className="rounded-2xl sm:rounded-3xl bg-emerald-700/92 backdrop-blur-2xl border border-emerald-400/40 shadow-2xl p-2.5 sm:p-4 text-white flex items-center justify-between gap-2 sm:gap-3">
+                  <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-white text-emerald-800 flex items-center justify-center shrink-0 shadow-md">
+                    <span className="text-lg sm:text-2xl font-black leading-none">
+                      {activeRoute.steps[0]?.icon || '⬆️'}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-1.5 sm:gap-2">
+                      <span className="text-base sm:text-2xl font-black tracking-tight text-white whitespace-nowrap">
+                        {activeRoute.steps[0]?.distanceMeters > 0
+                          ? activeRoute.steps[0].distanceMeters >= 1000
+                            ? `${(activeRoute.steps[0].distanceMeters / 1000).toFixed(1)} km`
+                            : `${activeRoute.steps[0].distanceMeters} m`
+                          : 'Now'}
+                      </span>
+                      {activeRoute.steps[1] && (
+                        <span className="text-[10px] sm:text-[11px] font-medium text-emerald-200/90 truncate">
+                          Then {activeRoute.steps[1].icon}{' '}
+                          {activeRoute.steps[1].distanceMeters >= 1000
+                            ? `${(activeRoute.steps[1].distanceMeters / 1000).toFixed(1)} km`
+                            : `${activeRoute.steps[1].distanceMeters} m`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] sm:text-sm font-bold text-emerald-50 truncate leading-snug mt-0.5">
+                      {mapVoiceLang === 'bm' || language === 'bm'
+                        ? translateNavInstructionToBm(activeRoute.steps[0]?.instruction || `Laluan ke ${activeRoute.destinationName}`)
+                        : (activeRoute.steps[0]?.instruction || `Navigate towards ${activeRoute.destinationName}`)}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={toggleMapVoiceLang}
+                    className="px-2 py-1 rounded-xl bg-black/25 hover:bg-black/40 text-[10px] font-black tracking-tight text-white transition-colors cursor-pointer shrink-0 border border-white/10 whitespace-nowrap"
+                    title={
+                      mapVoiceLang === 'bm'
+                        ? 'Suara: Bahasa Malaysia (Klik untuk English)'
+                        : 'Voice: English (Click for Bahasa Malaysia)'
+                    }
+                  >
+                    {mapVoiceLang === 'bm' ? '🇲🇾 BM' : '🇬🇧 EN'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleClearRoute}
+                    className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-black/30 hover:bg-black/50 text-white transition-colors cursor-pointer shrink-0"
+                    title="End Navigation"
+                  >
+                    <X className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="pointer-events-auto rounded-2xl bg-stone-950/82 backdrop-blur-xl border border-white/15 shadow-xl px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-300 truncate">
+                  {language === 'bm' ? 'Mengira laluan...' : 'Calculating route...'}
                 </span>
-              )}
-
-              {/* Compact Right Actions: Filter, Collapsible Tools & Close */}
-              <div className="flex items-center gap-1 shrink-0">
-                {/* Filter Popover Button */}
-                <div className="relative" ref={filterMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsToolsMenuOpen(false);
-                      setIsFilterMenuOpen((prev) => !prev);
-                    }}
-                    className={`min-h-[36px] px-2 sm:px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap ${
-                      isFilterMenuOpen ||
-                      proximityRadius !== 'all' ||
-                      activeTownship !== 'all' ||
-                      activeCategory !== 'all'
-                        ? 'bg-emerald-600/90 text-white border-emerald-400/60 shadow-sm'
-                        : 'bg-white/10 hover:bg-white/15 text-stone-100 border-white/15'
-                    }`}
-                    title={language === 'bm' ? 'Tapis Peta' : 'Filter Map'}
-                    aria-expanded={isFilterMenuOpen}
-                  >
-                    <Layers className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">{language === 'bm' ? 'Tapis' : 'Filter'}</span>
-                  </button>
-
-                  {isFilterMenuOpen && (
-                    <div className="fixed inset-x-2.5 top-[64px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-11 z-[75] sm:w-72 max-h-[68vh] overflow-y-auto rounded-2xl bg-stone-950/92 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3.5 text-stone-100 animate-in fade-in duration-150">
-                      <div className="flex items-center justify-between px-1">
-                        <span className="text-[11px] font-bold text-stone-200 tracking-wide">
-                          {language === 'bm' ? 'Tapis Direktori & Jarak' : 'Map Filters'}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {(activeCategory !== 'all' || proximityRadius !== 'all' || activeTownship !== 'all') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleResetFilters();
-                                setProximityRadius('all');
-                              }}
-                              className="text-[10.5px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
-                            >
-                              {language === 'bm' ? 'Set Semula' : 'Reset'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setIsFilterMenuOpen(false)}
-                            className="p-1 rounded-lg bg-white/10 hover:bg-white/15 text-stone-300 hover:text-white cursor-pointer"
-                            aria-label="Close filter menu"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-1">
-                          {language === 'bm' ? 'Radius Berhampiran' : 'Proximity Radius'}
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {(['all', '5', '10', '25'] as const).map((rad) => (
-                            <button
-                              key={rad}
-                              type="button"
-                              onClick={() => {
-                                if (rad !== 'all' && !userGpsCoords) handleLocateMe();
-                                setProximityRadius(rad);
-                              }}
-                              className={`text-left px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center justify-between border ${
-                                proximityRadius === rad
-                                  ? 'bg-emerald-600 text-white border-emerald-400/50'
-                                  : 'bg-stone-900/75 hover:bg-stone-800 text-stone-300 border-white/10'
-                              }`}
-                            >
-                              <span>{rad === 'all' ? (language === 'bm' ? 'Semua Jarak' : 'All Range') : `${rad} km`}</span>
-                              {proximityRadius === rad && <span className="text-[10px]">✓</span>}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 pt-2 border-t border-white/10">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-1">
-                          {language === 'bm' ? 'Kategori' : 'Categories'}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('all', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'all'
-                              ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <span className="text-xs font-semibold">
-                            {language === 'bm' ? 'Semua Kategori' : 'All Highland Spots'}
-                          </span>
-                          {activeCategory === 'all' && <span className="text-[10px] text-emerald-300">✓</span>}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('travel_tourism', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'travel_tourism' || activeCategory === 'attraction'
-                              ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🌴</span>
-                            <span className="text-xs font-semibold">
-                              {language === 'bm' ? 'Tarikan & Pelancongan' : 'Attractions & Tourism'}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('accommodation', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'accommodation'
-                              ? 'bg-teal-600/30 border-teal-400/70 text-teal-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🏨</span>
-                            <span className="text-xs font-semibold">
-                              {language === 'bm' ? 'Penginapan & Hotel' : 'Stays & Accommodations'}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('services_utilities', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'services_utilities' || activeCategory === 'local_services'
-                              ? 'bg-blue-600/30 border-blue-400/70 text-blue-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🔧</span>
-                            <span className="text-xs font-semibold">
-                              {language === 'bm' ? 'Perkhidmatan & Utiliti' : 'Services & Utilities'}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('shopping', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'shopping' || activeCategory === 'business'
-                              ? 'bg-pink-600/30 border-pink-400/70 text-pink-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🛍️</span>
-                            <span className="text-xs font-semibold">
-                              {language === 'bm' ? 'Membeli-belah & Pasar' : 'Shopping & Markets'}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('masjid_surau', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'masjid_surau'
-                              ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🕌</span>
-                            <span className="text-xs font-semibold">Masjid &amp; Surau</span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCategory('place_of_worship', 'all')}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            activeCategory === 'place_of_worship'
-                              ? 'bg-purple-600/30 border-purple-400/70 text-purple-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🛕</span>
-                            <span className="text-xs font-semibold">
-                              {language === 'bm' ? 'Rumah Ibadat' : 'Place of Worship'}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowBusTerminalPin((prev) => !prev)}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                            showBusTerminalPin
-                              ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
-                              : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">🚌</span>
-                            <span className="text-xs font-semibold">
-                              {language === 'bm' ? 'Terminal Bas (Terminal Freesia)' : 'Bus Terminal (Terminal Freesia)'}
-                            </span>
-                          </div>
-                          {showBusTerminalPin && <span className="text-[10px] text-emerald-300">✓</span>}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Collapsible Floating Glass Tools Drawer Trigger */}
-                <div className="relative" ref={toolsMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsFilterMenuOpen(false);
-                      setIsToolsMenuOpen((prev) => !prev);
-                    }}
-                    className={`min-h-[36px] px-2 sm:px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 relative ${
-                      isToolsMenuOpen
-                        ? 'bg-white text-stone-950 border-white shadow-md'
-                        : 'bg-white/10 hover:bg-white/15 text-stone-100 border-white/15'
-                    }`}
-                    title={language === 'bm' ? 'Alatan & Tetapan Peta' : 'Map Tools & Layers'}
-                    aria-expanded={isToolsMenuOpen}
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">{language === 'bm' ? 'Alatan' : 'Tools'}</span>
-                    <ChevronDown
-                      className={`w-3 h-3 transition-transform ${
-                        isToolsMenuOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {isToolsMenuOpen && (
-                    <div className="fixed inset-x-2.5 top-[64px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-11 z-[75] sm:w-80 max-h-[75vh] overflow-y-auto rounded-2xl bg-stone-950/92 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3 text-stone-100 animate-in fade-in duration-150">
-                      <div className="flex items-center justify-between px-0.5">
-                        <span className="text-[11px] font-bold text-stone-200 tracking-wide">
-                          {language === 'bm' ? 'Alatan & Lapisan Peta' : 'Map Layers & Utilities'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setIsToolsMenuOpen(false)}
-                          className="p-1 rounded-lg bg-white/10 hover:bg-white/15 text-stone-300 hover:text-white cursor-pointer"
-                          aria-label="Close tools menu"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      {/* 1. Map Layer Style + 360° Street View */}
-                      {mapToolsVisibility.viewSwitcher && (
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
-                            {language === 'bm' ? 'Gaya Peta & 360°' : 'Map Style & Street View'}
-                          </div>
-                          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-900/90 border border-white/10">
-                            <button
-                              type="button"
-                              onClick={() => setActiveMapType('osm')}
-                              className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                activeMapType === 'osm'
-                                  ? 'bg-emerald-600 text-white shadow-sm'
-                                  : 'text-stone-300 hover:text-white hover:bg-white/5'
-                              }`}
-                            >
-                              Map
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setActiveMapType('satellite')}
-                              className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                activeMapType === 'satellite'
-                                  ? 'bg-emerald-600 text-white shadow-sm'
-                                  : 'text-stone-300 hover:text-white hover:bg-white/5'
-                              }`}
-                            >
-                              Sat
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setActiveMapType('terrain')}
-                              className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                activeMapType === 'terrain'
-                                  ? 'bg-emerald-600 text-white shadow-sm'
-                                  : 'text-stone-300 hover:text-white hover:bg-white/5'
-                              }`}
-                            >
-                              Terrain
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsToolsMenuOpen(false);
-                                setStreetViewOpen(true);
-                              }}
-                              className="py-1.5 rounded-lg text-[11px] font-bold text-amber-300 hover:bg-white/5 flex items-center justify-center gap-1 transition-all cursor-pointer"
-                              title="360° Street View"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>360°</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 2. Primary Utility Actions Grid */}
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {mapToolsVisibility.audioButton && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => togglePwaAudioAlerts()}
-                              className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-                                isVoiceNavEnabled
-                                  ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-100'
-                                  : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
-                              }`}
-                            >
-                              {isVoiceNavEnabled ? (
-                                <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                              ) : (
-                                <VolumeX className="w-4 h-4 text-stone-400 shrink-0" />
-                              )}
-                              <span className="truncate">
-                                {isVoiceNavEnabled
-                                  ? language === 'bm' ? 'Suara Aktif' : 'Voice On'
-                                  : language === 'bm' ? 'Suara Senyap' : 'Voice Off'}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={toggleMapVoiceLang}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-stone-900/80 hover:bg-stone-800 border border-white/10 text-stone-200 text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors"
-                            >
-                              <span className="truncate">
-                                {language === 'bm' ? 'Bahasa Suara' : 'Voice Lang'}
-                              </span>
-                              <span className="text-[11px] font-bold text-emerald-300 shrink-0">
-                                {mapVoiceLang === 'bm' ? '🇲🇾 BM' : '🇬🇧 EN'}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => toggleEvVoiceAlerts()}
-                              className={`col-span-2 min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                isEvVoiceAlertEnabled
-                                  ? 'bg-cyan-500/15 border-cyan-400/45 text-cyan-100'
-                                  : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
-                              }`}
-                            >
-                              <span className="flex items-center gap-2 truncate">
-                                <Zap className={`w-4 h-4 shrink-0 ${isEvVoiceAlertEnabled ? 'text-cyan-400' : 'text-stone-500'}`} />
-                                <span className="truncate">
-                                  {language === 'bm' ? 'Amaran Suara Pengecas EV' : 'EV Charger Voice Alerts'}
-                                </span>
-                              </span>
-                              <span
-                                className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md shrink-0 ${
-                                  isEvVoiceAlertEnabled
-                                    ? 'bg-cyan-500 text-stone-950'
-                                    : 'bg-stone-800 text-stone-400'
-                                }`}
-                              >
-                                {isEvVoiceAlertEnabled ? 'ON' : 'OFF'}
-                              </span>
-                            </button>
-                          </>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setIsTrafficOverlayActive(!isTrafficOverlayActive)}
-                          className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-                            isTrafficOverlayActive
-                              ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-100'
-                              : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
-                          }`}
-                        >
-                          <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
-                          <span className="truncate">
-                            {language === 'bm' ? 'Trafik Pintar' : 'Smart Traffic'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsToolsMenuOpen(false);
-                            handleScrollToForecaster();
-                          }}
-                          className="min-h-[40px] px-2.5 py-2 rounded-xl bg-stone-900/80 hover:bg-stone-800 border border-white/10 text-stone-200 text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
-                        >
-                          <Car className="w-4 h-4 text-cyan-400 shrink-0" />
-                          <span className="truncate">
-                            {language === 'bm' ? 'Ramalan Koridor' : 'Forecaster'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={toggleMuslimPrayerAlerts}
-                          className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-                            isMuslimPrayerAlertsEnabled
-                              ? 'bg-amber-500/20 border-amber-400/45 text-amber-100'
-                              : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
-                          }`}
-                        >
-                          <Moon className="w-4 h-4 text-amber-300 shrink-0" />
-                          <span className="truncate">
-                            {language === 'bm' ? 'Waktu Solat' : 'Prayer Alerts'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsToolsMenuOpen(false);
-                            setIngestFeedback(null);
-                            setIsHazardIngestModalOpen(true);
-                          }}
-                          className="min-h-[40px] px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <span className="flex items-center gap-1.5 truncate">
-                            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                            <span className="truncate">{language === 'bm' ? 'Bahaya AI' : 'Hazards'}</span>
-                          </span>
-                          <span className="text-[10px] font-mono font-bold text-rose-300 tabular-nums shrink-0">
-                            {combinedActiveHazards.length}
-                          </span>
-                        </button>
-                      </div>
-
-                      {/* Community Incident Report + Next Prayer Quick Preview */}
-                      <div className="space-y-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsToolsMenuOpen(false);
-                            window.dispatchEvent(new CustomEvent('open-community-report'));
-                          }}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-100 text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors"
-                        >
-                          <span className="flex items-center gap-2 truncate">
-                            <Megaphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                            <span className="truncate">
-                              {language === 'bm' ? 'Lapor Insiden Komuniti (GPS & Foto)' : 'Report Community Incident'}
-                            </span>
-                          </span>
-                        </button>
-
-                        {nextPrayerInfo && (
-                          <div className="px-2.5 py-1.5 rounded-xl bg-stone-900/90 border border-white/10 flex items-center justify-between text-[11px] text-stone-300">
-                            <span className="truncate">
-                              {language === 'bm' ? 'Solat seterusnya:' : 'Next prayer:'}{' '}
-                              <strong className="text-amber-300">{nextPrayerInfo.prayerName}</strong> ({nextPrayerInfo.time12h})
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsToolsMenuOpen(false);
-                                triggerPreviewPrayerAlert();
-                              }}
-                              className="p-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/45 text-emerald-200 cursor-pointer shrink-0 ml-2"
-                              title={language === 'bm' ? 'Uji Peringatan Solat' : 'Preview Prayer Alert'}
-                            >
-                              <Bell className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* 3. Traffic Flow Profile (when Smart Traffic is active) */}
-                      {isTrafficOverlayActive && (
-                        <div className="pt-2 border-t border-white/10 space-y-1.5">
-                          <div className="flex items-center justify-between text-[10px] font-semibold text-stone-400 px-0.5">
-                            <span>{language === 'bm' ? 'Corak Aliran Masa' : 'Traffic Flow Pattern'}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTrafficLegendOpen(!trafficLegendOpen);
-                                setIsToolsMenuOpen(false);
-                              }}
-                              className="text-emerald-400 hover:text-emerald-300 font-bold cursor-pointer"
-                            >
-                              {trafficLegendOpen
-                                ? language === 'bm' ? 'Tutup Legenda' : 'Hide Legend'
-                                : language === 'bm' ? 'Lihat Legenda' : 'Speed Legend'}
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {([
-                              { id: 'live' as const, label: language === 'bm' ? 'Sekarang' : 'Live / Auto' },
-                              { id: 'weekend_peak' as const, label: language === 'bm' ? 'Puncak Hujung Mgg' : 'Wknd Peak' },
-                              { id: 'evening_market' as const, label: language === 'bm' ? 'Pasar Malam' : 'Night Mkt' },
-                              { id: 'night_clear' as const, label: language === 'bm' ? 'Malam Lancar' : 'Night Clear' },
-                            ]).map((opt) => (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => setPredictiveDepartureProfile(opt.id)}
-                                className={`px-2 py-1.5 rounded-xl text-[10.5px] font-bold transition-colors cursor-pointer border ${
-                                  predictiveDepartureProfile === opt.id
-                                    ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
-                                    : 'bg-stone-900/80 border-white/10 text-stone-400 hover:text-stone-200'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 4. Collapsible Overlay Visibility Preferences */}
-                      <details className="pt-2 border-t border-white/10 group">
-                        <summary className="list-none flex items-center justify-between text-[10.5px] font-semibold text-stone-400 hover:text-stone-200 cursor-pointer select-none px-0.5">
-                          <span>{language === 'bm' ? 'Tetapan Paparan HUD' : 'Customize HUD Overlays'}</span>
-                          <span className="text-[10px] text-stone-500 group-open:rotate-180 transition-transform">▼</span>
-                        </summary>
-                        <div className="mt-2 space-y-1">
-                          <div className="flex justify-end pb-1">
-                            <button
-                              type="button"
-                              onClick={resetMapToolsVisibility}
-                              className="text-[10px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
-                            >
-                              {language === 'bm' ? 'Papar Semua' : 'Show All'}
-                            </button>
-                          </div>
-                          {[
-                            { key: 'searchBar' as const, label: language === 'bm' ? 'Bar Carian' : 'Search Bar' },
-                            { key: 'viewSwitcher' as const, label: language === 'bm' ? 'Peta / Satelit / Terrain' : 'Map / Sat / Terrain' },
-                            { key: 'zoomControls' as const, label: language === 'bm' ? 'Butang Zum (+/-)' : 'Zoom +/- Controls' },
-                            { key: 'alertBanners' as const, label: language === 'bm' ? 'Sepanduk Geofence & Tarikan' : 'Nearby & Geofence Banners' },
-                            { key: 'audioButton' as const, label: language === 'bm' ? 'Kawalan Suara PWA' : 'PWA Audio Controls' },
-                            { key: 'locateButton' as const, label: language === 'bm' ? 'Butang Lokasi GPS' : 'GPS Locate Button' },
-                            { key: 'navHud' as const, label: language === 'bm' ? 'HUD Navigasi Atas' : 'Navigation Top HUD' },
-                          ].map((item) => {
-                            const enabled = mapToolsVisibility[item.key];
-                            return (
-                              <button
-                                key={item.key}
-                                type="button"
-                                onClick={() => toggleMapToolVisibility(item.key)}
-                                className={`w-full px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                                  enabled
-                                    ? 'bg-emerald-600/15 text-emerald-100 border border-emerald-500/25'
-                                    : 'bg-stone-900/70 text-stone-400 border border-white/5 hover:bg-stone-800'
-                                }`}
-                              >
-                                <span className="truncate pr-2">{item.label}</span>
-                                <span
-                                  className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-black shrink-0 ${
-                                    enabled ? 'bg-emerald-500 text-stone-950' : 'bg-stone-700 text-stone-400'
-                                  }`}
-                                >
-                                  {enabled ? '✓' : ''}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </details>
-                    </div>
-                  )}
-                </div>
-
-                {/* Unified Close Map Button (Mobile & Desktop) */}
                 {onClose && (
                   <button
                     type="button"
@@ -5975,95 +5796,17 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                       stopAllVoiceAlerts();
                       onClose();
                     }}
-                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
-                    title={language === 'bm' ? 'Tutup Peta' : 'Close Map'}
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 flex items-center justify-center shrink-0 cursor-pointer"
                     aria-label="Close Map"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 )}
               </div>
-            </div>
-          ) : activeRoute && mapToolsVisibility.navHud ? (
-            /* TOP NAVIGATION HUD BANNER (Waze / Google Maps Style): Active during navigation */
-            <div className="pointer-events-auto select-none animate-in slide-in-from-top duration-300">
-              <div className="rounded-2xl sm:rounded-3xl bg-emerald-700/92 backdrop-blur-2xl border border-emerald-400/40 shadow-2xl p-2.5 sm:p-4 text-white flex items-center justify-between gap-2 sm:gap-3">
-                <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-white text-emerald-800 flex items-center justify-center shrink-0 shadow-md">
-                  <span className="text-lg sm:text-2xl font-black leading-none">
-                    {activeRoute.steps[0]?.icon || '⬆️'}
-                  </span>
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-1.5 sm:gap-2">
-                    <span className="text-base sm:text-2xl font-black tracking-tight text-white whitespace-nowrap">
-                      {activeRoute.steps[0]?.distanceMeters > 0
-                        ? activeRoute.steps[0].distanceMeters >= 1000
-                          ? `${(activeRoute.steps[0].distanceMeters / 1000).toFixed(1)} km`
-                          : `${activeRoute.steps[0].distanceMeters} m`
-                        : 'Now'}
-                    </span>
-                    {activeRoute.steps[1] && (
-                      <span className="text-[10px] sm:text-[11px] font-medium text-emerald-200/90 truncate">
-                        Then {activeRoute.steps[1].icon}{' '}
-                        {activeRoute.steps[1].distanceMeters >= 1000
-                          ? `${(activeRoute.steps[1].distanceMeters / 1000).toFixed(1)} km`
-                          : `${activeRoute.steps[1].distanceMeters} m`}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] sm:text-sm font-bold text-emerald-50 truncate leading-snug mt-0.5">
-                    {mapVoiceLang === 'bm' || language === 'bm'
-                      ? translateNavInstructionToBm(activeRoute.steps[0]?.instruction || `Laluan ke ${activeRoute.destinationName}`)
-                      : (activeRoute.steps[0]?.instruction || `Navigate towards ${activeRoute.destinationName}`)}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={toggleMapVoiceLang}
-                  className="px-2 py-1 rounded-xl bg-black/25 hover:bg-black/40 text-[10px] font-black tracking-tight text-white transition-colors cursor-pointer shrink-0 border border-white/10 whitespace-nowrap"
-                  title={
-                    mapVoiceLang === 'bm'
-                      ? 'Suara: Bahasa Malaysia (Klik untuk English)'
-                      : 'Voice: English (Click for Bahasa Malaysia)'
-                  }
-                >
-                  {mapVoiceLang === 'bm' ? '🇲🇾 BM' : '🇬🇧 EN'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleClearRoute}
-                  className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-black/30 hover:bg-black/50 text-white transition-colors cursor-pointer shrink-0"
-                  title="End Navigation"
-                >
-                  <X className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="pointer-events-auto rounded-2xl bg-stone-950/82 backdrop-blur-xl border border-white/15 shadow-xl px-3 py-2 flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-emerald-300 truncate">
-                {language === 'bm' ? 'Mengira laluan...' : 'Calculating route...'}
-              </span>
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopAllVoiceAlerts();
-                    onClose();
-                  }}
-                  className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 flex items-center justify-center shrink-0 cursor-pointer"
-                  aria-label="Close Map"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Primary Focus: Full-Viewport Interactive Map Container with Automatic 3D Driver Rig */}
       <div className="map-wrapper relative isolate z-0 w-full h-full flex-1 min-h-0 overflow-hidden select-none">
@@ -6097,178 +5840,377 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           <div className="pointer-events-none absolute top-0 left-0 right-0 h-28 z-20 bg-gradient-to-b from-stone-950/90 via-stone-950/45 to-transparent transition-opacity duration-500" />
         )}
 
-        {/* Bottom-Right Frosted Map Thumb Controls: GPS Locate + Zoom (+/-) */}
-        {(mapToolsVisibility.locateButton || mapToolsVisibility.zoomControls) && (
-          <div
-            className={`absolute right-3 z-30 flex flex-col items-center gap-2 pointer-events-auto transition-all duration-300 ${
-              activeRoute || selectedPlace
-                ? (isNavCardMinimized || isPlaceCardMinimized ? 'bottom-16 sm:bottom-6' : 'bottom-44 sm:bottom-6')
-                : 'bottom-4 sm:bottom-6'
-            }`}
-          >
-            {mapToolsVisibility.locateButton && (
-              <button
-                type="button"
-                onClick={handleLocateMe}
-                disabled={isLocatingUser}
-                className={`w-10 h-10 rounded-full border backdrop-blur-xl shadow-[0_6px_18px_rgba(0,0,0,0.3)] flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                  isLocatingUser
-                    ? 'bg-amber-500/90 border-amber-300/70 text-stone-950 animate-pulse'
-                    : 'bg-stone-950/80 hover:bg-stone-900 border-white/15 text-emerald-400'
-                }`}
-                title={language === 'bm' ? 'Kesan Lokasi GPS Anda' : 'Locate My GPS Position'}
-                aria-label="Locate My GPS Position"
-              >
-                <LocateFixed className={`w-4 h-4 ${isLocatingUser ? 'animate-spin' : ''}`} />
-              </button>
-            )}
-
-            {mapToolsVisibility.zoomControls && (
-              <div className="flex flex-col rounded-2xl overflow-hidden bg-stone-950/80 backdrop-blur-xl border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.3)]">
-                <button
-                  type="button"
-                  onClick={() => mapInstanceRef.current?.zoomIn(0.5)}
-                  className="w-10 h-9 hover:bg-white/10 text-stone-100 flex items-center justify-center transition-colors cursor-pointer border-b border-white/10"
-                  title="Zoom In"
-                  aria-label="Zoom In"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => mapInstanceRef.current?.zoomOut(0.5)}
-                  className="w-10 h-9 hover:bg-white/10 text-stone-100 flex items-center justify-center transition-colors cursor-pointer"
-                  title="Zoom Out"
-                  aria-label="Zoom Out"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Bottom-Left Sleek Translucent Traffic & Forecaster Pill + Route Color Legend Capsule */}
-        {!activeRoute && !selectedPlace && !selectedTownshipHubModal && !selectedHazardModal && (
-          <div className="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-4 z-[35] pointer-events-auto max-w-[calc(100vw-72px)] sm:max-w-md">
-            {isTrafficOverlayActive && trafficLegendOpen ? (
-              <div className="rounded-2xl bg-stone-950/88 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 text-stone-100 space-y-2.5 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="text-[11px] font-bold text-stone-100 truncate">
-                      {language === 'bm' ? 'Aliran Trafik Pintar' : 'Smart Traffic Flow'}
-                    </span>
-                  </div>
+        {/* Right-Side Map Controls (+, -, Layers Tools Drawer & GPS Locate + Route Search) matching map_2d746547.jpeg */}
+        {(mapToolsVisibility.zoomControls || !activeRoute) && (
+          <div className="absolute right-3 top-3 z-[60] flex flex-col items-end gap-2 pointer-events-auto" ref={toolsMenuRef}>
+            <div className="flex flex-col rounded-2xl overflow-hidden bg-[#0b1913]/92 backdrop-blur-xl border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.45)]">
+              {mapToolsVisibility.zoomControls && (
+                <>
                   <button
                     type="button"
-                    onClick={() => setTrafficLegendOpen(false)}
-                    className="p-1 rounded-lg bg-white/10 hover:bg-white/15 text-stone-300 hover:text-white cursor-pointer"
-                    aria-label="Close speed legend"
+                    onClick={() => mapInstanceRef.current?.zoomIn(0.5)}
+                    className="w-10 h-9 hover:bg-white/10 text-stone-100 flex items-center justify-center transition-colors cursor-pointer border-b border-white/10"
+                    title="Zoom In"
+                    aria-label="Zoom In"
                   >
-                    <X className="w-3 h-3" />
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mapInstanceRef.current?.zoomOut(0.5)}
+                    className="w-10 h-9 hover:bg-white/10 text-stone-100 flex items-center justify-center transition-colors cursor-pointer border-b border-white/10"
+                    title="Zoom Out"
+                    aria-label="Zoom Out"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFilterMenuOpen(false);
+                  setIsToolsMenuOpen((prev) => !prev);
+                }}
+                className={`w-10 h-9 flex items-center justify-center transition-colors cursor-pointer ${
+                  isToolsMenuOpen ? 'bg-emerald-500 text-stone-950' : 'hover:bg-white/10 text-stone-100'
+                }`}
+                title={language === 'bm' ? 'Alatan & Lapisan Peta' : 'Map Layers & Utilities'}
+                aria-label="Map Layers and Tools"
+                aria-expanded={isToolsMenuOpen}
+              >
+                <Layers className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isToolsMenuOpen && (
+              <div className="w-72 sm:w-80 max-h-[62vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3 text-stone-100 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[11px] font-bold text-stone-200 tracking-wide">
+                    {language === 'bm' ? 'Alatan & Lapisan Peta' : 'Map Layers & Utilities'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsToolsMenuOpen(false)}
+                    className="p-1 rounded-lg bg-white/10 hover:bg-white/15 text-stone-300 hover:text-white cursor-pointer"
+                    aria-label="Close tools menu"
+                  >
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                {/* Color-coded speed bands */}
-                <div className="grid grid-cols-2 gap-1 text-[10px] font-semibold">
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
-                    <span className="w-2 h-2 rounded-full bg-[#10b981] shrink-0" />
-                    <span>{language === 'bm' ? 'Hijau: Laju / Lancar' : 'Green: Fast / Clear'}</span>
+                {mapToolsVisibility.viewSwitcher && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
+                      {language === 'bm' ? 'Gaya Peta & 360°' : 'Map Style & Street View'}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-900/90 border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setActiveMapType('osm')}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          activeMapType === 'osm'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-stone-300 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        Map
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveMapType('satellite')}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          activeMapType === 'satellite'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-stone-300 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        Sat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveMapType('terrain')}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          activeMapType === 'terrain'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-stone-300 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        Terrain
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          setStreetViewOpen(true);
+                        }}
+                        className="py-1.5 rounded-lg text-[11px] font-bold text-amber-300 hover:bg-white/5 flex items-center justify-center gap-1 transition-all cursor-pointer"
+                        title="360° Street View"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>360°</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
-                    <span className="w-2 h-2 rounded-full bg-[#f59e0b] shrink-0" />
-                    <span>{language === 'bm' ? 'Kuning: Sederhana' : 'Amber: Moderate'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
-                    <span className="w-2 h-2 rounded-full bg-[#ef4444] shrink-0" />
-                    <span>{language === 'bm' ? 'Merah: Perlahan' : 'Red: Slow'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-900/80 border border-white/5">
-                    <span className="w-2 h-2 rounded-full bg-[#dc2626] shrink-0" />
-                    <span>{language === 'bm' ? 'Merah Gelap: Sesak' : 'Dark Red: Jam'}</span>
-                  </div>
-                </div>
+                )}
 
-                {/* Historical-Predictive Time-of-Day Pattern Selector */}
-                <div className="grid grid-cols-4 gap-1">
-                  {([
-                    { id: 'live' as const, label: language === 'bm' ? 'Auto' : 'Live' },
-                    { id: 'weekend_peak' as const, label: 'Wknd' },
-                    { id: 'evening_market' as const, label: 'Mkt' },
-                    { id: 'night_clear' as const, label: 'Night' },
-                  ]).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setPredictiveDepartureProfile(opt.id)}
-                      className={`py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer border ${
-                        predictiveDepartureProfile === opt.id
-                          ? 'bg-emerald-600/35 border-emerald-400 text-emerald-200'
-                          : 'bg-stone-900/80 border-white/10 text-stone-400 hover:text-stone-200'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {mapToolsVisibility.audioButton && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => togglePwaAudioAlerts()}
+                        className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+                          isVoiceNavEnabled
+                            ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-100'
+                            : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
+                        }`}
+                      >
+                        {isVoiceNavEnabled ? (
+                          <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        ) : (
+                          <VolumeX className="w-4 h-4 text-stone-400 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {isVoiceNavEnabled
+                            ? language === 'bm' ? 'Suara Aktif' : 'Voice On'
+                            : language === 'bm' ? 'Suara Senyap' : 'Voice Off'}
+                        </span>
+                      </button>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px]">
-                  {predictiveFlowStats ? (
-                    <span className="font-mono text-stone-400 tabular-nums">
-                      Avg <strong className="text-stone-200">{predictiveFlowStats.avgSpeedKmh} km/h</strong>
-                    </span>
-                  ) : (
-                    <span />
+                      <button
+                        type="button"
+                        onClick={toggleMapVoiceLang}
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl bg-stone-900/80 hover:bg-stone-800 border border-white/10 text-stone-200 text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors"
+                      >
+                        <span className="truncate">
+                          {language === 'bm' ? 'Bahasa Suara' : 'Voice Lang'}
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-300 shrink-0">
+                          {mapVoiceLang === 'bm' ? '🇲🇾 BM' : '🇬🇧 EN'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleEvVoiceAlerts()}
+                        className={`col-span-2 min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isEvVoiceAlertEnabled
+                            ? 'bg-cyan-500/15 border-cyan-400/45 text-cyan-100'
+                            : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <Zap className={`w-4 h-4 shrink-0 ${isEvVoiceAlertEnabled ? 'text-cyan-400' : 'text-stone-500'}`} />
+                          <span className="truncate">
+                            {language === 'bm' ? 'Amaran Suara Pengecas EV' : 'EV Charger Voice Alerts'}
+                          </span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md shrink-0 ${
+                            isEvVoiceAlertEnabled
+                              ? 'bg-cyan-500 text-stone-950'
+                              : 'bg-stone-800 text-stone-400'
+                          }`}
+                        >
+                          {isEvVoiceAlertEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    </>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsTrafficOverlayActive(!isTrafficOverlayActive)}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+                      isTrafficOverlayActive
+                        ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-100'
+                        : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
+                    }`}
+                  >
+                    <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="truncate">
+                      {language === 'bm' ? 'Trafik Pintar' : 'Smart Traffic'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
-                      setTrafficLegendOpen(false);
+                      setIsToolsMenuOpen(false);
                       handleScrollToForecaster();
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 font-bold cursor-pointer flex items-center gap-1"
+                    className="min-h-[40px] px-2.5 py-2 rounded-xl bg-stone-900/80 hover:bg-stone-800 border border-white/10 text-stone-200 text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
                   >
-                    <Car className="w-3 h-3" />
-                    <span>{language === 'bm' ? 'Buka Ramalan' : 'Forecaster'}</span>
+                    <Car className="w-4 h-4 text-cyan-400 shrink-0" />
+                    <span className="truncate">
+                      {language === 'bm' ? 'Ramalan Koridor' : 'Forecaster'}
+                    </span>
                   </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col items-start gap-1.5">
-                {isTrafficOverlayActive && (
+
                   <button
                     type="button"
-                    onClick={() => setTrafficLegendOpen(true)}
-                    className="rounded-full bg-stone-950/82 backdrop-blur-xl border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.35)] px-3 py-1 flex items-center gap-3 text-[10px] font-semibold text-stone-200 hover:bg-stone-900/90 transition-colors cursor-pointer"
-                    title={
-                      language === 'bm'
-                        ? 'Petunjuk Warna Laluan Trafik'
-                        : 'Route Color Traffic Legend'
-                    }
+                    onClick={toggleMuslimPrayerAlerts}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+                      isMuslimPrayerAlertsEnabled
+                        ? 'bg-amber-500/20 border-amber-400/45 text-amber-100'
+                        : 'bg-stone-900/80 border-white/10 text-stone-400 hover:bg-stone-800'
+                    }`}
                   >
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <span className="w-2 h-2 rounded-full bg-[#10b981] shrink-0" />
-                      <span>{language === 'bm' ? 'Laju' : 'Fast'}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <span className="w-2 h-2 rounded-full bg-[#f59e0b] shrink-0" />
-                      <span>{language === 'bm' ? 'Sederhana' : 'Moderate'}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <span className="w-2 h-2 rounded-full bg-[#ef4444] shrink-0" />
-                      <span>{language === 'bm' ? 'Perlahan' : 'Slow'}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <span className="w-2 h-2 rounded-full bg-[#dc2626] shrink-0" />
-                      <span>{language === 'bm' ? 'Sesak' : 'Jam'}</span>
+                    <Moon className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="truncate">
+                      {language === 'bm' ? 'Waktu Solat' : 'Prayer Alerts'}
                     </span>
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      setIngestFeedback(null);
+                      setIsHazardIngestModalOpen(true);
+                    }}
+                    className="min-h-[40px] px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span className="truncate">{language === 'bm' ? 'Bahaya AI' : 'Hazards'}</span>
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-rose-300 tabular-nums shrink-0">
+                      {combinedActiveHazards.length}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('open-community-report'));
+                    }}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-100 text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <Megaphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="truncate">
+                        {language === 'bm' ? 'Lapor Insiden Komuniti (GPS & Foto)' : 'Report Community Incident'}
+                      </span>
+                    </span>
+                  </button>
+
+                  {nextPrayerInfo && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-stone-900/90 border border-white/10 flex items-center justify-between text-[11px] text-stone-300">
+                      <span className="truncate">
+                        {language === 'bm' ? 'Solat seterusnya:' : 'Next prayer:'}{' '}
+                        <strong className="text-amber-300">{nextPrayerInfo.prayerName}</strong> ({nextPrayerInfo.time12h})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          triggerPreviewPrayerAlert();
+                        }}
+                        className="p-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/45 text-emerald-200 cursor-pointer shrink-0 ml-2"
+                        title={language === 'bm' ? 'Uji Peringatan Solat' : 'Preview Prayer Alert'}
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <details className="pt-2 border-t border-white/10 group">
+                  <summary className="list-none flex items-center justify-between text-[10.5px] font-semibold text-stone-400 hover:text-stone-200 cursor-pointer select-none px-0.5">
+                    <span>{language === 'bm' ? 'Tetapan Paparan HUD' : 'Customize HUD Overlays'}</span>
+                    <span className="text-[10px] text-stone-500 group-open:rotate-180 transition-transform">▼</span>
+                  </summary>
+                  <div className="mt-2 space-y-1">
+                    <div className="flex justify-end pb-1">
+                      <button
+                        type="button"
+                        onClick={resetMapToolsVisibility}
+                        className="text-[10px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                      >
+                        {language === 'bm' ? 'Papar Semua' : 'Show All'}
+                      </button>
+                    </div>
+                    {[
+                      { key: 'searchBar' as const, label: language === 'bm' ? 'Bar Carian' : 'Search Bar' },
+                      { key: 'viewSwitcher' as const, label: language === 'bm' ? 'Peta / Satelit / Terrain' : 'Map / Sat / Terrain' },
+                      { key: 'zoomControls' as const, label: language === 'bm' ? 'Butang Zum (+/-)' : 'Zoom +/- Controls' },
+                      { key: 'alertBanners' as const, label: language === 'bm' ? 'Sepanduk Geofence & Tarikan' : 'Nearby & Geofence Banners' },
+                      { key: 'audioButton' as const, label: language === 'bm' ? 'Kawalan Suara PWA' : 'PWA Audio Controls' },
+                      { key: 'locateButton' as const, label: language === 'bm' ? 'Butang Lokasi GPS' : 'GPS Locate Button' },
+                      { key: 'navHud' as const, label: language === 'bm' ? 'HUD Navigasi Atas' : 'Navigation Top HUD' },
+                    ].map((item) => {
+                      const enabled = mapToolsVisibility[item.key];
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => toggleMapToolVisibility(item.key)}
+                          className={`w-full px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                            enabled
+                              ? 'bg-emerald-600/15 text-emerald-100 border border-emerald-500/25'
+                              : 'bg-stone-900/70 text-stone-400 border border-white/5 hover:bg-stone-800'
+                          }`}
+                        >
+                          <span className="truncate pr-2">{item.label}</span>
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-black shrink-0 ${
+                              enabled ? 'bg-emerald-500 text-stone-950' : 'bg-stone-700 text-stone-400'
+                            }`}
+                          >
+                            {enabled ? '✓' : ''}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </details>
               </div>
             )}
           </div>
         )}
+
+        {/* Bottom-Right Map Controls: GPS Locate + Route Search Focus */}
+        <div
+          className={`absolute right-3 z-30 flex flex-col items-center gap-2 pointer-events-auto transition-all duration-300 ${
+            activeRoute || selectedPlace
+              ? (isNavCardMinimized || isPlaceCardMinimized ? 'bottom-16 sm:bottom-6' : 'bottom-44 sm:bottom-6')
+              : 'bottom-3'
+          }`}
+        >
+          {mapToolsVisibility.locateButton && (
+            <button
+              type="button"
+              onClick={handleLocateMe}
+              disabled={isLocatingUser}
+              className={`w-10 h-10 rounded-xl border backdrop-blur-xl shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                isLocatingUser
+                  ? 'bg-amber-500/90 border-amber-300/70 text-stone-950 animate-pulse'
+                  : 'bg-[#0b1913]/92 hover:bg-[#11261d] border-white/15 text-emerald-400'
+              }`}
+              title={language === 'bm' ? 'Kesan Lokasi GPS Anda' : 'Locate My GPS Position'}
+              aria-label="Locate My GPS Position"
+            >
+              <LocateFixed className={`w-4 h-4 ${isLocatingUser ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+
+          {!activeRoute && (
+            <button
+              type="button"
+              onClick={() => setIsMapSearchOpen(true)}
+              className="w-10 h-10 rounded-xl border bg-[#0b1913]/92 hover:bg-[#11261d] border-white/15 text-stone-100 backdrop-blur-xl shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+              title={language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Search'}
+              aria-label="Start Route Search"
+            >
+              <Navigation2 className="w-4 h-4 text-emerald-400" />
+            </button>
+          )}
+        </div>
 
         {/* NON-OVERLAPPING MOBILE-FIT ALERT & DIRECTORY OVERLAY STACK */}
         {(() => {
@@ -7624,6 +7566,186 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         )}
 
       </div>
+
+      {/* DOCKED BOTTOM TELEMETRY & CORRIDOR STATUS SHEET (map_2d746547.jpeg) */}
+      {!activeRoute &&
+        !isCalculatingRoute &&
+        !selectedPlace &&
+        !selectedTownshipHubModal &&
+        !selectedHazardModal &&
+        (() => {
+          const topHazard = combinedActiveHazards[0];
+          const segTanah =
+            incidentAdjustedSegments.find((s) => s.id === 'central-tanah-rata-town') ||
+            incidentAdjustedSegments.find((s) => s.corridor === 'central');
+          const segBrinchang =
+            incidentAdjustedSegments.find((s) => s.id === 'central-golden-hills-brinchang') ||
+            incidentAdjustedSegments.find((s) => s.id === 'central-kea-farm-gridlock');
+          const segFt185 =
+            incidentAdjustedSegments.find((s) => s.id === 'ft185-flatland') ||
+            incidentAdjustedSegments.find((s) => s.corridor === 'simpang-pulai');
+          const segFt59 =
+            incidentAdjustedSegments.find((s) => s.id === 'ft59-lata-iskandar-approach') ||
+            incidentAdjustedSegments.find((s) => s.corridor === 'tapah');
+
+          const corridorCards = [
+            {
+              id: 'ringlet-tanah-rata',
+              title: 'Ringlet – Tanah Rata',
+              seg: segTanah,
+              fallbackStatus: 'Smooth',
+              fallbackDetail: 'Avg speed 42 km/h · High visibility',
+              coords: [4.4718, 101.3767] as [number, number],
+              zoom: 13,
+            },
+            {
+              id: 'brinchang-center',
+              title: 'Brinchang Town Center',
+              seg: segBrinchang,
+              fallbackStatus: 'Moderate',
+              fallbackDetail: 'Congestion near market · Rainy',
+              coords: [4.4926, 101.3892] as [number, number],
+              zoom: 14,
+            },
+            {
+              id: 'ft185-simpang-pulai',
+              title: 'Simpang Pulai Route (FT185)',
+              seg: segFt185,
+              fallbackStatus: 'Clear',
+              fallbackDetail: 'No active hazards reported',
+              corridorId: 'simpang-pulai' as const,
+              coords: [4.565, 101.29] as [number, number],
+              zoom: 12,
+            },
+            {
+              id: 'ft59-tapah',
+              title: 'Tapah – Ringlet Route (FT59)',
+              seg: segFt59,
+              fallbackStatus: 'Clear',
+              fallbackDetail: 'Slight mist near 19th mile',
+              corridorId: 'tapah' as const,
+              coords: [4.331, 101.328] as [number, number],
+              zoom: 12,
+            },
+          ];
+
+          return (
+            <div className="shrink-0 bg-[#081410] border-t border-white/10 px-3 pt-2.5 pb-3 space-y-2.5 max-h-[45dvh] overflow-y-auto z-40">
+              {/* Critical Traffic Alert Banner */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (topHazard) {
+                    setSelectedHazardModal(topHazard);
+                    const hazardCoords = resolveHazardCoords(topHazard);
+                    if (mapInstanceRef.current && hazardCoords) {
+                      mapInstanceRef.current.flyTo(
+                        [hazardCoords.lat, hazardCoords.lng],
+                        14,
+                        { duration: 0.9 }
+                      );
+                    }
+                  } else {
+                    setIngestFeedback(null);
+                    setIsHazardIngestModalOpen(true);
+                  }
+                }}
+                className="w-full text-left rounded-2xl bg-[#221110] hover:bg-[#2a1514] border border-red-500/45 px-3.5 py-2.5 space-y-1 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 text-[12px] font-extrabold text-red-400">
+                  <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  <span className="truncate">
+                    {topHazard
+                      ? `Critical Traffic Alert · ${topHazard.landmark || topHazard.location || topHazard.title}`
+                      : 'Critical Traffic Alert · FT185 Lojing–Gua Musang'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-200 leading-snug line-clamp-2">
+                  {topHazard
+                    ? topHazard.description
+                    : 'Single lane open via diversion at Section 84.15 due to minor debris clearing. Traffic monitored by PDRM.'}
+                </p>
+                <div className="text-[10px] text-stone-400 tabular-nums">
+                  {topHazard
+                    ? `Updated live · Severity: ${topHazard.severity.toUpperCase()}`
+                    : 'Updated 2 mins ago · Expected clearance: 3:00 PM'}
+                </div>
+              </button>
+
+              {/* 2x2 Corridor Telemetry Cards Grid */}
+              <div className="grid grid-cols-2 gap-2 no-mobile-clamp">
+                {corridorCards.map((card) => {
+                  const cond = card.seg?.condition;
+                  const isModerate = cond === 'moderate';
+                  const isHeavy = cond === 'heavy' || cond === 'gridlock';
+                  const statusLabel =
+                    cond === 'clear'
+                      ? 'Clear'
+                      : cond === 'moderate'
+                        ? 'Moderate'
+                        : isHeavy
+                          ? 'Slow'
+                          : card.fallbackStatus;
+                  const delayMin = card.seg?.delayMins ?? 0;
+                  const metricText =
+                    delayMin > 0
+                      ? `${Math.max(10, 12 + delayMin)} mins (+${delayMin}m)`
+                      : cond === 'clear'
+                        ? 'Normal flow'
+                        : '12 mins';
+                  const dotColor = isHeavy
+                    ? 'bg-red-400'
+                    : isModerate || statusLabel === 'Moderate'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400';
+                  const textColor = isHeavy
+                    ? 'text-red-400'
+                    : isModerate || statusLabel === 'Moderate'
+                      ? 'text-amber-300'
+                      : 'text-emerald-400';
+
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => {
+                        if (card.corridorId) {
+                          setSelectedCorridorId(card.corridorId);
+                          handleSelectCorridorOnMap(card.corridorId);
+                        }
+                        mapInstanceRef.current?.flyTo(card.coords, card.zoom, { duration: 0.9 });
+                      }}
+                      className="text-left rounded-xl bg-[#0e1f18] hover:bg-[#132920] border border-white/10 p-2.5 space-y-0.5 transition-colors cursor-pointer"
+                    >
+                      <div className="text-[11.5px] font-bold text-white truncate">
+                        {card.title}
+                      </div>
+                      <div className={`flex items-center gap-1.5 text-[10.5px] font-semibold tabular-nums ${textColor}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                        <span className="truncate">
+                          {statusLabel} · {metricText}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-stone-400 truncate">
+                        {card.seg?.advisory || card.fallbackDetail}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Start Route Navigation Primary CTA */}
+              <button
+                type="button"
+                onClick={() => setIsMapSearchOpen(true)}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#13a86b] hover:bg-[#10b981] text-[#031f14] font-extrabold text-[13.5px] flex items-center justify-center gap-2 shadow-lg transition-colors active:scale-[0.99] cursor-pointer"
+              >
+                <Route className="w-4 h-4 shrink-0" />
+                <span>{language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Navigation'}</span>
+              </button>
+            </div>
+          );
+        })()}
 
       {/* Real-Time & Predictive Traffic Forecasting Modal (Triggered from Floating HUD / Forecaster Pill) */}
       <TrafficForecastingModule

@@ -1014,21 +1014,21 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
         <FullPageModalBackdrop modalId="party" />
         <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Compact Top Header */}
-        <div className="px-3 sm:px-5 py-2 sm:py-2.5 bg-slate-950/65 backdrop-blur-md border-b border-emerald-500/30 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0">
-              <Radio className="w-4 h-4 text-emerald-400" />
+        <header className="px-4 sm:px-6 py-3 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
+              <Radio className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-xs sm:text-sm font-black text-stone-100 font-heading tracking-wide truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="no-mobile-clamp text-sm sm:text-lg font-extrabold text-white font-heading tracking-tight leading-snug whitespace-normal break-words">
                   {session?.name || 'Find My Party'}
                 </h2>
                 <span className="text-[10px] font-mono text-emerald-400 font-bold shrink-0">
                   {session?.code}
                 </span>
               </div>
-              <div className="text-[10px] font-mono text-stone-400 flex items-center gap-1.5 truncate">
+              <div className="text-[11px] font-mono text-stone-400 flex items-center gap-1.5 flex-wrap">
                 <span>{sortedMembers.length} {sortedMembers.length === 1 ? 'member' : 'members'}</span>
                 <span aria-hidden="true">·</span>
                 <span>{remainingHours}h left</span>
@@ -1066,13 +1066,13 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
                 e.stopPropagation();
                 handleCloseWithConfirm();
               }}
-              className="min-h-[40px] min-w-[40px] p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-colors cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Close"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </header>
 
         {/* Single-Row View Tabs (Map stays primary; PTT stays permanently docked below) */}
         <div className="px-3 sm:px-5 py-1.5 bg-stone-900 border-b border-white/10 grid grid-cols-4 gap-1.5 shrink-0">

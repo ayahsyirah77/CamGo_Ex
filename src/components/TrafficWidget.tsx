@@ -589,7 +589,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
               </span>
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-heading font-black text-stone-100 tracking-tight truncate">
+            <h2 className="no-mobile-clamp text-lg sm:text-2xl font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
               {isBm ? 'Pusat Trafik' : 'Traffic Hub'}
             </h2>
           </div>

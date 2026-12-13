@@ -716,14 +716,14 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
           onClick={() => setSelectedIndex(null)}
         >
           <div 
-            className="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-stone-900 rounded-3xl p-4 sm:p-6 border border-emerald-500/30 shadow-2xl overflow-hidden my-auto"
+            className="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-stone-900 rounded-3xl border border-emerald-500/30 shadow-2xl overflow-hidden my-auto"
             onClick={(e) => e.stopPropagation()}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
           >
-            {/* Always-Visible Sticky Top Header with Close Button */}
-            <div className="sticky top-0 z-30 flex items-center justify-between pb-3 mb-3 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
+            {/* Always-Visible Full-Width Top Header with Close Button */}
+            <div className="w-full shrink-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
               <span className="text-xs font-mono font-bold text-emerald-400 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>
@@ -743,7 +743,7 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
             </div>
 
             {/* Scrollable Modal Content Body */}
-            <div className="flex-1 overflow-y-auto touch-pan-y space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto touch-pan-y p-4 sm:p-6 space-y-4">
               <div className="flex flex-col md:flex-row gap-6 items-center">
                 <div className="w-full md:w-1/2 h-60 sm:h-72 md:h-80 rounded-2xl overflow-hidden bg-stone-950 relative border border-white/10 shrink-0">
                   <img

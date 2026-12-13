@@ -66,45 +66,48 @@ export const ForeignerMedicalChargesModal: React.FC<ForeignerMedicalChargesModal
       className={`fixed inset-0 z-[10050] bg-slate-950 flex flex-col overflow-hidden text-stone-100 ${surfaceAnimClass}`}
     >
       <FullPageModalBackdrop modalId="medical" />
+      {/* Full-Width Docked Header */}
+      <header className="relative z-30 w-full shrink-0 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+        <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 shrink-0">
+              <Hospital className="w-5 h-5 sm:w-6 sm:h-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
+                  {language === 'bm'
+                    ? 'Caj Rawatan Bukan Warganegara'
+                    : "Government Hospitals' Treatment Charges for Foreigners"}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono text-[10px] font-bold border border-rose-500/30 shrink-0">
+                  Fees Act (Medical) 1951
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5 leading-snug whitespace-normal break-words">
+                {language === 'bm'
+                  ? 'Hospital kerajaan menyediakan rawatan kesihatan kepada warga asing mengikut Akta Fi (Perubatan) 1951 bagi Warganegara Asing.'
+                  : 'Caj Rawatan Bukan Warganegara • Official Malaysian Government Hospital & Clinic tariff guide for foreign citizens.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </header>
+
       <div
         className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-contain touch-pan-y"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pb-20 space-y-4">
-          {/* Sticky Header */}
-          <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30 shadow-md shrink-0">
-                <Hospital className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base sm:text-xl font-heading font-black text-white tracking-tight">
-                    {language === 'bm'
-                      ? 'Caj Rawatan Bukan Warganegara'
-                      : "Government Hospitals' Treatment Charges for Foreigners"}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono text-[10px] font-bold border border-rose-500/30">
-                    Fees Act (Medical) 1951
-                  </span>
-                </div>
-                <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5">
-                  {language === 'bm'
-                    ? 'Hospital kerajaan menyediakan rawatan kesihatan kepada warga asing mengikut Akta Fi (Perubatan) 1951 bagi Warganegara Asing.'
-                    : 'Caj Rawatan Bukan Warganegara • Official Malaysian Government Hospital & Clinic tariff guide for foreign citizens.'}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-rose-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+        <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 pb-20 space-y-4">
 
           {/* Search & Schedule Tabs */}
           <div className="space-y-3">

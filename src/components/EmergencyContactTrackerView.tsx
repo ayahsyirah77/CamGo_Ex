@@ -1049,11 +1049,11 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
   return (
     <div className="tracker-scroll-shell bg-stone-950 text-stone-100 flex flex-col">
       {/* 1. Sticky Header + High-Contrast Live Status Banner */}
-      <header className="sticky top-0 z-30 bg-stone-950/95 backdrop-blur-md border-b border-white/10">
-        <div className="px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-0 z-30 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10">
+        <div className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div
-              className={`p-2 rounded-2xl border shrink-0 ${
+              className={`p-2 rounded-xl border shrink-0 ${
                 isEmergencyAlertActive
                   ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
                   : isSignalPaused
@@ -1067,11 +1067,11 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                 <Footprints className="w-5 h-5" />
               )}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-400">
                 CamGo Emergency Contact Live Watch
               </div>
-              <h1 className="text-sm sm:text-base font-heading font-black text-white truncate">
+              <h1 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 {session ? `${session.hikerName} — ${session.trailName}` : 'CamGo Trail Monitor'}
               </h1>
             </div>
@@ -1080,7 +1080,7 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
           <button
             type="button"
             onClick={onExitTracker}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold border border-white/10 flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white text-xs font-bold border border-white/15 flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
           >
             <Home className="w-3.5 h-3.5" />
             <span>CamGo</span>

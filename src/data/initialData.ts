@@ -819,25 +819,6 @@ export const INITIAL_PLACES: Place[] = [
 ];
 export const INITIAL_WEATHER: WeatherData[] = [
   {
-    township: 'Brinchang',
-    temp: 18,
-    feelsLike: 17,
-    elevation: '1,540m',
-    condition: 'Refreshing Highland Mist',
-    conditionBm: 'Kabus Gunung Segar',
-    humidity: 82,
-    windSpeed: 12,
-    uvIndex: 3,
-    rainfallProbability: 15,
-    forecast: [
-      { day: 'Mon', dayBm: 'Isn', tempHigh: 22, tempLow: 16, condition: 'Mist' },
-      { day: 'Tue', dayBm: 'Sel', tempHigh: 21, tempLow: 15, condition: 'Partly Cloudy' },
-      { day: 'Wed', dayBm: 'Rab', tempHigh: 23, tempLow: 16, condition: 'Sunny' },
-      { day: 'Thu', dayBm: 'Kha', tempHigh: 20, tempLow: 14, condition: 'Showers' },
-      { day: 'Fri', dayBm: 'Jum', tempHigh: 21, tempLow: 15, condition: 'Clear' },
-    ],
-  },
-  {
     township: 'Tanah Rata',
     temp: 17,
     feelsLike: 16,
@@ -854,6 +835,25 @@ export const INITIAL_WEATHER: WeatherData[] = [
       { day: 'Wed', dayBm: 'Rab', tempHigh: 22, tempLow: 15, condition: 'Sunny' },
       { day: 'Thu', dayBm: 'Kha', tempHigh: 19, tempLow: 13, condition: 'Showers' },
       { day: 'Fri', dayBm: 'Jum', tempHigh: 20, tempLow: 14, condition: 'Clear' },
+    ],
+  },
+  {
+    township: 'Brinchang',
+    temp: 18,
+    feelsLike: 17,
+    elevation: '1,540m',
+    condition: 'Refreshing Highland Mist',
+    conditionBm: 'Kabus Gunung Segar',
+    humidity: 82,
+    windSpeed: 12,
+    uvIndex: 3,
+    rainfallProbability: 15,
+    forecast: [
+      { day: 'Mon', dayBm: 'Isn', tempHigh: 22, tempLow: 16, condition: 'Mist' },
+      { day: 'Tue', dayBm: 'Sel', tempHigh: 21, tempLow: 15, condition: 'Partly Cloudy' },
+      { day: 'Wed', dayBm: 'Rab', tempHigh: 23, tempLow: 16, condition: 'Sunny' },
+      { day: 'Thu', dayBm: 'Kha', tempHigh: 20, tempLow: 14, condition: 'Showers' },
+      { day: 'Fri', dayBm: 'Jum', tempHigh: 21, tempLow: 15, condition: 'Clear' },
     ],
   }
 ];

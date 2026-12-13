@@ -56,45 +56,48 @@ export const LocalLingoModal: React.FC<LocalLingoModalProps> = ({
       className={`fixed inset-0 z-[10050] bg-slate-950 flex flex-col overflow-hidden text-stone-100 ${surfaceAnimClass}`}
     >
       <FullPageModalBackdrop modalId="global" />
+      {/* Full-Width Docked Header */}
+      <header className="relative z-30 w-full shrink-0 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+        <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-md shrink-0">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
+                  {isBm
+                    ? 'Kamus Loghat & Slanga Cameron'
+                    : 'Local Lingo & Slang'}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold border border-emerald-500/30 shrink-0">
+                  {localLingoTerms.length} {isBm ? 'Istilah' : 'Terms'}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5 leading-snug whitespace-normal break-words">
+                {isBm
+                  ? 'Istilah kedai kopi, amaran jalan bukit & Manglish harian — disimpan luar talian.'
+                  : 'Essential Kopitiam phrases, mountain road lingo & everyday Manglish — cached offline.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isBm ? 'Tutup Kamus Loghat' : 'Close Local Lingo'}
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </header>
+
       <div
         className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-contain touch-pan-y"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pb-20 space-y-4">
-          {/* Sticky Header */}
-          <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/75 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shadow-md shrink-0">
-                <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base sm:text-xl font-heading font-black text-white tracking-tight truncate">
-                    {isBm
-                      ? 'Kamus Loghat & Slanga Cameron'
-                      : 'Local Lingo & Slang'}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold border border-emerald-500/30 shrink-0">
-                    {localLingoTerms.length} {isBm ? 'Istilah' : 'Terms'}
-                  </span>
-                </div>
-                <p className="text-[11px] sm:text-xs text-stone-300 mt-0.5 truncate">
-                  {isBm
-                    ? 'Istilah kedai kopi, amaran jalan bukit & Manglish harian — disimpan luar talian.'
-                    : 'Essential Kopitiam phrases, mountain road lingo & everyday Manglish — cached offline.'}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={isBm ? 'Tutup Kamus Loghat' : 'Close Local Lingo'}
-              className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-stone-800/90 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+        <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 pb-20 space-y-4">
 
           {/* Search + Category Filter Bar */}
           <div className="rounded-3xl p-4 sm:p-5 border border-white/10 bg-stone-900/80 backdrop-blur-xl space-y-3 shadow-xl">

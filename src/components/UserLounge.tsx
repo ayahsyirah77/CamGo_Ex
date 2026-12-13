@@ -275,15 +275,15 @@ export const UserLounge: React.FC<UserLoungeProps> = ({
   return (
     <div className="flex flex-col h-full max-h-[92vh] sm:max-h-[88vh] bg-stone-900 text-stone-100 overflow-hidden" id="chat-lounge">
       {/* 1. Sticky Header Section */}
-      <div className="shrink-0 bg-stone-900/98 backdrop-blur-md border-b border-white/10 px-3 pt-3 pb-2.5 sm:px-6 z-20">
+      <header className="shrink-0 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3 z-20">
         <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0 shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0 shadow-sm">
               <MessageSquare className="w-4 h-4 animate-pulse" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400 truncate">
+                <span className="text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400 leading-snug whitespace-normal break-words">
                   {language === 'bm' ? 'SEMBANG KOMUNITI' : 'HIGHLANDS LIVE LOUNGE'}
                 </span>
                 <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] sm:text-[10px] font-semibold shrink-0 ${
@@ -298,7 +298,7 @@ export const UserLounge: React.FC<UserLoungeProps> = ({
                   <span>{isOnline ? (language === 'bm' ? 'Online' : 'Online') : 'Syncing'}</span>
                 </span>
               </div>
-              <h3 className="text-xs sm:text-base font-heading font-extrabold text-stone-100 tracking-tight truncate">
+              <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 {getTranslation(language, 'lounge_title')}
               </h3>
             </div>
@@ -322,7 +322,7 @@ export const UserLounge: React.FC<UserLoungeProps> = ({
             {onClose && (
               <button
                 onClick={onClose}
-                className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -350,7 +350,7 @@ export const UserLounge: React.FC<UserLoungeProps> = ({
             {filteredPosts.length} {filteredPosts.length === 1 ? 'post' : 'posts'}
           </span>
         </div>
-      </div>
+      </header>
 
       {/* 2. Scrollable Posts Stream */}
       <div

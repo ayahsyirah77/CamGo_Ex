@@ -39,29 +39,30 @@ export const CurrencyConverterModal: React.FC<CurrencyConverterModalProps> = ({
       ariaLabel="Currency Converter"
     >
       {/* Sticky Full-Page Header Bar */}
-      <div className="shrink-0 z-30 flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+      <header className="shrink-0 z-30 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
             <ArrowRightLeft className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block leading-tight">
+          <div className="min-w-0 flex-1">
+            <span className="text-[9.5px] sm:text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block leading-tight">
               {language === 'bm' ? 'Utiliti Pelawat & Pertukaran' : 'Traveler Utility & Conversion'}
             </span>
-            <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white leading-tight truncate">
-              🇸🇬 SGD → MYR Real-Time Currency Converter
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
+              SGD → MYR Real-Time Currency Converter
             </h3>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={onClose}
-          className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+          className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 hover:border-emerald-400/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
         </button>
-      </div>
+      </header>
 
       {/* Scrollable Body */}
       <div

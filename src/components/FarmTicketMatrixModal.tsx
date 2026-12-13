@@ -180,16 +180,16 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
       <FullPageModalBackdrop modalId="tickets" />
       <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
         {/* Sticky Header */}
-        <div className="sticky top-0 z-30 flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-slate-950/75 backdrop-blur-md">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-              <Ticket className="w-6 h-6" />
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+              <Ticket className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/30 font-bold">
+            <div className="min-w-0 flex-1">
+              <span className="text-[9.5px] sm:text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider block leading-tight">
                 2026 ENTRY &amp; TIERED PRICING GUIDE
               </span>
-              <h2 className="text-lg sm:text-2xl font-heading font-black text-stone-100 tracking-tight truncate">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 {isBm ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
               </h2>
             </div>
@@ -198,12 +198,12 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 hover:border-emerald-400/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
         {/* Filter Toolbar */}
         <div className="p-3.5 sm:p-4 border-b border-white/10 bg-stone-950/75 backdrop-blur-md space-y-3">

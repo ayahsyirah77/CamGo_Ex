@@ -1882,7 +1882,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close Dashboard"
-                className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 flex items-center justify-center cursor-pointer transition-colors"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2822,18 +2822,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           className={`fixed inset-0 z-50 flex flex-col overflow-hidden no-mobile-clamp camgo-modal-surface-enter ${shellBgClass}`}
         >
           <FullPageModalBackdrop modalId="dashboard" />
-          <div
-            className={`relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
-              isNight ? 'bg-black/35' : ''
-            }`}
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-          {/* Sticky Top Header */}
+          {/* Full-Width Docked Top Header */}
           <header
-            className={`sticky top-0 z-20 backdrop-blur-xl border-b px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3.5 ${
+            className={`relative z-20 w-full shrink-0 backdrop-blur-md border-b px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 ${
               isNight
-                ? 'bg-[#030508]/85 border-amber-500/25'
-                : 'bg-slate-950/65 border-emerald-500/25'
+                ? 'bg-[#030508]/95 border-amber-500/25'
+                : 'bg-[#08130f]/95 border-white/10'
             }`}
           >
             <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
@@ -2841,10 +2835,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveWidgetOverlay(null)}
-                  className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   aria-label={isBm ? 'Kembali' : 'Back'}
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
 
                 <div className="w-9 h-9 rounded-xl bg-stone-900 border border-white/10 flex items-center justify-center shrink-0">
@@ -2852,12 +2846,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <h3 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-tight truncate">
+                  <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                     {isBm
                       ? WIDGET_META[activeWidgetOverlay].titleBm
                       : WIDGET_META[activeWidgetOverlay].titleEn}
                   </h3>
-                  <p className={`text-[11px] truncate ${mutedTextClass}`}>
+                  <p className={`text-[11px] leading-snug whitespace-normal break-words ${mutedTextClass}`}>
                     {isBm
                       ? WIDGET_META[activeWidgetOverlay].subtitleBm
                       : WIDGET_META[activeWidgetOverlay].subtitleEn}
@@ -2868,7 +2862,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveWidgetOverlay(null)}
-                className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 aria-label={isBm ? 'Tutup' : 'Close'}
               >
                 <X className="w-5 h-5" />
@@ -2876,6 +2870,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             </div>
           </header>
 
+          <div
+            className={`relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
+              isNight ? 'bg-black/35' : ''
+            }`}
+            style={{ WebkitOverflowScrolling: 'touch' }}
+          >
           {/* Smoothly Scrollable Widget Body */}
           <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 pb-24">
             <div className={`rounded-3xl p-4 sm:p-6 border shadow-2xl ${cardSurfaceClass}`}>

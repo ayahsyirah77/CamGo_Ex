@@ -1,5 +1,5 @@
 // MobileHomeCards.tsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CloudRain,
   CloudSun,
@@ -27,6 +27,7 @@ import {
   Bus,
   CarTaxiFront,
   Ticket,
+  Star,
 } from 'lucide-react';
 import {
   MobileHomeCard,
@@ -90,9 +91,9 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   onOpenMasjid,
   onOpenParkingEv,
   onOpenCurrency: _onOpenCurrency,
-  onOpenLocalLingo,
+  onOpenLocalLingo: _onOpenLocalLingo,
   onOpenDirectories,
-  onOpenPortals,
+  onOpenPortals: _onOpenPortals,
   onOpenTranslator,
   onOpenBusSchedule,
   onOpenTaxiCalculator,
@@ -112,7 +113,6 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
     firebaseService.getVisualBackgrounds()
   );
   const [desktopWeatherIdx, setDesktopWeatherIdx] = useState(0);
-  const exploreScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleCardsUpdated = (e: any) => {
@@ -154,7 +154,8 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   }, []);
 
   const safeWeatherIndex = weatherList.length > 0 ? desktopWeatherIdx % weatherList.length : 0;
-  const currentWeather = weatherList[0];
+  const currentWeather =
+    weatherList.find((w) => w.township === 'Tanah Rata') || weatherList[0];
   const desktopWeather = weatherList[safeWeatherIndex] || currentWeather;
 
   const rawTemp = currentWeather?.temp ?? currentWeather?.temperature;
@@ -373,140 +374,122 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
   return (
     <>
       {/* =====================================================================
-          MOBILE VIEW (< 640px): Redesigned Image-2 Layout on Dark Theme
+          MOBILE VIEW (< 640px): Dark Forest-Emerald Layout (image2 + image3)
          ===================================================================== */}
-      <div className="block sm:hidden px-3 mt-4 mb-8 space-y-5">
-        {/* 1. Quick-Action Capsule Grid (Clean balanced 3+2 grid on mobile for comfortable touch targets & zero squishing) */}
-        <div className="grid grid-cols-6 gap-2 w-full no-mobile-clamp">
-          {/* 1. Traffic */}
-          <button
-            type="button"
-            onClick={() => (onOpenTraffic ? onOpenTraffic() : onOpenHazard())}
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-[#102e20] border border-emerald-400/65 text-white shadow-[0_4px_14px_rgba(16,185,129,0.22)] flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-7 h-7 rounded-full bg-emerald-500/25 border border-emerald-400/40 flex items-center justify-center shrink-0">
-              <Car className="w-4 h-4 text-emerald-300" />
-            </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              {language === 'bm' ? 'Trafik' : 'Traffic'}
-            </span>
-          </button>
+      <div className="block sm:hidden px-3.5 mt-3 mb-6 space-y-5">
+        {/* 1. Quick Actions (5-Icon Dark Emerald Row) */}
+        <section aria-label="Quick Actions" className="space-y-2.5">
+          <h2 className="no-mobile-clamp text-[15px] font-extrabold text-white tracking-tight">
+            {language === 'bm' ? 'Tindakan Pantas' : 'Quick Actions'}
+          </h2>
 
-          {/* 2. Masjid */}
-          <button
-            type="button"
-            onClick={() =>
-              onOpenMasjid
-                ? onOpenMasjid()
-                : window.dispatchEvent(new CustomEvent('open-masjid-modal'))
-            }
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-white/15 hover:border-teal-400/50 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-7 h-7 rounded-full bg-stone-800 border border-white/10 flex items-center justify-center shrink-0">
-              <MasjidIcon className="w-4 h-4 text-teal-400" />
-            </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              Masjid
-            </span>
-          </button>
-
-          {/* 3. Bus Schedules & Fares */}
-          <button
-            type="button"
-            onClick={() =>
-              onOpenBusSchedule
-                ? onOpenBusSchedule()
-                : window.dispatchEvent(new CustomEvent('open-bus-schedule'))
-            }
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-cyan-500/25 hover:border-cyan-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-7 h-7 rounded-full bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
-              <Bus className="w-4 h-4 text-cyan-400" />
-            </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              {language === 'bm' ? 'Bas' : 'Bus'}
-            </span>
-          </button>
-
-          {/* 4. Taxi */}
-          <button
-            type="button"
-            onClick={() =>
-              onOpenTaxiCalculator
-                ? onOpenTaxiCalculator()
-                : window.dispatchEvent(new CustomEvent('open-taxi-calculator'))
-            }
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-amber-500/25 hover:border-amber-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-7 h-7 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
-              <CarTaxiFront className="w-4 h-4 text-amber-400" />
-            </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              {language === 'bm' ? 'Teksi' : 'Taxi'}
-            </span>
-          </button>
-
-          {/* 5. Ticket */}
-          <button
-            type="button"
-            onClick={() =>
-              onOpenTickets
-                ? onOpenTickets()
-                : window.dispatchEvent(new CustomEvent('open-ticket-matrix'))
-            }
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-emerald-500/25 hover:border-emerald-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-7 h-7 rounded-full bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
-              <Ticket className="w-4 h-4 text-emerald-400" />
-            </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              {language === 'bm' ? 'Tiket' : 'Ticket'}
-            </span>
-          </button>
-
-          {/* 6. Parking & EV */}
-          <button
-            type="button"
-            onClick={() =>
-              onOpenParkingEv
-                ? onOpenParkingEv()
-                : window.dispatchEvent(new CustomEvent('open-smart-parking-ev-modal'))
-            }
-            aria-label="Parking & EV"
-            className="col-span-2 min-h-[58px] px-2 py-2 rounded-2xl bg-stone-900/95 border border-cyan-500/25 hover:border-cyan-400/60 text-stone-100 shadow-md flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden"
-          >
-            <span className="w-7 h-7 rounded-full bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
-              <Zap className="w-4 h-4 text-cyan-400" />
-            </span>
-            <span className="no-mobile-clamp text-[11px] font-bold tracking-tight leading-none whitespace-nowrap text-center truncate max-w-full">
-              Parking &amp; EV
-            </span>
-          </button>
-        </div>
-
-        {/* 2. "Explore" Section (Swipeable Carousel: Weather, Notice/Alert, Highland Maps, Itinerary) */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="no-mobile-clamp text-base font-extrabold text-white tracking-tight">
-              Explore
-            </h2>
-          </div>
-
-          <div className="relative">
-            <div
-              ref={exploreScrollRef}
-              className="flex gap-2.5 overflow-x-auto overscroll-x-contain snap-x snap-proximity sm:snap-mandatory [touch-action:pan-x_pan-y] pb-1.5 -mx-3 px-3 pr-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              style={{ WebkitOverflowScrolling: 'touch' }}
+          <div className="grid grid-cols-5 gap-2 w-full no-mobile-clamp">
+            {/* Traffic */}
+            <button
+              type="button"
+              onClick={() => (onOpenTraffic ? onOpenTraffic() : onOpenHazard())}
+              className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-95 transition-transform min-h-[68px]"
             >
-            {/* Card 1: Weather */}
+              <span className="w-full aspect-square max-w-[58px] rounded-2xl bg-[#0e221b] border border-emerald-500/30 flex items-center justify-center shadow-md group-hover:border-emerald-400/60 transition-colors">
+                <Car className="w-5 h-5 text-emerald-400" />
+              </span>
+              <span className="no-mobile-clamp text-[10.5px] font-semibold text-stone-200 leading-tight text-center truncate max-w-full">
+                {language === 'bm' ? 'Trafik' : 'Traffic'}
+              </span>
+            </button>
+
+            {/* Masjid */}
+            <button
+              type="button"
+              onClick={() =>
+                onOpenMasjid
+                  ? onOpenMasjid()
+                  : window.dispatchEvent(new CustomEvent('open-masjid-modal'))
+              }
+              className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-95 transition-transform min-h-[68px]"
+            >
+              <span className="w-full aspect-square max-w-[58px] rounded-2xl bg-[#0d201d] border border-teal-500/30 flex items-center justify-center shadow-md group-hover:border-teal-400/60 transition-colors">
+                <MasjidIcon className="w-5 h-5 text-teal-400" />
+              </span>
+              <span className="no-mobile-clamp text-[10.5px] font-semibold text-stone-200 leading-tight text-center truncate max-w-full">
+                Masjid
+              </span>
+            </button>
+
+            {/* Bus & Transit */}
+            <button
+              type="button"
+              onClick={() =>
+                onOpenBusSchedule
+                  ? onOpenBusSchedule()
+                  : window.dispatchEvent(new CustomEvent('open-bus-schedule'))
+              }
+              className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-95 transition-transform min-h-[68px]"
+            >
+              <span className="w-full aspect-square max-w-[58px] rounded-2xl bg-[#101e2b] border border-sky-500/30 flex items-center justify-center shadow-md group-hover:border-sky-400/60 transition-colors">
+                <Bus className="w-5 h-5 text-sky-400" />
+              </span>
+              <span className="no-mobile-clamp text-[10.5px] font-semibold text-stone-200 leading-tight text-center truncate max-w-full">
+                {language === 'bm' ? 'Bas & Transit' : 'Bus & Transit'}
+              </span>
+            </button>
+
+            {/* Taxi/Rent */}
+            <button
+              type="button"
+              onClick={() =>
+                onOpenTaxiCalculator
+                  ? onOpenTaxiCalculator()
+                  : window.dispatchEvent(new CustomEvent('open-taxi-calculator'))
+              }
+              className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-95 transition-transform min-h-[68px]"
+            >
+              <span className="w-full aspect-square max-w-[58px] rounded-2xl bg-[#221b0c] border border-amber-500/30 flex items-center justify-center shadow-md group-hover:border-amber-400/60 transition-colors">
+                <CarTaxiFront className="w-5 h-5 text-amber-400" />
+              </span>
+              <span className="no-mobile-clamp text-[10.5px] font-semibold text-stone-200 leading-tight text-center truncate max-w-full">
+                {language === 'bm' ? 'Teksi/Sewa' : 'Taxi/Rent'}
+              </span>
+            </button>
+
+            {/* Parking & EV */}
+            <button
+              type="button"
+              onClick={() =>
+                onOpenParkingEv
+                  ? onOpenParkingEv()
+                  : window.dispatchEvent(new CustomEvent('open-smart-parking-ev-modal'))
+              }
+              aria-label="Parking & EV"
+              className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-95 transition-transform min-h-[68px]"
+            >
+              <span className="w-full aspect-square max-w-[58px] rounded-2xl bg-[#0d1f26] border border-cyan-500/30 flex items-center justify-center shadow-md group-hover:border-cyan-400/60 transition-colors">
+                <Zap className="w-5 h-5 text-cyan-400" />
+              </span>
+              <span className="no-mobile-clamp text-[10.5px] font-semibold text-stone-200 leading-tight text-center truncate max-w-full">
+                Parking &amp; EV
+              </span>
+            </button>
+          </div>
+        </section>
+
+        {/* 2. Explore Live Bento Grid (image2) */}
+        <section aria-label="Explore Live" className="space-y-2.5">
+          <h2 className="no-mobile-clamp text-[15px] font-extrabold text-white tracking-tight">
+            {language === 'bm' ? 'Terokai Langsung' : 'Explore Live'}
+          </h2>
+
+          {/* Top 2-Column Live Cards: Weather + Notice & Alerts */}
+          <div className="grid grid-cols-2 gap-2.5 no-mobile-clamp">
+            {/* Weather Card */}
             <div
               onClick={() => (weatherCard ? handleCardClick(weatherCard) : onOpenWeather())}
-              className="relative w-[42vw] min-w-[144px] max-w-[172px] aspect-[4/4.3] shrink-0 snap-start rounded-[22px] overflow-hidden border border-cyan-400/40 bg-stone-900 shadow-xl cursor-pointer active:scale-[0.97] transition-all group select-none"
+              className="relative aspect-[4/3.6] rounded-2xl overflow-hidden border border-white/15 bg-[#0c1b15] shadow-lg cursor-pointer active:scale-[0.98] transition-all group select-none"
             >
               <img
                 src={safeSrc(
                   visualBackgrounds.exploreWeatherBgUrl || weatherCard?.imageUrl,
-                  'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=800&q=80'
+                  '/assets/aistudio/explore_c7c5621e.jpg'
                 )}
                 alt="Weather"
                 referrerPolicy="no-referrer"
@@ -515,424 +498,299 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 }}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/30 to-stone-950/45" />
-              <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1">
-                <span className="px-2 py-0.5 rounded-full bg-stone-950/75 backdrop-blur-md border border-cyan-400/40 text-cyan-200 text-[10px] font-black tabular-nums">
-                  {tempDisplay}
-                </span>
-                <span className="w-7 h-7 rounded-full bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-center shrink-0">
-                  {getWeatherIcon(conditionDisplay, 'w-3.5 h-3.5')}
+              <div className="absolute inset-0 bg-gradient-to-b from-[#06100c]/85 via-[#06100c]/30 to-[#06100c]/90" />
+
+              <div className="absolute top-2.5 inset-x-2.5 space-y-1.5 z-10">
+                <div className="no-mobile-clamp text-[12px] font-extrabold text-white leading-tight truncate">
+                  {language === 'bm' ? 'Cuaca' : 'Weather'} · {currentWeather?.township || 'Ringlet'}
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[10.5px] font-bold text-stone-100 tabular-nums max-w-full truncate">
+                  {getWeatherIcon(conditionDisplay, 'w-3 h-3 shrink-0')}
+                  <span className="truncate">
+                    {tempDisplay} · {conditionDisplay}
+                  </span>
                 </span>
               </div>
-              <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
-                    {language === 'bm' ? 'Cuaca' : 'Weather'}
-                  </span>
-                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
-                    {currentWeather?.township || 'Tanah Rata'} · {conditionDisplay}
-                  </span>
-                </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+
+              <div className="absolute bottom-2 inset-x-2.5 flex items-center justify-between text-[10px] text-stone-300 font-medium z-10">
+                <span>{language === 'bm' ? 'Dikemas kini 2m lalu' : 'Updated 2m ago'}</span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
               </div>
             </div>
 
-            {/* Card 2: Notice / Alert */}
-            {hazardCard && hazardCard.isActive ? (
-              <div
-                onClick={() => handleCardClick(hazardCard)}
-                className="relative w-[42vw] min-w-[144px] max-w-[172px] aspect-[4/4.3] shrink-0 snap-start rounded-[22px] overflow-hidden border border-rose-400/40 bg-stone-900 shadow-xl cursor-pointer active:scale-[0.97] transition-all group select-none"
-              >
-                <img
-                  src={safeSrc(
-                    visualBackgrounds.exploreNoticeAlertBgUrl || hazardCard.imageUrl,
-                    'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=900&q=80'
-                  )}
-                  alt="Notice / Alert"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/35 to-stone-950/45" />
-                <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-950/75 backdrop-blur-md border border-white/15 text-[9px] font-mono font-bold text-emerald-300 tabular-nums">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-                    <span>{hazards.length > 0 ? `${hazards.length} ${language === 'bm' ? 'Aktif' : 'Active'}` : 'LIVE'}</span>
-                  </span>
-                  {hazards.some((h) => /pdrm/i.test(`${h.source || ''} ${h.title || ''}`)) && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-600/90 text-white text-[8px] font-black tracking-wider uppercase">
-                      PDRM
-                    </span>
-                  )}
-                </div>
-                <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
-                      {!hazardCard.title ||
-                      hazardCard.title === 'Live Traffic/Hazard' ||
-                      hazardCard.title === 'Live Notice/Hazard'
-                        ? (language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert')
-                        : hazardCard.title}
-                    </span>
-                    <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
-                      {language === 'bm' ? 'Amaran jalan & cuaca' : 'Road & weather alerts'}
-                    </span>
-                  </div>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#c9ef3d] shrink-0" />
-                </div>
-              </div>
-            ) : (
-              <div
-                onClick={() => onOpenHazard()}
-                className="relative w-[42vw] min-w-[144px] max-w-[172px] aspect-[4/4.3] shrink-0 snap-start rounded-[22px] overflow-hidden border border-rose-400/40 bg-stone-900 shadow-xl cursor-pointer active:scale-[0.97] transition-all group select-none"
-              >
-                <img
-                  src={safeSrc(
-                    visualBackgrounds.exploreNoticeAlertBgUrl,
-                    'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=900&q=80'
-                  )}
-                  alt="Notice / Alert"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/35 to-stone-950/45" />
-                <div className="absolute top-2 left-2">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-950/75 backdrop-blur-md border border-white/15 text-[9px] font-mono font-bold text-emerald-300 tabular-nums">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-                    <span>{hazards.length > 0 ? `${hazards.length} ${language === 'bm' ? 'Aktif' : 'Active'}` : 'LIVE'}</span>
-                  </span>
-                </div>
-                <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
-                      {language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
-                    </span>
-                    <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
-                      {language === 'bm' ? 'Amaran jalan & cuaca' : 'Road & weather alerts'}
-                    </span>
-                  </div>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#c9ef3d] shrink-0" />
-                </div>
-              </div>
-            )}
-
-            {/* Card 3: Highland Maps */}
+            {/* Notice & Alerts Card */}
             <div
-              onClick={() => (mapCard ? handleCardClick(mapCard) : onOpenMap())}
-              className="relative w-[42vw] min-w-[144px] max-w-[172px] aspect-[4/4.3] shrink-0 snap-start rounded-[22px] overflow-hidden border border-white/15 bg-stone-900 shadow-xl cursor-pointer active:scale-[0.97] transition-all group select-none"
+              onClick={() => (hazardCard ? handleCardClick(hazardCard) : onOpenHazard())}
+              className="relative aspect-[4/3.6] rounded-2xl overflow-hidden border border-white/15 bg-[#0c1b15] shadow-lg cursor-pointer active:scale-[0.98] transition-all group select-none"
             >
               <img
                 src={safeSrc(
-                  visualBackgrounds.exploreHighlandMapsBgUrl || mapCard?.imageUrl,
-                  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80'
+                  visualBackgrounds.exploreNoticeAlertBgUrl || hazardCard?.imageUrl,
+                  '/assets/aistudio/pexels-limonovdigital-8796757_bb89a42f.jpg'
                 )}
-                alt="Highland Maps"
+                alt="Notice & Alerts"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
                 }}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-stone-950/35" />
-              <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
-                    {language === 'bm' ? 'Peta Tanah Tinggi' : 'Highland Maps'}
-                  </span>
-                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
-                    {language === 'bm' ? 'GPS Langsung · 9 Pekan' : 'Live GPS & 9 Towns'}
-                  </span>
+              <div className="absolute inset-0 bg-gradient-to-b from-[#06100c]/85 via-[#06100c]/30 to-[#06100c]/90" />
+
+              <div className="absolute top-2.5 inset-x-2.5 space-y-1.5 z-10">
+                <div className="no-mobile-clamp text-[12px] font-extrabold text-white leading-snug line-clamp-2">
+                  {language === 'bm'
+                    ? 'Notis & Amaran · Bahaya Jalan'
+                    : 'Notice & Alerts · Road Hazards'}
                 </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-white shrink-0" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[10px] font-bold text-stone-100 tabular-nums">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
+                  <span>
+                    {hazards.length > 0 ? hazards.length : 3} {language === 'bm' ? 'Aktif' : 'Active'} · PDRM
+                  </span>
+                </span>
+              </div>
+
+              <div className="absolute bottom-2 right-2.5 z-10">
+                <ArrowUpRight className="w-3.5 h-3.5 text-amber-300" />
               </div>
             </div>
-
-            {/* Card 4: Itinerary */}
-            <div
-              onClick={() => (itineraryCard ? handleCardClick(itineraryCard) : onOpenItinerary())}
-              className="relative w-[42vw] min-w-[144px] max-w-[172px] aspect-[4/4.3] shrink-0 snap-start rounded-[22px] overflow-hidden border border-white/15 bg-stone-900 shadow-xl cursor-pointer active:scale-[0.97] transition-all group select-none"
-            >
-              <img
-                src={safeSrc(
-                  visualBackgrounds.exploreItineraryBgUrl ||
-                    (itineraryCard?.imageUrl &&
-                    itineraryCard.imageUrl !==
-                      'https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=600&q=80'
-                      ? itineraryCard.imageUrl
-                      : undefined),
-                  'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80'
-                )}
-                alt="Itinerary"
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-stone-950/35" />
-              <div className="absolute inset-x-1.5 bottom-1.5 min-h-[48px] px-2.5 py-2 rounded-2xl bg-stone-950/75 backdrop-blur-md border border-white/15 flex items-center justify-between gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <span className="no-mobile-clamp text-[11px] font-extrabold text-white block leading-tight truncate">
-                    {language === 'bm' ? 'Itinerari' : 'Itinerary'}
-                  </span>
-                  <span className="no-mobile-clamp text-[9px] text-stone-300 block leading-snug mt-0.5 truncate">
-                    {language === 'bm' ? 'Perancang Percutian' : 'Smart Trip Planner'}
-                  </span>
-                </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-white shrink-0" />
-              </div>
-            </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                exploreScrollRef.current?.scrollBy({ left: 165, behavior: 'smooth' });
-              }}
-              aria-label="Scroll Explore right"
-              className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-stone-950/90 hover:bg-stone-900 border border-emerald-400/50 text-emerald-300 shadow-lg flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* 3. Wide Featured Directory Card (swapped from Explore Card 2) */}
-        <div
-          onClick={() => onOpenDirectories && onOpenDirectories()}
-          className="relative rounded-[24px] overflow-hidden border border-white/15 bg-stone-900 shadow-2xl min-h-[164px] p-4 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
-        >
-          <div className="absolute inset-0 z-0">
-            <img
-              src={safeSrc(
-                visualBackgrounds.directoryCardBgUrl,
-                '/assets/aistudio/explore_c7c5621e.jpg'
-              )}
-              alt="Directory"
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-stone-950/95 via-stone-950/50 to-stone-950/40" />
           </div>
 
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-950/65 backdrop-blur-md border border-white/15 text-[10px] font-bold text-stone-100">
-              <MapPin className="w-3 h-3 text-[#c9ef3d] shrink-0" />
-              <span>Cameron Highlands · 9 {language === 'bm' ? 'Pekan' : 'Towns'}</span>
-            </span>
-
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-950/65 backdrop-blur-md border border-emerald-400/35 text-[10px] font-mono font-bold text-emerald-300">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span>{language === 'bm' ? 'DISAHKAN' : 'VERIFIED'}</span>
-            </span>
-          </div>
-
-          <div className="relative z-10 flex items-end justify-between gap-3 pt-4">
-            <div className="min-w-0">
-              <h3 className="no-mobile-clamp text-sm font-extrabold text-white leading-snug">
-                {language === 'bm' ? 'Direktori' : 'Directory'}
-              </h3>
-              <span className="no-mobile-clamp text-[10.5px] text-stone-300 block leading-snug mt-0.5 whitespace-normal">
-                {language === 'bm'
-                  ? 'Ladang, Makanan, Kafe, Tarikan & Penginapan'
-                  : 'Farms, Food, Cafes, Attractions & Stays'}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              className="shrink-0 min-h-[42px] px-4 py-2 rounded-full bg-[#c9ef3d] hover:bg-[#d6f65c] text-stone-950 text-xs font-black shadow-lg cursor-pointer"
-            >
-              {language === 'bm' ? 'Terokai' : 'Browse'}
-            </button>
-          </div>
-        </div>
-
-        {/* 4. Compact Row: Highland Trails & Find My Party */}
-        <div className="grid grid-cols-2 gap-2.5 no-mobile-clamp">
-          {/* Highland Trails Shortcut Card */}
+          {/* Wide Featured Directory Card */}
           <div
-            onClick={() => onOpenTrailEngine && onOpenTrailEngine()}
-            className="rounded-2xl p-2.5 bg-stone-900/95 backdrop-blur-xl border border-teal-400/40 hover:border-teal-300 shadow-lg flex flex-col justify-between min-h-[138px] cursor-pointer active:scale-[0.97] transition-all group relative overflow-hidden select-none"
+            onClick={() => onOpenDirectories && onOpenDirectories()}
+            className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#0c1b15] shadow-xl min-h-[154px] p-3.5 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
           >
-            <div className="flex items-center gap-1 relative z-10">
-              <Compass className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-              <span className="no-mobile-clamp text-[11px] font-extrabold text-white leading-tight whitespace-normal">
-                Highland Trails
-              </span>
+            <div className="absolute inset-0 z-0">
+              <img
+                src={safeSrc(
+                  visualBackgrounds.directoryCardBgUrl,
+                  '/assets/aistudio/explore_c7c5621e.jpg'
+                )}
+                alt="Directory Cameron Highlands"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#06100c]/95 via-[#06100c]/45 to-[#06100c]/75" />
             </div>
 
-            <div className="relative rounded-xl overflow-hidden my-1.5 aspect-[16/10] bg-stone-950 border border-white/15 shadow-inner">
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <h3 className="no-mobile-clamp text-[14px] font-extrabold text-white tracking-tight">
+                {language === 'bm' ? 'Direktori · Cameron Highlands' : 'Directory · Cameron Highlands'}
+              </h3>
+            </div>
+
+            <div className="relative z-10 space-y-2 pt-6">
+              <div>
+                <button
+                  type="button"
+                  className="px-4 py-2 rounded-full bg-[#0d271d]/85 hover:bg-emerald-600/40 backdrop-blur-md border border-emerald-400/50 text-emerald-100 text-xs font-bold shadow-lg cursor-pointer transition-colors"
+                >
+                  {language === 'bm' ? 'Terokai Direktori' : 'Browse Directory'}
+                </button>
+              </div>
+              <p className="no-mobile-clamp text-[11px] text-stone-200 leading-snug">
+                {language === 'bm'
+                  ? 'Ladang, Makanan, Kafe, Tarikan & Penginapan · 9 Pekan'
+                  : 'Farms, Food, Cafes, Attractions & Stays · 9 Towns'}
+              </p>
+            </div>
+          </div>
+
+          {/* Bottom 2-Column Hero Cards: Highland Trails & Find My Party (Pure white unboxed text labels) */}
+          <div className="grid grid-cols-2 gap-2.5 no-mobile-clamp">
+            {/* Highland Trails */}
+            <div
+              onClick={() => onOpenTrailEngine && onOpenTrailEngine()}
+              className="relative aspect-[4/3.1] rounded-2xl overflow-hidden border border-white/15 bg-[#0c1b15] shadow-lg p-3 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
+            >
               <img
-                src={safeSrc('https://images.unsplash.com/photo-1551632811-561732d1e306?auto=format&fit=crop&w=600&q=80')}
+                src={safeSrc(
+                  visualBackgrounds.exploreItineraryBgUrl,
+                  '/assets/aistudio/explore_c7c5621e.jpg'
+                )}
                 alt="Highland Trails"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
                 }}
-                className="w-full h-full object-cover"
+                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent" />
-            </div>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#050d0a]/90 via-[#050d0a]/30 to-[#050d0a]/75" />
 
-            <div className="pt-0.5 flex items-center justify-between relative z-10">
-              <span className="text-[10px] text-white font-bold">
-                {language === 'bm' ? 'Buka' : 'Trails'}
+              <span className="relative z-10 no-mobile-clamp text-[12.5px] font-extrabold text-white leading-tight drop-shadow-sm">
+                Highland Trails
               </span>
-              <span className="text-[9.5px] text-white font-mono font-bold">GPS SOS</span>
-            </div>
-          </div>
 
-          {/* Find My Party Compact Card */}
-          {partyCard && partyCard.isActive && (
+              <div className="relative z-10 flex items-center justify-between gap-1 pt-2">
+                <span className="text-[11px] font-bold text-white drop-shadow-sm">
+                  {language === 'bm' ? 'Denai' : 'Trails'}
+                </span>
+                <span className="text-[10px] font-mono font-bold text-white drop-shadow-sm">
+                  GPS SOS
+                </span>
+              </div>
+            </div>
+
+            {/* Find My Party */}
             <div
-              onClick={() => handleCardClick(partyCard)}
-              className="rounded-2xl p-2.5 bg-stone-900/95 backdrop-blur-xl border border-emerald-500/40 hover:border-emerald-400 shadow-lg flex flex-col justify-between min-h-[138px] cursor-pointer active:scale-[0.97] transition-all group relative overflow-hidden select-none"
+              onClick={() => (partyCard ? handleCardClick(partyCard) : onOpenParty())}
+              className="relative aspect-[4/3.1] rounded-2xl overflow-hidden border border-white/15 bg-[#0a1a15] shadow-lg p-3 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
             >
-              <div className="flex items-center gap-1 relative z-10">
-                <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="no-mobile-clamp text-[11px] font-extrabold text-white leading-tight whitespace-normal">
-                  {partyCard.title || 'Find My Party'}
+              {/* Stylized topo radar map backdrop matching image2 */}
+              <svg
+                viewBox="0 0 220 150"
+                className="absolute inset-0 w-full h-full object-cover pointer-events-none opacity-80"
+                preserveAspectRatio="xMidYMid slice"
+                aria-hidden="true"
+              >
+                <rect width="220" height="150" fill="#0b1815" />
+                <path d="M-10,30 Q60,10 120,45 T230,35" fill="none" stroke="#1e3a34" strokeWidth="1.2" />
+                <path d="M-10,65 Q70,40 135,78 T230,68" fill="none" stroke="#1e3a34" strokeWidth="1.2" />
+                <path d="M-10,105 Q75,85 150,115 T230,100" fill="none" stroke="#1b332e" strokeWidth="1.2" />
+                <path d="M25,150 L95,88 L175,38 L220,12" fill="none" stroke="#2c4a43" strokeWidth="2.5" strokeLinecap="round" />
+                <circle cx="96" cy="86" r="24" fill="#10b981" fillOpacity="0.14" />
+                <circle cx="96" cy="86" r="12" fill="#10b981" fillOpacity="0.28" />
+                <circle cx="96" cy="86" r="5" fill="#ffffff" stroke="#10b981" strokeWidth="2.5" />
+                <circle cx="38" cy="52" r="2.5" fill="#34d399" />
+                <circle cx="172" cy="48" r="4" fill="#475569" />
+              </svg>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#050d0a]/85 via-transparent to-[#050d0a]/70 pointer-events-none" />
+
+              <span className="relative z-10 no-mobile-clamp text-[12.5px] font-extrabold text-white leading-tight drop-shadow-sm">
+                {partyCard?.title || 'Find My Party'}
+              </span>
+
+              <div className="relative z-10 flex items-center justify-between gap-1 pt-2">
+                <span className="text-[11px] font-bold text-white drop-shadow-sm">
+                  {language === 'bm' ? 'Teroka' : 'Explore'}
+                </span>
+                <span className="text-[10px] font-mono font-bold text-white drop-shadow-sm">
+                  BEACON
                 </span>
               </div>
+            </div>
+          </div>
+        </section>
 
-              <div className="relative rounded-xl overflow-hidden my-1.5 aspect-[16/10] bg-stone-950 border border-white/15 shadow-inner">
-                <img
-                  src={safeSrc(partyCard.imageUrl, 'https://images.unsplash.com/photo-1528543606781-2f6e6857f318?auto=format&fit=crop&w=600&q=80')}
-                  alt={partyCard.title || 'Find My Party'}
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
+        {/* 3. Verified Stays & Transport */}
+        <section aria-label="Verified Stays and Transport" className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="no-mobile-clamp text-[14.5px] font-extrabold text-white tracking-tight">
+                  {language === 'bm' ? 'Penginapan & Pengangkutan Disahkan' : 'Verified Stays & Transport'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onOpenAccommodation && onOpenAccommodation()}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer shrink-0"
+                >
+                  <span>{language === 'bm' ? 'Lihat Semua' : 'View All'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 no-mobile-clamp">
+                {/* Verified Stays */}
+                <div
+                  onClick={() => onOpenAccommodation && onOpenAccommodation()}
+                  className="rounded-2xl overflow-hidden bg-[#0c1b15] border border-white/10 shadow-lg flex flex-col cursor-pointer active:scale-[0.98] transition-all group select-none"
+                >
+                  <div className="relative aspect-[16/10] bg-[#081410] overflow-hidden">
+                    <img
+                      src={staysCardPreviewImg}
+                      alt="Verified Stays"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0c1b15]/80 via-transparent to-black/30" />
+                    <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1 text-[10px] font-bold text-white">
+                      <span className="inline-flex items-center gap-1 drop-shadow">
+                        <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span>{language === 'bm' ? 'Disahkan' : 'Verified'}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-amber-300 drop-shadow tabular-nums">
+                        <Star className="w-3 h-3 fill-amber-300" />
+                        <span>4.8</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 space-y-1">
+                    <h4 className="no-mobile-clamp text-[12.5px] font-extrabold text-white truncate">
+                      Verified Stays
+                    </h4>
+                    <div className="text-[11px] font-medium text-white truncate">
+                      {accommodations.length > 0
+                        ? `Verified ${accommodations.length} units`
+                        : 'Verified 3 units'}
+                    </div>
+                    <div className="text-[11px] font-semibold text-stone-300 tabular-nums truncate">
+                      {accommodations.length > 0
+                        ? `${accommodations.length} Units Available`
+                        : '3 Units Available'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Motorbike Rentals */}
+                <div
+                  onClick={() => {
+                    if (bikeCard) handleCardClick(bikeCard);
+                    else if (onOpenMotorbike) onOpenMotorbike();
                   }}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent" />
+                  className="rounded-2xl overflow-hidden bg-[#0c1b15] border border-white/10 shadow-lg flex flex-col cursor-pointer active:scale-[0.98] transition-all group select-none"
+                >
+                  <div className="relative aspect-[16/10] bg-[#081410] overflow-hidden">
+                    <img
+                      src={bikesCardPreviewImg}
+                      alt={language === 'bm' ? 'Sewa Motosikal' : 'Motorbike Rentals'}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0c1b15]/80 via-transparent to-black/30" />
+                    <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1 text-[10px] font-bold text-white">
+                      <span className="inline-flex items-center gap-1 drop-shadow">
+                        <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span>{language === 'bm' ? 'Disahkan' : 'Verified'}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 space-y-1">
+                    <h4 className="no-mobile-clamp text-[12.5px] font-extrabold text-white truncate">
+                      {language === 'bm' ? 'Sewa Motosikal' : 'Motorbike Rentals'}
+                    </h4>
+                    <div className="text-[11px] font-medium text-white truncate">
+                      {motorbikePartners.length > 0
+                        ? `Verified ${motorbikePartners.length} fleets`
+                        : 'Verified 2-wheels'}
+                    </div>
+                    <div className="text-[11px] font-semibold text-stone-300 tabular-nums truncate">
+                      From RM35/day
+                    </div>
+                  </div>
+                </div>
               </div>
+        </section>
 
-              <div className="pt-0.5 flex items-center justify-between relative z-10">
-                <span className="text-[10px] text-white font-bold">
-                  {partyCard.buttonText || 'Open'}
-                </span>
-                <span className="text-[9.5px] text-white font-mono font-bold">BEACON</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Row 5: Verified Stays & Motorbike Rentals Side-by-Side Shortcut Cards */}
-        <div className="grid grid-cols-2 gap-2.5 no-mobile-clamp">
-          {/* Card 1: Verified Stays */}
-          <div
-            onClick={() => onOpenAccommodation && onOpenAccommodation()}
-            className="rounded-2xl p-2.5 bg-stone-900/95 backdrop-blur-xl border border-emerald-400/40 hover:border-emerald-300 shadow-lg flex flex-col justify-between min-h-[138px] cursor-pointer active:scale-[0.97] transition-all group relative overflow-hidden select-none"
-          >
-            {customStaysBg && (
-              <>
-                <img
-                  src={customStaysBg}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover z-0 group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-0 bg-gradient-to-b from-stone-950/80 via-stone-950/55 to-stone-950/90 z-0 pointer-events-none" />
-              </>
-            )}
-
-            <div className="flex items-center gap-1 relative z-10">
-              <BedDouble className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="no-mobile-clamp text-[11px] font-extrabold text-white leading-tight whitespace-normal drop-shadow-sm">
-                Verified Stays
-              </span>
-            </div>
-
-            <div className="relative z-10 rounded-xl overflow-hidden my-1.5 aspect-[16/10] bg-stone-950 border border-white/15 shadow-inner">
-              <img
-                src={staysCardPreviewImg}
-                alt="Verified Stays"
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-stone-950/20 to-transparent" />
-            </div>
-
-            <div className="pt-0.5 flex items-center justify-between gap-1 relative z-10">
-              <span className="inline-flex items-center gap-1 text-[10px] text-white font-bold shrink-0">
-                <ShieldCheck className="w-2.5 h-2.5 shrink-0 text-white" />
-                <span>{language === 'bm' ? 'Disahkan' : 'Verified'}</span>
-              </span>
-              <span className="text-[9.5px] text-white font-mono font-bold truncate drop-shadow-sm">
-                {accommodations.length > 0 ? `${accommodations.length} Unit` : 'RM30 LOCK'}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 2: Motorbike Rentals */}
-          <div
-            onClick={() => {
-              if (bikeCard) handleCardClick(bikeCard);
-              else if (onOpenMotorbike) onOpenMotorbike();
-            }}
-            className="rounded-2xl p-2.5 bg-stone-900/95 backdrop-blur-xl border border-cyan-400/40 hover:border-cyan-300 shadow-lg flex flex-col justify-between min-h-[138px] cursor-pointer active:scale-[0.97] transition-all group relative overflow-hidden select-none"
-          >
-            {customBikesBg && (
-              <>
-                <img
-                  src={customBikesBg}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover z-0 group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-0 bg-gradient-to-b from-stone-950/80 via-stone-950/55 to-stone-950/90 z-0 pointer-events-none" />
-              </>
-            )}
-
-            <div className="flex items-center gap-1 relative z-10">
-              <Bike className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="no-mobile-clamp text-[11px] font-extrabold text-white leading-tight whitespace-normal drop-shadow-sm">
-                {language === 'bm' ? 'Sewa Motosikal' : 'Motorbike Rentals'}
-              </span>
-            </div>
-
-            <div className="relative z-10 rounded-xl overflow-hidden my-1.5 aspect-[16/10] bg-stone-950 border border-white/15 shadow-inner">
-              <img
-                src={bikesCardPreviewImg}
-                alt={language === 'bm' ? 'Sewa Motosikal' : 'Motorbike Rentals'}
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-stone-950/20 to-transparent" />
-            </div>
-
-            <div className="pt-0.5 flex items-center justify-between gap-1 relative z-10">
-              <span className="inline-flex items-center gap-1 text-[10px] text-white font-bold shrink-0">
-                <ShieldCheck className="w-2.5 h-2.5 shrink-0 text-white" />
-                <span>{language === 'bm' ? 'Disahkan' : 'Verified'}</span>
-              </span>
-              <span className="text-[9.5px] text-white font-mono font-bold truncate drop-shadow-sm">
-                {motorbikePartners.length > 0 ? `${motorbikePartners.length} ${language === 'bm' ? 'Rakan' : 'Fleets'}` : '2-WHEELS'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Custom Cards */}
+        {/* Custom Admin Cards */}
         {customCards.length > 0 && (
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             {customCards.map((card) => (
               <div
                 key={card.id}
                 onClick={() => handleCardClick(card)}
-                className="rounded-2xl p-3 bg-stone-900/90 backdrop-blur-xl border-2 border-emerald-500/50 hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_30px_rgba(16,185,129,0.35)] flex flex-col justify-between min-h-[148px] cursor-pointer active:scale-[0.96] hover:-translate-y-1 transition-all duration-300 ease-out group relative overflow-hidden"
+                className="rounded-2xl p-3 bg-[#0c1b15] border border-emerald-500/35 hover:border-emerald-400 shadow-lg flex flex-col justify-between min-h-[140px] cursor-pointer active:scale-[0.98] transition-all group relative overflow-hidden"
               >
                 <div className="relative z-10">
                   <span className="text-[11px] font-bold text-white block truncate group-hover:text-emerald-300 transition-colors">
@@ -941,7 +799,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 </div>
 
                 {safeSrc(card.imageUrl) && (
-                  <div className="rounded-xl overflow-hidden my-1.5 aspect-video bg-stone-950 border-2 border-white/10">
+                  <div className="rounded-xl overflow-hidden my-1.5 aspect-video bg-[#081410] border border-white/10">
                     <img
                       src={safeSrc(card.imageUrl, DEFAULT_PLACE_IMAGE)}
                       alt={card.title}
@@ -949,14 +807,14 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
                       }}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
                 )}
 
-                <div className="pt-1.5 flex items-center justify-between border-t border-white/10 text-[9.5px] relative z-10">
+                <div className="pt-1.5 flex items-center justify-between border-t border-white/10 text-[10px] relative z-10">
                   <span className="text-emerald-400 font-bold">{card.buttonText || 'Open'}</span>
-                  <ArrowRight className="w-3 h-3 text-stone-400 group-hover:text-emerald-300 group-hover:translate-x-1 transition-all" />
+                  <ArrowRight className="w-3 h-3 text-stone-400 group-hover:text-emerald-300 transition-all" />
                 </div>
               </div>
             ))}

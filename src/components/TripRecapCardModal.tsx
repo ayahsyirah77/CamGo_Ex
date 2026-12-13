@@ -313,7 +313,7 @@ export const TripRecapCardModal: React.FC<TripRecapCardModalProps> = ({
       >
         {/* Top bar */}
         <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold uppercase tracking-wider border flex items-center gap-1 ${
@@ -335,7 +335,7 @@ export const TripRecapCardModal: React.FC<TripRecapCardModalProps> = ({
                 {days}D · {trip.township} · {trip.travelTier}
               </span>
             </div>
-            <h3 className="text-xl sm:text-2xl font-heading font-extrabold text-white mt-2 truncate">
+            <h3 className="no-mobile-clamp text-lg sm:text-2xl font-heading font-extrabold text-white mt-2 leading-snug whitespace-normal break-words">
               {trip.title}
             </h3>
             <p className="text-xs font-mono text-stone-400 mt-0.5">
@@ -346,7 +346,7 @@ export const TripRecapCardModal: React.FC<TripRecapCardModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Trip Recap"
-            className="min-h-[42px] min-w-[42px] rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>

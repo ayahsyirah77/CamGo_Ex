@@ -9,7 +9,7 @@
   }
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: #111814;
+    background-color: #081410;
     -webkit-tap-highlight-color: transparent;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
@@ -559,4 +559,77 @@ html[data-theme="night"] .night-mode-card {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Splash Botanical Rise-Up Entrance & Continuous Gentle Sway Animations
+   ========================================================================== */
+@keyframes botanicalRiseUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 88px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes botanicalSwayLeft {
+  0%, 100% {
+    transform: rotate(-2.8deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(2.6deg) translate3d(2px, -3px, 0);
+  }
+}
+
+@keyframes botanicalSwayRight {
+  0%, 100% {
+    transform: rotate(2.6deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(-2.8deg) translate3d(-2px, -3px, 0);
+  }
+}
+
+@keyframes botanicalBobGentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate(1.5deg);
+  }
+}
+
+.botanical-rise-in {
+  animation: botanicalRiseUp 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.botanical-sway-left {
+  animation: botanicalSwayLeft 5.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.botanical-sway-right {
+  animation: botanicalSwayRight 6.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.botanical-bob-gentle {
+  animation: botanicalBobGentle 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .botanical-rise-in,
+  .botanical-sway-left,
+  .botanical-sway-right,
+  .botanical-bob-gentle {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 

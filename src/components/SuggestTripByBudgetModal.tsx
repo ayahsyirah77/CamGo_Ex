@@ -318,16 +318,16 @@ export const SuggestTripByBudgetModal: React.FC<SuggestTripByBudgetModalProps> =
     >
       <div className="w-full max-w-3xl max-h-[92vh] sm:rounded-3xl rounded-t-3xl bg-stone-950 border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-white/10 bg-stone-900/90">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+        <header className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
               <Wallet className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <h3 className="text-base sm:text-lg font-heading font-extrabold text-white truncate">
+            <div className="min-w-0 flex-1">
+              <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 {isBm ? 'Cadang Trip Ikut Bajet' : 'Suggest Trip by Budget'}
               </h3>
-              <p className="text-xs text-stone-400 truncate">
+              <p className="text-[11px] sm:text-xs text-stone-400 leading-snug whitespace-normal break-words">
                 {isBm
                   ? 'Gabungan penginapan, makanan & tarikan sepadan bajet anda'
                   : 'Crowdsourced Highland stays, food & 22-attraction ticket matcher'}
@@ -338,11 +338,11 @@ export const SuggestTripByBudgetModal: React.FC<SuggestTripByBudgetModalProps> =
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 text-stone-300 hover:text-white flex items-center justify-center cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">

@@ -1322,7 +1322,8 @@ Please feel free to ask about any specific township, place, or feature in Camero
           day: 'numeric',
         });
 
-        const prompt = `Today is ${todayMy} (Malaysia Time). Search live web updates, official announcements, PDRM/Bomba/JKR bulletins, Malaysian news portals (Bernama, Harian Metro, Sinar Harian, Kosmo, BH, The Star, Astro Awani, NST), Reddit, and public traffic reports for ANY current or recent (past 72 hours) incidents, accidents (kemalangan / nahas), landslides (tanah runtuh), flash floods (banjir kilat), fallen trees (pokok tumbang), sinkholes, roadblocks (Sekatan Jalan Raya / Op Lancar), or road closures along:
+        const prompt = `Today is ${todayMy} (Malaysia Time). Search live web updates, official announcements, PDRM/Bomba/JKR bulletins, Malaysian news portals (Bernama, Harian Metro, Sinar Harian, Kosmo, BH, The Star, Astro Awani, NST), Reddit, and public traffic reports for ANY current or recent (past 72 hours) road accidents (kemalangan / nahas / terbabas / terbalik / bertembung / accident / crash), landslides (tanah runtuh), flash floods (banjir kilat), fallen trees (pokok tumbang), sinkholes, roadblocks (Sekatan Jalan Raya / Op Lancar), or road closures WITHIN Cameron Highlands AND along all 90 km gateway routes:
+- WITHIN Cameron Highlands (priority): Tanah Rata, Brinchang, Kea Farm, Tringkap, Kuala Terla, Kampung Raja, Ringlet, Habu, Bertam Valley, Golden Hills
 - Anywhere between Tapah and Cameron Highlands (FT059 / FT59: Tapah, Kuala Woh, Lata Iskandar, Batu 14–26, Ringlet, Habu, Tanah Rata)
 - Anywhere between Simpang Pulai and Cameron Highlands (FT185: Simpang Pulai, Jalan Pulai, Pos Slim, Seksyen 27/42/43/44, Blue Valley, Kampung Raja, Lojing–Gua Musang)
 - Anywhere along Sg. Koyan–Ringlet (FT102) and IPD / PDRM Cameron Highlands advisories.
@@ -1332,11 +1333,11 @@ Return ONLY a valid JSON array (no markdown formatting or extra commentary) with
   {
     "title": "Short clear notice or incident title in English",
     "titleBm": "Tajuk ringkas notis atau insiden dalam Bahasa Malaysia",
-    "location": "Specific location or km/section between Tapah / Simpang Pulai and Cameron Highlands",
-    "roadRoute": "Route name or highway code e.g. FT059 / FT185 / FT102 / Brinchang",
+    "location": "Specific township or km/section inside Cameron Highlands or along Tapah / Simpang Pulai / Lojing / Sg. Koyan",
+    "roadRoute": "Route name or highway code e.g. Tanah Rata / Brinchang / FT059 / FT185 / FT102",
     "severity": "critical" | "moderate" | "low",
     "type": "accident" | "landslide" | "flood" | "fallen_tree" | "road_closure" | "hazard" | "roadwork",
-    "status": "Short status label e.g. Active Incident, Single Lane, Diversion, Patrol Active, or Normal Flow",
+    "status": "Short status label e.g. Active Incident, Accident Response, Single Lane, Diversion, Patrol Active, or Normal Flow",
     "description": "Factual English summary based strictly on the search results found (include date/context if mentioned in source).",
     "descriptionBm": "Ringkasan Bahasa Malaysia yang tepat berdasarkan maklumat carian terkini.",
     "actionTaken": "Recommended action or alternate route advisory for drivers/visitors.",
@@ -1376,7 +1377,7 @@ If no breaking incident, accident, flood, landslide, or closure is found in the 
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const mappedAlerts = parsed.slice(0, 3).map((item: any, idx: number) => {
+            const mappedAlerts = parsed.slice(0, 5).map((item: any, idx: number) => {
               const validSeverity =
                 item.severity === 'critical' || item.severity === 'moderate' || item.severity === 'low'
                   ? item.severity

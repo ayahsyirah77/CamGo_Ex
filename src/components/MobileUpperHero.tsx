@@ -10,6 +10,7 @@ import {
   BellRing,
   Store,
   LogIn,
+  Mic,
 } from 'lucide-react';
 import {
   Language,
@@ -18,6 +19,7 @@ import {
   Township,
   TrafficAlert,
   HazardAlert,
+  WeatherData,
 } from '../types';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
@@ -35,17 +37,22 @@ interface MobileUpperHeroProps {
   events: EventNotification[];
   trafficAlerts: TrafficAlert[];
   hazards: HazardAlert[];
+  weatherList?: WeatherData[];
   vendorAlertCount?: number;
   onOpenAuth: () => void;
   onOpenAdmin: () => void;
   onOpenMap: () => void;
   onOpenTraffic: () => void;
+  onOpenWeather?: () => void;
+  onOpenHazard?: () => void;
+  onOpenTranslator?: () => void;
   onOpenChat: () => void;
   onOpenDirectories: () => void;
   onOpenPortals: () => void;
   onOpenSos: () => void;
   onOpenVendorPortal?: () => void;
   onOpenVendorAlerts?: () => void;
+  isRegisteredVendor?: boolean;
   onSelectPlace?: (place: Place) => void;
   onSelectEvent?: (event: EventNotification) => void;
   onSelectTownship?: (township: Township) => void;
@@ -69,13 +76,20 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   hasEnteredApp = true,
   places,
   events,
+  hazards: _hazards = [],
+  weatherList: _weatherList = [],
   vendorAlertCount = 0,
   onOpenAuth,
   onOpenAdmin,
   onOpenMap,
+  onOpenTraffic: _onOpenTraffic,
+  onOpenWeather: _onOpenWeather,
+  onOpenHazard: _onOpenHazard,
+  onOpenTranslator,
   onOpenPortals,
   onOpenVendorPortal,
   onOpenVendorAlerts,
+  isRegisteredVendor: isRegisteredVendorProp,
   onSelectPlace,
   onSelectEvent,
   onSelectTownship,
@@ -122,13 +136,13 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   }, [hasEnteredApp]);
 
   const isBm = language === 'bm';
-  const isRegisteredVendor = currentUser?.role === 'vendor';
+  const isRegisteredVendor =
+    isRegisteredVendorProp ??
+    Boolean(currentUser && currentUser.role === 'vendor');
 
   const rawProfileName =
     currentUser?.displayName?.trim() || currentUser?.fullName?.trim() || '';
   const greetingName = rawProfileName || (isBm ? 'Tetamu Tanah Tinggi' : 'Highland Explorer');
-  const greetingTitleText = `Hi, ${greetingName}!`;
-  const greetingSubtitleText = isBm ? 'Ke mana anda ingin pergi?' : 'Tell us where you want to go';
 
   const handleLogoAction = () => {
     const now = Date.now();
@@ -181,122 +195,117 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
 
   return (
     <header role="banner" className="block sm:hidden relative w-full z-30">
-      {/* Unified Mobile Scenic Header Card (Zero black bar, zero duplicate controls) */}
-      <div className="relative w-full rounded-b-[28px] overflow-visible shadow-[0_14px_38px_rgba(0,0,0,0.6)]">
-        {/* Clipped Background Image & Gradient Scrim */}
-        <div className="absolute inset-0 rounded-b-[28px] overflow-hidden pointer-events-none">
-          <img
-            src={safeSrc(headerBgUrl, '/assets/aistudio/explore_c7c5621e.jpg')}
-            alt="Cameron Highlands sunrise hills"
-            className="w-full h-full object-cover object-center scale-105 transition-opacity duration-300"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-stone-950/75 via-stone-950/55 to-stone-950/90" />
+      <div className="relative w-full bg-[#081410] overflow-visible">
+        {/* Subtle Scenic Canopy Glow Behind Top Header */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          {headerBgUrl && (
+            <img
+              src={safeSrc(headerBgUrl, '/assets/aistudio/explore_c7c5621e.jpg')}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover object-center opacity-20"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0b1f17]/90 via-[#081410]/95 to-[#081410]" />
         </div>
 
-        {/* Upper Section Foreground Content */}
-        <div className="relative z-10 px-3 sm:px-6 pt-3.5 pb-5 space-y-4">
-          {/* Single Mobile Top Bar: CamGo Logo (Left) + Bell / Vendor / Avatar (Right) */}
-          <div className="flex items-center justify-between gap-2 min-w-0">
+        {/* Foreground Content matching image2 */}
+        <div className="relative z-10 px-3.5 pt-3.5 pb-2 space-y-3">
+          {/* Row 1: CamGo Brand + Tagline (Left) | Install, Alerts, Dedicated Vendor Button & Avatar (Right) */}
+          <div className="flex items-start justify-between gap-1.5 min-w-0">
             <button
               type="button"
               onClick={handleLogoAction}
-              className="flex flex-col items-start gap-0.5 bg-transparent border-none shadow-none p-0 text-left cursor-pointer active:scale-95 transition-transform shrink-0 min-w-0"
-              title="CamGo — Explore The Highlands"
+              className="flex flex-col items-start gap-0.5 bg-transparent border-none shadow-none p-0 text-left cursor-pointer active:scale-95 transition-transform min-w-0"
+              title="CamGo — Cameron Highlands, Pahang Darul Makmur"
             >
-              <CamLogo
-                size="hero"
-                showTagline={false}
-                animateDropIn={playHeroEntrance}
-                className="pointer-events-none bg-transparent border-none shadow-none p-0"
-              />
-              <div className="flex flex-col items-start gap-0.5 pl-0.5">
-                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.12em] uppercase text-stone-200/95">
-                  Cameron Highlands
+              <div className="flex items-center">
+                <CamLogo
+                  size="hero"
+                  showTagline={false}
+                  animateDropIn={playHeroEntrance}
+                  className="pointer-events-none bg-transparent border-none shadow-none p-0"
+                />
+              </div>
+              <div className="flex flex-col items-start pl-0.5 leading-tight max-w-full">
+                <span className="no-mobile-clamp text-[9px] font-bold tracking-[0.12em] uppercase text-stone-200 truncate max-w-full">
+                  CAMERON HIGHLANDS
                 </span>
-                <span className="no-mobile-clamp text-[10px] font-bold tracking-[0.12em] uppercase text-stone-200/95">
+                <span className="no-mobile-clamp text-[8.5px] font-semibold tracking-[0.1em] uppercase text-emerald-300/90 truncate max-w-full">
                   PAHANG DARUL MAKMUR
                 </span>
               </div>
             </button>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Vendor Quick Action (Vendor accounts only) */}
+            <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+              <PWAInstallButton variant="mobile" />
+
+              {/* Vendor Booking Alerts Bell */}
               {currentUser && isRegisteredVendor && onOpenVendorAlerts && (
                 <button
                   type="button"
                   onClick={onOpenVendorAlerts}
                   aria-label="Vendor Booking Alerts"
-                  className="relative w-11 h-11 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-200 flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
+                  className="relative w-9 h-9 rounded-full bg-amber-500/20 border border-amber-300/60 text-amber-200 flex items-center justify-center shadow-md active:scale-95 cursor-pointer shrink-0"
                 >
                   <BellRing className={`w-4 h-4 ${vendorAlertCount > 0 ? 'animate-bounce' : ''}`} />
                   {vendorAlertCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-stone-950">
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center ring-2 ring-[#081410]">
                       {vendorAlertCount}
                     </span>
                   )}
                 </button>
               )}
 
+              {/* Dedicated Registered Vendor Button immediately to the LEFT of User Avatar */}
               {currentUser && isRegisteredVendor && onOpenVendorPortal && (
                 <button
                   type="button"
                   onClick={onOpenVendorPortal}
-                  aria-label="Vendor Dashboard"
-                  className="h-11 px-3 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-100 text-xs font-extrabold flex items-center gap-1 shadow-md active:scale-95 cursor-pointer whitespace-nowrap"
+                  aria-label={isBm ? 'Papan Pemuka Vendor' : 'Vendor Dashboard'}
+                  data-testid="mobile-vendor-dashboard-btn"
+                  className="h-9 px-2.5 rounded-full bg-gradient-to-r from-amber-500/30 via-amber-500/20 to-orange-500/30 hover:from-amber-500/45 hover:to-orange-500/45 border border-amber-400/75 text-amber-100 hover:text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-[0_0_12px_rgba(245,158,11,0.3)] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                  title={isBm ? 'Buka Papan Pemuka Vendor' : 'Return to Vendor Dashboard'}
                 >
                   <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>Vendor</span>
                 </button>
               )}
 
-              {/* CamGo PWA Install Button */}
-              <PWAInstallButton variant="mobile" />
-
-              {/* User Avatar (Opens Slide-Out Explorer Menu & Profile Drawer) */}
+              {/* User Avatar */}
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('open-mobile-drawer'))}
                 aria-label="Open Menu & Profile"
-                className="relative w-11 h-11 rounded-full p-[2px] bg-gradient-to-tr from-emerald-400 via-teal-300 to-lime-300 shadow-lg active:scale-95 transition-transform cursor-pointer overflow-hidden shrink-0"
+                className="relative w-9 h-9 rounded-full p-[1.5px] bg-gradient-to-tr from-emerald-400 via-teal-300 to-lime-300 shadow-lg active:scale-95 transition-transform cursor-pointer overflow-hidden shrink-0"
               >
                 <img
                   src={safeSrc(currentUser?.photoURL, DEFAULT_AVATAR_IMAGE)}
                   alt={greetingName}
-                  className="w-full h-full rounded-full object-cover bg-stone-950"
+                  className="w-full h-full rounded-full object-cover bg-[#081410]"
                 />
-                <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-stone-950" />
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#081410]" />
               </button>
+
+              {!currentUser && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  aria-label={isBm ? 'Log Masuk' : 'Sign In'}
+                  className="w-9 h-9 rounded-full bg-[#11241c] hover:bg-[#193529] border border-emerald-400/40 text-emerald-300 flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+                  title={isBm ? 'Log Masuk' : 'Sign In'}
+                >
+                  <LogIn className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Personalized Greeting */}
-          <div className="pt-3 flex items-end justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h1 className="no-mobile-clamp text-[22px] leading-[1.15] font-heading font-black tracking-tight text-white truncate">
-                {greetingTitleText}
-              </h1>
-              <p className="text-[13px] font-semibold leading-snug mt-0.5 text-stone-200/95">
-                {greetingSubtitleText}
-              </p>
-            </div>
-
-            {!currentUser && (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="shrink-0 min-h-[42px] px-3.5 py-2 rounded-full bg-white/95 hover:bg-white text-stone-950 text-xs font-extrabold flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <LogIn className="w-3.5 h-3.5 text-emerald-700" />
-                <span>{isBm ? 'Log Masuk' : 'Sign In'}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Embedded Frosted Search Pill */}
-          <div ref={searchContainerRef} className="relative w-full pt-0.5">
+          {/* Row 2: Full-Width Dark Forest Search Input matching image2 */}
+          <div ref={searchContainerRef} className="relative w-full">
             <div className="flex items-center">
-              <div className="flex-1 min-h-[48px] flex items-center bg-stone-950/50 backdrop-blur-xl border border-white/25 focus-within:border-emerald-400 rounded-full px-3.5 py-2 shadow-lg transition-all">
-                <Search className="w-4 h-4 text-stone-200 shrink-0 mr-2.5 pointer-events-none" />
+              <div className="flex-1 min-h-[46px] flex items-center bg-[#0f1f19] border border-white/15 focus-within:border-emerald-400/70 rounded-2xl px-3.5 py-2 shadow-inner transition-all">
+                <Search className="w-4 h-4 text-stone-400 shrink-0 mr-2.5 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -312,11 +321,15 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                     }
                   }}
                   onFocus={() => setIsSearchOpen(true)}
-                  placeholder={isBm ? 'Cari tempat di Cameron...' : 'Search places'}
-                  aria-label={isBm ? 'Cari tempat' : 'Search places'}
-                  className="w-full bg-transparent text-[13px] font-medium text-white placeholder-stone-300 outline-none"
+                  placeholder={
+                    isBm
+                      ? 'Cari tarikan, penginapan, makanan, denai...'
+                      : 'Search attractions, stays, food, trails...'
+                  }
+                  aria-label={isBm ? 'Cari tempat' : 'Search attractions, stays, food, trails'}
+                  className="w-full bg-transparent text-[13px] font-medium text-white placeholder-stone-400 outline-none"
                 />
-                {searchQuery && (
+                {searchQuery ? (
                   <div className="flex items-center gap-1 ml-1 shrink-0">
                     <button
                       type="button"
@@ -343,13 +356,22 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTranslator && onOpenTranslator()}
+                    aria-label={isBm ? 'Penterjemah Suara & Menu' : 'Voice & Menu Translator'}
+                    className="p-1.5 -mr-1 text-stone-400 hover:text-emerald-300 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Mic className="w-4 h-4" />
+                  </button>
                 )}
               </div>
             </div>
 
             {/* Live Autocomplete + Web Search Dropdown */}
             {isSearchOpen && q.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-2 max-h-[68vh] overflow-y-auto rounded-2xl bg-stone-900/98 backdrop-blur-2xl border border-emerald-500/35 shadow-2xl p-2.5 z-50 text-stone-100 space-y-2">
+              <div className="absolute top-full left-0 right-0 mt-2 max-h-[68vh] overflow-y-auto rounded-2xl bg-[#0b1a14]/98 backdrop-blur-2xl border border-emerald-500/35 shadow-2xl p-2.5 z-50 text-stone-100 space-y-2">
                 {totalResults === 0 ? (
                   <div className="px-2 py-1.5 text-center text-xs text-stone-400">
                     <p className="font-medium text-stone-300">
@@ -377,7 +399,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                               if (onSelectPlace) onSelectPlace(place);
                               else onOpenMap();
                             }}
-                            className="w-full p-2 rounded-xl hover:bg-stone-800/90 text-left flex items-center gap-2 transition-colors cursor-pointer group"
+                            className="w-full p-2 rounded-xl hover:bg-[#12281f] text-left flex items-center gap-2 transition-colors cursor-pointer group"
                           >
                             <img
                               src={safeSrc(place.imageUrl, DEFAULT_PLACE_IMAGE)}
@@ -418,7 +440,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                               if (onSelectEvent) onSelectEvent(evt);
                               else onOpenMap();
                             }}
-                            className="w-full p-2 rounded-xl hover:bg-stone-800/90 text-left flex items-center gap-2 transition-colors cursor-pointer group"
+                            className="w-full p-2 rounded-xl hover:bg-[#12281f] text-left flex items-center gap-2 transition-colors cursor-pointer group"
                           >
                             <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-400 shrink-0">
                               <Calendar className="w-3.5 h-3.5" />
@@ -453,7 +475,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                               if (onSelectTownship) onSelectTownship(town);
                               else onOpenPortals();
                             }}
-                            className="w-full p-2 rounded-xl hover:bg-stone-800/90 text-left flex items-center gap-2 transition-colors cursor-pointer group"
+                            className="w-full p-2 rounded-xl hover:bg-[#12281f] text-left flex items-center gap-2 transition-colors cursor-pointer group"
                           >
                             <div className="p-1.5 rounded-lg bg-teal-500/20 text-teal-400 shrink-0">
                               <MapPin className="w-3.5 h-3.5" />

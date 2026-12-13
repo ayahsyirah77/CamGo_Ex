@@ -1885,18 +1885,18 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     <div className={`fixed inset-0 z-[200] flex flex-col bg-slate-950 text-stone-100 overflow-hidden h-[100dvh] w-screen ${surfaceAnimClass}`}>
       <FullPageModalBackdrop modalId="itinerary" />
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Top Header - Simplified for Mobile */}
-      <header className="px-2 py-2 sm:px-6 bg-slate-950/65 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-[100] backdrop-blur-md">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
-            <Route className="w-4 h-4" />
+      {/* Top Header */}
+      <header className="px-4 py-3 sm:px-6 bg-[#08130f]/95 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 z-[100] backdrop-blur-md">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
+            <Route className="w-5 h-5" />
           </div>
-          <h2 className="font-heading font-black text-[11px] sm:text-base text-stone-100 truncate">
+          <h2 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-lg text-white tracking-tight leading-snug whitespace-normal break-words">
             Plan Your Trip
           </h2>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {/* Budget Indicator - Hidden on mobile, moved to summary stats */}
           <div className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-black whitespace-nowrap">
             <span className="opacity-70">Total Budget:</span>
@@ -1912,11 +1912,9 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             <span>Save</span>
           </button>
 
-
-          
           <button 
             onClick={onClose} 
-            className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0 ml-1"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -2738,28 +2736,29 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         >
           {/* Header Bar when mobileMapVisible is active */}
           {mobileMapVisible && (
-            <div className="absolute top-0 left-0 right-0 z-[920] p-3 sm:p-4 bg-stone-900/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 shadow-xl">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
+            <header className="absolute top-0 left-0 right-0 z-[920] px-4 py-3 sm:px-6 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3 shadow-xl">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
                   <MapPin className="w-4 h-4" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="font-heading font-black text-xs sm:text-sm text-stone-100 truncate">
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-base text-white tracking-tight leading-snug whitespace-normal break-words">
                     Itinerary Route Map • Day {currentDay?.dayNumber}
                   </h3>
-                  <p className="text-[10px] text-stone-400 truncate">
+                  <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                     {enrichedActivities.length} stops • {totalDistanceKm} km • ~{totalDrivingMins} mins drive
                   </p>
                 </div>
               </div>
               <button 
                 onClick={() => setMobileMapVisible(false)}
-                className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 hover:text-white shadow-lg active:scale-95 transition-all shrink-0 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white shadow-lg active:scale-95 transition-all shrink-0 cursor-pointer flex items-center justify-center"
                 title="Close Map"
+                aria-label="Close Map"
               >
                 <X className="w-5 h-5" />
               </button>
-            </div>
+            </header>
           )}
 
           {/* Draggable Handle for Mini Map (Mobile focus - hidden if full map) */}

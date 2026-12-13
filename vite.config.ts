@@ -30,7 +30,7 @@ export default defineConfig(async ({ command }) => {
           'sw-custom.js',
           'sw-sos-sync.js',
           'pwa-icon.svg',
-          'assets/*',
+          'assets/**/*',
         ],
         manifest: false,
         workbox: {
@@ -46,7 +46,7 @@ export default defineConfig(async ({ command }) => {
             /^\/sw-sos-sync\.js$/,
             /^\/firebase-messaging-sw\.js$/,
           ],
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           runtimeCaching: [
             {

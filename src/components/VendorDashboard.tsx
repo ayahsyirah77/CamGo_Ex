@@ -1939,11 +1939,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         </AnimatePresence>
 
         {/* Mobile Header & Horizontal Tab Navigation Bar (Mobile View) */}
-        <div className="lg:hidden bg-stone-950 border-b border-stone-800 p-3 shrink-0 space-y-2.5 z-20">
+        <header className="lg:hidden bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 px-4 py-3 shrink-0 space-y-2.5 z-20">
           {/* Top Row: Business Selector & Action Controls */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div className="p-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
                 <Store className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
@@ -1956,7 +1956,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                         applySelectedVendorState(sel);
                       }
                     }}
-                    className="w-full px-2 py-1 rounded-lg bg-stone-900 border border-stone-700 text-xs font-bold text-white truncate focus:outline-none"
+                    className="w-full px-2 py-1 rounded-lg bg-stone-900 border border-stone-700 text-xs font-bold text-white focus:outline-none"
                   >
                     {filteredListings.map((listing) => {
                       const uCode = listing.sectorSpecifics?.accommodation?.units?.[0]?.unitCode;
@@ -1969,14 +1969,14 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   </select>
                 ) : (
                   <div>
-                    <span className="font-heading font-black text-xs text-white block truncate">
+                    <span className="no-mobile-clamp font-heading font-extrabold text-sm text-white block leading-snug whitespace-normal break-words">
                       {activeVendor
                         ? isAccommodationVendor
                           ? `Unit ${activeVendor.sectorSpecifics?.accommodation?.units?.[0]?.unitCode || 'CH-1'} — ${activeVendor.businessName}`
                           : activeVendor.businessName
                         : 'Vendor Dashboard'}
                     </span>
-                    <span className="text-[9px] text-emerald-400 font-mono block">
+                    <span className="text-[10px] text-emerald-400 font-mono block">
                       {activeVendor?.township} · {activeVendor?.verificationStatus}
                     </span>
                   </div>
@@ -2018,10 +2018,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               </button>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-stone-400 hover:text-white bg-stone-800 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 title="Close"
+                aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
@@ -2065,7 +2066,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               );
             })}
           </div>
-        </div>
+        </header>
 
         {/* Desktop Sidebar Navigation (Hidden on Mobile) */}
         <aside className="hidden lg:flex lg:flex-col lg:w-72 bg-stone-950/90 border-r border-stone-800 p-4 justify-between shrink-0 overflow-y-auto">

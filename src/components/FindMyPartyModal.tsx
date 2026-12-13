@@ -1529,14 +1529,14 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
         >
 
         {/* Sticky Compact Header Bar */}
-        <div className="flex items-start sm:items-center justify-between gap-2.5 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-white/10 bg-slate-950/65 backdrop-blur-md z-30 shrink-0">
+        <header className="flex items-start sm:items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md z-30 shrink-0">
           <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 via-teal-600 to-cyan-500 flex items-center justify-center text-white shadow-md shrink-0 mt-0.5 sm:mt-0">
-              <Users className="w-4 h-4" />
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-heading font-extrabold text-stone-100 whitespace-normal break-words leading-tight">
+                <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight whitespace-normal break-words leading-snug">
                   {hasJoinedActiveSession && session ? session.name : 'Find My Party'}
                 </h2>
                 {hasJoinedActiveSession && session && (
@@ -1595,13 +1595,13 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-colors cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Close"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </header>
 
         {/* Locate Me Floating Notification Toast */}
         {locateToast && (
@@ -2587,13 +2587,13 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
             className="p-5 rounded-3xl bg-stone-900 border border-emerald-500/40 text-center space-y-4 max-w-sm w-full shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
               <span className="text-xs font-mono font-bold text-emerald-400 uppercase">
                 {language === 'bm' ? 'Imbas QR Suar' : 'Beacon QR Code'}
               </span>
               <button
                 onClick={() => setShowQrModal(false)}
-                className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />

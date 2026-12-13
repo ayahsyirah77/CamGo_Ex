@@ -229,21 +229,21 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
       <div className="w-full h-full flex flex-col min-h-0 overflow-hidden relative z-10">
 
         {/* Modal Header */}
-        <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-lg shadow-emerald-950/60 border border-emerald-400/40 shrink-0 text-xl">
+        <header className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-white border border-emerald-500/30 shrink-0 text-xl">
               🕌
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-heading font-black text-stone-100 leading-tight">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                   {language === 'bm' ? 'Direktori Masjid & Surau' : 'Mosques & Prayer Halls'}
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/30 shrink-0">
                   {allMasjidPlaces.length} Lokasi
                 </span>
               </div>
-              <p className="text-[11px] text-stone-400 hidden xs:block">
+              <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                 {language === 'bm'
                   ? 'Kemudahan wuduk, ruang solat selesa & jadual waktu solat Cameron Highlands'
                   : 'Ablution amenities, serene prayer halls & Highland prayer schedule'}
@@ -254,11 +254,11 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
         {/* Scrollable Content Body */}
         <div 

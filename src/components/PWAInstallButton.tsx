@@ -92,25 +92,26 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative w-full max-w-sm bg-stone-900 border border-emerald-500/30 rounded-2xl p-6 text-stone-100 shadow-2xl"
+              className="relative w-full max-w-sm bg-stone-900 border border-emerald-500/30 rounded-2xl p-5 sm:p-6 text-stone-100 shadow-2xl"
             >
-              <button
-                type="button"
-                onClick={() => setShowInstallModal(false)}
-                className="absolute top-4 right-4 text-stone-400 hover:text-white p-1 rounded-lg hover:bg-stone-800 transition-colors cursor-pointer"
-                aria-label="Close install instructions"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-400">
-                  <Smartphone className="w-6 h-6" />
+              <div className="flex items-center justify-between gap-3 pb-3 mb-4 border-b border-white/10">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="p-2.5 bg-emerald-500/15 border border-emerald-500/30 rounded-xl text-emerald-400 shrink-0">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-base text-white leading-snug whitespace-normal break-words">Install CamGo App</h3>
+                    <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">Add CamGo to your Home Screen</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-base text-white">Install CamGo App</h3>
-                  <p className="text-xs text-stone-400">Add CamGo to your Home Screen</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInstallModal(false)}
+                  className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  aria-label="Close install instructions"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
               {isIOS ? (

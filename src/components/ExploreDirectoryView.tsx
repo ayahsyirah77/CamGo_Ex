@@ -837,17 +837,17 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
     <div className={`fixed inset-0 z-[130] bg-slate-950 text-stone-100 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
       <FullPageModalBackdrop modalId="portals" />
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Top Header Bar — Dark frosted glass over custom scenic backdrop */}
-      <header className="shrink-0 bg-slate-950/65 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3.5 space-y-3 z-20">
+      {/* Top Header Bar — Standardized dark emerald frosted header */}
+      <header className="shrink-0 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-3 z-20">
         {/* Compact Top Controls Row */}
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleBackNavigation}
-            className="min-h-[42px] min-w-[42px] rounded-2xl bg-stone-900 hover:bg-stone-800 border border-white/10 shadow-sm text-stone-200 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 shadow-sm text-stone-200 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             aria-label="Back"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -881,7 +881,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] min-w-[42px] rounded-2xl bg-stone-900 hover:bg-stone-800 border border-white/10 shadow-sm text-stone-300 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 shadow-sm text-stone-200 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               aria-label="Close"
             >
               <X className="w-5 h-5" />

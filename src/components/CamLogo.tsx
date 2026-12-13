@@ -30,7 +30,7 @@ export const CamLogo: React.FC<CamLogoProps> = ({
     sm: 'h-6 sm:h-8',
     md: 'h-7 sm:h-11 md:h-12',
     lg: 'h-9 sm:h-14',
-    xl: 'h-12 sm:h-16',
+    xl: 'h-14 sm:h-20',
     hero: 'h-9 sm:h-12',
   };
 
@@ -38,7 +38,7 @@ export const CamLogo: React.FC<CamLogoProps> = ({
     sm: 'no-mobile-clamp text-lg sm:text-2xl',
     md: 'no-mobile-clamp text-xl sm:text-3xl',
     lg: 'no-mobile-clamp text-2xl sm:text-3xl',
-    xl: 'no-mobile-clamp text-2xl sm:text-4xl',
+    xl: 'no-mobile-clamp text-3xl sm:text-5xl',
     hero: 'no-mobile-clamp text-[24px] sm:text-3xl',
   };
 
@@ -50,7 +50,7 @@ export const CamLogo: React.FC<CamLogoProps> = ({
       className={`inline-flex flex-col items-center select-none cursor-pointer bg-transparent border-none shadow-none p-0 transition-transform duration-200 active:scale-95 shrink-0 ${animateDropIn ? 'camgo-logo-drop-in' : ''} ${className}`}
       title="CamGo - Cameron Highlands, Pahang Darul Makmur"
     >
-      <div className={`flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap ${sizeClasses[size]}`}>
+      <div className={`flex items-center gap-2 sm:gap-3 whitespace-nowrap ${sizeClasses[size]}`}>
         {logoSrc && !hasImgError ? (
           <img
             src={logoSrc}
@@ -117,16 +117,17 @@ export const CamLogo: React.FC<CamLogoProps> = ({
       </div>
 
       {showTagline && (
-        <div className="flex flex-col items-center leading-tight mt-0.5">
+        <div className="flex items-center justify-center gap-1.5 leading-tight mt-1">
           <span
-            className={`text-[7px] sm:text-[9.5px] md:text-[10.5px] font-bold tracking-[0.18em] uppercase whitespace-nowrap ${
-              isDark ? 'text-stone-700' : 'text-white'
+            className={`text-[8px] sm:text-[10px] md:text-[11px] font-bold tracking-[0.14em] uppercase whitespace-nowrap ${
+              isDark ? 'text-stone-700' : 'text-stone-200'
             }`}
           >
             CAMERON HIGHLANDS
           </span>
+          <span className={`text-[9px] ${isDark ? 'text-stone-400' : 'text-emerald-400'}`}>·</span>
           <span
-            className={`text-[6.5px] sm:text-[8.5px] md:text-[9px] font-semibold tracking-[0.16em] uppercase whitespace-nowrap mt-0.5 ${
+            className={`text-[8px] sm:text-[10px] md:text-[11px] font-semibold tracking-[0.12em] uppercase whitespace-nowrap ${
               isDark ? 'text-stone-500' : 'text-emerald-300/90'
             }`}
           >

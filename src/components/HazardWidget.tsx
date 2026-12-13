@@ -31,6 +31,7 @@ const HAZARD_PROXIMITY_RADIUS_METERS = 90_000;
 
 type GatewayKey =
   | 'ALL'
+  | 'INSIDE_CH'
   | 'SG_KOYAN'
   | 'SIMPANG_PULAI'
   | 'LOJING'
@@ -48,6 +49,32 @@ interface GatewayCorridorDef {
 }
 
 const GATEWAY_CORRIDORS: GatewayCorridorDef[] = [
+  {
+    key: 'INSIDE_CH',
+    name: 'Inside Cameron',
+    routeCode: 'LOCAL',
+    approxKm: 15,
+    lat: 4.4825,
+    lng: 101.3845,
+    keywords: [
+      'tanah rata',
+      'brinchang',
+      'kea farm',
+      'tringkap',
+      'kuala terla',
+      'kampung raja',
+      'kg raja',
+      'ringlet',
+      'habu',
+      'bertam valley',
+      'golden hills',
+      'mossy forest',
+      'gunung brinchang',
+      'local',
+      'central spine',
+      'cameron highlands district',
+    ],
+  },
   {
     key: 'SG_KOYAN',
     name: 'Sg. Koyan',
@@ -236,7 +263,7 @@ function isActionableIncident(item: HazardAlert): boolean {
 }
 
 export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language }) => {
-  const [filterAgency, setFilterAgency] = useState<'ALL' | 'CRITICAL' | 'PDRM' | 'JKR' | 'MDCH'>('ALL');
+  const [filterAgency, setFilterAgency] = useState<'ALL' | 'CRITICAL' | 'ACCIDENTS' | 'PDRM' | 'JKR' | 'MDCH'>('ALL');
   const [selectedGateway, setSelectedGateway] = useState<GatewayKey>('ALL');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
@@ -295,10 +322,11 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
     };
   }, [requestProximityGps]);
 
-  // Subscribe to live hazards & fetch initial unified feed
+  // Subscribe to live hazards & fetch initial unified feed + web accident reports
   useEffect(() => {
     let active = true;
     hazardFeedService.fetchLiveFeed(false).catch(() => {});
+    fetchLiveWebHazards({ force: false }).catch(() => {});
 
     const unsubCamgo = camgoHazardsService.subscribeActiveHazards((list) => {
       if (active && Array.isArray(list)) {
@@ -509,6 +537,20 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
     h.agencyName?.toLowerCase().includes('pdrm') ||
     h.source?.toLowerCase().includes('polis');
 
+  const isAccidentAlert = (h: HazardAlert) => {
+    if (h.type === 'accident') return true;
+    const blob = `${h.title || ''} ${h.titleBm || ''} ${h.description || ''}`.toLowerCase();
+    return (
+      blob.includes('kemalangan') ||
+      blob.includes('nahas') ||
+      blob.includes('accident') ||
+      blob.includes('crash') ||
+      blob.includes('terbabas') ||
+      blob.includes('terbalik') ||
+      blob.includes('bertembung')
+    );
+  };
+
   const filteredHazards = useMemo(() => {
     const sevWeight = (s: HazardAlert['severity']) =>
       s === 'critical' || s === 'high' ? 0 : s === 'moderate' || s === 'medium' ? 1 : 2;
@@ -517,6 +559,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
       .filter((h) => matchesGateway(h, selectedGateway))
       .filter((h) => {
         if (filterAgency === 'CRITICAL') return h.severity === 'critical' || h.severity === 'high';
+        if (filterAgency === 'ACCIDENTS') return isAccidentAlert(h);
         if (filterAgency === 'PDRM') return isPdrmAlert(h);
         if (filterAgency === 'JKR') return h.agency === 'JKR' || h.source?.toLowerCase().includes('jkr');
         if (filterAgency === 'MDCH') return h.agency === 'MDCH' || h.source?.toLowerCase().includes('mdch');
@@ -589,8 +632,8 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
           </h3>
           <p className="text-xs sm:text-sm text-stone-300 mt-1 leading-relaxed">
             {isBm
-              ? 'Semakan web & agensi langsung 90 km (kemalangan, tanah runtuh, banjir kilat, pokok tumbang) di seluruh laluan Tapah (FT59), Simpang Pulai (FT185), Lojing, Gua Musang & Sg. Koyan.'
-              : 'Live 90 km web, news & agency watch for accidents, landslides, floods, fallen trees, and closures anywhere along Tapah (FT59), Simpang Pulai (FT185), Lojing, Gua Musang & Sg. Koyan.'}
+              ? 'Semakan langsung kemalangan jalan raya, tanah runtuh, banjir kilat & pokok tumbang di dalam Cameron Highlands (Tanah Rata, Brinchang, Kea Farm, Ringlet) serta semua laluan masuk 90 km (Tapah FT59, Simpang Pulai FT185, Lojing, Gua Musang & Sg. Koyan).'
+              : 'Live watch for road accidents, landslides, flash floods, fallen trees & closures within Cameron Highlands (Tanah Rata, Brinchang, Kea Farm, Ringlet) and all 5 Gateway Routes within 90 km (Tapah FT59, Simpang Pulai FT185, Lojing, Gua Musang & Sg. Koyan).'}
           </p>
         </div>
 
@@ -756,7 +799,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-xs sm:text-sm font-bold text-stone-300">
-            {isBm ? 'Laluan Masuk Utama ke Cameron Highlands (90 km)' : 'Gateway Routes to Cameron Highlands (90 km)'}
+            {isBm ? 'Dalam Cameron Highlands & Laluan Masuk Utama (90 km)' : 'Within Cameron Highlands & All Gateway Routes (90 km)'}
           </h4>
           {selectedGateway !== 'ALL' && (
             <button
@@ -769,7 +812,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           <button
             type="button"
             onClick={() => setSelectedGateway('ALL')}
@@ -848,6 +891,7 @@ export const HazardWidget: React.FC<HazardWidgetProps> = ({ hazards, language })
         {(
           [
             { id: 'ALL', label: isBm ? 'Semua' : 'All' },
+            { id: 'ACCIDENTS', label: isBm ? 'Kemalangan' : 'Accidents' },
             { id: 'CRITICAL', label: isBm ? 'Kritikal' : 'Critical' },
             { id: 'PDRM', label: 'PDRM' },
             { id: 'JKR', label: 'JKR' },

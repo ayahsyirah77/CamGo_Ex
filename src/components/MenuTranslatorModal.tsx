@@ -1587,22 +1587,22 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       />
 
       {/* Compact Top Header */}
-      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-slate-950/65 backdrop-blur-md px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
-              className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0 transition-colors flex items-center justify-center"
+              className="min-w-[40px] min-h-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 cursor-pointer shrink-0 transition-colors flex items-center justify-center"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="p-1.5 sm:p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
+            <div className="p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
               <ScanText className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="no-mobile-clamp text-sm sm:text-base font-heading font-black text-white whitespace-normal break-words leading-snug">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight whitespace-normal break-words leading-snug">
                 {isBm ? 'Penterjemah Kamera & Menu' : 'Menu & Signboard Translator'}
               </h2>
               <p className="no-mobile-clamp text-[11px] text-stone-400 hidden sm:block">
@@ -1665,10 +1665,10 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white border border-white/10 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+              className="min-w-[40px] min-h-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Close"
             >
-              <X className="w-4 h-4 sm:w-5 sm:h-5" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>

@@ -111,6 +111,7 @@ import {
   ArrowRightLeft,
   Briefcase,
   Hospital,
+  ChevronRight,
 } from 'lucide-react';
 
 function checkIsVendorRoute(): boolean {
@@ -326,6 +327,14 @@ export default function App() {
   const [vendorAlerts, setVendorAlerts] = useState<VendorBookingAlert[]>([]);
   const [activeVendorBannerAlert, setActiveVendorBannerAlert] = useState<VendorBookingAlert | null>(null);
   const lastRedirectedVendorUidRef = useRef<string | null>(null);
+  const [vendorListingsCountTick, setVendorListingsCountTick] = useState(0);
+  const [hasVendorDashboardSession, setHasVendorDashboardSession] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.sessionStorage.getItem('camgo_vendor_portal_session') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [isFarmMatrixOpen, setIsFarmMatrixOpen] = useState(false);
   const [isParkingEvOpen, setIsParkingEvOpen] = useState(false);
   const [isForeignerMedicalOpen, setIsForeignerMedicalOpen] = useState(false);
@@ -491,6 +500,10 @@ export default function App() {
       lastRedirectedVendorUidRef.current = null;
       setVendorAlerts([]);
       setActiveVendorBannerAlert(null);
+      setHasVendorDashboardSession(false);
+      try {
+        window.sessionStorage.removeItem('camgo_vendor_portal_session');
+      } catch {}
       return;
     }
 
@@ -506,12 +519,36 @@ export default function App() {
 
     if (currentUser.role === 'vendor' && lastRedirectedVendorUidRef.current !== currentUser.uid) {
       lastRedirectedVendorUidRef.current = currentUser.uid;
+      setHasVendorDashboardSession(true);
+      try {
+        window.sessionStorage.setItem('camgo_vendor_portal_session', '1');
+      } catch {}
       setIsAuthOpen(false);
       setIsUserDashboardOpen(false);
       setIsAdminOpen(false);
       setIsVendorPortalOpen(true);
     }
   }, [currentUser, getScopedVendorAlerts]);
+
+  useEffect(() => {
+    const handleVendorListingsSync = () => {
+      setVendorListingsCountTick((t) => t + 1);
+    };
+    window.addEventListener('vendor-listings-updated', handleVendorListingsSync);
+    return () => window.removeEventListener('vendor-listings-updated', handleVendorListingsSync);
+  }, []);
+
+  const isRegisteredVendor = React.useMemo(() => {
+    void vendorListingsCountTick;
+    if (!currentUser || currentUser.role === 'user') return false;
+    if (currentUser.role === 'vendor' || hasVendorDashboardSession) return true;
+    const cleanEmail = currentUser.email?.trim().toLowerCase();
+    return firebaseService.getVendorListings().some(
+      (v) =>
+        (currentUser.uid && v.ownerUid === currentUser.uid) ||
+        (cleanEmail && v.ownerEmail?.trim().toLowerCase() === cleanEmail)
+    );
+  }, [currentUser, hasVendorDashboardSession, vendorListingsCountTick]);
 
   // Real-time Vendor Booking & Payment Alerts listener (in-app phone banner + native push notification + chime)
   useEffect(() => {
@@ -1088,14 +1125,14 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-stone-950 overflow-x-hidden">
+    <div className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-[#081410] overflow-x-hidden">
       {mainBgUrl && (
         <>
           <div
             className="fixed inset-0 bg-cover bg-center pointer-events-none z-0 transform-gpu"
             style={{ backgroundImage: `url(${mainBgUrl})` }}
           />
-          <div className="fixed inset-0 bg-stone-950/88 sm:bg-stone-950/85 sm:backdrop-blur-[1px] pointer-events-none z-0" />
+          <div className="fixed inset-0 bg-[#081410]/90 sm:bg-[#081410]/85 sm:backdrop-blur-[1px] pointer-events-none z-0" />
         </>
       )}
       <div className="relative z-10 flex flex-col min-h-screen pb-24 sm:pb-14">
@@ -1168,6 +1205,7 @@ export default function App() {
         onOpenCurrencyConverter={() => setIsCurrencyOpen(true)}
         onOpenVendorPortal={handleOpenVendorPortal}
         onOpenVendorAlerts={() => setIsVendorAlertsModalOpen(true)}
+        isRegisteredVendor={isRegisteredVendor}
         vendorAlertCount={vendorAlerts.filter((a) => !a.isRead).length}
         onOpenFarmMatrix={() => setIsFarmMatrixOpen(true)}
         onOpenParkingEvModal={() => setIsParkingEvOpen(true)}
@@ -1294,6 +1332,7 @@ export default function App() {
         events={events}
         trafficAlerts={trafficAlerts}
         hazards={hazards}
+        weatherList={weatherList}
         vendorAlertCount={vendorAlerts.filter((a) => !a.isRead).length}
         onOpenAuth={() => setIsAuthOpen(true)}
         onOpenAdmin={() => {
@@ -1309,6 +1348,9 @@ export default function App() {
         }}
         onOpenMap={() => setIsMapModalOpen(true)}
         onOpenTraffic={() => setActiveCapsuleModal('traffic')}
+        onOpenWeather={() => setActiveCapsuleModal('microclimate')}
+        onOpenHazard={() => setActiveCapsuleModal('hazard')}
+        onOpenTranslator={() => setIsTranslatorOpen(true)}
         onOpenChat={() => setIsChatOpen(true)}
         onOpenDirectories={() => {
           setExploreInitialState({ mode: 'main' });
@@ -1321,6 +1363,7 @@ export default function App() {
         onOpenSos={() => window.dispatchEvent(new CustomEvent('open-emergency-sos'))}
         onOpenVendorPortal={handleOpenVendorPortal}
         onOpenVendorAlerts={() => setIsVendorAlertsModalOpen(true)}
+        isRegisteredVendor={isRegisteredVendor}
         onSelectPlace={handleSelectPlaceForMap}
         onSelectEvent={(evt) => {
           const match = places.find((p) => p.township === evt.township);
@@ -1460,127 +1503,114 @@ export default function App() {
           />
         </section>
 
-        {/* Essentials & Community Section (2x2 Grid): Currency, Classifieds, Hospital Fee & Local Lingo & Slang */}
+        {/* Traveler Utilities Section (Stacked dark-emerald list rows matching image3 on mobile, 2x2 grid on sm+) */}
         <section
-          aria-label={language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
+          aria-label={language === 'bm' ? 'Utiliti Pelawat' : 'Traveler Utilities'}
           className={`max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-12 transition-opacity duration-500 ease-out delay-200 ${
             hasEnteredApp ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
-            <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs font-mono font-bold tracking-wider uppercase text-emerald-400 mb-0.5">
-                {language === 'bm' ? 'Perkhidmatan & Komuniti' : 'Essentials & Community'}
-              </p>
-              <h2 className="text-lg sm:text-2xl font-heading font-extrabold text-stone-100 leading-tight">
-                {language === 'bm' ? 'Utiliti Pelawat, Loghat & Komuniti' : 'Traveler Utilities, Lingo & Community'}
-              </h2>
-            </div>
+            <h2 className="no-mobile-clamp text-[15px] sm:text-xl font-heading font-extrabold text-white leading-tight">
+              {language === 'bm' ? 'Utiliti Pelawat' : 'Traveler Utilities'}
+            </h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
-            {/* Card 1: Currency Converter */}
+          <div className="space-y-2.5 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
+            {/* Row 1: Currency Converter */}
             <button
               type="button"
               onClick={() => setIsCurrencyOpen(true)}
-              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-amber-400/35 hover:border-amber-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
             >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
+                  <ArrowRightLeft className="w-5 h-5" />
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-amber-200 transition-colors truncate">
+                <div className="min-w-0">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
                     {language === 'bm' ? 'Penukar Mata Wang' : 'Currency Converter'}
                   </h3>
-                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
                     {language === 'bm'
-                      ? 'Semak kadar tukaran langsung SGD, USD, EUR & THB ke MYR.'
-                      : 'Live SGD, USD, EUR & THB to MYR highland visitor rates.'}
+                      ? 'Kadar langsung SGD, USD, EUR ke MYR'
+                      : 'Live SGD, USD, EUR to MYR tourist rates'}
                   </p>
                 </div>
               </div>
-              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-amber-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
-                <ArrowRight className="w-4 h-4" />
-              </span>
+              <ChevronRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
 
-            {/* Card 2: Community Classifieds */}
+            {/* Row 2: Highland Classifieds */}
             <button
               type="button"
               onClick={() => setIsClassifiedsModalOpen(true)}
-              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-emerald-400/35 hover:border-emerald-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
             >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-teal-500/12 border border-teal-400/25 text-teal-400 flex items-center justify-center shrink-0">
+                  <Briefcase className="w-5 h-5" />
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-emerald-200 transition-colors truncate">
+                <div className="min-w-0">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
                     {language === 'bm' ? 'Iklan & Kerja Komuniti' : 'Highland Classifieds'}
                   </h3>
-                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
                     {language === 'bm'
-                      ? 'Jawatan kosong, bilik sewa, servis & jualan komuniti tempatan.'
-                      : 'Local jobs, room rentals, highland services & community listings.'}
+                      ? 'Kerja tempatan, bilik sewa, servis'
+                      : 'Local jobs, room rentals, services'}
                   </p>
                 </div>
               </div>
-              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-emerald-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
-                <ArrowRight className="w-4 h-4" />
-              </span>
+              <ChevronRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
 
-            {/* Card 3: Hospital Fee */}
+            {/* Row 3: Emergency & Medical */}
             <button
               type="button"
               onClick={() => setIsForeignerMedicalOpen(true)}
-              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-rose-400/35 hover:border-rose-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
             >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-rose-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Hospital className="w-5 h-5 sm:w-6 sm:h-6" />
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
+                  <Hospital className="w-5 h-5" />
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-rose-200 transition-colors truncate">
-                    {language === 'bm' ? 'Fi Hospital' : 'Hospital Fee'}
+                <div className="min-w-0">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
+                    {language === 'bm' ? 'Kecemasan & Perubatan' : 'Emergency & Medical'}
                   </h3>
-                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
                     {language === 'bm'
-                      ? 'Jadual caj rawatan hospital kerajaan untuk bukan warganegara.'
-                      : 'Government hospital treatment fee schedules for non-citizens.'}
+                      ? 'Fi hospital, jadual klinik, talian kecemasan'
+                      : 'Hospital fees, clinic schedules, emergency contacts'}
                   </p>
                 </div>
               </div>
-              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-rose-500 text-stone-300 group-hover:text-white border border-white/10 flex items-center justify-center shrink-0 transition-colors">
-                <ArrowRight className="w-4 h-4" />
-              </span>
+              <ChevronRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
 
-            {/* Card 4: Local Lingo & Slang */}
+            {/* Row 4: Local Lingo & Slang */}
             <button
               type="button"
               onClick={() => setIsLocalLingoOpen(true)}
-              className="group w-full text-left rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-xl border border-amber-400/35 hover:border-amber-300/70 shadow-xl transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-4 min-h-[96px]"
+              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
             >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white group-hover:text-amber-200 transition-colors truncate">
+                <div className="min-w-0">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
                     {language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
                   </h3>
-                  <p className="text-xs sm:text-sm text-stone-300 line-clamp-2 leading-snug">
+                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
                     {language === 'bm'
-                      ? 'Ungkapan tempatan, slanga Cameron & panduan frasa harian.'
-                      : 'Authentic Cameron Highland phrases, local slang & everyday expressions.'}
+                      ? 'Loghat Cameron & frasa tempatan autentik'
+                      : 'Cameron slang & authentic highland phrases'}
                   </p>
                 </div>
               </div>
-              <span className="w-10 h-10 rounded-full bg-stone-800 group-hover:bg-amber-500 text-stone-300 group-hover:text-stone-950 border border-white/10 flex items-center justify-center shrink-0 transition-colors">
-                <ArrowRight className="w-4 h-4" />
-              </span>
+              <ChevronRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
           </div>
         </section>
@@ -1688,13 +1718,28 @@ export default function App() {
         <VendorDashboard
           isOpen={isVendorPortalOpen}
           onClose={() => {
+            const active = firebaseService.getCurrentUser();
+            if (active && active.role !== 'user') {
+              setHasVendorDashboardSession(true);
+              try {
+                window.sessionStorage.setItem('camgo_vendor_portal_session', '1');
+              } catch {}
+            }
             setIsVendorPortalOpen(false);
             setTargetVendorIdForPortal(null);
+            refreshStorageData();
           }}
           currentUser={currentUser}
           targetVendorId={targetVendorIdForPortal}
           onOpenAuth={() => setIsAuthOpen(true)}
           onOpenOnboarding={() => {}}
+          onSignOut={() => {
+            setHasVendorDashboardSession(false);
+            try {
+              window.sessionStorage.removeItem('camgo_vendor_portal_session');
+            } catch {}
+            setCurrentUser(null);
+          }}
           onOpenAdmin={() => {
             if (currentUser?.role === 'admin') {
               setIsVendorPortalOpen(false);
@@ -2076,31 +2121,32 @@ export default function App() {
         zIndexClass="z-[130]"
         ariaLabel={language === 'bm' ? 'Cuaca Mikro Tanah Tinggi' : 'Highland Weather & Microclimate'}
       >
-        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="p-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shrink-0">
+            <div className="p-2 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
               <CloudSun className="w-5 h-5" />
             </div>
-            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
               {language === 'bm' ? 'Cuaca Mikro Tanah Tinggi' : 'Highland Weather & Microclimate'}
             </h3>
           </div>
           <button
+            type="button"
             onClick={() => setActiveCapsuleModal(null)}
-            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
         <div
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -2118,31 +2164,32 @@ export default function App() {
         zIndexClass="z-[130]"
         ariaLabel={language === 'bm' ? 'Info Trafik Tanah Tinggi' : 'Live Highland Traffic'}
       >
-        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+            <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
               <Car className="w-5 h-5" />
             </div>
-            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
               {language === 'bm' ? 'Info Trafik Tanah Tinggi' : 'Live Highland Traffic'}
             </h3>
           </div>
           <button
+            type="button"
             onClick={() => setActiveCapsuleModal(null)}
-            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
         <div
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -2167,31 +2214,32 @@ export default function App() {
         zIndexClass="z-[130]"
         ariaLabel={language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
       >
-        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+            <div className="p-2 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
               <ShieldAlert className="w-5 h-5" />
             </div>
-            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
-              {language === 'bm' ? 'Notis / Amaran' : 'Notice / Alert'}
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
+              {language === 'bm' ? 'Notis & Amaran Laluan' : 'Notice & Route Alerts'}
             </h3>
           </div>
           <button
+            type="button"
             onClick={() => setActiveCapsuleModal(null)}
-            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
         <div
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -2209,31 +2257,32 @@ export default function App() {
         zIndexClass="z-[130]"
         ariaLabel={language === 'bm' ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Calendar'}
       >
-        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setActiveCapsuleModal(null)}
-              className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-300 hover:text-white border border-white/10 cursor-pointer shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+            <div className="p-2 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
               <Calendar className="w-5 h-5" />
             </div>
-            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+            <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
               {language === 'bm' ? 'Acara & Kalendar Tanah Tinggi' : 'Highland Events & Calendar'}
             </h3>
           </div>
           <button
+            type="button"
             onClick={() => setActiveCapsuleModal(null)}
-            className="p-2 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
         <div
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain mobile-fluid-scroll p-3.5 sm:p-6 pb-20"
           style={{ WebkitOverflowScrolling: 'touch' }}

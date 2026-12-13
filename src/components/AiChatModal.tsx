@@ -189,23 +189,25 @@ What's on your mind for the trip?`,
       <FullPageModalBackdrop modalId="ai" />
       <div className="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-3.5 sm:p-4 bg-slate-950/65 backdrop-blur-md border-b border-white/10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+        <header className="px-4 sm:px-6 py-3 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
               <Sparkles className="w-5 h-5 animate-spin duration-3000" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <h3 className="font-bold text-stone-100 text-sm sm:text-base">CamGo Highland AI</h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                <h3 className="no-mobile-clamp font-heading font-extrabold text-white text-sm sm:text-lg tracking-tight leading-snug whitespace-normal break-words">
+                  CamGo Highland AI
+                </h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 shrink-0">
                   Live Guide
                 </span>
-                <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   camgo-prod
                 </span>
               </div>
-              <p className="text-[11px] text-stone-400 line-clamp-1">
+              <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                 {language === 'bm'
                   ? 'Direktori Firebase & Carian Web Langsung Google'
                   : 'Firebase Directory & Live Google Web Search'}
@@ -213,23 +215,23 @@ What's on your mind for the trip?`,
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={handleResetChat}
               title={language === 'bm' ? 'Mulakan sembang baharu' : 'Start new chat session'}
-              className="p-2 rounded-xl bg-stone-800 text-stone-400 hover:text-emerald-400 cursor-pointer transition-colors"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-300 hover:text-emerald-300 border border-white/15 cursor-pointer transition-colors flex items-center justify-center"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
             <button
               onClick={onClose}
-              className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </header>
 
 
 

@@ -189,14 +189,14 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
       <FullPageModalBackdrop modalId="bus" />
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Top Bar */}
-      <header className="no-mobile-clamp shrink-0 border-b border-white/10 bg-slate-950/65 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center shrink-0">
+      <header className="no-mobile-clamp shrink-0 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
             <Bus className="w-5 h-5 text-emerald-400" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="no-mobile-clamp text-base sm:text-xl font-heading font-extrabold text-white tracking-tight">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 {isBm ? 'Jadual & Tambang Bas' : 'Bus Schedules & Fares'}
               </h2>
               <span className="text-xs font-mono font-bold text-emerald-300 tabular-nums">
@@ -208,7 +208,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
                 <span>{isBm ? 'Luar Talian' : 'Offline Ready'}</span>
               </span>
             </div>
-            <p className="no-mobile-clamp text-xs text-stone-400 mt-0.5">
+            <p className="no-mobile-clamp text-[11px] sm:text-xs text-stone-400 mt-0.5 leading-snug whitespace-normal break-words">
               {isBm ? TANAH_RATA_BUS_TERMINAL.nameBm : TANAH_RATA_BUS_TERMINAL.name} · {mytNow.dateLabelEn}
             </p>
           </div>
@@ -218,10 +218,9 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label={isBm ? 'Tutup Jadual Bas' : 'Close Bus Schedules'}
-          className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-stone-800/80 hover:bg-stone-700 border border-white/10 text-stone-200 hover:text-white flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
+          className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
         >
-          <X className="w-4 h-4" />
-          <span className="hidden sm:inline">{isBm ? 'Tutup' : 'Close'}</span>
+          <X className="w-5 h-5" />
         </button>
       </header>
 

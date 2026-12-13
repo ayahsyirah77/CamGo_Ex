@@ -104,6 +104,7 @@ interface NavbarProps {
   onOpenCurrencyConverter?: () => void;
   onOpenVendorPortal?: () => void;
   onOpenVendorAlerts?: () => void;
+  isRegisteredVendor?: boolean;
   vendorAlertCount?: number;
   onOpenFarmMatrix?: () => void;
   onOpenParkingEvModal?: () => void;
@@ -138,6 +139,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenChat,
   onOpenVendorPortal,
   onOpenVendorAlerts,
+  isRegisteredVendor: isRegisteredVendorProp,
   vendorAlertCount = 0,
   onOpenSos,
   onOpenTraffic,
@@ -181,8 +183,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     currentUser?.role === 'admin' ||
     isAllowedAdminEmail(currentUser?.email);
 
-  // Strict RBAC: Only verified vendor accounts display Vendor Dashboard links on the main page layout.
-  const isRegisteredVendor = currentUser?.role === 'vendor';
+  // Strict RBAC: Only verified/registered vendor accounts display Vendor Dashboard links on the main page layout.
+  const isRegisteredVendor = isRegisteredVendorProp ?? currentUser?.role === 'vendor';
 
   const roleBadgeConfig = isUserAdmin
     ? {
@@ -580,11 +582,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenVendorPortal}
-                className="flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-gradient-to-r from-amber-500/25 via-amber-600/20 to-orange-500/20 hover:from-amber-500/40 hover:to-orange-500/35 border border-amber-400/60 text-amber-200 hover:text-white text-xs font-extrabold shadow-lg shadow-amber-950/40 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
-                title={language === 'bm' ? 'Buka Papan Pemuka Peniaga' : 'Jump to Vendor Dashboard'}
+                data-testid="desktop-vendor-dashboard-btn"
+                className="flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-gradient-to-r from-amber-500/30 via-amber-600/20 to-orange-500/25 hover:from-amber-500/45 hover:to-orange-500/40 border border-amber-400/70 text-amber-100 hover:text-white text-xs font-extrabold shadow-[0_0_16px_rgba(245,158,11,0.25)] transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                title={language === 'bm' ? 'Kembali ke Papan Pemuka Vendor' : 'Return to Vendor Dashboard'}
               >
                 <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span>{language === 'bm' ? 'Papan Pemuka Vendor' : 'Vendor Dashboard'}</span>
+                <span>{language === 'bm' ? 'Vendor' : 'Vendor Dashboard'}</span>
               </button>
             )}
 

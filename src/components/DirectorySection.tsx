@@ -554,12 +554,12 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
         createPortal(
           <div className="fixed inset-0 z-[160] bg-stone-950 flex flex-col overflow-hidden text-stone-100 animate-in fade-in duration-200">
             {/* Full-Page Top Header with Back Button */}
-            <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-stone-950/95 backdrop-blur-md">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={() => setIsCategoryFullPageOpen(false)}
-                  className="p-2 rounded-full bg-stone-800/90 hover:bg-stone-700 text-stone-200 hover:text-white border border-white/10 cursor-pointer shrink-0 flex items-center justify-center"
+                  className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 cursor-pointer shrink-0 flex items-center justify-center transition-colors"
                   aria-label="Back to Home"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -567,11 +567,11 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center text-lg shrink-0">
                   {mainCategories.find((c) => c.key === currentCategory)?.icon || '📍'}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
                     {language === 'bm' ? 'KAD TEMPAT DISAHKAN' : 'VERIFIED PLACE CARDS'}
                   </div>
-                  <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-white truncate">
+                  <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                     {mainCategories.find((c) => c.key === currentCategory)?.labelKey
                       ? getTranslation(language, mainCategories.find((c) => c.key === currentCategory)!.labelKey)
                       : currentCategory}
@@ -582,7 +582,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
               <span className="px-2.5 py-1 rounded-xl text-[11px] font-mono font-extrabold bg-emerald-500 text-stone-950 shadow-md shrink-0">
                 {filteredPlaces.length} {language === 'bm' ? 'Tempat' : 'Places'}
               </span>
-            </div>
+            </header>
 
             {/* Scrollable Verified Place Cards Content */}
             <div

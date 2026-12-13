@@ -847,34 +847,37 @@ export const MotorbikeRentalModal: React.FC<MotorbikeRentalModalProps> = ({
       className={`fixed inset-0 z-[130] bg-slate-950 flex flex-col overflow-hidden text-stone-100 ${surfaceAnimClass}`}
     >
       <FullPageModalBackdrop modalId="motorbike" />
-      <div
-        className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-contain touch-pan-y"
-        style={{ WebkitOverflowScrolling: 'touch' }}
-      >
-      <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pb-20">
-        {/* Sticky Top Header */}
-        <div className="flex items-center justify-between -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 mb-5 border-b border-white/10 sticky top-0 bg-slate-950/65 backdrop-blur-xl z-30">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-              <Bike className="w-6 h-6" />
+      {/* Full-Width Docked Top Header */}
+      <header className="relative z-30 w-full shrink-0 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+              <Bike className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div className="min-w-0">
-              <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-widest block truncate">
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-widest block leading-snug whitespace-normal break-words">
                 Cameron Highlands Two-Wheel Mobility
               </span>
-              <h2 className="no-mobile-clamp text-base sm:text-2xl font-heading font-black text-white truncate">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                 Motorbike &amp; Scooter Rentals
               </h2>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white border border-stone-800 transition-colors cursor-pointer shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+      </header>
+
+      <div
+        className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-contain touch-pan-y"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+      <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-5 pb-20">
 
         {/* Filter Bar & Intro */}
         <div className="mb-6 space-y-3">
@@ -1234,26 +1237,27 @@ export const MotorbikeRentalModal: React.FC<MotorbikeRentalModalProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-stone-800 bg-stone-950/90 flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono font-bold uppercase text-emerald-400 tracking-wider block">
+            <header className="px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0 flex-1">
+                <span className="text-[10px] font-mono font-bold uppercase text-emerald-400 tracking-wider block leading-snug whitespace-normal break-words">
                   CamGo Verified Two-Wheel Booking
                 </span>
-                <h3 className="text-base sm:text-lg font-black text-white truncate">
+                <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
                   Book with {selectedPartner.businessName}
                 </h3>
-                <p className="text-[11px] text-stone-400 truncate">
+                <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                   {selectedPartner.township} · Instant Vendor Alert &amp; Handover QR
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedPartner(null)}
-                className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer shrink-0"
+                aria-label="Close booking modal"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
-            </div>
+            </header>
 
             {/* Scrollable Booking Form */}
             <form

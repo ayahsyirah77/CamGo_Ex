@@ -265,15 +265,13 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-3 sm:space-y-4">
-      {/* Section Header */}
+      {/* Section Header matching image3 */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] sm:text-xs font-mono font-bold tracking-wider uppercase text-emerald-400 mb-0.5 flex items-center gap-1.5">
-            <Camera className="w-3.5 h-3.5 shrink-0" />
-            <span>{isBm ? 'Sorotan Tanah Tinggi' : 'Highland Horizons'}</span>
-          </p>
-          <h2 className="text-lg sm:text-2xl md:text-3xl font-heading font-extrabold text-stone-100 leading-tight">
-            {isBm ? 'Acara & Galeri Foto Tanah Tinggi' : 'Highland Events / Photo Gallery'}
+          <h2 className="no-mobile-clamp text-[15px] sm:text-xl font-heading font-extrabold text-stone-100 leading-tight truncate">
+            {isBm
+              ? 'Highland Horizons · Galeri Foto & Acara'
+              : 'Highland Horizons · Photo Gallery & Events'}
           </h2>
         </div>
 
@@ -281,10 +279,10 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
           <button
             type="button"
             onClick={() => onOpenFullPage?.(items[currentIndex] || items[0])}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/15 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-[36px] px-2.5 py-1 rounded-lg hover:bg-white/5 text-xs font-semibold text-stone-200 hover:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <Maximize2 className="w-3.5 h-3.5" />
             <span>{isBm ? 'Semua' : 'View All'}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-emerald-400" />
           </button>
           <div className="text-xs text-stone-400 font-mono hidden sm:block tabular-nums">
             {currentIndex + 1} / {items.length}
@@ -292,7 +290,7 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
         </div>
       </div>
 
-      {/* Direct Horizontal Carousel Track (Allows both horizontal swipe & vertical page scroll fluidly) */}
+      {/* Direct Horizontal Carousel Track */}
       <div className="relative group/carousel">
         <div
           ref={trackRef}
@@ -310,6 +308,13 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
           {items.map((item) => {
             const title = isBm ? item.titleBm || item.title : item.title;
             const desc = isBm ? item.descriptionBm || item.description : item.description;
+            const townshipLabel =
+              item.township === 'All'
+                ? isBm
+                  ? 'Semua Pekan'
+                  : 'All Townships'
+                : item.township;
+
             return (
               <article
                 key={item.id}
@@ -323,16 +328,10 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                   }
                 }}
                 aria-label={`${title} — ${isBm ? 'Buka paparan penuh' : 'Open full page'}`}
-                className="w-[85%] sm:w-[76%] md:w-[48%] lg:w-[46%] shrink-0 snap-start bg-stone-900/95 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 hover:border-emerald-500/45 flex flex-col transition-all duration-200 active:scale-[0.985] cursor-pointer group/card transform-gpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="w-[92%] sm:w-[76%] md:w-[48%] lg:w-[46%] shrink-0 snap-start bg-[#0c1b15] rounded-2xl overflow-hidden shadow-xl border border-white/10 hover:border-emerald-500/45 flex flex-col transition-all duration-200 active:scale-[0.99] cursor-pointer group/card transform-gpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                {/* Image Header */}
-                <div className="w-full h-44 sm:h-56 relative overflow-hidden bg-stone-950 shrink-0">
-                  <img
-                    src={safeSrc(item.imageUrl, DEFAULT_PLACE_IMAGE)}
-                    alt=""
-                    aria-hidden="true"
-                    className="hidden sm:block absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-30 pointer-events-none"
-                  />
+                {/* Full-Bleed Atmospheric Spotlight Frame matching image3 */}
+                <div className="w-full h-52 sm:h-60 relative overflow-hidden bg-[#07120e] shrink-0">
                   <img
                     src={safeSrc(item.imageUrl, DEFAULT_PLACE_IMAGE)}
                     alt={title}
@@ -342,70 +341,58 @@ export const GalleryCarousel: React.FC<GalleryCarouselProps> = ({
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = DEFAULT_PLACE_IMAGE;
                     }}
-                    className="relative z-10 w-full h-full object-cover object-center transition-transform duration-500 group-hover/card:scale-105"
+                    className="w-full h-full object-cover object-center transition-transform duration-500 group-hover/card:scale-105"
                   />
-                  <div className="absolute inset-0 z-10 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-transparent pointer-events-none" />
-                  <div className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-stone-100 flex items-center justify-center opacity-90 group-hover/card:bg-emerald-600 group-hover/card:border-emerald-400 transition-colors pointer-events-none">
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-                    <span className="text-[11px] font-semibold text-emerald-300 truncate">
-                      {item.category || 'Highlands'}
-                      {item.elevation ? ` · ${item.elevation}` : ''}
-                    </span>
-                    <span className="text-[11px] text-stone-200 flex items-center gap-1 font-medium drop-shadow shrink-0">
-                      <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
-                      <span className="truncate">
-                        {item.township === 'All'
-                          ? isBm
-                            ? 'Semua Pekan'
-                            : 'All Townships'
-                          : item.township}
-                      </span>
-                    </span>
-                  </div>
-                </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#06100c] via-[#06100c]/45 to-transparent pointer-events-none" />
 
-                {/* Card Copy & Action */}
-                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
+                  {/* Top Category + Elevation Pill */}
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+                    <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[10px] font-semibold text-stone-100 truncate">
+                      {item.category || 'Scenic Escape'}
+                      {item.elevation ? ` · ${item.elevation} ASL` : ''}
+                    </span>
+
                     {(item.eventDate || item.date) && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                      <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-amber-400/30 text-[10px] font-medium text-amber-200 flex items-center gap-1 shrink-0">
                         <Calendar className="w-3 h-3 shrink-0" />
-                        <span className="truncate">
-                          {item.eventDateTo && item.eventDate && item.eventDateTo !== item.eventDate
-                            ? `${item.eventDate} to ${item.eventDateTo}`
-                            : item.eventDate || item.date}
-                        </span>
-                      </div>
+                        <span>{item.eventDate || item.date}</span>
+                      </span>
                     )}
-                    <h3 className="text-base sm:text-lg font-heading font-bold text-stone-100 leading-snug line-clamp-1 group-hover/card:text-emerald-300 transition-colors">
+                  </div>
+
+                  {/* Bottom Title, Description & View Details Row */}
+                  <div className="absolute inset-x-0 bottom-0 p-3.5 sm:p-4 space-y-1">
+                    <div className="text-[11px] font-medium text-emerald-300/95 truncate">
+                      {title} · {townshipLabel}
+                    </div>
+                    <h3 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white leading-tight line-clamp-1 group-hover/card:text-emerald-300 transition-colors">
                       {title}
                     </h3>
-                    <p className="text-stone-300 text-xs sm:text-sm leading-relaxed line-clamp-2">
+                    <p className="text-stone-300 text-[11.5px] sm:text-xs leading-snug line-clamp-1">
                       {desc}
                     </p>
-                  </div>
-
-                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
-                      <Maximize2 className="w-3.5 h-3.5" />
-                      <span>{isBm ? 'Buka Halaman Penuh' : 'Open Full Page'}</span>
-                    </span>
-
-                    {onSelectPlace && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleViewDetails(item);
-                        }}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-emerald-600/30 text-stone-200 hover:text-white border border-white/10 hover:border-emerald-500/40 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
-                      >
-                        <Compass className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>{isBm ? 'Peta' : 'Map'}</span>
-                      </button>
-                    )}
+                    <div className="pt-1 flex items-center gap-3 text-[11px]">
+                      <span className="inline-flex items-center gap-1 text-stone-300 font-medium">
+                        <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span>{townshipLabel}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
+                        <span>↗ {isBm ? 'Lihat Butiran' : 'View Details'}</span>
+                      </span>
+                      {onSelectPlace && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleViewDetails(item);
+                          }}
+                          className="ml-auto px-2 py-0.5 rounded-lg bg-white/10 hover:bg-emerald-600/40 border border-white/15 text-[10px] font-bold text-stone-100 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Compass className="w-3 h-3 text-emerald-300" />
+                          <span>{isBm ? 'Peta' : 'Map'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </article>
@@ -573,19 +560,19 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
     >
       <FullPageModalBackdrop modalId="gallery" />
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Compact Sticky Top App Bar */}
-      <header className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-6 h-14 border-b border-white/10 bg-slate-950/65 backdrop-blur-md">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Standardized Sticky Top App Bar */}
+      <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] rounded-full bg-stone-900 hover:bg-stone-800 text-stone-200 border border-white/10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
             aria-label={isBm ? 'Kembali' : 'Back'}
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="min-w-0">
-            <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-black text-stone-100 truncate">
+          <div className="min-w-0 flex-1">
+            <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
               {isBm ? 'Acara & Galeri Tanah Tinggi' : 'Highland Events & Photo Gallery'}
             </h2>
           </div>
@@ -600,7 +587,7 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] rounded-full bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-white border border-white/10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
             aria-label={isBm ? 'Tutup' : 'Close'}
           >
             <X className="w-5 h-5" />

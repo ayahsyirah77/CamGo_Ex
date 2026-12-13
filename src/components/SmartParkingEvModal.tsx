@@ -21,8 +21,15 @@ import {
   Loader2,
   RotateCcw,
   QrCode,
+  ExternalLink,
 } from 'lucide-react';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import {
+  firebaseService,
+  VisualBackgroundsConfig,
+} from '../services/firebase';
+import { safeSrc } from '../utils/safeMedia';
+import bundledScan2PayPoster from '../assets/images/scan2pay_qr.jpeg';
 
 export interface ParkingEvHub {
   id: string;
@@ -132,9 +139,21 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   const [filterType, setFilterType] = useState<'all' | 'ev' | 'bypass'>('all');
   const [selectedTownship, setSelectedTownship] = useState<string>('all');
   const [showScan2PayModal, setShowScan2PayModal] = useState(false);
+  const [visualBackgrounds, setVisualBackgrounds] = useState<VisualBackgroundsConfig>(() =>
+    firebaseService.getVisualBackgrounds()
+  );
+  const [scan2PayFallbackStage, setScan2PayFallbackStage] = useState<0 | 1 | 2>(0);
+
+  useEffect(() => {
+    return firebaseService.subscribeVisualBackgrounds((cfg) => {
+      setVisualBackgrounds(cfg);
+      setScan2PayFallbackStage(0);
+    });
+  }, []);
 
   useEffect(() => {
     if (!showScan2PayModal) return;
+    setScan2PayFallbackStage(0);
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowScan2PayModal(false);
@@ -213,21 +232,21 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
       <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
 
         {/* Sticky Header with Visible Close Button */}
-        <div className="shrink-0 flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md z-30 gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-            <span className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 text-emerald-400 border border-emerald-500/30 shrink-0 shadow-inner">
-              <Car className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />
+        <header className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md z-30 gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0 shadow-inner">
+              <Car className="w-4 h-4 sm:w-5 sm:h-5" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 sm:gap-2 mb-0.5">
-                <span className="text-[8.5px] sm:text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 mb-0.5 flex-wrap">
+                <span className="text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
                   REAL-TIME TELEMETRY
                 </span>
-                <span className="hidden sm:inline-block text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20 font-bold">
-                  ⚡ EV &amp; PARKING FINDER
+                <span className="hidden sm:inline-block text-[10px] font-mono text-amber-300 font-bold">
+                  · EV &amp; PARKING FINDER
                 </span>
               </div>
-              <h2 className="text-[11px] min-[360px]:text-xs sm:text-lg font-heading font-black text-stone-100 leading-tight break-words sm:truncate">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
                 {language === 'bm'
                   ? 'Carian Petak Letak Kereta & Stesen Pengecas EV'
                   : 'Smart Parking & EV Charging Bay Finder'}
@@ -236,13 +255,14 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 hover:border-emerald-400/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
         {/* Scrollable Main Content */}
         <div
@@ -703,56 +723,85 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
       </div>
 
       {/* Full-View Modal: MDCH Scan2Pay QR Parkir */}
-      {showScan2PayModal && (
-        <div
-          className="fixed inset-0 z-[160] bg-slate-950/95 backdrop-blur-md flex flex-col overflow-hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Scan2Pay Cameron Highlands QR Parkir"
-          onClick={() => setShowScan2PayModal(false)}
-        >
-          <header
-            className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 min-h-[56px] py-2.5 border-b border-white/10 bg-slate-950/90"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <QrCode className="w-5 h-5 text-cyan-400 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <h3 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
-                  Scan2Pay @ Cameron Highlands
-                </h3>
-                <p className="no-mobile-clamp text-[11px] font-mono text-cyan-300 leading-tight">
-                  MDCH QR Parkir
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowScan2PayModal(false)}
-              aria-label="Close Scan2Pay"
-              className="min-h-[44px] min-w-[44px] rounded-full bg-stone-800 hover:bg-stone-700 text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </header>
+      {showScan2PayModal && (() => {
+        const adminCustomQr = visualBackgrounds.scan2PayQrUrl?.trim();
+        const activePosterSrc =
+          scan2PayFallbackStage === 0 && adminCustomQr
+            ? safeSrc(adminCustomQr, bundledScan2PayPoster)
+            : scan2PayFallbackStage <= 1
+            ? bundledScan2PayPoster
+            : '/assets/aistudio/scan3_9bb65ab1.jpeg';
 
+        return (
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex justify-center p-3 sm:p-6"
+            className="fixed inset-0 z-[160] bg-[#060f0c]/95 backdrop-blur-md flex flex-col overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Scan2Pay Cameron Highlands QR Parkir"
             onClick={() => setShowScan2PayModal(false)}
           >
-            <div
-              className="max-w-xl w-full my-auto flex flex-col items-center justify-center"
+            <header
+              className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 min-h-[58px] py-3 border-b border-white/10 bg-[#08130f]/95"
               onClick={(e) => e.stopPropagation()}
             >
-              <img
-                src="/assets/aistudio/scan3_9bb65ab1.jpeg"
-                alt="MDCH Scan2Pay Cameron Highlands QR Parkir"
-                className="w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"
-              />
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span className="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 shrink-0">
+                  <QrCode className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
+                    Scan2Pay @ Cameron Highlands
+                  </h3>
+                  <p className="no-mobile-clamp text-[11px] font-mono text-cyan-300 leading-tight whitespace-normal break-words">
+                    MDCH QR Parkir
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScan2PayModal(false)}
+                aria-label="Close Scan2Pay"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </header>
+
+            <div
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex justify-center p-3 sm:p-6"
+              onClick={() => setShowScan2PayModal(false)}
+            >
+              <div
+                className="max-w-xl w-full my-auto flex flex-col items-center justify-center gap-3"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <img
+                  src={activePosterSrc}
+                  alt="MDCH Scan2Pay Cameron Highlands QR Parkir"
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (scan2PayFallbackStage < 2) {
+                      setScan2PayFallbackStage((prev) => (prev === 0 ? 1 : 2));
+                    }
+                  }}
+                  className="w-auto h-auto max-w-full max-h-[calc(100dvh-10rem)] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"
+                />
+                <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <a
+                    href={activePosterSrc}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{language === 'bm' ? 'Buka Imej Penuh' : 'Open Full Poster'}</span>
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

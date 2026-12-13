@@ -125,6 +125,7 @@ export interface VisualBackgroundsConfig {
   exploreNoticeAlertBgUrl: string;
   exploreHighlandMapsBgUrl: string;
   exploreItineraryBgUrl: string;
+  scan2PayQrUrl: string;
   updatedAt?: number;
 }
 
@@ -137,6 +138,7 @@ export const DEFAULT_VISUAL_BACKGROUNDS: VisualBackgroundsConfig = {
   exploreNoticeAlertBgUrl: '',
   exploreHighlandMapsBgUrl: '',
   exploreItineraryBgUrl: '',
+  scan2PayQrUrl: '',
 };
 
 export interface PaymentGatewayNoticeConfig {
@@ -5780,6 +5782,8 @@ class FirebaseStorageService {
           typeof parsed?.exploreHighlandMapsBgUrl === 'string' ? parsed.exploreHighlandMapsBgUrl : '',
         exploreItineraryBgUrl:
           typeof parsed?.exploreItineraryBgUrl === 'string' ? parsed.exploreItineraryBgUrl : '',
+        scan2PayQrUrl:
+          typeof parsed?.scan2PayQrUrl === 'string' ? parsed.scan2PayQrUrl : '',
         updatedAt: typeof parsed?.updatedAt === 'number' ? parsed.updatedAt : undefined,
       };
     } catch {
@@ -5824,6 +5828,10 @@ class FirebaseStorageService {
         typeof partial.exploreItineraryBgUrl === 'string'
           ? partial.exploreItineraryBgUrl.trim()
           : current.exploreItineraryBgUrl,
+      scan2PayQrUrl:
+        typeof partial.scan2PayQrUrl === 'string'
+          ? partial.scan2PayQrUrl.trim()
+          : current.scan2PayQrUrl,
       updatedAt: Date.now(),
     };
     this.setLocalStorageItem(STORAGE_KEYS.VISUAL_BACKGROUNDS, JSON.stringify(next));
@@ -5878,6 +5886,8 @@ class FirebaseStorageService {
                 typeof data?.exploreHighlandMapsBgUrl === 'string' ? data.exploreHighlandMapsBgUrl : '',
               exploreItineraryBgUrl:
                 typeof data?.exploreItineraryBgUrl === 'string' ? data.exploreItineraryBgUrl : '',
+              scan2PayQrUrl:
+                typeof data?.scan2PayQrUrl === 'string' ? data.scan2PayQrUrl : '',
               updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : undefined,
             };
             this.setLocalStorageItem(STORAGE_KEYS.VISUAL_BACKGROUNDS, JSON.stringify(synced));

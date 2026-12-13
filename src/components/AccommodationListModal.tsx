@@ -1052,24 +1052,18 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   return (
     <div className={`fixed inset-0 z-[120] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
       <FullPageModalBackdrop modalId="stays" />
-      <div
-        className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y flex flex-col justify-start"
-        style={{ WebkitOverflowScrolling: 'touch' }}
-      >
-      {/* Sticky Top Header */}
-      <div className="sticky top-0 z-30 bg-slate-950/65 border-b border-white/10 backdrop-blur-xl px-4 py-3 sm:px-6">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 text-emerald-400 border border-emerald-500/30 shrink-0">
+      {/* Full-Width Black Top Header */}
+      <header className="relative z-30 w-full shrink-0 bg-black border-b border-white/15 px-4 py-3 sm:px-6">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
               <BedDouble className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-white truncate">
-                  Cameron Highlands Verified Homestays &amp; Stays
-                </h2>
-              </div>
-              <p className="text-[11px] sm:text-xs text-stone-400 truncate">
+            <div className="min-w-0 flex-1">
+              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
+                Cameron Highlands Verified Homestays &amp; Stays
+              </h2>
+              <p className="text-[11px] sm:text-xs text-stone-400 leading-snug whitespace-normal break-words">
                 Browse verified homestays, apartments &amp; chalets in Cameron Highlands
               </p>
             </div>
@@ -1078,16 +1072,22 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={onClose}
-              className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white border border-stone-800 transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-stone-900 hover:bg-stone-800 text-stone-200 hover:text-white border border-white/20 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
+      </header>
 
-        {/* Search & Township Filter Tabs */}
-        <div className="max-w-6xl mx-auto mt-3 space-y-2.5">
+      <div
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y flex flex-col justify-start"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+      {/* Full-Width Search & Township Filter Sub-Bar */}
+      <div className="w-full bg-black/95 border-b border-white/10 px-4 py-3 sm:px-6 shrink-0">
+        <div className="max-w-6xl mx-auto space-y-2.5">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             {/* Search Input */}
             <div className="relative flex-1">
@@ -1438,19 +1438,19 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 className="w-full max-w-5xl max-h-[92vh] bg-stone-950 border border-emerald-500/35 rounded-3xl shadow-2xl text-stone-100 flex flex-col overflow-hidden"
               >
                 {/* Pop-Up Modal Header */}
-                <div className="shrink-0 bg-stone-950/95 backdrop-blur-xl border-b border-stone-800 px-4 sm:px-6 py-3.5">
+                <header className="w-full shrink-0 bg-black border-b border-white/15 px-4 sm:px-6 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={() => {
                           setLightboxPhotoIdx(null);
                           setActiveMoreStay(null);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 cursor-pointer transition-colors shrink-0"
+                        aria-label="Back to stays"
+                        className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                       >
                         <ArrowLeft className="w-4 h-4 text-emerald-400" />
-                        <span>Back</span>
                       </button>
                       <span className="px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-white font-mono font-bold text-[11px] shrink-0">
                         {stay.code}
@@ -1472,7 +1472,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={isSoldOut}
@@ -1493,13 +1493,13 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           setActiveMoreStay(null);
                         }}
                         aria-label="Close stay details"
-                        className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-white cursor-pointer"
+                        className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-5 h-5" />
                       </button>
                     </div>
                   </div>
-                </div>
+                </header>
 
                 {/* Scrollable Pop-Up Modal Body */}
                 <div
@@ -1789,9 +1789,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                   className="w-full max-w-5xl flex flex-col items-center gap-3"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="w-full flex items-center justify-between gap-3 px-1">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-white truncate">{displayName}</p>
+                  <div className="w-full flex items-center justify-between gap-3 px-2 py-2 border-b border-white/10 bg-[#08130f]/95 rounded-2xl">
+                    <div className="min-w-0 flex-1">
+                      <p className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white leading-snug whitespace-normal break-words">{displayName}</p>
                       <p className="text-xs text-stone-400 font-mono">
                         Unit {stay.code} · Photo {activeLightboxIdx + 1} of {photos.length}
                       </p>
@@ -1800,7 +1800,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       type="button"
                       onClick={() => setLightboxPhotoIdx(null)}
                       aria-label="Close photo popup"
-                      className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 border border-stone-700 text-white cursor-pointer"
+                      className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                     >
                       <X className="w-5 h-5" />
                     </button>
@@ -1851,23 +1851,24 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
           <div className="w-full max-w-lg bg-stone-900 border border-emerald-500/40 rounded-3xl p-5 sm:p-6 text-stone-100 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto no-scrollbar">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
                   <Lock className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-white">Lock Homestay Dates</h3>
-                  <p className="text-[11px] text-stone-400">
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-base text-white leading-snug whitespace-normal break-words">Lock Homestay Dates</h3>
+                  <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                     Listing: <span className="font-bold text-emerald-400">{activeListingForBooking.code}</span> · {activeListingForBooking.township}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setActiveListingForBooking(null)}
-                className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
+                aria-label="Close booking dialog"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -2464,23 +2465,24 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4 bg-black/95 backdrop-blur-md">
           <div className="w-full max-w-md bg-stone-900 border border-emerald-500/50 rounded-3xl p-5 sm:p-6 text-stone-100 space-y-4 shadow-2xl relative max-h-[92dvh] overflow-y-auto no-scrollbar">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
                     {unlockedBooking.depositPaymentStatus === 'paid' ? 'Deposit & Proof Routed' : 'Booking Submitted'}
                   </span>
-                  <h3 className="font-black text-base text-white">Booking Sent to Vendor &amp; WhatsApp!</h3>
+                  <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-base text-white leading-snug whitespace-normal break-words">Booking Sent to Vendor &amp; WhatsApp!</h3>
                 </div>
               </div>
               <button
                 onClick={() => setUnlockedBooking(null)}
-                className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-400 cursor-pointer"
+                aria-label="Close voucher modal"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -2659,16 +2661,17 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             className="w-full max-w-sm bg-stone-900 border border-emerald-500/45 rounded-3xl p-5 space-y-4 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
               <span className="text-xs font-black uppercase text-emerald-300 tracking-wider">
                 RM30 Deposit QR Code
               </span>
               <button
                 type="button"
                 onClick={() => setIsZoomedPaymentQrOpen(false)}
-                className="p-1.5 rounded-full bg-stone-800 text-stone-300 hover:text-white cursor-pointer"
+                aria-label="Close QR zoom"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-4 bg-white rounded-2xl inline-block shadow-xl">

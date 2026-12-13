@@ -458,62 +458,65 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
   return (
     <div className={`fixed inset-0 z-[110] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
       <FullPageModalBackdrop modalId="classifieds" />
+      {/* Full-Width Docked Top Header Bar */}
+      <header className="relative z-30 w-full shrink-0 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">
+              <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
+                  {language === 'bm' ? 'Iklan & Jawatan Kosong' : 'Classifieds & Job Postings'}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[10px] sm:text-xs font-bold border border-amber-500/30 shrink-0">
+                  {jobs.length} {language === 'bm' ? 'Iklan' : 'Active Listings'}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5 leading-snug whitespace-normal break-words">
+                {language === 'bm'
+                  ? 'Papan iklan komuniti Cameron Highlands: Jawatan, servis, & jualan barangan'
+                  : 'Highland community postings: Job offers, jobs wanted, services & items'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Post New Classified CTA */}
+            <button
+              type="button"
+              onClick={handleOpenPostModal}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-950/70 transition-all active:scale-95 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {language === 'bm' ? 'Terbitkan Iklan' : 'Post Classified'}
+              </span>
+              <span className="sm:hidden">
+                {language === 'bm' ? 'Iklan Baru' : 'Post'}
+              </span>
+            </button>
+
+            {/* Close Button */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
       <div
         className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
         <div className="min-h-full w-full flex flex-col">
-          <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pb-20 space-y-4">
-            {/* Sticky Top Header Bar */}
-            <div className="sticky top-0 z-30 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 py-3.5 border-b border-white/10 bg-slate-950/65 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shadow-md">
-                <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="no-mobile-clamp text-sm sm:text-xl font-heading font-black text-white tracking-tight">
-                    {language === 'bm' ? 'Iklan & Jawatan Kosong' : 'Classifieds & Job Postings'}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[10px] sm:text-xs font-bold border border-amber-500/30">
-                    {jobs.length} {language === 'bm' ? 'Iklan' : 'Active Listings'}
-                  </span>
-                </div>
-                <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5">
-                  {language === 'bm'
-                    ? 'Papan iklan komuniti Cameron Highlands: Jawatan, servis, & jualan barangan'
-                    : 'Highland community postings: Job offers, jobs wanted, services & items'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 sm:gap-3">
-              {/* Post New Classified CTA */}
-              <button
-                type="button"
-                onClick={handleOpenPostModal}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-950/70 transition-all active:scale-95 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">
-                  {language === 'bm' ? 'Terbitkan Iklan' : 'Post Classified'}
-                </span>
-                <span className="sm:hidden">
-                  {language === 'bm' ? 'Iklan Baru' : 'Post'}
-                </span>
-              </button>
-
-              {/* Close Button */}
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-                aria-label="Close"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
+          <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-4 pb-20 space-y-4">
 
           {/* Success Toast Banner */}
           {postSuccessMsg && (

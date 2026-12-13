@@ -52,7 +52,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
       initial={prefersReducedMotion ? false : { y: 64, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-stone-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pb-safe overflow-hidden"
+      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-[#07120e]/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pb-safe overflow-hidden"
     >
       <div className="grid grid-cols-5 items-center h-full max-w-lg mx-auto">
         {/* 1. Home */}

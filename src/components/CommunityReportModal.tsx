@@ -465,18 +465,18 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
       <FullPageModalBackdrop modalId="report" />
       <div className="relative z-10 w-full h-[100dvh] text-stone-100 overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 sm:px-6 py-3.5 bg-slate-950/65 backdrop-blur-md">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 shrink-0">
+        <header className="shrink-0 flex items-center justify-between gap-3 border-b border-white/10 px-4 sm:px-6 py-3 bg-[#08130f]/95 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 shrink-0">
               {isVerifiedAdmin ? (
                 <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
               ) : (
                 <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6" />
               )}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="no-mobile-clamp font-heading font-black text-sm sm:text-lg text-white truncate">
+                <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-lg text-white tracking-tight leading-snug whitespace-normal break-words">
                   {language === 'bm'
                     ? isVerifiedAdmin
                       ? 'Siarkan Notis Jalan Sah'
@@ -496,7 +496,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-stone-400 truncate">
+              <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
                 {language === 'bm'
                   ? 'Disiarkan terus ke Ticker Live EN/BM & Peta CamGo (TTL 36 jam)'
                   : 'Publishes live to EN/BM Marquee Ticker & CamGo Map (36h TTL)'}
@@ -506,11 +506,12 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-full bg-stone-800 text-stone-400 hover:text-white transition-colors cursor-pointer shrink-0"
+            aria-label="Close"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
         {/* Form Body */}
         <form
