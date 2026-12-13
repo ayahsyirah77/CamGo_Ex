@@ -473,6 +473,46 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           </div>
         </section>
 
+        {/* Interactive Maps Card & Critical Traffic Alert Clickable Capsule */}
+        <div className="space-y-2.5">
+          {/* Interactive Maps Card */}
+          <div
+            onClick={() => onOpenMap()}
+            className="relative rounded-2xl overflow-hidden border border-emerald-500/40 bg-[#0c1b15] shadow-xl p-3.5 flex items-center justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
+          >
+            <div className="absolute inset-0 z-0">
+              <img
+                src={safeSrc(
+                  visualBackgrounds.exploreHighlandMapsBgUrl,
+                  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80'
+                )}
+                alt="Highland Interactive Map"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover opacity-35 group-hover:scale-105 transition-transform duration-500"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-stone-950/95 via-stone-950/75 to-emerald-950/60" />
+            </div>
+
+            <div className="relative z-10 space-y-1">
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
+                <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span>Highland Satellite Map</span>
+              </div>
+              <h3 className="text-sm font-extrabold text-white tracking-tight">
+                {language === 'bm' ? 'Peta Interaktif & Navigasi' : 'Interactive Maps & Live Satellite'}
+              </h3>
+              <p className="text-[11px] text-stone-300">
+                {language === 'bm' ? 'Terokai 9 pekan & denai secara langsung' : 'Explore 9 townships, live TomTom flow & trails'}
+              </p>
+            </div>
+
+            <div className="relative z-10 p-2 rounded-xl bg-emerald-600 text-white shadow-md group-hover:scale-110 transition-transform">
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </div>
+
+        </div>
+
         {/* 2. Explore Live Bento Grid (image2) */}
         <section aria-label="Explore Live" className="space-y-2.5">
           <h2 className="no-mobile-clamp text-[15px] font-extrabold text-white tracking-tight">
