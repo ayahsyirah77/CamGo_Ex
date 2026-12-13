@@ -30,7 +30,6 @@ export default defineConfig(async ({ command }) => {
           'sw-custom.js',
           'sw-sos-sync.js',
           'pwa-icon.svg',
-          'assets/**/*',
         ],
         manifest: false,
         workbox: {
@@ -48,6 +47,7 @@ export default defineConfig(async ({ command }) => {
           ],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/[a-c]\.tile\.openstreetmap\.org\/.*/i,
@@ -167,4 +167,3 @@ export default defineConfig(async ({ command }) => {
     },
   };
 });
-
