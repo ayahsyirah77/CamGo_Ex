@@ -1,3 +1,4 @@
+﻿import { fetchLiveTrafficPayload } from '../services/tomtomTrafficService';
 // VisualSplitItinerary.tsx
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import L from 'leaflet';
@@ -240,7 +241,7 @@ const SortableActivityItem: React.FC<SortableActivityItemProps> = ({
         {activity.isHighElevationTrail && (
           <div className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border bg-cyan-950/50 text-cyan-300 border-cyan-500/30">
             <Mountain className="w-3 h-3" />
-            <span>Cloud-Window 07:00–10:30</span>
+            <span>Cloud-Window 07:00â€“10:30</span>
           </div>
         )}
 
@@ -745,10 +746,10 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     lat: 4.4715,
     lng: 101.3805,
     township: 'Tanah Rata',
-    label: '📍 Tanah Rata Town Center',
+    label: 'ðŸ“ Tanah Rata Town Center',
   });
   const [isLocating, setIsLocating] = useState<boolean>(false);
-  const [locationStatus, setLocationStatus] = useState<string | null>('📍 Active Location: Tanah Rata Town Center');
+  const [locationStatus, setLocationStatus] = useState<string | null>('ðŸ“ Active Location: Tanah Rata Town Center');
   const [showLocationPickerModal, setShowLocationPickerModal] = useState<boolean>(false);
   const userLocationMarkerRef = useRef<L.Marker | null>(null);
 
@@ -808,7 +809,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
     }
 
     setUserLocation(locationObj);
-    setLocationStatus(`📍 Active Location: ${locationObj.label}`);
+    setLocationStatus(`ðŸ“ Active Location: ${locationObj.label}`);
 
     const map = mapInstanceRef.current;
     if (map) {
@@ -820,7 +821,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         <div class="relative flex items-center justify-center transform -translate-x-1/2 -translate-y-1/2 cursor-pointer z-[4000]">
           <div class="absolute -inset-3 rounded-full bg-blue-500/50 animate-ping"></div>
           <div class="w-10 h-10 rounded-full flex items-center justify-center font-black text-xs shadow-2xl border-2 border-white ring-4 ring-blue-500/80 bg-gradient-to-tr from-blue-600 via-cyan-500 to-sky-400 text-white z-20">
-            📍
+            ðŸ“
           </div>
           <div class="absolute -bottom-1 w-2.5 h-2.5 bg-blue-600 rotate-45 transform origin-center border-r border-b border-white z-10"></div>
         </div>
@@ -891,7 +892,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         lat: 4.4715,
         lng: 101.3805,
         township: 'Tanah Rata' as Township,
-        label: '📍 Tanah Rata Town Center',
+        label: 'ðŸ“ Tanah Rata Town Center',
       };
       handleSetUserLocation(fallbackObj, autoAddAsStop);
       return;
@@ -917,11 +918,11 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             lng: defaultCoords.lng,
             accuracy,
             township: defaultTown,
-            label: `📍 Tanah Rata Town Center`,
+            label: `ðŸ“ Tanah Rata Town Center`,
           };
           setIsLocating(false);
           handleSetUserLocation(fallbackObj, autoAddAsStop);
-          setLocationStatus(`📍 Set to Tanah Rata Town Center (Highland Hub).`);
+          setLocationStatus(`ðŸ“ Set to Tanah Rata Town Center (Highland Hub).`);
           return;
         }
 
@@ -930,7 +931,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
           lng,
           accuracy,
           township: nearestTown,
-          label: `📍 My GPS Position (${nearestTown})`,
+          label: `ðŸ“ My GPS Position (${nearestTown})`,
         };
 
         setIsLocating(false);
@@ -945,10 +946,10 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
           lat: defaultCoords.lat,
           lng: defaultCoords.lng,
           township: defaultTown,
-          label: `📍 Tanah Rata Town Center`,
+          label: `ðŸ“ Tanah Rata Town Center`,
         };
         handleSetUserLocation(fallbackObj, autoAddAsStop);
-        setLocationStatus('📍 Defaulted to Tanah Rata Town Center.');
+        setLocationStatus('ðŸ“ Defaulted to Tanah Rata Town Center.');
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
@@ -962,7 +963,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
 
     const currentLocationAct: ItineraryActivity = {
       id: generateUniqueId(),
-      title: loc.label || `📍 My Current Location`,
+      title: loc.label || `ðŸ“ My Current Location`,
       township: loc.township || 'Tanah Rata',
       timeSlot: '08:30 AM',
       coordinates: { lat: loc.lat, lng: loc.lng },
@@ -1143,16 +1144,8 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
       let freshFeedHazards: HazardAlert[] = hazards;
 
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        const storedTomTomKey = (localStorage.getItem('tomtom_api_key') || '').trim();
         const [trafficRes, hazardsRes] = await Promise.allSettled([
-          fetch('/api/traffic-live', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(storedTomTomKey ? { 'x-tomtom-key': storedTomTomKey } : {}),
-            },
-            body: JSON.stringify({}),
-          }).then((r) => (r.ok ? r.json() : null)),
+          fetchLiveTrafficPayload({ ttlMs: 90_000 }),
           hazardFeedService.fetchLiveFeed(true),
         ]);
 
@@ -1299,7 +1292,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
       }
       triggerToast('Copied WhatsApp-ready itinerary to clipboard!');
     } catch {
-      triggerToast('Unable to copy automatically — please check clipboard permission.');
+      triggerToast('Unable to copy automatically â€” please check clipboard permission.');
     }
   };
 
@@ -1380,7 +1373,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
       setAiInsights([
         {
           type: 'success',
-          msg: 'Route sequenced along single-spine geography with 07:00–10:30 morning cloud windows & Asia/Kuala_Lumpur Pasar Malam rules!',
+          msg: 'Route sequenced along single-spine geography with 07:00â€“10:30 morning cloud windows & Asia/Kuala_Lumpur Pasar Malam rules!',
         },
       ]);
       setIsAnalyzing(false);
@@ -1662,7 +1655,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             cursor: pointer;
             transform: translate3d(0, 0, 0);
           ">
-            <span style="font-size: 13px;">📍</span> <span>${townshipName} Hub</span>
+            <span style="font-size: 13px;">ðŸ“</span> <span>${townshipName} Hub</span>
           </div>
         `,
         iconSize: [140, 30],
@@ -1678,7 +1671,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         townshipMarker.addTo(townshipLayerRef.current);
       }
 
-      townshipMarker.bindTooltip(`${townshipName} Hub • Click for Details & Facilities`, {
+      townshipMarker.bindTooltip(`${townshipName} Hub â€¢ Click for Details & Facilities`, {
         direction: 'top',
         offset: [0, -15],
         className:
@@ -1686,7 +1679,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
       });
 
       const attractionsList = Array.isArray(hubInfo.placesOfInterest)
-        ? hubInfo.placesOfInterest.join(' • ')
+        ? hubInfo.placesOfInterest.join(' â€¢ ')
         : hubInfo.placesOfInterest;
 
       const popupContent = `
@@ -1706,10 +1699,10 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
 
           <div style="background: #f5f5f4; border-radius: 12px; padding: 10px; margin-bottom: 8px; font-size: 11px; border: 1px solid #e7e5e4;">
             <div style="font-weight: 800; color: #0284c7; margin-bottom: 6px; font-size: 11px; text-transform: uppercase;">Essential Facilities</div>
-            <div style="margin-bottom: 3px; display: flex; gap: 5px;"><span>🏥</span> <div><strong style="color: #292524;">Clinic/Hospital:</strong> <span style="color: #57534e;">${hubInfo.clinicsOrHospitals}</span></div></div>
-            <div style="margin-bottom: 3px; display: flex; gap: 5px;"><span>👮</span> <div><strong style="color: #292524;">Police Station:</strong> <span style="color: #57534e;">${hubInfo.policeStation}</span></div></div>
-            <div style="margin-bottom: 3px; display: flex; gap: 5px;"><span>🚻</span> <div><strong style="color: #292524;">Public Toilet:</strong> <span style="color: #57534e;">${hubInfo.publicToilet}</span></div></div>
-            <div style="display: flex; gap: 5px;"><span>⛽</span> <div><strong style="color: #292524;">Gas Station:</strong> <span style="color: #57534e;">${hubInfo.gasStation}</span></div></div>
+            <div style="margin-bottom: 3px; display: flex; gap: 5px;"><span>ðŸ¥</span> <div><strong style="color: #292524;">Clinic/Hospital:</strong> <span style="color: #57534e;">${hubInfo.clinicsOrHospitals}</span></div></div>
+            <div style="margin-bottom: 3px; display: flex; gap: 5px;"><span>ðŸ‘®</span> <div><strong style="color: #292524;">Police Station:</strong> <span style="color: #57534e;">${hubInfo.policeStation}</span></div></div>
+            <div style="margin-bottom: 3px; display: flex; gap: 5px;"><span>ðŸš»</span> <div><strong style="color: #292524;">Public Toilet:</strong> <span style="color: #57534e;">${hubInfo.publicToilet}</span></div></div>
+            <div style="display: flex; gap: 5px;"><span>â›½</span> <div><strong style="color: #292524;">Gas Station:</strong> <span style="color: #57534e;">${hubInfo.gasStation}</span></div></div>
           </div>
 
           <div style="margin-bottom: 10px;">
@@ -1837,12 +1830,12 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         <div style="font-family: 'Plus Jakarta Sans', sans-serif; min-width: 180px; padding: 4px;">
           <div style="font-size: 11px; font-weight: 800; color: #10b981; text-transform: uppercase;">Stop ${idx + 1}</div>
           <div style="font-size: 14px; font-weight: 700; color: #1c1917; margin-bottom: 4px;">${act.title}</div>
-          <div style="font-size: 11px; color: #78716c;">📍 ${act.township} • ⏰ ${act.timeSlot || '09:00 AM'}</div>
+          <div style="font-size: 11px; color: #78716c;">ðŸ“ ${act.township} â€¢ â° ${act.timeSlot || '09:00 AM'}</div>
           ${
             act.isPeakTraffic
-              ? `<div style="margin-top: 6px; font-size: 11px; background: #fff1f2; color: #e11d48; padding: 3px 6px; border-radius: 6px;">⚠️ Traffic Alert: ~${act.travelTimeFromPrevMins} mins driving</div>`
+              ? `<div style="margin-top: 6px; font-size: 11px; background: #fff1f2; color: #e11d48; padding: 3px 6px; border-radius: 6px;">âš ï¸ Traffic Alert: ~${act.travelTimeFromPrevMins} mins driving</div>`
               : idx > 0
-              ? `<div style="margin-top: 6px; font-size: 11px; background: #ecfdf5; color: #047857; padding: 3px 6px; border-radius: 6px;">🚗 ~${act.travelTimeFromPrevMins} mins driving</div>`
+              ? `<div style="margin-top: 6px; font-size: 11px; background: #ecfdf5; color: #047857; padding: 3px 6px; border-radius: 6px;">ðŸš— ~${act.travelTimeFromPrevMins} mins driving</div>`
               : ''
           }
         </div>
@@ -2006,7 +1999,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                   message: 'Kea Farm Agro Bazaar Parking Spillover & Pedestrian Crossing Bottleneck',
                   updatedAt: new Date().toISOString(),
                   delayMinutes: 28,
-                  alternativeRoute: 'No parallel bypass — park at Brinchang or visit after 5:30 PM',
+                  alternativeRoute: 'No parallel bypass â€” park at Brinchang or visit after 5:30 PM',
                 },
                 {
                   id: 'alert-tapah-lata-iskandar',
@@ -2113,8 +2106,8 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 </div>
                 {activeCorridorHazards.slice(0, 2).map((hz) => (
                   <div key={hz.id} className="text-[11px] text-rose-200/95 leading-snug">
-                    • <strong>{hz.corridor}:</strong> {hz.title} ({hz.status})
-                    {hz.alternativeRoute ? ` — ${hz.alternativeRoute}` : ''}
+                    â€¢ <strong>{hz.corridor}:</strong> {hz.title} ({hz.status})
+                    {hz.alternativeRoute ? ` â€” ${hz.alternativeRoute}` : ''}
                   </div>
                 ))}
               </div>
@@ -2184,7 +2177,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-stone-100 truncate">{pack.plan.title}</div>
                           <div className="text-[10px] text-stone-400">
-                            {pack.plan.days.length} days • Saved {new Date(pack.savedAt).toLocaleString()}
+                            {pack.plan.days.length} days â€¢ Saved {new Date(pack.savedAt).toLocaleString()}
                           </div>
                         </div>
                         <span className="text-[11px] font-bold text-emerald-400 shrink-0">Load</span>
@@ -2310,7 +2303,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                     <div className="font-bold flex items-center gap-1.5 text-amber-300">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        {activeCorridorHazards.length} active corridor incident / congestion alert(s) detected — will factor delays &amp; safer alternatives automatically.
+                        {activeCorridorHazards.length} active corridor incident / congestion alert(s) detected â€” will factor delays &amp; safer alternatives automatically.
                       </span>
                     </div>
                   </div>
@@ -2391,7 +2384,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 >
                   {currentDayWeekday.isPasarMalamNight
                     ? 'Pasar Malam Open Tonight'
-                    : 'Sun–Thu: Steamboat & Café Evening'}
+                    : 'Sunâ€“Thu: Steamboat & CafÃ© Evening'}
                 </span>
               </div>
               {currentDayForecast && (
@@ -2402,7 +2395,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                     <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   )}
                   <span>
-                    {currentDayForecast.tempMin}–{currentDayForecast.tempMax}°C • {currentDayForecast.precipProbMax}% rain
+                    {currentDayForecast.tempMin}â€“{currentDayForecast.tempMax}Â°C â€¢ {currentDayForecast.precipProbMax}% rain
                   </span>
                 </div>
               )}
@@ -2428,7 +2421,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="font-bold text-stone-100">
-                          {dis.corridor} — {dis.incidentTitle}
+                          {dis.corridor} â€” {dis.incidentTitle}
                         </span>
                         <span
                           className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border shrink-0 ${
@@ -2507,7 +2500,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 </div>
 
                 <div className="flex items-center gap-3 text-[10px] font-mono ml-6">
-                  <span className="text-stone-500">{totalDistanceKm} km • {enrichedActivities.length} stops</span>
+                  <span className="text-stone-500">{totalDistanceKm} km â€¢ {enrichedActivities.length} stops</span>
                   <div className="w-1 h-1 rounded-full bg-stone-700" />
                   <span className="text-amber-400 font-bold sm:inline hidden">Budget: RM {totalDayCost}</span>
                 </div>
@@ -2681,7 +2674,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                     message: 'Kea Farm Agro Bazaar Parking Spillover & Pedestrian Crossing Bottleneck',
                     updatedAt: new Date().toISOString(),
                     delayMinutes: 28,
-                    alternativeRoute: 'No parallel bypass — park at Brinchang or visit after 5:30 PM',
+                    alternativeRoute: 'No parallel bypass â€” park at Brinchang or visit after 5:30 PM',
                   },
                   {
                     id: 'alert-tapah-lata-iskandar',
@@ -2743,10 +2736,10 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 </div>
                 <div className="min-w-0 flex-1">
                   <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-base text-white tracking-tight leading-snug whitespace-normal break-words">
-                    Itinerary Route Map • Day {currentDay?.dayNumber}
+                    Itinerary Route Map â€¢ Day {currentDay?.dayNumber}
                   </h3>
                   <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
-                    {enrichedActivities.length} stops • {totalDistanceKm} km • ~{totalDrivingMins} mins drive
+                    {enrichedActivities.length} stops â€¢ {totalDistanceKm} km â€¢ ~{totalDrivingMins} mins drive
                   </p>
                 </div>
               </div>
@@ -2852,19 +2845,19 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-xs truncate">{act.title}</div>
                         <div className="text-[10px] text-stone-400 flex items-center gap-2 mt-0.5">
-                          <span>📍 {act.township}</span>
-                          <span>•</span>
-                          <span>⏰ {act.timeSlot || '09:00 AM'}</span>
+                          <span>ðŸ“ {act.township}</span>
+                          <span>â€¢</span>
+                          <span>â° {act.timeSlot || '09:00 AM'}</span>
                           {act.distanceFromPrevKm ? (
                             <>
-                              <span>•</span>
+                              <span>â€¢</span>
                               <span className="text-emerald-400">{act.distanceFromPrevKm} km</span>
                             </>
                           ) : null}
                         </div>
                       </div>
                       <div className="text-[10px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-1 rounded-lg shrink-0">
-                        Locate 📍
+                        Locate ðŸ“
                       </div>
                     </button>
                   ))
@@ -2949,11 +2942,11 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                         {pt.name}
                       </div>
                       <div className="text-[10px] text-stone-400 mt-0.5">
-                        📍 {pt.township}
+                        ðŸ“ {pt.township}
                       </div>
                     </div>
                     <span className="text-[10px] font-bold text-cyan-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                      Select →
+                      Select â†’
                     </span>
                   </button>
                 ))}
@@ -3009,7 +3002,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                   </div>
                   <div className="text-left min-w-0 flex-1">
                     <div className="font-extrabold text-white text-xs whitespace-normal break-words leading-snug">
-                      📍 Use Automatic Current GPS Location
+                      ðŸ“ Use Automatic Current GPS Location
                     </div>
                     <div className="text-[10px] text-blue-300 font-normal whitespace-normal break-words leading-snug mt-0.5">
                       {userLocation ? `Detected: ${userLocation.township}` : 'Click to fetch device GPS position & insert as stop'}
@@ -3176,7 +3169,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                                   {p.name}
                                 </div>
                                 <div className="text-[11px] text-stone-400 flex items-center gap-2 mt-0.5 truncate">
-                                  <span className="text-emerald-400">📍 {p.township}</span>
+                                  <span className="text-emerald-400">ðŸ“ {p.township}</span>
                                   {p.elevation && (
                                     <span className="font-mono text-[10px] bg-stone-800 px-1 rounded text-stone-300">
                                       {p.elevation}
