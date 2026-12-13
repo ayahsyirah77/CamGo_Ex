@@ -3,8 +3,8 @@
 const CORRIDORS = [
   { id: "ft59-tapah-ringlet", name: "FT59 Tapah - Ringlet", lat: 4.274, lon: 101.324 },
   { id: "ft185-simpang-pulai", name: "FT185 Simpang Pulai - Cameron Highlands", lat: 4.545, lon: 101.258 },
-  { id: "ft185-lojing", name: "FT185 Lojing - Gua Musang", lat: 4.718, lon: 101.432 },
-  { id: "ft102-sg-koyan", name: "FT102 Sungai Koyan - Ringlet", lat: 4.242, lon: 101.568 },
+  { id: "ft185-lojing", name: "FT185 Lojing - Gua Musang", lat: 4.655, lon: 101.445 },
+  { id: "ft102-sg-koyan", name: "FT102 Sungai Koyan - Ringlet", lat: 4.414, lon: 101.384 },
   { id: "town-tr-bc-kf", name: "Tanah Rata - Brinchang - Kea Farm", lat: 4.495, lon: 101.387 }
 ];
 
@@ -91,3 +91,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     corridors: items
   });
 }
+
