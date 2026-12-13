@@ -1,4 +1,4 @@
-﻿import { CamgoHazard, Language, TrafficAlert } from '../types';
+import { CamgoHazard, Language, TrafficAlert } from '../types';
 import {
   evaluateSpatialTemporalNetwork,
   evaluateIntraHighlandIncidentAdvisory,
@@ -436,7 +436,7 @@ export async function enrichSegmentsWithPredictiveFlow(
           ...seg,
           dataSource: 'historical_predictive' as const,
           fallbackReason:
-            'TomTom live probe sparse/unverified for this highland stretch â€” using historical average speed',
+            'TomTom live probe sparse/unverified for this highland stretch — using historical average speed',
         };
       }
 
@@ -486,13 +486,13 @@ function parseTomTomManeuverIcon(instructionType?: string, maneuver?: string): s
   const type = (instructionType || '').toUpperCase();
   const man = (maneuver || '').toUpperCase();
 
-  if (type.includes('DEPART') || man.includes('DEPART')) return 'ðŸš—';
-  if (type.includes('ARRIVE') || man.includes('ARRIVE')) return 'ðŸ';
-  if (man.includes('LEFT') || type.includes('LEFT')) return 'â¬…ï¸';
-  if (man.includes('RIGHT') || type.includes('RIGHT')) return 'âž¡ï¸';
-  if (man.includes('ROUNDABOUT') || type.includes('ROUNDABOUT')) return 'ðŸ”„';
-  if (man.includes('BEAR') || man.includes('BEER') || man.includes('SLIGHT')) return 'â†—ï¸';
-  return 'â¬†ï¸';
+  if (type.includes('DEPART') || man.includes('DEPART')) return '🚗';
+  if (type.includes('ARRIVE') || man.includes('ARRIVE')) return '🏁';
+  if (man.includes('LEFT') || type.includes('LEFT')) return '⬅️';
+  if (man.includes('RIGHT') || type.includes('RIGHT')) return '➡️';
+  if (man.includes('ROUNDABOUT') || type.includes('ROUNDABOUT')) return '🔄';
+  if (man.includes('BEAR') || man.includes('BEER') || man.includes('SLIGHT')) return '↗️';
+  return '⬆️';
 }
 
 function approxDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -693,13 +693,13 @@ export async function fetchTomTomPredictiveRoute(
               instruction: `Head towards ${destination.name}`,
               distanceMeters: summary.lengthInMeters || 0,
               durationSecs: bestPredictiveSecs,
-              icon: 'ðŸš—',
+              icon: '🚗',
             },
             {
               instruction: `Arrive at ${destination.name}`,
               distanceMeters: 0,
               durationSecs: 0,
-              icon: 'ðŸ',
+              icon: '🏁',
             },
           ];
 
@@ -757,7 +757,7 @@ export const CORRIDOR_GATEWAY_PROBES: CorridorProbeSpec[] = [
 ];
 
 // =========================================================================
-// MODULE B: Telemetry Anomaly Detection (â‰¥ 70% Speed Drop vs Historical Baseline)
+// MODULE B: Telemetry Anomaly Detection (≥ 70% Speed Drop vs Historical Baseline)
 // =========================================================================
 
 export interface TelemetryCorridorMonitorSpec {
@@ -775,7 +775,7 @@ export interface TelemetryCorridorMonitorSpec {
 export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
   {
     id: 'telemetry-ringlet-tanah-rata',
-    name: 'Ringlet â€“ Tanah Rata (FT59)',
+    name: 'Ringlet – Tanah Rata (FT59)',
     corridor: 'tapah',
     roadClass: 'mountain_pass',
     freeFlowSpeedKmh: 52,
@@ -786,7 +786,7 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
   },
   {
     id: 'telemetry-tanah-rata-brinchang',
-    name: 'Tanah Rata â€“ Brinchang (FT59)',
+    name: 'Tanah Rata – Brinchang (FT59)',
     corridor: 'central',
     roadClass: 'town_strip',
     freeFlowSpeedKmh: 46,
@@ -797,7 +797,7 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
   },
   {
     id: 'telemetry-brinchang-kea-farm',
-    name: 'Brinchang â€“ Kea Farm (FT59)',
+    name: 'Brinchang – Kea Farm (FT59)',
     corridor: 'central',
     roadClass: 'town_strip',
     freeFlowSpeedKmh: 42,
@@ -808,7 +808,7 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
   },
   {
     id: 'telemetry-tapah-lata-iskandar',
-    name: 'Tapah â€“ Lata Iskandar (FT59)',
+    name: 'Tapah – Lata Iskandar (FT59)',
     corridor: 'tapah',
     roadClass: 'mountain_pass',
     freeFlowSpeedKmh: 46,
@@ -819,7 +819,7 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
   },
   {
     id: 'telemetry-simpang-pulai-kg-raja',
-    name: 'Simpang Pulai â€“ Kampung Raja (FT185)',
+    name: 'Simpang Pulai – Kampung Raja (FT185)',
     corridor: 'simpang-pulai',
     roadClass: 'expressway',
     freeFlowSpeedKmh: 68,
@@ -1309,7 +1309,7 @@ export function applyHazardImpactToSegments(
       statusLabel,
       incidentImpactCount: matchedTitles.length,
       impactingHazardTitles: matchedTitles,
-      advisory: `âš ï¸ Incident Alert (${matchedTitles[0]}): Flow slowed to ${impactedSpeed} km/h (+${totalExtraDelay}m queue). ${seg.advisory}`,
+      advisory: `⚠️ Incident Alert (${matchedTitles[0]}): Flow slowed to ${impactedSpeed} km/h (+${totalExtraDelay}m queue). ${seg.advisory}`,
     };
   });
 }
@@ -1493,59 +1493,53 @@ export function predictHazardTrafficImpact(
   };
 }
 
-
-
-
-// Deduplicated + TTL cache for /api/traffic-live to prevent burst calls across views
 let cachedTrafficPayload: any = null;
-let cachedTrafficAt = 0;
-let inFlightTrafficPromise: Promise<any> | null = null;
+let trafficPayloadTimestamp = 0;
+let trafficInFlightPromise: Promise<any> | null = null;
+const TRAFFIC_TTL_MS = 90_000; // 90 seconds
 
-export async function fetchLiveTrafficPayload(options?: {
-  force?: boolean;
-  ttlMs?: number;
-}): Promise<any> {
-  const force = Boolean(options?.force);
-  const ttlMs = typeof options?.ttlMs === 'number' ? options.ttlMs : 90_000;
+export async function fetchLiveTrafficPayload(force = false): Promise<any> {
   const now = Date.now();
-
-  if (!force && cachedTrafficPayload && now - cachedTrafficAt < ttlMs) {
+  if (!force && cachedTrafficPayload && now - trafficPayloadTimestamp < TRAFFIC_TTL_MS) {
     return cachedTrafficPayload;
   }
-
-  if (!force && inFlightTrafficPromise) {
-    return inFlightTrafficPromise;
+  if (!force && trafficInFlightPromise) {
+    return trafficInFlightPromise;
   }
 
-  inFlightTrafficPromise = (async () => {
-    const storedKey =
-      typeof window !== 'undefined'
-        ? (localStorage.getItem('tomtom_api_key') || '').trim()
-        : '';
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(storedKey ? { 'x-tomtom-key': storedKey } : {}),
-    };
-
-    const res = await fetch('/api/traffic-live', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({}),
-    });
-
-    if (!res.ok) {
-      const err: any = new Error(`HTTP ${res.status}`);
-      err.status = res.status;
-      throw err;
+  trafficInFlightPromise = (async () => {
+    try {
+      const storedTomTomKey = (typeof localStorage !== 'undefined' ? localStorage.getItem('tomtom_api_key') : '') || '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (storedTomTomKey) {
+        headers['x-tomtom-key'] = storedTomTomKey.trim();
+      }
+      const res = await fetch('/api/traffic-live', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({}),
+      });
+      if (res.status === 404 || res.status >= 500) {
+        return cachedTrafficPayload || { ok: true, alerts: [], gatewayUpdates: {} };
+      }
+      if (!res.ok) {
+        return cachedTrafficPayload || { ok: true, alerts: [], gatewayUpdates: {} };
+      }
+      const data = await res.json();
+      if (data && data.ok) {
+        cachedTrafficPayload = data;
+        trafficPayloadTimestamp = Date.now();
+      }
+      return data;
+    } catch {
+      return cachedTrafficPayload || { ok: true, alerts: [], gatewayUpdates: {} };
+    } finally {
+      trafficInFlightPromise = null;
     }
+  })();
 
-    const data = await res.json();
-    cachedTrafficPayload = data;
-    cachedTrafficAt = Date.now();
-    return data;
-  })().finally(() => {
-    inFlightTrafficPromise = null;
-  });
-
-  return inFlightTrafficPromise;
+  return trafficInFlightPromise;
 }
+
+
+

@@ -1,4 +1,3 @@
-﻿import { fetchLiveTrafficPayload } from '../services/tomtomTrafficService';
 // TrafficWidget.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -86,13 +85,13 @@ const ALERT_PREDICTIVE_DATA: Record<
   'alert-golden-hills-pasarmalam': {
     currentSpeedKmh: 16,
     corridorCode: 'FT 59',
-    corridorName: 'Tanah Rata â€“ Brinchang',
+    corridorName: 'Tanah Rata – Brinchang',
     trendEn: 'Weekend Pasar Malam rush. Heavy arrival queues building rapidly from 4:30 PM onward.',
     trendBm: 'Tumpuan Pasar Malam hujung minggu. Barisan kenderaan meningkat pantas mulai jam 4:30 petang.',
     expectedPeak: '5:00 PM - 8:30 PM',
     clearanceTime: 'After 9:30 PM',
-    weatherRiskEn: 'Cool evening 16Â°C; roadside parking congestion.',
-    weatherRiskBm: 'Suhu dingin 16Â°C; kenderaan parkir tepi jalan.',
+    weatherRiskEn: 'Cool evening 16°C; roadside parking congestion.',
+    weatherRiskBm: 'Suhu dingin 16°C; kenderaan parkir tepi jalan.',
   },
   'alert-simpang-pulai-pos-slim': {
     currentSpeedKmh: 42,
@@ -175,7 +174,7 @@ export const CORRIDOR_GATEWAYS: CorridorGatewayInfo[] = [
   {
     id: 'ft185',
     code: 'FT 185',
-    name: 'Simpang Pulai â€“ Pos Slim Pass',
+    name: 'Simpang Pulai – Pos Slim Pass',
     badgeColor: 'emerald',
     recommendedTagEn: 'Recommended: North / Penang',
     recommendedTagBm: 'Disyorkan: Utara / Penang',
@@ -213,7 +212,7 @@ export const CORRIDOR_GATEWAYS: CorridorGatewayInfo[] = [
   {
     id: 'ft59',
     code: 'FT 59',
-    name: 'Tapah â€“ Lata Iskandar â€“ Ringlet',
+    name: 'Tapah – Lata Iskandar – Ringlet',
     badgeColor: 'amber',
     recommendedTagEn: 'Scenic Heritage Route',
     recommendedTagBm: 'Laluan Pemandangan Indah',
@@ -239,19 +238,19 @@ export const CORRIDOR_GATEWAYS: CorridorGatewayInfo[] = [
     highlightsEn: [
       'Scenic waterfall stop (Lata Iskandar) & Orang Asli stalls',
       'Direct entrance to Ringlet, Bertam Valley & Habu',
-      'Demanding drive â€” best for experienced daylight drivers',
+      'Demanding drive — best for experienced daylight drivers',
     ],
     highlightsBm: [
       'Persinggahan air terjun indah (Lata Iskandar) & gerai Orang Asli',
       'Pintu masuk terus ke Ringlet, Lembah Bertam & Habu',
-      'Pemanduan mencabar â€” disyorkan untuk siang hari',
+      'Pemanduan mencabar — disyorkan untuk siang hari',
     ],
     coords: [4.331, 101.328] as [number, number],
   },
   {
     id: 'ft102',
     code: 'FT 102',
-    name: 'Sungai Koyan â€“ Pos Betau (CSR)',
+    name: 'Sungai Koyan – Pos Betau (CSR)',
     badgeColor: 'cyan',
     recommendedTagEn: 'Fastest / Zero Congestion',
     recommendedTagBm: 'Paling Pantas / Bebas Jam',
@@ -289,7 +288,7 @@ export const CORRIDOR_GATEWAYS: CorridorGatewayInfo[] = [
   {
     id: 'ft185-lojing',
     code: 'FT 185 (Lojing)',
-    name: 'Lojing â€“ Gua Musang â€“ Blue Valley',
+    name: 'Lojing – Gua Musang – Blue Valley',
     badgeColor: 'violet',
     recommendedTagEn: 'East Coast / Kelantan (Diversion Active)',
     recommendedTagBm: 'Pantai Timur / Kelantan (Lencongan Aktif)',
@@ -315,12 +314,12 @@ export const CORRIDOR_GATEWAYS: CorridorGatewayInfo[] = [
     highlightsEn: [
       'Direct East Coast access from Gua Musang to Blue Valley & Kampung Raja',
       'Section 84.15 remains accessible via official JKR diversion',
-      'Wide carriageways â€” slow down near diversion cones & hillside works',
+      'Wide carriageways — slow down near diversion cones & hillside works',
     ],
     highlightsBm: [
       'Akses terus Pantai Timur dari Gua Musang ke Blue Valley & Kampung Raja',
       'Seksyen 84.15 kekal boleh dilalui melalui lencongan rasmi JKR',
-      'Jalan lebar â€” perlahankan kenderaan di kawasan lencongan & kerja cerun',
+      'Jalan lebar — perlahankan kenderaan di kawasan lencongan & kerja cerun',
     ],
     coords: [4.6215, 101.4882] as [number, number],
   },
@@ -430,9 +429,18 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     setIsRefreshing(true);
     setSyncError(null);
     try {
-      const data = await fetchLiveTrafficPayload({ force: true });
-      if (!data?.ok || !Array.isArray(data?.alerts)) {
-        throw new Error(data?.error || 'Invalid /api/traffic-live response');
+      const storedTomTomKey = (localStorage.getItem('tomtom_api_key') || '').trim();
+      const resp = await fetch('/api/traffic-live', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(storedTomTomKey ? { 'x-tomtom-key': storedTomTomKey } : {}),
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok || !Array.isArray(data?.alerts)) {
+        throw new Error(data?.error || `HTTP ${resp.status}`);
       }
 
       firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
@@ -445,10 +453,10 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
       setLastSyncedIso(data.syncedAt || new Date().toISOString());
       setLiveSourceBadge(
         data.tomtomActive
-          ? 'ðŸŸ¢ TomTom + Grounded AI'
+          ? '🟢 TomTom + Grounded AI'
           : data.source === 'live_rss'
-            ? 'ðŸ“¡ Live Road Feeds'
-            : `âš¡ ${data.model || 'Smart Model'} Live`
+            ? '📡 Live Road Feeds'
+            : `⚡ ${data.model || 'Smart Model'} Live`
       );
     } catch (err: any) {
       setSyncError(
@@ -577,7 +585,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                 {isBm ? 'SIARAN LANGSUNG KESESAKAN' : 'LIVE ROAD TELEMETRY'}
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 border border-white/10 shrink-0">
-                {liveSourceBadge || (isTomTomKeyActive ? 'ðŸŸ¢ TomTom Live' : 'âš¡ Smart Model')}
+                {liveSourceBadge || (isTomTomKeyActive ? '🟢 TomTom Live' : '⚡ Smart Model')}
               </span>
             </div>
 
@@ -804,7 +812,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
               {/* Bottom Row: Distance & Time Breakdown + Details trigger */}
               <div className="flex items-center justify-between text-[9px] text-stone-400 font-mono pt-1 border-t border-white/5">
                 <span className="text-stone-300 font-medium truncate max-w-[70px]">
-                  {corridor.distanceKm}km â€¢ {corridor.estMinutes}m
+                  {corridor.distanceKm}km • {corridor.estMinutes}m
                 </span>
                 <span className="text-[9px] text-stone-400 group-hover:text-emerald-400 transition-colors flex items-center gap-0.5 shrink-0">
                   <span>{isBm ? 'Lihat' : 'Details'}</span>
@@ -1145,19 +1153,19 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
         </div>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-stone-400">
           <li className="flex items-start gap-1.5">
-            <span className="text-emerald-400 font-bold">â€¢</span>
+            <span className="text-emerald-400 font-bold">•</span>
             <span>{isBm ? 'Gunakan brek enjin (Gear Rendah) semasa menuruni cerun curam FT 59 & FT 185.' : 'Use low gear engine braking when descending steep mountain passes.'}</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <span className="text-emerald-400 font-bold">â€¢</span>
+            <span className="text-emerald-400 font-bold">•</span>
             <span>{isBm ? 'Nyalakan lampu utama semasa berkabus tebal (jangan guna lampu kecemasan ketika bergerak).' : 'Turn on headlights in thick mist; avoid hazard lights while driving.'}</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <span className="text-emerald-400 font-bold">â€¢</span>
+            <span className="text-emerald-400 font-bold">•</span>
             <span>{isBm ? 'Talian Kecemasan 24 Jam: IPD Cameron (05-491 1222) / APM (05-491 5811).' : '24-Hour Emergency Hotlines: IPD Cameron (05-491 1222) / APM (05-491 5811).'}</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <span className="text-emerald-400 font-bold">â€¢</span>
+            <span className="text-emerald-400 font-bold">•</span>
             <span>{isBm ? 'Elakkan memotong di garisan berkembar di sepanjang 300+ selekoh Tapah.' : 'Never overtake on double white lines across the 300+ Tapah hairpin stretch.'}</span>
           </li>
         </ul>
@@ -1207,7 +1215,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                   </h3>
                   <div className="flex items-center gap-2 mt-1 text-xs text-stone-400 font-mono">
                     <span>{selectedAlertPopup.roadName}</span>
-                    <span>â€¢</span>
+                    <span>•</span>
                     <span className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-stone-400" />
                       <span>{selectedAlertPopup.updatedAt || 'Updated live'}</span>
@@ -1323,7 +1331,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                       </p>
                       {(selectedAlertAdvisory.vehicleRestrictionNote || selectedAlertAdvisory.vehicleRestrictionNoteBm) && (
                         <p className="text-[10px] text-amber-300 font-semibold pt-0.5">
-                          âš ï¸ {isBm ? selectedAlertAdvisory.vehicleRestrictionNoteBm : selectedAlertAdvisory.vehicleRestrictionNote}
+                          ⚠️ {isBm ? selectedAlertAdvisory.vehicleRestrictionNoteBm : selectedAlertAdvisory.vehicleRestrictionNote}
                         </p>
                       )}
                     </div>
@@ -1343,7 +1351,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                               key={spot}
                               className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-medium"
                             >
-                              ðŸ“ {spot}
+                              📍 {spot}
                             </span>
                           ))}
                         </div>
@@ -1466,9 +1474,9 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                   </h3>
                   <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-stone-400 font-mono">
                     <span>{selectedCorridorGatewayPopup.distanceKm} km</span>
-                    <span>â€¢</span>
+                    <span>•</span>
                     <span>~{selectedCorridorGatewayPopup.estMinutes} mins</span>
-                    <span>â€¢</span>
+                    <span>•</span>
                     <span
                       className={
                         selectedCorridorGatewayPopup.delayMins > 0
