@@ -1369,7 +1369,11 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   // Silently fetch fresh live Cameron Highlands road updates from /api/traffic-live on mount & every 4 mins
   useEffect(() => {
     let cancelled = false;
+    let consecutiveErrors = 0;
+    let interval: number;
+
     const syncLiveRoadUpdates = async () => {
+      if (cancelled || consecutiveErrors >= 3) return;
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         const tomtomKey = getTomTomApiKey();
@@ -1381,21 +1385,32 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           headers,
           body: JSON.stringify({}),
         });
+        if (res.status === 404 || res.status >= 500) {
+          consecutiveErrors++;
+          if (consecutiveErrors >= 3 && interval) {
+            window.clearInterval(interval);
+          }
+          return;
+        }
         if (!res.ok || cancelled) return;
+        consecutiveErrors = 0;
         const data = await res.json();
         if (!cancelled && Array.isArray(data?.alerts) && data.alerts.length > 0) {
           firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
         }
       } catch {
-        // Silent background sync: keep existing local/historical flow on offline errors
+        consecutiveErrors++;
+        if (consecutiveErrors >= 3 && interval) {
+          window.clearInterval(interval);
+        }
       }
     };
 
     syncLiveRoadUpdates();
-    const interval = window.setInterval(syncLiveRoadUpdates, 1000 * 240);
+    interval = window.setInterval(syncLiveRoadUpdates, 1000 * 240);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      if (interval) window.clearInterval(interval);
     };
   }, []);
 
