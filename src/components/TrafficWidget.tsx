@@ -701,17 +701,17 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
             {spatialTemporalModel.spineNodes.map((node) => (
               <div
                 key={node.id}
-                className="p-2.5 rounded-xl bg-stone-900/90 border border-white/10 space-y-1.5"
+                className="p-2 sm:p-2.5 rounded-xl bg-stone-900/90 border border-white/10 space-y-1.5 min-w-0 overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center justify-between gap-1 min-w-0">
                   <span className="text-xs font-bold text-stone-100 truncate">{node.name}</span>
-                  <span className="text-[9px] font-mono text-stone-400">FT59</span>
+                  <span className="text-[9px] font-mono text-stone-400 shrink-0">FT59</span>
                 </div>
-                <div className="grid grid-cols-3 gap-1 text-center font-mono text-[9px]">
+                <div className="grid grid-cols-3 gap-1 text-center font-mono">
                   {node.horizons.map((h) => (
                     <div
                       key={h.offsetHours}
-                      className={`p-1 rounded-lg border ${
+                      className={`min-w-0 overflow-hidden px-0.5 py-1 rounded-lg border flex flex-col items-center justify-center ${
                         h.status === 'gridlock'
                           ? 'bg-rose-950/60 border-rose-500/40 text-rose-300'
                           : h.status === 'heavy'
@@ -721,8 +721,13 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                           : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
                       }`}
                     >
-                      <div className="text-[8px] text-stone-400">+{h.offsetHours}h</div>
-                      <div className="font-bold">{h.predictedSpeedKmh}km/h</div>
+                      <div className="text-[8px] text-stone-400 leading-tight">+{h.offsetHours}h</div>
+                      <div className="text-[11px] sm:text-xs font-bold leading-tight tabular-nums whitespace-nowrap">
+                        {h.predictedSpeedKmh}
+                      </div>
+                      <div className="text-[7.5px] sm:text-[8px] opacity-80 leading-none whitespace-nowrap">
+                        km/h
+                      </div>
                     </div>
                   ))}
                 </div>

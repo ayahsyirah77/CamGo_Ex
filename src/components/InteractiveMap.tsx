@@ -8596,7 +8596,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                           ? 'Gelombang Tulang Belakang FT59 (+1j / +2j / +3j)'
                           : 'FT59 Spine Lagged Wave (+1h / +2h / +3h)'}
                       </div>
-                      <div className="grid grid-cols-4 gap-1 text-center text-[9px] font-mono">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center text-[9px] font-mono">
                         {selectedHazardImpact.spatialTemporalModel.spineNodes.map((node) => {
                           const h1 = node.horizons[0];
                           const h2 = node.horizons[1];
@@ -8604,17 +8604,17 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                           return (
                             <div
                               key={node.id}
-                              className="p-1.5 rounded bg-stone-900 border border-white/5 space-y-0.5"
+                              className="p-1.5 rounded bg-stone-900 border border-white/5 space-y-0.5 min-w-0 overflow-hidden"
                             >
                               <div className="font-bold text-stone-100 truncate text-[9.5px]">{node.name}</div>
-                              <div className="text-[8.5px] text-stone-400">
-                                +1h: <strong className={h1.status === 'gridlock' || h1.status === 'heavy' ? 'text-rose-300' : h1.status === 'moderate' ? 'text-amber-300' : 'text-emerald-300'}>{h1.predictedSpeedKmh}</strong>
+                              <div className="text-[8.5px] text-stone-400 whitespace-nowrap tabular-nums">
+                                +1h: <strong className={h1.status === 'gridlock' || h1.status === 'heavy' ? 'text-rose-300' : h1.status === 'moderate' ? 'text-amber-300' : 'text-emerald-300'}>{h1.predictedSpeedKmh} km/h</strong>
                               </div>
-                              <div className="text-[8.5px] text-stone-400">
-                                +2h: <strong className={h2.status === 'gridlock' || h2.status === 'heavy' ? 'text-rose-300' : h2.status === 'moderate' ? 'text-amber-300' : 'text-emerald-300'}>{h2.predictedSpeedKmh}</strong>
+                              <div className="text-[8.5px] text-stone-400 whitespace-nowrap tabular-nums">
+                                +2h: <strong className={h2.status === 'gridlock' || h2.status === 'heavy' ? 'text-rose-300' : h2.status === 'moderate' ? 'text-amber-300' : 'text-emerald-300'}>{h2.predictedSpeedKmh} km/h</strong>
                               </div>
-                              <div className="text-[8.5px] text-stone-400">
-                                +3h: <strong className={h3.status === 'gridlock' || h3.status === 'heavy' ? 'text-rose-300' : h3.status === 'moderate' ? 'text-amber-300' : 'text-emerald-300'}>{h3.predictedSpeedKmh}</strong>
+                              <div className="text-[8.5px] text-stone-400 whitespace-nowrap tabular-nums">
+                                +3h: <strong className={h3.status === 'gridlock' || h3.status === 'heavy' ? 'text-rose-300' : h3.status === 'moderate' ? 'text-amber-300' : 'text-emerald-300'}>{h3.predictedSpeedKmh} km/h</strong>
                               </div>
                             </div>
                           );
