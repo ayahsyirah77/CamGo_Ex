@@ -161,11 +161,15 @@ html[data-theme="night"] .night-mode-card {
   height: 256px !important;
   display: block !important;
 }
-.leaflet-marker-icon,
-.leaflet-marker-shadow {
+img.leaflet-marker-icon,
+img.leaflet-marker-shadow {
   width: auto !important;
   height: auto !important;
   display: block !important;
+}
+.leaflet-div-icon {
+  background: transparent !important;
+  border: none !important;
 }
 
 /* ==========================================================================
@@ -561,12 +565,12 @@ html[data-theme="night"] .night-mode-card {
 }
 
 /* ==========================================================================
-   Splash Botanical Rise-Up Entrance & Continuous Gentle Sway Animations
+   Splash Botanical Rise-Up Entrance & Continuous Multi-Layer Highland Breeze
    ========================================================================== */
 @keyframes botanicalRiseUp {
   0% {
     opacity: 0;
-    transform: translate3d(0, 88px, 0) scale(0.92);
+    transform: translate3d(0, 84px, 0) scale(0.92);
   }
   100% {
     opacity: 1;
@@ -574,62 +578,104 @@ html[data-theme="night"] .night-mode-card {
   }
 }
 
+@keyframes botanicalSwayFern {
+  0% {
+    transform: rotate(-3.2deg) translate3d(0, 0, 0);
+  }
+  28% {
+    transform: rotate(2.4deg) translate3d(2px, -2px, 0);
+  }
+  56% {
+    transform: rotate(-1.4deg) translate3d(-1px, 0, 0);
+  }
+  80% {
+    transform: rotate(3.1deg) translate3d(2px, -3px, 0);
+  }
+  100% {
+    transform: rotate(-3.2deg) translate3d(0, 0, 0);
+  }
+}
+
 @keyframes botanicalSwayLeft {
   0%, 100% {
-    transform: rotate(-2.8deg) translate3d(0, 0, 0);
+    transform: rotate(-3.1deg) translate3d(0, 0, 0);
   }
-  50% {
-    transform: rotate(2.6deg) translate3d(2px, -3px, 0);
+  42% {
+    transform: rotate(2.9deg) translate3d(2.5px, -3px, 0);
+  }
+  74% {
+    transform: rotate(-1.2deg) translate3d(-1px, -1px, 0);
   }
 }
 
 @keyframes botanicalSwayRight {
   0%, 100% {
-    transform: rotate(2.6deg) translate3d(0, 0, 0);
+    transform: rotate(2.9deg) translate3d(0, 0, 0);
+  }
+  45% {
+    transform: rotate(-3.0deg) translate3d(-2.5px, -3px, 0);
+  }
+  78% {
+    transform: rotate(1.1deg) translate3d(1px, -1px, 0);
+  }
+}
+
+@keyframes botanicalSwaySlow {
+  0%, 100% {
+    transform: rotate(-2.1deg) translate3d(0, 0, 0);
   }
   50% {
-    transform: rotate(-2.8deg) translate3d(-2px, -3px, 0);
+    transform: rotate(2.2deg) translate3d(1.5px, -2px, 0);
   }
 }
 
 @keyframes botanicalBobGentle {
   0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(-1.5deg);
+    transform: translate3d(0, 0, 0) rotate(-1.8deg);
   }
   50% {
-    transform: translate3d(0, -4px, 0) rotate(1.5deg);
+    transform: translate3d(0, -4.5px, 0) rotate(1.9deg);
   }
 }
 
 .botanical-rise-in {
   animation: botanicalRiseUp 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom center;
   will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.botanical-sway-fern {
+  animation: botanicalSwayFern 6.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .botanical-sway-left {
-  animation: botanicalSwayLeft 5.6s ease-in-out infinite;
+  animation: botanicalSwayLeft 5.9s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .botanical-sway-right {
-  animation: botanicalSwayRight 6.2s ease-in-out infinite;
+  animation: botanicalSwayRight 6.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
   will-change: transform;
+  backface-visibility: hidden;
+}
+
+.botanical-sway-slow {
+  animation: botanicalSwaySlow 8.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .botanical-bob-gentle {
-  animation: botanicalBobGentle 4.8s ease-in-out infinite;
+  animation: botanicalBobGentle 4.9s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
   will-change: transform;
+  backface-visibility: hidden;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .botanical-rise-in,
-  .botanical-sway-left,
-  .botanical-sway-right,
-  .botanical-bob-gentle {
-    animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
-  }
-}
-
-

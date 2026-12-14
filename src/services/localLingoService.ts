@@ -1,4 +1,4 @@
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 
 export type LocalLingoCategory =
@@ -351,8 +351,53 @@ export interface LocalLingoSubscriptionMeta {
   updatedAt?: string;
 }
 
+let localLingoFetchPromise: Promise<{
+  terms: LocalLingoTerm[];
+  exists: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+} | null> | null = null;
+let hasFetchedLocalLingoThisSession = false;
+
+async function fetchLocalLingoSnapshotOnce(): Promise<{
+  terms: LocalLingoTerm[];
+  exists: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+} | null> {
+  if (!db) return null;
+  if (localLingoFetchPromise) return localLingoFetchPromise;
+
+  const docPath = 'app_settings/local_lingo';
+  localLingoFetchPromise = (async () => {
+    try {
+      const snap = await getDoc(doc(db, 'app_settings', 'local_lingo'));
+      hasFetchedLocalLingoThisSession = true;
+      if (snap.exists()) {
+        const data = snap.data() as Record<string, unknown>;
+        const terms = sanitizeLocalLingoList(data.terms);
+        const updatedAt = normalizeUpdatedAt(data.updatedAt);
+        const updatedBy = typeof data.updatedBy === 'string' ? data.updatedBy : undefined;
+        cacheLocalLingoLocally({ terms, updatedAt, updatedBy });
+        return { terms, exists: true, updatedAt, updatedBy };
+      }
+      return { terms: [], exists: false };
+    } catch (err) {
+      logFirestoreReadWarning(err, OperationType.GET, docPath);
+      return null;
+    } finally {
+      if (!hasFetchedLocalLingoThisSession) {
+        localLingoFetchPromise = null;
+      }
+    }
+  })();
+
+  return localLingoFetchPromise;
+}
+
 /**
- * Subscribe in real time to single-doc `app_settings/local_lingo`.
+ * Subscribe to `app_settings/local_lingo` using cached localStorage + deduplicated one-time `getDoc`
+ * fetch and `LOCAL_LINGO_EVENT` updates (no permanent Firestore `onSnapshot` stream).
  * - For visitors (`fallbackToStarterWhenEmpty = true`): if Firestore doc doesn't exist yet,
  *   serves starter defaults seamlessly and caches to localStorage `camgo_local_lingo_cache`.
  * - For Admin Manager (`fallbackToStarterWhenEmpty = false`): returns exact cloud array (including [])
@@ -363,6 +408,7 @@ export function subscribeLocalLingo(
   options?: { fallbackToStarterWhenEmpty?: boolean }
 ): () => void {
   const useStarterFallback = options?.fallbackToStarterWhenEmpty ?? true;
+  let isActive = true;
   const cached = getCachedLocalLingo();
 
   if (cached && (cached.terms.length > 0 || !useStarterFallback)) {
@@ -374,54 +420,24 @@ export function subscribeLocalLingo(
     onData([], { source: 'offline_cache' });
   }
 
-  let unsubFirestore: (() => void) | null = null;
-  const docPath = 'app_settings/local_lingo';
-
   if (db) {
-    try {
-      const ref = doc(db, 'app_settings', 'local_lingo');
-      unsubFirestore = onSnapshot(
-        ref,
-        (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as Record<string, unknown>;
-            const terms = sanitizeLocalLingoList(data.terms);
-            const updatedAt = normalizeUpdatedAt(data.updatedAt);
-            const updatedBy =
-              typeof data.updatedBy === 'string' ? data.updatedBy : undefined;
-            cacheLocalLingoLocally({ terms, updatedAt, updatedBy });
-            onData(terms, { source: 'cloud', updatedAt });
-          } else {
-            if (useStarterFallback) {
-              const latestCache = getCachedLocalLingo();
-              const terms =
-                latestCache && latestCache.terms.length > 0
-                  ? latestCache.terms
-                  : STARTER_LOCAL_LINGO_TERMS;
-              cacheLocalLingoLocally({ terms });
-              onData(terms, { source: 'starter_fallback' });
-            } else {
-              cacheLocalLingoLocally({ terms: [] });
-              onData([], { source: 'cloud' });
-            }
-          }
-        },
-        (err) => {
-          logFirestoreReadWarning(err, OperationType.GET, docPath);
-          const fallback = getCachedLocalLingo();
-          if (fallback && (fallback.terms.length > 0 || !useStarterFallback)) {
-            onData(fallback.terms, {
-              source: 'offline_cache',
-              updatedAt: fallback.updatedAt,
-            });
-          } else if (useStarterFallback) {
-            onData(STARTER_LOCAL_LINGO_TERMS, { source: 'starter_fallback' });
-          }
-        }
-      );
-    } catch (err) {
-      logFirestoreReadWarning(err, OperationType.GET, docPath);
-    }
+    void fetchLocalLingoSnapshotOnce().then((res) => {
+      if (!isActive || !res) return;
+      if (res.exists) {
+        onData(res.terms, { source: 'cloud', updatedAt: res.updatedAt });
+      } else if (useStarterFallback) {
+        const latestCache = getCachedLocalLingo();
+        const terms =
+          latestCache && latestCache.terms.length > 0
+            ? latestCache.terms
+            : STARTER_LOCAL_LINGO_TERMS;
+        cacheLocalLingoLocally({ terms });
+        onData(terms, { source: 'starter_fallback' });
+      } else {
+        cacheLocalLingoLocally({ terms: [] });
+        onData([], { source: 'cloud' });
+      }
+    });
   }
 
   const handleLocalSync = (e: Event) => {
@@ -441,7 +457,7 @@ export function subscribeLocalLingo(
   }
 
   return () => {
-    unsubFirestore?.();
+    isActive = false;
     if (typeof window !== 'undefined') {
       window.removeEventListener(LOCAL_LINGO_EVENT, handleLocalSync);
     }
@@ -449,24 +465,9 @@ export function subscribeLocalLingo(
 }
 
 export async function fetchLocalLingoOnce(): Promise<LocalLingoTerm[]> {
-  const docPath = 'app_settings/local_lingo';
-  if (!db) {
-    return getCachedLocalLingo()?.terms || STARTER_LOCAL_LINGO_TERMS;
-  }
-  try {
-    const snap = await getDoc(doc(db, 'app_settings', 'local_lingo'));
-    if (snap.exists()) {
-      const data = snap.data() as Record<string, unknown>;
-      const terms = sanitizeLocalLingoList(data.terms);
-      cacheLocalLingoLocally({
-        terms,
-        updatedAt: normalizeUpdatedAt(data.updatedAt),
-        updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
-      });
-      return terms;
-    }
-  } catch (err) {
-    logFirestoreReadWarning(err, OperationType.GET, docPath);
+  const res = await fetchLocalLingoSnapshotOnce();
+  if (res?.exists) {
+    return res.terms;
   }
   return getCachedLocalLingo()?.terms || STARTER_LOCAL_LINGO_TERMS;
 }

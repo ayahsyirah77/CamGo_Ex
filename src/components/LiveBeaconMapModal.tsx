@@ -619,15 +619,15 @@ export const LiveBeaconMapModal: React.FC<LiveBeaconMapModalProps> = ({
             <svg width="40" height="48" viewBox="0 0 40 48" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M20 0C8.954 0 0 8.954 0 20C0 33.5 20 48 20 48C20 48 40 33.5 40 20C40 8.954 31.046 0 20 0Z" fill="${pinColor}" stroke="${isHost ? '#fbbf24' : '#ffffff'}" stroke-width="${isHost ? '3.5' : '2.5'}"/>
               <circle cx="20" cy="18" r="13" fill="#ffffff"/>
-              <text x="20" y="23" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="${isHost ? '13' : '11'}" fill="${pinColor}">${isMe ? 'YOU' : isHost ? '👑' : '#' + pinNumber}</text>
+              <text x="20" y="22.5" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="${isHost ? '9' : '11'}" fill="${pinColor}">${isMe ? 'YOU' : isHost ? 'HOST' : '#' + pinNumber}</text>
             </svg>
           </div>
           <div class="mt-1 bg-stone-900/95 backdrop-blur-md px-2 py-0.5 rounded-md border ${isHost ? 'border-amber-400/60 ring-1 ring-amber-400/30' : 'border-white/20'} text-[10px] font-mono font-bold text-white whitespace-nowrap shadow-xl flex items-center gap-1.5 z-20">
             <span class="w-2 h-2 rounded-full" style="background-color: ${pinColor};"></span>
-            <span class="${isHost ? 'text-amber-400 font-black' : 'text-emerald-400 font-extrabold'}">${isHost ? '👑 Host' : 'Pin #' + pinNumber}:</span>
+            <span class="${isHost ? 'text-amber-400 font-black' : 'text-emerald-400 font-extrabold'}">${isHost ? 'Host' : 'Pin #' + pinNumber}:</span>
             <span class="max-w-[75px] truncate">${member.name}</span>
             ${isMe ? '<span class="text-emerald-300 font-black">(You)</span>' : ''}
-            ${stale ? '<span class="text-amber-400">⚠️</span>' : ''}
+            ${stale ? '<span class="text-amber-400 font-black">!</span>' : ''}
           </div>
         </div>
       `;

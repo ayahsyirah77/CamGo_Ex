@@ -1,4 +1,4 @@
-import { doc, onSnapshot, setDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { compressBackgroundImageFile } from '../utils/imageCompression';
 
@@ -382,9 +382,13 @@ export async function compressModalBackgroundToBase64(
   };
 }
 
+let modalThemesFetchPromise: Promise<ModalThemesConfig> | null = null;
+let hasFetchedModalThemesThisSession = false;
+
 export function subscribeModalThemes(
   callback: (config: ModalThemesConfig) => void
 ): () => void {
+  let isActive = true;
   callback(getCachedModalThemes());
 
   const handleLocalEvent = (e: Event) => {
@@ -400,34 +404,18 @@ export function subscribeModalThemes(
     window.addEventListener(MODAL_THEMES_EVENT, handleLocalEvent);
   }
 
-  let unsubFirestore: (() => void) | null = null;
-  if (db) {
-    const docRef = doc(db, 'app_settings', 'modal_themes');
-    unsubFirestore = onSnapshot(
-      docRef,
-      (snap) => {
-        if (snap.exists()) {
-          const remote = cacheModalThemesLocally(sanitizeConfig(snap.data()));
-          callback(remote);
-        }
-      },
-      (error) => {
-        const info = buildFirestoreErrorContext(
-          error,
-          OperationType.GET,
-          'app_settings/modal_themes'
-        );
-        console.warn('[ModalThemes] Firestore listener notice:', JSON.stringify(info));
+  if (db && !hasFetchedModalThemesThisSession) {
+    void fetchModalThemesOnce().then((remote) => {
+      if (isActive) {
+        callback(remote);
       }
-    );
+    });
   }
 
   return () => {
+    isActive = false;
     if (typeof window !== 'undefined') {
       window.removeEventListener(MODAL_THEMES_EVENT, handleLocalEvent);
-    }
-    if (unsubFirestore) {
-      unsubFirestore();
     }
   };
 }
@@ -435,20 +423,28 @@ export function subscribeModalThemes(
 export async function fetchModalThemesOnce(): Promise<ModalThemesConfig> {
   const local = getCachedModalThemes();
   if (!db) return local;
-  try {
-    const snap = await getDoc(doc(db, 'app_settings', 'modal_themes'));
-    if (snap.exists()) {
-      return cacheModalThemesLocally(sanitizeConfig(snap.data()));
+  if (modalThemesFetchPromise) return modalThemesFetchPromise;
+
+  modalThemesFetchPromise = (async () => {
+    try {
+      const snap = await getDoc(doc(db, 'app_settings', 'modal_themes'));
+      hasFetchedModalThemesThisSession = true;
+      if (snap.exists()) {
+        return cacheModalThemesLocally(sanitizeConfig(snap.data()));
+      }
+    } catch (error) {
+      const info = buildFirestoreErrorContext(
+        error,
+        OperationType.GET,
+        'app_settings/modal_themes'
+      );
+      console.warn('[ModalThemes] Read notice:', JSON.stringify(info));
+      modalThemesFetchPromise = null;
     }
-  } catch (error) {
-    const info = buildFirestoreErrorContext(
-      error,
-      OperationType.GET,
-      'app_settings/modal_themes'
-    );
-    console.warn('[ModalThemes] Read notice:', JSON.stringify(info));
-  }
-  return local;
+    return local;
+  })();
+
+  return modalThemesFetchPromise;
 }
 
 export async function saveModalThemes(

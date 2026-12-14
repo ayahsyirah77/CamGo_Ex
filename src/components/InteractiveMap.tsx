@@ -103,6 +103,7 @@ import {
   computePredictiveRouteTravelTime,
   monitorCorridorTelemetryAnomalies,
   getTomTomApiKey,
+  fetchLiveTrafficPayload,
 } from '../services/tomtomTrafficService';
 import {
   camgoHazardsService,
@@ -111,6 +112,111 @@ import {
 
 const aiRouteOptimizer = new RouteOptimizer();
 const telemetryMonitor = new TelemetryMonitor();
+
+function buildMarkerSvg(key: string, size = 16, color = '#ffffff'): string {
+  const base = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0;"`;
+  switch (key) {
+    case 'tent':
+      return `<svg ${base}><path d="M3.5 21 14 3"/><path d="M20.5 21 10 3"/><path d="M15.5 21 12 15l-3.5 6"/><path d="M2 21h20"/></svg>`;
+    case 'bed':
+      return `<svg ${base}><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>`;
+    case 'home':
+      return `<svg ${base}><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+    case 'building':
+      return `<svg ${base}><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>`;
+    case 'coffee':
+      return `<svg ${base}><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></svg>`;
+    case 'utensils':
+    case 'steamboat':
+    case 'streetfood':
+      return `<svg ${base}><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>`;
+    case 'strawberry':
+    case 'leaf':
+      return `<svg ${base}><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>`;
+    case 'trees':
+      return `<svg ${base}><path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"/><path d="M12 22v-3"/></svg>`;
+    case 'mountain':
+      return `<svg ${base}><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>`;
+    case 'scooter':
+    case 'bike':
+      return `<svg ${base}><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`;
+    case 'zap':
+      return `<svg ${base}><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>`;
+    case 'wheel':
+      return `<svg ${base}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>`;
+    case 'battery':
+      return `<svg ${base}><rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/><line x1="6" x2="6" y1="11" y2="13"/><line x1="10" x2="10" y1="11" y2="13"/></svg>`;
+    case 'wrench':
+      return `<svg ${base}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
+    case 'car':
+    case 'taxi':
+      return `<svg ${base}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`;
+    case 'clinic':
+      return `<svg ${base}><path d="M12 6v12"/><path d="M6 12h12"/><rect width="18" height="18" x="3" y="3" rx="3"/></svg>`;
+    case 'bank':
+      return `<svg ${base}><line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>`;
+    case 'bag':
+    case 'market':
+    case 'gift':
+      return `<svg ${base}><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`;
+    case 'signal':
+      return `<svg ${base}><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></svg>`;
+    case 'phone':
+      return `<svg ${base}><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>`;
+    case 'mosque':
+      return `<svg ${base}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
+    case 'temple':
+    case 'church':
+      return `<svg ${base}><path d="M12 2v4"/><path d="M8 6h8"/><path d="M5 10h14l1 11H4L5 10Z"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/></svg>`;
+    case 'flame':
+      return `<svg ${base}><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`;
+    case 'briefcase':
+      return `<svg ${base}><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>`;
+    case 'flag':
+      return `<svg ${base}><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>`;
+    case 'bus':
+      return `<svg ${base}><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>`;
+    case 'alert':
+    case 'crash':
+      return `<svg ${base}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
+    case 'octagon':
+    case 'barrier':
+      return `<svg ${base}><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`;
+    case 'clock':
+      return `<svg ${base}><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+    case 'wave':
+      return `<svg ${base}><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>`;
+    case 'rain':
+      return `<svg ${base}><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></svg>`;
+    case 'landslide':
+      return `<svg ${base}><path d="m8 3 4 8 5-5 5 15H2L8 3z"/><circle cx="18" cy="6" r="1.5"/></svg>`;
+    case 'pin':
+    default:
+      return `<svg ${base}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
+  }
+}
+
+function renderManeuverSvgIcon(icon?: string, className = 'w-5 h-5') {
+  if (icon === '⬅️' || icon === '↙️' || icon === '↖️') {
+    return <CornerUpLeft className={className} />;
+  }
+  if (icon === '➡️' || icon === '↗️' || icon === '↘️') {
+    return <CornerUpRight className={className} />;
+  }
+  if (icon === '🔄') {
+    return <RotateCcw className={className} />;
+  }
+  if (icon === '🚗') {
+    return <Car className={className} />;
+  }
+  if (icon === '🏁') {
+    return <CheckCircle2 className={className} />;
+  }
+  if (icon === '🧭') {
+    return <Compass className={className} />;
+  }
+  return <ArrowUp className={className} />;
+}
 
 export type TrafficPolylineSegment = PredictiveTrafficSegment;
 
@@ -726,7 +832,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const continuousHeadingRef = useRef<number>(0);
   const lastGpsPointRef = useRef<{ lat: number; lng: number } | null>(null);
   const [vehicleSpeedKmh, setVehicleSpeedKmh] = useState<number>(0);
-  const [dynamicZoomLevel, setDynamicZoomLevel] = useState<number>(17.5);
+  const [dynamicZoomLevel, setDynamicZoomLevel] = useState<number>(13);
   const lastAppliedZoomRef = useRef<number>(13);
   const [nextManeuverDistM, setNextManeuverDistM] = useState<number | null>(null);
   const [isSimulatingDrive, setIsSimulatingDrive] = useState<boolean>(false);
@@ -863,6 +969,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const [isMapSearchOpen, setIsMapSearchOpen] = useState<boolean>(false);
   const [activeSubCategory, setActiveSubCategory] = useState<string | 'all'>('all');
   const [proximityRadius, setProximityRadius] = useState<'all' | '5' | '10' | '25'>('all');
+  const [mapLayerMode, setMapLayerMode] = useState<'essentials' | 'all'>('essentials');
   const [showBusTerminalPin, setShowBusTerminalPin] = useState<boolean>(true);
   const [busTickNow, setBusTickNow] = useState<number>(() => Date.now());
   const [isRadiusMenuOpen, setIsRadiusMenuOpen] = useState<boolean>(false);
@@ -872,6 +979,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState<boolean>(false);
   const filterMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isZoneMenuOpen, setIsZoneMenuOpen] = useState<boolean>(false);
+  const zoneMenuRef = useRef<HTMLDivElement | null>(null);
   
   // AI States
   const [isAiSearching, setIsAiSearching] = useState(false);
@@ -895,6 +1004,21 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       document.removeEventListener('touchstart', handleClickOutside);
     };
   }, [isFilterMenuOpen]);
+
+  useEffect(() => {
+    if (!isZoneMenuOpen) return;
+    const handleOutsideZone = (event: MouseEvent | TouchEvent) => {
+      if (zoneMenuRef.current && !zoneMenuRef.current.contains(event.target as Node)) {
+        setIsZoneMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideZone);
+    document.addEventListener('touchstart', handleOutsideZone);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideZone);
+      document.removeEventListener('touchstart', handleOutsideZone);
+    };
+  }, [isZoneMenuOpen]);
 
   // AI Traffic Analysis State
   const [analyzingTraffic, setAnalyzingTraffic] = useState(false);
@@ -1035,6 +1159,21 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     gasStation: string;
     placesOfInterest: string[] | string;
     attractionsList: string;
+  } | null>(null);
+
+  const [activeCorridorSheet, setActiveCorridorSheet] = useState<{
+    id: string;
+    title: string;
+    statusLabel: string;
+    metricText: string;
+    detailText: string;
+    speedKmh?: number;
+    delayMins: number;
+    dotColor: string;
+    textColor: string;
+    corridorId?: 'simpang-pulai' | 'tapah' | 'sungai-koyan';
+    coords: [number, number];
+    zoom: number;
   } | null>(null);
 
   useEffect(() => {
@@ -1366,48 +1505,25 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     };
   }, []);
 
-  // Silently fetch fresh live Cameron Highlands road updates from /api/traffic-live on mount & every 4 mins
+  // Silently fetch fresh live Cameron Highlands road updates via single-flight cached helper
   useEffect(() => {
     let cancelled = false;
-    let consecutiveErrors = 0;
     let interval: number;
 
     const syncLiveRoadUpdates = async () => {
-      if (cancelled || consecutiveErrors >= 3) return;
+      if (cancelled) return;
       try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        const tomtomKey = getTomTomApiKey();
-        if (tomtomKey) {
-          headers['x-tomtom-key'] = tomtomKey;
-        }
-        const res = await fetch('/api/traffic-live', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({}),
-        });
-        if (res.status === 404 || res.status >= 500) {
-          consecutiveErrors++;
-          if (consecutiveErrors >= 3 && interval) {
-            window.clearInterval(interval);
-          }
-          return;
-        }
-        if (!res.ok || cancelled) return;
-        consecutiveErrors = 0;
-        const data = await res.json();
-        if (!cancelled && Array.isArray(data?.alerts) && data.alerts.length > 0) {
+        const data = await fetchLiveTrafficPayload(false);
+        if (!cancelled && data?.ok && Array.isArray(data?.alerts) && data.alerts.length > 0) {
           firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
         }
       } catch {
-        consecutiveErrors++;
-        if (consecutiveErrors >= 3 && interval) {
-          window.clearInterval(interval);
-        }
+        // non-fatal cached fallback
       }
     };
 
     syncLiveRoadUpdates();
-    interval = window.setInterval(syncLiveRoadUpdates, 1000 * 240);
+    interval = window.setInterval(syncLiveRoadUpdates, 1000 * 300);
     return () => {
       cancelled = true;
       if (interval) window.clearInterval(interval);
@@ -1886,7 +2002,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         <div style="position: relative; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;">
           <div style="position: absolute; inset: -4px; border-radius: 9999px; background: #10b981; opacity: 0.4;" class="animate-ping"></div>
           <div style="width: 28px; height: 28px; border-radius: 9999px; background: #10b981; border: 2.5px solid white; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.6); z-index: 2;">
-            <span style="font-size: 13px; line-height: 1;">🏁</span>
+            ${buildMarkerSvg('flag', 14, '#ffffff')}
           </div>
         </div>
       `,
@@ -2820,7 +2936,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     'Blue Valley': { lat: 4.5888, lng: 101.4215 },
   };
 
-  // Reusable Township Hubs Rendering Logic (Supports real-time Admin updates)
+  // Reusable Township Hubs Rendering Logic (Priority-based to prevent label collisions on mobile/low zoom)
   const renderTownshipHubMarkers = (map: L.Map) => {
     if (!townshipLayerRef.current) {
       townshipLayerRef.current = L.layerGroup().addTo(map);
@@ -2829,8 +2945,24 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     }
 
     const hubs = firebaseService.getTownshipHubs();
+    const currentZoom = map.getZoom();
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
 
-    Object.entries(TOWNSHIP_HUBS_DATA).forEach(([townshipName, coords]) => {
+    const PRIMARY_HUBS = new Set<Township>(['Tanah Rata', 'Brinchang', 'Ringlet', 'Kampung Raja']);
+    const SECONDARY_HUBS = new Set<Township>(['Kea Farm', 'Tringkap']);
+
+    const orderedEntries = (Object.entries(TOWNSHIP_HUBS_DATA) as Array<[Township, { lat: number; lng: number }]>).sort(
+      ([a], [b]) => {
+        const rank = (t: Township) => (PRIMARY_HUBS.has(t) ? 0 : SECONDARY_HUBS.has(t) ? 1 : 2);
+        return rank(a) - rank(b);
+      }
+    );
+
+    const placedPillPoints: L.Point[] = [];
+    const minDx = isMobileViewport ? 90 : 114;
+    const minDy = isMobileViewport ? 28 : 32;
+
+    orderedEntries.forEach(([townshipName, coords]) => {
       const customHub = hubs[townshipName];
       const defaultPortal = TOWNSHIP_PORTALS.find((t) => t.name === townshipName);
 
@@ -2866,36 +2998,75 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           ['Tea Plantations', 'Strawberry Farms', 'Mossy Forest Trails'],
       };
 
-      const customTownshipIcon = L.divIcon({
-        className: 'township-center-marker',
-        html: `
-          <div style="
-            background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-            color: white;
-            padding: 5px 12px;
-            border-radius: 9999px;
-            font-size: 11px;
-            font-weight: 800;
-            box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-            border: 2px solid white;
-            white-space: nowrap;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            cursor: pointer;
-            transform: translate3d(0, 0, 0);
-          ">
-            <span style="font-size: 13px;">📍</span> <span>${townshipName} Hub</span>
-          </div>
-        `,
-        iconSize: [140, 30],
-        iconAnchor: [70, 15],
-        popupAnchor: [0, -15],
-      });
+      const point = map.latLngToLayerPoint([coords.lat, coords.lng]);
+      const collidesWithHigherPriority = placedPillPoints.some(
+        (existing) => Math.abs(existing.x - point.x) < minDx && Math.abs(existing.y - point.y) < minDy
+      );
+      const isPrimary = PRIMARY_HUBS.has(townshipName);
+      const isSecondary = SECONDARY_HUBS.has(townshipName);
+
+      const allowLabelAtZoom =
+        isPrimary ||
+        (isSecondary && currentZoom >= (isMobileViewport ? 13.75 : 13)) ||
+        currentZoom >= (isMobileViewport ? 14.25 : 13.75);
+
+      const showPillLabel = allowLabelAtZoom && !collidesWithHigherPriority;
+      if (showPillLabel) {
+        placedPillPoints.push(point);
+      }
+
+      const displayLabel =
+        isMobileViewport || currentZoom < 14 ? townshipName : `${townshipName} Hub`;
+
+      const customTownshipIcon = showPillLabel
+        ? L.divIcon({
+            className: 'township-center-marker',
+            html: `
+              <div style="
+                transform: translate(-50%, -50%);
+                width: max-content;
+                background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+                color: white;
+                padding: ${isMobileViewport ? '3px 8px' : '4px 10px'};
+                border-radius: 9999px;
+                font-size: ${isMobileViewport ? '10px' : '11px'};
+                font-weight: 800;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+                border: 1.5px solid rgba(255,255,255,0.92);
+                white-space: nowrap;
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                cursor: pointer;
+              ">
+                ${buildMarkerSvg('pin', isMobileViewport ? 10 : 12, '#ffffff')} <span>${displayLabel}</span>
+              </div>
+            `,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+            popupAnchor: [0, -14],
+          })
+        : L.divIcon({
+            className: 'township-center-marker-compact',
+            html: `
+              <div style="
+                width: 14px;
+                height: 14px;
+                border-radius: 9999px;
+                background: #0284c7;
+                border: 2px solid #ffffff;
+                box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+                cursor: pointer;
+              "></div>
+            `,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7],
+            popupAnchor: [0, -10],
+          });
 
       const townshipMarker = L.marker([coords.lat, coords.lng], {
         icon: customTownshipIcon,
-        zIndexOffset: 850,
+        zIndexOffset: showPillLabel ? (isPrimary ? 880 : 840) : 760,
       });
       if (townshipLayerRef.current) {
         townshipMarker.addTo(townshipLayerRef.current);
@@ -2903,7 +3074,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
       townshipMarker.bindTooltip(`${townshipName} Hub • Click for Details & Facilities`, {
         direction: 'top',
-        offset: [0, -15],
+        offset: [0, -12],
         className: 'text-xs font-bold bg-stone-900 text-stone-100 px-2 py-1 rounded shadow-lg border border-white/10',
       });
 
@@ -3116,7 +3287,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             <div style="position: absolute; inset: -4px; border-radius: 9999px; background: ${hotspot.color}; opacity: 0.5;" class="animate-traffic-ping"></div>
             <div style="position: absolute; inset: 0px; border-radius: 9999px; background: ${hotspot.color}; opacity: 0.25;"></div>
             <div style="width: 26px; height: 26px; border-radius: 9999px; background: #1c1917; border: 2.5px solid ${hotspot.color}; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.6); z-index: 2;">
-              <span style="font-size: 12px; line-height: 1;">${hotspot.severity === 'gridlock' ? '⚠️' : hotspot.severity === 'heavy' ? '🛑' : '⏳'}</span>
+              ${buildMarkerSvg(hotspot.severity === 'gridlock' ? 'alert' : hotspot.severity === 'heavy' ? 'octagon' : 'clock', 13, hotspot.color)}
             </div>
             <div style="position: absolute; top: -17px; background: ${hotspot.color}; color: white; font-size: 9px; font-weight: 900; padding: 1px 5px; border-radius: 4px; box-shadow: 0 2px 6px rgba(0,0,0,0.5); white-space: nowrap; text-transform: uppercase;">
               ${hotspot.speedKmh} km/h
@@ -3245,6 +3416,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       (map as any).easeTo = easeTo;
 
       mapInstanceRef.current = map;
+      setDynamicZoomLevel(Number(map.getZoom().toFixed(2)));
 
       // Ensure Leaflet resizes correctly after mounting
       setTimeout(() => {
@@ -3258,6 +3430,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       });
       map.on('zoomend', () => {
         setDynamicZoomLevel(Number(map.getZoom().toFixed(2)));
+        renderTownshipHubMarkers(map);
       });
 
       // Disable auto-follow when user manually drags or pans map
@@ -3563,17 +3736,17 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       const lng = Number(hazard.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-      const emojiByType: Record<string, string> = {
-        landslide: '⛰️',
-        accident: '💥',
-        road_closure: '🚧',
-        flood_or_fallen_tree: '🌊',
-        closure: '🚧',
-        weather: '🌧️',
-        roadblock: '🚧',
-        fallen_tree: '🌳',
-        flood: '🌊',
-        sudden_congestion: '🚨',
+      const iconKeyByType: Record<string, string> = {
+        landslide: 'landslide',
+        accident: 'crash',
+        road_closure: 'barrier',
+        flood_or_fallen_tree: 'wave',
+        closure: 'barrier',
+        weather: 'rain',
+        roadblock: 'barrier',
+        fallen_tree: 'trees',
+        flood: 'wave',
+        sudden_congestion: 'alert',
       };
       const colorByType: Record<string, string> = {
         landslide: '#dc2626',
@@ -3596,7 +3769,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         low: '#059669',
       };
 
-      const badgeEmoji = emojiByType[hazard.type] || '⚠️';
+      const hazardIconKey = iconKeyByType[hazard.type] || 'alert';
       const pinColor = colorByType[hazard.type] || '#dc2626';
       const sevColor = severityColorByLevel[hazard.severity] || '#d97706';
       const isWebSearch = hazard.verifiedBy === 'web_search';
@@ -3623,7 +3796,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           <div style="position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
             <div style="position: absolute; inset: -3px; border-radius: 9999px; background: ${pinColor}; opacity: 0.45;" class="animate-traffic-ping"></div>
             <div style="width: 30px; height: 30px; border-radius: 9999px; background: #1c1917; border: 2.5px solid ${pinColor}; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.65); z-index: 2;">
-              <span style="font-size: 14px; line-height: 1;">${badgeEmoji}</span>
+              ${buildMarkerSvg(hazardIconKey, 15, '#ffffff')}
             </div>
             <div style="position: absolute; top: -16px; background: ${pinColor}; color: white; font-size: 8.5px; font-weight: 900; padding: 1px 5px; border-radius: 4px; box-shadow: 0 2px 6px rgba(0,0,0,0.5); white-space: nowrap; text-transform: uppercase;">
               ${hazard.isProvisional ? 'TELEMETRY -' + (hazard.speedDropPercent || 70) + '%' : isWebSearch ? 'WEB • ' + escapeHtml(hazard.type.replace(/_/g, ' ')) : escapeHtml(hazard.type.replace(/_/g, ' '))}
@@ -3643,8 +3816,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       const popupHtml = `
         <div style="font-family: 'Plus Jakarta Sans', sans-serif; width: 280px; max-width: 82vw; padding: 4px; color: #1c1917;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
-            <span style="font-size: 9px; font-weight: 800; text-transform: uppercase; background: ${pinColor}1a; color: ${pinColor}; padding: 2px 7px; border-radius: 6px; border: 1px solid ${pinColor}40;">
-              ${badgeEmoji} ${hazard.isProvisional ? 'PROVISIONAL TELEMETRY ANOMALY' : isWebSearch ? 'WEB SEARCH • ' + escapeHtml(hazard.type.replace(/_/g, ' ')).toUpperCase() : escapeHtml(hazard.type.replace(/_/g, ' ')).toUpperCase()}
+            <span style="display:inline-flex;align-items:center;gap:4px;font-size: 9px; font-weight: 800; text-transform: uppercase; background: ${pinColor}1a; color: ${pinColor}; padding: 2px 7px; border-radius: 6px; border: 1px solid ${pinColor}40;">
+              ${buildMarkerSvg(hazardIconKey, 11, pinColor)} ${hazard.isProvisional ? 'PROVISIONAL TELEMETRY ANOMALY' : isWebSearch ? 'WEB SEARCH • ' + escapeHtml(hazard.type.replace(/_/g, ' ')).toUpperCase() : escapeHtml(hazard.type.replace(/_/g, ' ')).toUpperCase()}
             </span>
             <span style="font-size: 9px; font-weight: 800; color: ${sevColor}; background: ${sevColor}18; border: 1px solid ${sevColor}40; padding: 1px 6px; border-radius: 9999px; text-transform: uppercase;">
               ${escapeHtml(hazard.severity)}
@@ -3655,8 +3828,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             ${titleText}
           </h4>
 
-          <div style="font-size: 10.5px; font-weight: 700; color: #475569; margin-bottom: 6px;">
-            📍 ${locText}${hazard.milestoneKm ? ` (KM ${escapeHtml(hazard.milestoneKm)})` : ''}
+          <div style="display:flex;align-items:center;gap:4px;font-size: 10.5px; font-weight: 700; color: #475569; margin-bottom: 6px;">
+            ${buildMarkerSvg('pin', 11, '#475569')} <span>${locText}${hazard.milestoneKm ? ` (KM ${escapeHtml(hazard.milestoneKm)})` : ''}</span>
           </div>
 
           <p style="font-size: 11px; color: #334155; line-height: 1.4; margin: 0 0 8px 0;">
@@ -3893,27 +4066,51 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         ${allTripsRowsHtml}
       </div>`;
 
-    const busIcon = L.divIcon({
-      className: 'camgo-bus-terminal-marker',
-      html: `
-        <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer;">
-          <div style="background: rgba(12, 10, 9, 0.92); color: #34d399; border: 1.5px solid rgba(52, 211, 153, 0.75); border-radius: 9999px; padding: 2px 7px; font-size: 9px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,0.45); margin-bottom: 3px; backdrop-filter: blur(8px);">
-            🚌 Terminal Freesia
-          </div>
-          <div style="width: 32px; height: 32px; border-radius: 9999px; background: linear-gradient(135deg, #059669, #0d9488); border: 2.5px solid #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.5);">
-            <span style="font-size: 15px; line-height: 1;">🚌</span>
-          </div>
-        </div>
-      `,
-      iconSize: [110, 52],
-      iconAnchor: [55, 44],
-      popupAnchor: [0, -38],
-    });
+    const currentZoom = map.getZoom();
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+    const showTerminalPill = currentZoom >= 14.25 || (!isMobileViewport && currentZoom >= 13.75);
+    const busCircleSize = isMobileViewport ? 26 : 32;
+
+    const busIcon = showTerminalPill
+      ? L.divIcon({
+          className: 'camgo-bus-terminal-marker',
+          html: `
+            <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer;">
+              <div style="display:flex;align-items:center;gap:4px;background: rgba(12, 10, 9, 0.92); color: #34d399; border: 1.5px solid rgba(52, 211, 153, 0.75); border-radius: 9999px; padding: 2px 7px; font-size: 9px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,0.45); margin-bottom: 3px; backdrop-filter: blur(8px);">
+                ${buildMarkerSvg('bus', 11, '#34d399')} <span>Terminal Freesia</span>
+              </div>
+              <div style="width: ${busCircleSize}px; height: ${busCircleSize}px; border-radius: 9999px; background: linear-gradient(135deg, #059669, #0d9488); border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.5);">
+                ${buildMarkerSvg('bus', isMobileViewport ? 13 : 16, '#ffffff')}
+              </div>
+            </div>
+          `,
+          iconSize: [110, 52],
+          iconAnchor: [55, 44],
+          popupAnchor: [0, -38],
+        })
+      : L.divIcon({
+          className: 'camgo-bus-terminal-marker',
+          html: `
+            <div style="width: ${busCircleSize}px; height: ${busCircleSize}px; border-radius: 9999px; background: linear-gradient(135deg, #059669, #0d9488); border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.45); cursor: pointer;">
+              ${buildMarkerSvg('bus', isMobileViewport ? 13 : 16, '#ffffff')}
+            </div>
+          `,
+          iconSize: [busCircleSize, busCircleSize],
+          iconAnchor: [busCircleSize / 2, busCircleSize / 2],
+          popupAnchor: [0, -(busCircleSize / 2 + 4)],
+        });
 
     const marker = L.marker([TANAH_RATA_BUS_TERMINAL.lat, TANAH_RATA_BUS_TERMINAL.lng], {
       icon: busIcon,
       zIndexOffset: 1050,
     });
+    if (!showTerminalPill) {
+      marker.bindTooltip('Terminal Freesia · Tanah Rata Bus Hub', {
+        direction: 'top',
+        offset: [0, -14],
+        className: 'text-xs font-bold bg-stone-900 text-emerald-300 px-2 py-1 rounded shadow-lg border border-emerald-500/30',
+      });
+    }
 
     const popupHtml = `
       <div style="font-family: 'Plus Jakarta Sans', system-ui, sans-serif; width: 275px; max-width: 82vw; padding: 4px; color: #0f172a;">
@@ -3976,7 +4173,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
     marker.addTo(busTerminalLayerRef.current);
     busTerminalMarkerRef.current = marker;
-  }, [showBusTerminalPin, busTickNow, language]);
+  }, [showBusTerminalPin, busTickNow, language, dynamicZoomLevel]);
 
   // Listen for direct jump to Terminal Freesia Bus Hub from BusScheduleModal
   useEffect(() => {
@@ -5039,106 +5236,138 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     return 0;
   };
 
-  // Category visual mapping for beautiful, informative highland pins
+  // Category visual mapping for crisp SVG highland pins (font-independent across all OS/browsers)
   const getCategoryPinStyle = (cat?: string, subCat?: string) => {
     switch (cat) {
       case 'accommodation':
-        if (subCat === 'camping_glamping') return { pinColor: '#2563eb', iconEmoji: '⛺', label: 'Glamping & Camp' };
-        if (subCat === 'hostels_roomstay') return { pinColor: '#2563eb', iconEmoji: '🛏️', label: 'Hostels / Roomstay' };
-        if (subCat === 'homestay' || subCat === 'chalets') return { pinColor: '#2563eb', iconEmoji: '🏡', label: 'Chalet & Homestay' };
-        return { pinColor: '#1d4ed8', iconEmoji: '🏨', label: 'Hotel & Resort' };
+        if (subCat === 'camping_glamping') return { pinColor: '#2563eb', iconKey: 'tent', label: 'Glamping & Camp' };
+        if (subCat === 'hostels_roomstay') return { pinColor: '#2563eb', iconKey: 'bed', label: 'Hostels / Roomstay' };
+        if (subCat === 'homestay' || subCat === 'chalets') return { pinColor: '#2563eb', iconKey: 'home', label: 'Chalet & Homestay' };
+        return { pinColor: '#1d4ed8', iconKey: 'building', label: 'Hotel & Resort' };
 
       case 'food':
-        if (subCat === 'steamboats') return { pinColor: '#ea580c', iconEmoji: '🍲', label: 'Steamboat' };
-        if (subCat === 'cafes') return { pinColor: '#c2410c', iconEmoji: '☕', label: 'Cafe' };
-        if (subCat === 'night_markets_street') return { pinColor: '#f97316', iconEmoji: '🍢', label: 'Street Food' };
-        return { pinColor: '#ea580c', iconEmoji: '🍽️', label: 'Food & Dining' };
+        if (subCat === 'steamboats') return { pinColor: '#ea580c', iconKey: 'steamboat', label: 'Steamboat' };
+        if (subCat === 'cafes') return { pinColor: '#c2410c', iconKey: 'coffee', label: 'Cafe' };
+        if (subCat === 'night_markets_street') return { pinColor: '#f97316', iconKey: 'streetfood', label: 'Street Food' };
+        return { pinColor: '#ea580c', iconKey: 'utensils', label: 'Food & Dining' };
 
       case 'travel_tourism':
       case 'attraction':
-        if (subCat === 'agrotourism_farms') return { pinColor: '#16a34a', iconEmoji: '🍓', label: 'Farm & Agrotourism' };
-        if (subCat === 'outdoor_adventure') return { pinColor: '#059669', iconEmoji: '🌲', label: 'Nature & Adventure' };
-        return { pinColor: '#10b981', iconEmoji: '🏞️', label: 'Sightseeing & Attraction' };
+        if (subCat === 'agrotourism_farms') return { pinColor: '#16a34a', iconKey: 'strawberry', label: 'Farm & Agrotourism' };
+        if (subCat === 'outdoor_adventure') return { pinColor: '#059669', iconKey: 'trees', label: 'Nature & Adventure' };
+        return { pinColor: '#10b981', iconKey: 'mountain', label: 'Sightseeing & Attraction' };
 
       case 'transport':
-        if (subCat === 'car_bike_rentals') return { pinColor: '#0284c7', iconEmoji: '🛵', label: 'Motorbike / Car Rental' };
-        if (subCat === 'fuel_ev_charging') return { pinColor: '#0ea5e9', iconEmoji: '⚡', label: 'EV & Fuel' };
-        if (subCat === 'taxi_ehailing') return { pinColor: '#0284c7', iconEmoji: '🚕', label: 'Taxi & E-Hailing' };
-        if (subCat === 'tyre_shop') return { pinColor: '#0284c7', iconEmoji: '🛞', label: 'Tyre Shop' };
-        if (subCat === 'car_battery_shop') return { pinColor: '#0284c7', iconEmoji: '🔋', label: 'Car Battery Shop' };
-        if (subCat === 'auto_repair_roadside') return { pinColor: '#0284c7', iconEmoji: '🔧', label: 'Auto Repair & Roadside' };
-        return { pinColor: '#0369a1', iconEmoji: '🚗', label: 'Transport' };
+        if (subCat === 'car_bike_rentals') return { pinColor: '#0284c7', iconKey: 'scooter', label: 'Motorbike / Car Rental' };
+        if (subCat === 'fuel_ev_charging') return { pinColor: '#0ea5e9', iconKey: 'zap', label: 'EV & Fuel' };
+        if (subCat === 'taxi_ehailing') return { pinColor: '#0284c7', iconKey: 'taxi', label: 'Taxi & E-Hailing' };
+        if (subCat === 'tyre_shop') return { pinColor: '#0284c7', iconKey: 'wheel', label: 'Tyre Shop' };
+        if (subCat === 'car_battery_shop') return { pinColor: '#0284c7', iconKey: 'battery', label: 'Car Battery Shop' };
+        if (subCat === 'auto_repair_roadside') return { pinColor: '#0284c7', iconKey: 'wrench', label: 'Auto Repair & Roadside' };
+        return { pinColor: '#0369a1', iconKey: 'car', label: 'Transport' };
 
       case 'local_services':
-        if (subCat === 'public_toilets_restrooms') return { pinColor: '#0d9488', iconEmoji: '🚻', label: 'Public Restroom' };
-        if (subCat === 'clinic_hospital') return { pinColor: '#e11d48', iconEmoji: '🏥', label: 'Clinic / Hospital' };
-        if (subCat === 'health_wellness') return { pinColor: '#e11d48', iconEmoji: '🏥', label: 'Clinic & Hospital' };
-        if (subCat === 'banking_financial') return { pinColor: '#0d9488', iconEmoji: '🏦', label: 'ATM & Banking' };
-        return { pinColor: '#0f766e', iconEmoji: '🏢', label: 'Local Services' };
+        if (subCat === 'public_toilets_restrooms') return { pinColor: '#0d9488', iconKey: 'pin', label: 'Public Restroom' };
+        if (subCat === 'clinic_hospital') return { pinColor: '#e11d48', iconKey: 'clinic', label: 'Clinic / Hospital' };
+        if (subCat === 'health_wellness') return { pinColor: '#e11d48', iconKey: 'clinic', label: 'Clinic & Hospital' };
+        if (subCat === 'banking_financial') return { pinColor: '#0d9488', iconKey: 'bank', label: 'ATM & Banking' };
+        return { pinColor: '#0f766e', iconKey: 'building', label: 'Local Services' };
 
       case 'shopping':
-        if (subCat === 'fresh_markets_produce') return { pinColor: '#d97706', iconEmoji: '🥬', label: 'Fresh Market' };
-        if (subCat === 'souvenirs_handicrafts') return { pinColor: '#b45309', iconEmoji: '🎁', label: 'Souvenirs & Crafts' };
-        if (subCat === 'telecommunication') return { pinColor: '#0284c7', iconEmoji: '📶', label: 'Telecommunication' };
-        if (subCat === 'gadgets') return { pinColor: '#7c3aed', iconEmoji: '📱', label: 'Gadgets' };
-        return { pinColor: '#d97706', iconEmoji: '🛍️', label: 'Shopping' };
+        if (subCat === 'fresh_markets_produce') return { pinColor: '#d97706', iconKey: 'leaf', label: 'Fresh Market' };
+        if (subCat === 'souvenirs_handicrafts') return { pinColor: '#b45309', iconKey: 'gift', label: 'Souvenirs & Crafts' };
+        if (subCat === 'telecommunication') return { pinColor: '#0284c7', iconKey: 'signal', label: 'Telecommunication' };
+        if (subCat === 'gadgets') return { pinColor: '#7c3aed', iconKey: 'phone', label: 'Gadgets' };
+        return { pinColor: '#d97706', iconKey: 'bag', label: 'Shopping' };
 
       case 'masjid_surau':
-        return { pinColor: '#15803d', iconEmoji: '🕌', label: 'Masjid & Surau' };
+        return { pinColor: '#15803d', iconKey: 'mosque', label: 'Masjid & Surau' };
 
       case 'place_of_worship':
-        if (subCat === 'buddhist_taoist_temple') return { pinColor: '#b45309', iconEmoji: '🏯', label: 'Buddhist & Taoist Temple' };
-        if (subCat === 'hindu_temple') return { pinColor: '#c2410c', iconEmoji: '🛕', label: 'Hindu Temple' };
-        if (subCat === 'christian_church') return { pinColor: '#4f46e5', iconEmoji: '⛪', label: 'Church & Chapel' };
-        if (subCat === 'sikh_gurdwara') return { pinColor: '#d97706', iconEmoji: '🙏', label: 'Gurdwara Sahib' };
-        return { pinColor: '#9333ea', iconEmoji: '🛕', label: 'Place of Worship' };
+        if (subCat === 'buddhist_taoist_temple') return { pinColor: '#b45309', iconKey: 'temple', label: 'Buddhist & Taoist Temple' };
+        if (subCat === 'hindu_temple') return { pinColor: '#c2410c', iconKey: 'temple', label: 'Hindu Temple' };
+        if (subCat === 'christian_church') return { pinColor: '#4f46e5', iconKey: 'church', label: 'Church & Chapel' };
+        if (subCat === 'sikh_gurdwara') return { pinColor: '#d97706', iconKey: 'temple', label: 'Gurdwara Sahib' };
+        return { pinColor: '#9333ea', iconKey: 'temple', label: 'Place of Worship' };
 
       case 'services_utilities':
-        if (subCat === 'cooking_gas_delivery') return { pinColor: '#6366f1', iconEmoji: '🔥', label: 'Gas Delivery' };
-        if (subCat === 'shoe_repair_cobbler') return { pinColor: '#6366f1', iconEmoji: '👞', label: 'Shoe Repair / Cobbler' };
-        if (subCat === 'tailor') return { pinColor: '#6366f1', iconEmoji: '🧵', label: 'Tailor' };
-        if (subCat === 'caretaker_babysitter') return { pinColor: '#6366f1', iconEmoji: '👶', label: 'Caretaker / Babysitter' };
-        return { pinColor: '#6366f1', iconEmoji: '🔧', label: 'Utilities & Repairs' };
+        if (subCat === 'cooking_gas_delivery') return { pinColor: '#6366f1', iconKey: 'flame', label: 'Gas Delivery' };
+        return { pinColor: '#6366f1', iconKey: 'wrench', label: 'Utilities & Repairs' };
 
       case 'business':
-        return { pinColor: '#7c3aed', iconEmoji: '💼', label: 'Business & Office' };
+        return { pinColor: '#7c3aed', iconKey: 'briefcase', label: 'Business & Office' };
 
       default:
-        return { pinColor: '#059669', iconEmoji: '📍', label: 'Place' };
+        return { pinColor: '#059669', iconKey: 'pin', label: 'Place' };
     }
   };
 
-  // Render Markers on Map - creates an individual pin for every directory place according to its latitude & longitude
+  const isEssentialPlace = (p: Place): boolean => {
+    const essentialSubs = new Set([
+      'fuel_ev_charging',
+      'clinic_hospital',
+      'health_wellness',
+      'auto_repair_roadside',
+      'tyre_shop',
+      'car_battery_shop',
+    ]);
+    if (p.subCategory && essentialSubs.has(p.subCategory)) return true;
+    const haystack = `${p.name || ''} ${p.subCategory || ''}`.toLowerCase();
+    return (
+      haystack.includes('ev charg') ||
+      haystack.includes('ev charging') ||
+      haystack.includes('klinik') ||
+      haystack.includes('clinic') ||
+      haystack.includes('hospital') ||
+      haystack.includes('workshop') ||
+      haystack.includes('bengkel') ||
+      haystack.includes('tyre') ||
+      haystack.includes('tayar')
+    );
+  };
+
+  // Render Markers on Map - creates clustered badges at zoom < 14 and individual 24px mobile / 36px desktop pins
   useEffect(() => {
     if (!mapInstanceRef.current) return;
     const map = mapInstanceRef.current;
 
-    const createSingleMarker = (place: Place, lat: number, lng: number, mapInstance: L.Map) => {
-      const { pinColor, iconEmoji, label } = getCategoryPinStyle(place.category, place.subCategory);
+    const createSingleMarker = (
+      place: Place,
+      lat: number,
+      lng: number,
+      mapInstance: L.Map,
+      isMobileViewport: boolean
+    ) => {
+      const { pinColor, iconKey, label } = getCategoryPinStyle(place.category, place.subCategory);
       const isSelected = selectedPlace?.id === place.id;
+      const pinDiameter = isMobileViewport ? (isSelected ? 34 : 24) : (isSelected ? 44 : 36);
+      const iconPx = isMobileViewport ? (isSelected ? 16 : 12) : (isSelected ? 20 : 16);
+      const borderWidth = isSelected ? (isMobileViewport ? '2.5px' : '3px') : (isMobileViewport ? '2px' : '2.5px');
+      const pinSvg = buildMarkerSvg(iconKey, iconPx, '#ffffff');
+      const badgeSvg = buildMarkerSvg(iconKey, 11, pinColor);
 
       const customIcon = L.divIcon({
         className: 'custom-highland-marker',
         html: `
           <div style="
             background: ${pinColor};
-            width: ${isSelected ? '44px' : '36px'};
-            height: ${isSelected ? '44px' : '36px'};
+            width: ${pinDiameter}px;
+            height: ${pinDiameter}px;
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            border: ${isSelected ? '3px solid #facc15' : '2.5px solid white'};
-            box-shadow: ${isSelected ? '0 0 24px rgba(250, 204, 21, 0.95), 0 4px 16px rgba(0,0,0,0.6)' : '0 3px 12px rgba(0,0,0,0.45)'};
+            border: ${borderWidth} solid ${isSelected ? '#facc15' : 'white'};
+            box-shadow: ${isSelected ? '0 0 22px rgba(250, 204, 21, 0.95), 0 4px 14px rgba(0,0,0,0.6)' : '0 2px 10px rgba(0,0,0,0.42)'};
             cursor: pointer;
             transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
           ">
-            <span style="font-size: ${isSelected ? '20px' : '16px'}; line-height: 1; display: flex; align-items: center; justify-content: center;">${iconEmoji}</span>
+            ${pinSvg}
           </div>
         `,
-        iconSize: [isSelected ? 44 : 36, isSelected ? 44 : 36],
-        iconAnchor: [isSelected ? 22 : 18, isSelected ? 22 : 18],
-        popupAnchor: [0, isSelected ? -24 : -20],
+        iconSize: [pinDiameter, pinDiameter],
+        iconAnchor: [pinDiameter / 2, pinDiameter / 2],
+        popupAnchor: [0, -(pinDiameter / 2 + 4)],
       });
 
       const marker = L.marker([lat, lng], {
@@ -5151,7 +5380,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         <div style="font-family: inherit; font-size: 11px; padding: 2px 4px;">
           <div style="font-weight: 800; color: #f8fafc;">${place.name}</div>
           <div style="font-size: 9.5px; color: #94a3b8; display: flex; gap: 4px; align-items: center; margin-top: 2px;">
-            <span>${iconEmoji} ${label}</span>
+            <span style="display:inline-flex;align-items:center;gap:3px;">${badgeSvg} ${label}</span>
             <span>•</span>
             <span>${place.township}</span>
             <span>•</span>
@@ -5175,8 +5404,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             </div>
           ` : ''}
           <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-            <span style="background: ${pinColor}22; color: ${pinColor}; border: 1px solid ${pinColor}44; font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 6px; text-transform: uppercase;">
-              ${iconEmoji} ${label}
+            <span style="display:inline-flex;align-items:center;gap:4px;background: ${pinColor}22; color: ${pinColor}; border: 1px solid ${pinColor}44; font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 6px; text-transform: uppercase;">
+              ${badgeSvg} ${label}
             </span>
             <span style="font-size: 10.5px; color: #a8a29e; font-weight: 600;">${place.township}</span>
           </div>
@@ -5191,7 +5420,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             ${descText}
           </p>
           <button id="btn-select-${place.id}" style="width: 100%; background: #059669; color: white; border: none; padding: 7px 12px; border-radius: 10px; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 4px 12px rgba(5, 150, 105, 0.4);">
-            <span>🧭 ${language === 'bm' ? 'Pilih Tempat & Laluan' : 'Select Place & Route'}</span>
+            ${buildMarkerSvg('pin', 12, '#ffffff')} <span>${language === 'bm' ? 'Pilih Tempat & Laluan' : 'Select Place & Route'}</span>
           </button>
         </div>
       `;
@@ -5234,22 +5463,122 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       Object.values(markersRef.current).forEach((m) => m.remove());
       markersRef.current = {};
 
-      const placesToRender = [...filteredPlaces];
+      const currentZoom = map.getZoom();
+      const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+      const hasExplicitFilter =
+        activeCategory !== 'all' ||
+        activeSubCategory !== 'all' ||
+        activeTownship !== 'all' ||
+        proximityRadius !== 'all';
+      const showGeneralPois = mapLayerMode === 'all' || hasExplicitFilter || currentZoom >= 14;
+
+      const basePlaces = showGeneralPois
+        ? filteredPlaces
+        : filteredPlaces.filter((p) => isEssentialPlace(p));
+
+      const placesToRender = [...basePlaces];
       if (selectedPlace && !placesToRender.some((p) => p.id === selectedPlace.id)) {
         placesToRender.push(selectedPlace);
       }
 
-      placesToRender.forEach((place) => {
+      const resolvedItems = placesToRender.map((place) => {
         const rawLat = place.coordinates?.lat ?? (place as any).lat ?? (place as any).latitude;
         const rawLng = place.coordinates?.lng ?? (place as any).lng ?? (place as any).longitude;
         const lat = parseCoord(rawLat);
         const lng = parseCoord(rawLng);
         const defaultCoord = TOWNSHIP_COORDS[place.township] || { lat: 4.475, lng: 101.385 };
-        const validLat = lat !== 0 ? lat : defaultCoord.lat;
-        const validLng = lng !== 0 ? lng : defaultCoord.lng;
-
-        createSingleMarker(place, validLat, validLng, map);
+        return {
+          place,
+          lat: lat !== 0 ? lat : defaultCoord.lat,
+          lng: lng !== 0 ? lng : defaultCoord.lng,
+        };
       });
+
+      if (currentZoom < 14) {
+        const cellSize = isMobileViewport ? 44 : 52;
+        const buckets = new Map<string, Array<{ place: Place; lat: number; lng: number }>>();
+
+        resolvedItems.forEach((item) => {
+          if (selectedPlace && item.place.id === selectedPlace.id) {
+            createSingleMarker(item.place, item.lat, item.lng, map, isMobileViewport);
+            return;
+          }
+          const pt = map.latLngToLayerPoint([item.lat, item.lng]);
+          const key = `${Math.floor(pt.x / cellSize)}:${Math.floor(pt.y / cellSize)}`;
+          const list = buckets.get(key) || [];
+          list.push(item);
+          buckets.set(key, list);
+        });
+
+        buckets.forEach((bucket, bucketKey) => {
+          if (bucket.length === 1) {
+            const single = bucket[0];
+            createSingleMarker(single.place, single.lat, single.lng, map, isMobileViewport);
+            return;
+          }
+
+          const avgLat = bucket.reduce((sum, i) => sum + i.lat, 0) / bucket.length;
+          const avgLng = bucket.reduce((sum, i) => sum + i.lng, 0) / bucket.length;
+          const badgeSize = isMobileViewport ? 30 : 34;
+
+          const clusterIcon = L.divIcon({
+            className: 'custom-highland-cluster',
+            html: `
+              <div style="
+                width: ${badgeSize}px;
+                height: ${badgeSize}px;
+                border-radius: 9999px;
+                background: rgba(8, 20, 16, 0.94);
+                border: 2px solid #10b981;
+                color: #ecfdf5;
+                font-size: ${isMobileViewport ? '11px' : '12px'};
+                font-weight: 800;
+                font-variant-numeric: tabular-nums;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                box-shadow: 0 4px 14px rgba(0,0,0,0.5), 0 0 0 2px rgba(16, 185, 129, 0.2);
+                cursor: pointer;
+              ">
+                ${bucket.length}
+              </div>
+            `,
+            iconSize: [badgeSize, badgeSize],
+            iconAnchor: [badgeSize / 2, badgeSize / 2],
+          });
+
+          const clusterMarker = L.marker([avgLat, avgLng], {
+            icon: clusterIcon,
+            zIndexOffset: 380,
+          }).addTo(map);
+
+          const previewNames = bucket
+            .slice(0, 3)
+            .map((b) => b.place.name)
+            .join(', ');
+          const extraCount = bucket.length > 3 ? ` +${bucket.length - 3}` : '';
+          clusterMarker.bindTooltip(
+            `<div style="font-family:inherit;font-size:11px;"><strong>${bucket.length} locations</strong><div style="color:#a7f3d0;font-size:10px;">${previewNames}${extraCount}</div></div>`,
+            {
+              direction: 'top',
+              offset: [0, -(badgeSize / 2 + 4)],
+              className: 'highland-map-tooltip',
+            }
+          );
+
+          clusterMarker.on('click', () => {
+            map.flyTo([avgLat, avgLng], Math.min(15, Math.max(currentZoom + 2, 14)), {
+              duration: 0.7,
+            });
+          });
+
+          markersRef.current[`cluster-${bucketKey}`] = clusterMarker;
+        });
+      } else {
+        resolvedItems.forEach((item) => {
+          createSingleMarker(item.place, item.lat, item.lng, map, isMobileViewport);
+        });
+      }
     };
 
     renderMarkers();
@@ -5259,7 +5588,17 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     return () => {
       map.off('zoomend', renderMarkers);
     };
-  }, [filteredPlaces, livePlaces, selectedPlace, language]);
+  }, [
+    filteredPlaces,
+    livePlaces,
+    selectedPlace,
+    language,
+    mapLayerMode,
+    activeCategory,
+    activeSubCategory,
+    activeTownship,
+    proximityRadius,
+  ]);
 
   useEffect(() => {
     setIsPlaceCardMinimized(false);
@@ -5397,14 +5736,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
   return (
     <div
-      className="flex flex-col h-full w-full relative min-h-0 bg-[#081410]"
+      className="flex flex-col h-[100dvh] sm:h-full w-full relative min-h-0 bg-[#081410] overflow-hidden"
       onPointerDown={() => unlockAudioEngine(false)}
     >
-      {/* DOCKED DARK-EMERALD HEADER + ZONE CHIPS (map_2d746547.jpeg) when browsing map */}
+      {/* COMPACT 52PX SINGLE-LINE HEADER */}
       {!activeRoute && !isCalculatingRoute && (
-        <header className="shrink-0 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 z-50">
-          <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <header className="shrink-0 bg-[#08130f]/92 backdrop-blur-md border-b border-white/10 z-50 relative">
+          <div className="h-[52px] min-h-[52px] px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
               {onClose && (
                 <button
                   type="button"
@@ -5412,37 +5751,28 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                     stopAllVoiceAlerts();
                     onClose();
                   }}
-                  className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
                   aria-label="Back to home"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
               )}
-              <div className="min-w-0 flex-1">
-                <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
-                  {language === 'bm'
-                    ? 'Trafik Langsung & Navigasi CamGo'
-                    : 'CamGo Live Traffic & Navigation'}
-                </h2>
-                <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
-                  {language === 'bm'
-                    ? 'Pemantauan Tanah Tinggi 8-Zon'
-                    : '8-Zone Highland Monitoring'}
-                </p>
-              </div>
+              <h2 className="whitespace-nowrap font-heading font-semibold text-[14.5px] sm:text-lg text-white tracking-tight">
+                Highland Navigation
+              </h2>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0e261d] border border-emerald-500/35 text-[9.5px] font-mono font-bold text-emerald-300 tracking-wide whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                <span>LIVE · UPDATING NOW</span>
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-[#0e261d] border border-emerald-500/35 text-[9.5px] sm:text-[10px] font-mono font-bold text-emerald-300 tracking-wide whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span>LIVE</span>
               </span>
 
               {mapToolsVisibility.searchBar && (
                 <button
                   type="button"
                   onClick={() => setIsMapSearchOpen((prev) => !prev)}
-                  className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
                     isMapSearchOpen
                       ? 'bg-emerald-500 text-stone-950 border-emerald-400'
                       : 'bg-white/5 hover:bg-white/15 text-stone-200 border-white/10'
@@ -5460,10 +5790,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   type="button"
                   onClick={() => {
                     setIsToolsMenuOpen(false);
+                    setIsZoneMenuOpen(false);
                     setIsFilterMenuOpen((prev) => !prev);
                   }}
-                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
                     isFilterMenuOpen ||
+                    mapLayerMode === 'all' ||
                     proximityRadius !== 'all' ||
                     activeTownship !== 'all' ||
                     activeCategory !== 'all'
@@ -5477,16 +5809,17 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 </button>
 
                 {isFilterMenuOpen && (
-                  <div className="fixed inset-x-2.5 top-[58px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-10 z-[75] sm:w-72 max-h-[68vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3.5 text-stone-100 animate-in fade-in duration-150">
+                  <div className="fixed inset-x-2.5 top-[58px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-11 z-[75] sm:w-72 max-h-[68vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3.5 text-stone-100 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between px-1">
                       <span className="text-[11px] font-bold text-stone-200 tracking-wide">
                         {language === 'bm' ? 'Tapis Direktori & Jarak' : 'Map Filters'}
                       </span>
                       <div className="flex items-center gap-2">
-                        {(activeCategory !== 'all' || proximityRadius !== 'all' || activeTownship !== 'all') && (
+                        {(mapLayerMode === 'all' || activeCategory !== 'all' || proximityRadius !== 'all' || activeTownship !== 'all') && (
                           <button
                             type="button"
                             onClick={() => {
+                              setMapLayerMode('essentials');
                               handleResetFilters();
                               setProximityRadius('all');
                               setActiveTrafficZone('all');
@@ -5507,7 +5840,46 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-1">
+                    {/* Navigation Layer Mode: Essentials Only vs All POIs */}
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-1">
+                        {language === 'bm' ? 'Mod Pin Peta' : 'POI Layer Mode'}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMapLayerMode('essentials');
+                            handleSelectCategory('all', 'all');
+                          }}
+                          className={`px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer border text-left ${
+                            mapLayerMode === 'essentials' && activeCategory === 'all'
+                              ? 'bg-emerald-600 text-white border-emerald-400/60'
+                              : 'bg-stone-900/75 hover:bg-stone-800 text-stone-300 border-white/10'
+                          }`}
+                        >
+                          {language === 'bm' ? 'Penting Sahaja' : 'Essentials Only'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMapLayerMode('all')}
+                          className={`px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer border text-left ${
+                            mapLayerMode === 'all'
+                              ? 'bg-emerald-600 text-white border-emerald-400/60'
+                              : 'bg-stone-900/75 hover:bg-stone-800 text-stone-300 border-white/10'
+                          }`}
+                        >
+                          {language === 'bm' ? 'Semua Lokasi' : 'All POIs'}
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-stone-400 px-1 leading-snug">
+                        {language === 'bm'
+                          ? 'Hab, Bahaya, Pengecas EV, Klinik & Bengkel sentiasa dipapar. Makanan/penginapan muncul apabila zum >= 14.'
+                          : 'Hubs, Hazards, EV, Clinics & Workshops always shown. Food & retail appear at zoom 14+ or via All POIs.'}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1 pt-2 border-t border-white/10">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-1">
                         {language === 'bm' ? 'Radius Berhampiran' : 'Proximity Radius'}
                       </div>
@@ -5539,9 +5911,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleSelectCategory('all', 'all')}
+                        onClick={() => {
+                          setMapLayerMode('all');
+                          handleSelectCategory('all', 'all');
+                        }}
                         className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-left cursor-pointer ${
-                          activeCategory === 'all'
+                          activeCategory === 'all' && mapLayerMode === 'all'
                             ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100 font-bold'
                             : 'bg-stone-900/65 hover:bg-stone-800 border-white/10 text-stone-200'
                         }`}
@@ -5549,7 +5924,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                         <span className="text-xs font-semibold">
                           {language === 'bm' ? 'Semua Kategori' : 'All Highland Spots'}
                         </span>
-                        {activeCategory === 'all' && <span className="text-[10px] text-emerald-300">✓</span>}
+                        {activeCategory === 'all' && mapLayerMode === 'all' && <span className="text-[10px] text-emerald-300">✓</span>}
                       </button>
                       <button
                         type="button"
@@ -5669,43 +6044,24 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             </div>
           </div>
 
-          {/* Zone Filter Chips Strip */}
-          <div className="px-3 pb-2.5 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {TRAFFIC_ZONE_FILTERS.map((zone) => {
-              const isSelected = activeTrafficZone === zone.id;
-              return (
-                <button
-                  key={zone.id}
-                  type="button"
-                  onClick={() => handleSelectZoneChip(zone)}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
-                    isSelected
-                      ? 'bg-[#13a86b] text-[#031f14] border-emerald-400 font-bold shadow-sm'
-                      : 'bg-[#0e1f18] hover:bg-[#142a21] text-stone-300 border-white/10'
-                  }`}
-                >
-                  {zone.label}
-                </button>
-              );
-            })}
-          </div>
-
           {/* Expandable MapSearchBar for destination routing, places & AI queries */}
           {isMapSearchOpen && mapToolsVisibility.searchBar && (
-            <div className="px-3 pb-2.5">
-              <MapSearchBar
-                mapRef={mapInstanceRef}
-                language={language}
-                localPlaces={livePlaces}
-                corridorItems={TRAFFIC_NAV_ITEMS}
-                tomTomApiKey={typeof window !== 'undefined' ? localStorage.getItem('tomtom_api_key') : null}
-                isAiSearching={isAiSearching}
-                onSelectLocalPlace={handleSelectPlaceOnMap}
-                onSelectCorridor={handleSelectTrafficNav}
-                onAiSearchSubmit={handleAiSearchSubmit}
-                onNavigateGeocodedResult={handleNavigateGeocodedPin}
-                anchorToParent={true}
-              />
+            <div className="absolute top-[52px] inset-x-0 z-[70] px-3 pt-2 pointer-events-auto">
+              <div className="rounded-2xl bg-[#08130f]/95 backdrop-blur-xl border border-white/15 p-2 shadow-2xl">
+                <MapSearchBar
+                  mapRef={mapInstanceRef}
+                  language={language}
+                  localPlaces={livePlaces}
+                  corridorItems={TRAFFIC_NAV_ITEMS}
+                  tomTomApiKey={typeof window !== 'undefined' ? localStorage.getItem('tomtom_api_key') : null}
+                  isAiSearching={isAiSearching}
+                  onSelectLocalPlace={handleSelectPlaceOnMap}
+                  onSelectCorridor={handleSelectTrafficNav}
+                  onAiSearchSubmit={handleAiSearchSubmit}
+                  onNavigateGeocodedResult={handleNavigateGeocodedPin}
+                  anchorToParent={true}
+                />
+              </div>
             </div>
           )}
         </header>
@@ -5713,7 +6069,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
       {/* Pinned Itinerary Banner when viewing planned stops on Main Map */}
       {pinnedItineraryStops.length > 0 && !activeRoute && (
-        <div className="pointer-events-auto absolute top-[102px] left-1/2 -translate-x-1/2 z-[45] max-w-[92vw] px-3 py-1.5 rounded-xl bg-emerald-950/92 border border-emerald-400/50 text-emerald-100 text-xs font-semibold flex items-center gap-2.5 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-auto absolute top-[100px] left-1/2 -translate-x-1/2 z-[45] max-w-[92vw] px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400/50 text-emerald-100 text-xs font-semibold flex items-center gap-2.5 shadow-xl backdrop-blur-md">
           <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           <span className="truncate">
             {language === 'bm'
@@ -5745,9 +6101,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               <div className="pointer-events-auto select-none animate-in slide-in-from-top duration-300">
                 <div className="rounded-2xl sm:rounded-3xl bg-emerald-700/92 backdrop-blur-2xl border border-emerald-400/40 shadow-2xl p-2.5 sm:p-4 text-white flex items-center justify-between gap-2 sm:gap-3">
                   <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-white text-emerald-800 flex items-center justify-center shrink-0 shadow-md">
-                    <span className="text-lg sm:text-2xl font-black leading-none">
-                      {activeRoute.steps[0]?.icon || '⬆️'}
-                    </span>
+                    {renderManeuverSvgIcon(activeRoute.steps[0]?.icon, 'w-5 h-5 sm:w-6 sm:h-6')}
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -5760,11 +6114,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                           : 'Now'}
                       </span>
                       {activeRoute.steps[1] && (
-                        <span className="text-[10px] sm:text-[11px] font-medium text-emerald-200/90 truncate">
-                          Then {activeRoute.steps[1].icon}{' '}
-                          {activeRoute.steps[1].distanceMeters >= 1000
-                            ? `${(activeRoute.steps[1].distanceMeters / 1000).toFixed(1)} km`
-                            : `${activeRoute.steps[1].distanceMeters} m`}
+                        <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium text-emerald-200/90 truncate">
+                          <span>Then</span>
+                          {renderManeuverSvgIcon(activeRoute.steps[1].icon, 'w-3 h-3 shrink-0')}
+                          <span>
+                            {activeRoute.steps[1].distanceMeters >= 1000
+                              ? `${(activeRoute.steps[1].distanceMeters / 1000).toFixed(1)} km`
+                              : `${activeRoute.steps[1].distanceMeters} m`}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -5854,12 +6211,71 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           <div className="pointer-events-none absolute top-0 left-0 right-0 h-28 z-20 bg-gradient-to-b from-stone-950/90 via-stone-950/45 to-transparent transition-opacity duration-500" />
         )}
 
-        {/* Right-Side Map Controls (+, -, Layers Tools Drawer & GPS Locate + Route Search) matching map_2d746547.jpeg */}
-        {(mapToolsVisibility.zoomControls || !activeRoute) && (
-          <div className="absolute right-3 top-3 z-[60] flex flex-col items-end gap-2 pointer-events-auto" ref={toolsMenuRef}>
-            <div className="flex flex-col rounded-2xl overflow-hidden bg-[#0b1913]/92 backdrop-blur-xl border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.45)]">
-              {mapToolsVisibility.zoomControls && (
+        {/* Compact Zones Dropdown over Top-Left of Full-Bleed Map */}
+        {!activeRoute && !isCalculatingRoute && (
+          <div className="absolute top-2.5 left-3 z-[55] pointer-events-auto" ref={zoneMenuRef}>
+            {(() => {
+              const activeZoneObj =
+                TRAFFIC_ZONE_FILTERS.find((z) => z.id === activeTrafficZone) || TRAFFIC_ZONE_FILTERS[0];
+              return (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsFilterMenuOpen(false);
+                      setIsToolsMenuOpen(false);
+                      setIsZoneMenuOpen((prev) => !prev);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-md text-[11px] font-bold shadow-lg cursor-pointer transition-all ${
+                      activeTrafficZone !== 'all'
+                        ? 'bg-[#13a86b]/95 text-[#031f14] border-emerald-300'
+                        : 'bg-[#081410]/82 hover:bg-[#10261d]/92 text-stone-100 border-white/15'
+                    }`}
+                    aria-expanded={isZoneMenuOpen}
+                    aria-label="Select highland zone"
+                  >
+                    <MapPin className={`w-3.5 h-3.5 shrink-0 ${activeTrafficZone !== 'all' ? 'text-[#031f14]' : 'text-emerald-400'}`} />
+                    <span className="whitespace-nowrap">{activeZoneObj.label}</span>
+                    <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isZoneMenuOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {isZoneMenuOpen && (
+                    <div className="mt-1.5 w-52 max-h-[58vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-1.5 space-y-0.5 animate-in fade-in duration-150">
+                      {TRAFFIC_ZONE_FILTERS.map((zone) => {
+                        const isSelected = activeTrafficZone === zone.id;
+                        return (
+                          <button
+                            key={zone.id}
+                            type="button"
+                            onClick={() => {
+                              handleSelectZoneChip(zone);
+                              setIsZoneMenuOpen(false);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-600 text-white font-bold'
+                                : 'text-stone-200 hover:bg-white/10'
+                            }`}
+                          >
+                            <span className="truncate">{zone.label}</span>
+                            {isSelected && <span className="text-[10px] shrink-0">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Right-Side Map Controls (Desktop +/- Zoom, 36px Floating Map Layers Drawer) */}
+        {(mapToolsVisibility.zoomControls || !activeRoute) && (
+          <div className="absolute right-3 top-2.5 z-[60] flex flex-col items-end gap-2 pointer-events-auto" ref={toolsMenuRef}>
+            <div className="flex flex-col rounded-xl overflow-hidden bg-[#0b1913]/85 backdrop-blur-md border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.45)]">
+              {mapToolsVisibility.zoomControls && (
+                <div className="hidden md:flex flex-col border-b border-white/10">
                   <button
                     type="button"
                     onClick={() => mapInstanceRef.current?.zoomIn(0.5)}
@@ -5872,21 +6288,22 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   <button
                     type="button"
                     onClick={() => mapInstanceRef.current?.zoomOut(0.5)}
-                    className="w-10 h-9 hover:bg-white/10 text-stone-100 flex items-center justify-center transition-colors cursor-pointer border-b border-white/10"
+                    className="w-10 h-9 hover:bg-white/10 text-stone-100 flex items-center justify-center transition-colors cursor-pointer"
                     title="Zoom Out"
                     aria-label="Zoom Out"
                   >
                     <ZoomOut className="w-4 h-4" />
                   </button>
-                </>
+                </div>
               )}
               <button
                 type="button"
                 onClick={() => {
                   setIsFilterMenuOpen(false);
+                  setIsZoneMenuOpen(false);
                   setIsToolsMenuOpen((prev) => !prev);
                 }}
-                className={`w-10 h-9 flex items-center justify-center transition-colors cursor-pointer ${
+                className={`w-9 h-9 md:w-10 md:h-9 flex items-center justify-center transition-colors cursor-pointer ${
                   isToolsMenuOpen ? 'bg-emerald-500 text-stone-950' : 'hover:bg-white/10 text-stone-100'
                 }`}
                 title={language === 'bm' ? 'Alatan & Lapisan Peta' : 'Map Layers & Utilities'}
@@ -5898,7 +6315,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             </div>
 
             {isToolsMenuOpen && (
-              <div className="w-72 sm:w-80 max-h-[62vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3 text-stone-100 animate-in fade-in duration-150">
+              <div className="w-[min(86vw,330px)] sm:w-80 max-h-[68vh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 space-y-3 text-stone-100 animate-in fade-in duration-150">
                 <div className="flex items-center justify-between px-0.5">
                   <span className="text-[11px] font-bold text-stone-200 tracking-wide">
                     {language === 'bm' ? 'Alatan & Lapisan Peta' : 'Map Layers & Utilities'}
@@ -5911,6 +6328,232 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
+                </div>
+
+                {/* Live Corridor Status Capsules Inside Map Layers & Utilities */}
+                {(() => {
+                  const segTanah =
+                    incidentAdjustedSegments.find((s) => s.id === 'central-tanah-rata-town') ||
+                    incidentAdjustedSegments.find((s) => s.corridor === 'central');
+                  const segBrinchang =
+                    incidentAdjustedSegments.find((s) => s.id === 'central-golden-hills-brinchang') ||
+                    incidentAdjustedSegments.find((s) => s.id === 'central-kea-farm-gridlock');
+                  const segFt185 =
+                    incidentAdjustedSegments.find((s) => s.id === 'ft185-flatland') ||
+                    incidentAdjustedSegments.find((s) => s.corridor === 'simpang-pulai');
+                  const segFt59 =
+                    incidentAdjustedSegments.find((s) => s.id === 'ft59-lata-iskandar-approach') ||
+                    incidentAdjustedSegments.find((s) => s.corridor === 'tapah');
+
+                  const corridorCards = [
+                    {
+                      id: 'ft185-simpang-pulai',
+                      title: 'Simpang Pulai Route (FT185)',
+                      shortTitle: 'Simpang Pulai FT185',
+                      seg: segFt185,
+                      fallbackStatus: 'Clear',
+                      fallbackDetail: 'Wide multi-lane highway · Clear ascent flow',
+                      corridorId: 'simpang-pulai' as const,
+                      coords: [4.565, 101.29] as [number, number],
+                      zoom: 12,
+                    },
+                    {
+                      id: 'ft59-tapah',
+                      title: 'Tapah – Ringlet Route (FT59)',
+                      shortTitle: 'Tapah – Ringlet FT59',
+                      seg: segFt59,
+                      fallbackStatus: 'Clear',
+                      fallbackDetail: 'Winding mountain pass · Watch mist & hairpins',
+                      corridorId: 'tapah' as const,
+                      coords: [4.331, 101.328] as [number, number],
+                      zoom: 12,
+                    },
+                    {
+                      id: 'ringlet-tanah-rata',
+                      title: 'Ringlet – Tanah Rata',
+                      shortTitle: 'Ringlet – Tanah Rata',
+                      seg: segTanah,
+                      fallbackStatus: 'Clear',
+                      fallbackDetail: 'Normal highland baseline flow · High visibility',
+                      coords: [4.4718, 101.3767] as [number, number],
+                      zoom: 13,
+                    },
+                    {
+                      id: 'brinchang-center',
+                      title: 'Brinchang Town Center',
+                      shortTitle: 'Brinchang',
+                      seg: segBrinchang,
+                      fallbackStatus: 'Moderate',
+                      fallbackDetail: 'Township market approach · Watch peak slowdown',
+                      coords: [4.4926, 101.3892] as [number, number],
+                      zoom: 14,
+                    },
+                  ];
+
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
+                        {language === 'bm' ? 'Status Laluan Koridor' : 'Corridor Route Status'}
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                        {corridorCards.map((card) => {
+                          const cond = card.seg?.condition;
+                          const isModerate = cond === 'moderate';
+                          const isHeavy = cond === 'heavy' || cond === 'gridlock';
+                          const statusLabel =
+                            cond === 'clear'
+                              ? 'Clear'
+                              : cond === 'moderate'
+                                ? 'Moderate'
+                                : isHeavy
+                                  ? 'Slow'
+                                  : card.fallbackStatus;
+                          const delayMin = card.seg?.delayMins ?? 0;
+                          const speedKmh = card.seg?.speedKmh;
+                          const metricText =
+                            delayMin > 0
+                              ? `+${delayMin}m delay`
+                              : speedKmh
+                                ? `${speedKmh} km/h · Normal flow`
+                                : 'Normal flow';
+                          const dotColor = isHeavy
+                            ? 'bg-red-400'
+                            : isModerate || statusLabel === 'Moderate'
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400';
+                          const textColor = isHeavy
+                            ? 'text-red-400'
+                            : isModerate || statusLabel === 'Moderate'
+                              ? 'text-amber-300'
+                              : 'text-emerald-400';
+                          const isActiveCapsule = activeCorridorSheet?.id === card.id;
+
+                          return (
+                            <button
+                              key={card.id}
+                              type="button"
+                              onClick={() => {
+                                if (isActiveCapsule) {
+                                  setActiveCorridorSheet(null);
+                                  return;
+                                }
+                                setActiveCorridorSheet({
+                                  id: card.id,
+                                  title: card.title,
+                                  statusLabel,
+                                  metricText,
+                                  detailText: card.seg?.advisory || card.fallbackDetail,
+                                  speedKmh,
+                                  delayMins: delayMin,
+                                  dotColor,
+                                  textColor,
+                                  corridorId: card.corridorId,
+                                  coords: card.coords,
+                                  zoom: card.zoom,
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 border text-[11px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                                isActiveCapsule
+                                  ? 'bg-[#132f24] border-emerald-400/70 text-white'
+                                  : 'bg-stone-900/90 hover:bg-stone-800 border-white/10 text-stone-200'
+                              }`}
+                            >
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                              <span>{card.shortTitle}</span>
+                              <span className={`text-[10px] font-semibold ${textColor}`}>
+                                {statusLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeCorridorSheet && (
+                        <div className="rounded-xl bg-[#0c1e17] border border-emerald-500/35 p-2.5 space-y-1.5 animate-in fade-in duration-150">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-white truncate">
+                                {activeCorridorSheet.title}
+                              </div>
+                              <div className={`flex items-center gap-1.5 text-[10.5px] font-bold mt-0.5 ${activeCorridorSheet.textColor}`}>
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${activeCorridorSheet.dotColor}`} />
+                                <span>
+                                  {activeCorridorSheet.statusLabel} · {activeCorridorSheet.metricText}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveCorridorSheet(null)}
+                              className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-stone-300 hover:text-white cursor-pointer shrink-0"
+                              aria-label="Close corridor details"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <p className="text-[10.5px] text-stone-300 leading-relaxed">
+                            {activeCorridorSheet.detailText}
+                          </p>
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            {typeof activeCorridorSheet.speedKmh === 'number' && (
+                              <span className="text-[10px] font-mono text-emerald-300">
+                                {activeCorridorSheet.speedKmh} km/h
+                                {activeCorridorSheet.delayMins > 0 ? ` (+${activeCorridorSheet.delayMins}m delay)` : ''}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (activeCorridorSheet.corridorId) {
+                                  setSelectedCorridorId(activeCorridorSheet.corridorId);
+                                  handleSelectCorridorOnMap(activeCorridorSheet.corridorId);
+                                }
+                                mapInstanceRef.current?.flyTo(activeCorridorSheet.coords, activeCorridorSheet.zoom, { duration: 0.9 });
+                                setActiveCorridorSheet(null);
+                                setIsToolsMenuOpen(false);
+                              }}
+                              className="ml-auto px-2.5 py-1 rounded-full bg-[#13a86b] hover:bg-[#10b981] text-[#031f14] text-[10.5px] font-extrabold cursor-pointer transition-colors"
+                            >
+                              {language === 'bm' ? 'Lihat di Peta' : 'Focus on Map'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
+                    {language === 'bm' ? 'Lapisan Pin POI' : 'POI Layer Visibility'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-900/90 border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapLayerMode('essentials');
+                        handleSelectCategory('all', 'all');
+                      }}
+                      className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        mapLayerMode === 'essentials' && activeCategory === 'all'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-stone-300 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      {language === 'bm' ? 'Penting Sahaja' : 'Essentials Only'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMapLayerMode('all')}
+                      className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        mapLayerMode === 'all'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-stone-300 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      {language === 'bm' ? 'Semua POI' : 'All POIs'}
+                    </button>
+                  </div>
                 </div>
 
                 {mapToolsVisibility.viewSwitcher && (
@@ -6188,12 +6831,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           </div>
         )}
 
-        {/* Bottom-Right Map Controls: GPS Locate + Route Search Focus */}
+        {/* Bottom-Right Map Controls: 36px Floating Recenter GPS (Desktop also shows route search icon) */}
         <div
           className={`absolute right-3 z-30 flex flex-col items-center gap-2 pointer-events-auto transition-all duration-300 ${
-            activeRoute || selectedPlace
+            activeRoute || selectedPlace || selectedTownshipHubModal || selectedHazardModal
               ? (isNavCardMinimized || isPlaceCardMinimized ? 'bottom-16 sm:bottom-6' : 'bottom-44 sm:bottom-6')
-              : 'bottom-3'
+              : 'bottom-[100px] sm:bottom-[106px]'
           }`}
         >
           {mapToolsVisibility.locateButton && (
@@ -6201,10 +6844,10 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               type="button"
               onClick={handleLocateMe}
               disabled={isLocatingUser}
-              className={`w-10 h-10 rounded-xl border backdrop-blur-xl shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+              className={`w-9 h-9 md:w-10 md:h-10 rounded-xl border backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
                 isLocatingUser
                   ? 'bg-amber-500/90 border-amber-300/70 text-stone-950 animate-pulse'
-                  : 'bg-[#0b1913]/92 hover:bg-[#11261d] border-white/15 text-emerald-400'
+                  : 'bg-[#0b1913]/82 hover:bg-[#11261d] border-white/15 text-emerald-400'
               }`}
               title={language === 'bm' ? 'Kesan Lokasi GPS Anda' : 'Locate My GPS Position'}
               aria-label="Locate My GPS Position"
@@ -6217,7 +6860,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             <button
               type="button"
               onClick={() => setIsMapSearchOpen(true)}
-              className="w-10 h-10 rounded-xl border bg-[#0b1913]/92 hover:bg-[#11261d] border-white/15 text-stone-100 backdrop-blur-xl shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+              className="hidden md:flex w-10 h-10 rounded-xl border bg-[#0b1913]/82 hover:bg-[#11261d] border-white/15 text-stone-100 backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.35)] items-center justify-center transition-all active:scale-95 cursor-pointer"
               title={language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Search'}
               aria-label="Start Route Search"
             >
@@ -6244,7 +6887,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               className={`absolute inset-x-2.5 bottom-2.5 sm:inset-x-5 sm:bottom-4 z-40 pointer-events-none flex flex-col justify-between gap-2 min-h-0 ${
                 activeRoute
                   ? 'top-[86px] sm:top-[104px]'
-                  : 'top-[64px] sm:top-[68px]'
+                  : 'top-[46px] sm:top-[50px]'
               }`}
             >
               {/* TOP ALERT ZONE: Prayer Popup + Geofence/Nearby Banner stacked cleanly with zero overlap */}
@@ -7555,7 +8198,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                       key={`step-${idx}`}
                       className="p-2 rounded-xl bg-stone-950/70 border border-white/5 flex items-start gap-2.5 text-xs"
                     >
-                      <span className="text-base leading-none shrink-0 mt-0.5">{step.icon}</span>
+                      <div className="shrink-0 mt-0.5 text-emerald-400">
+                        {renderManeuverSvgIcon(step.icon, 'w-4 h-4')}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-stone-200 leading-snug">
                           {mapVoiceLang === 'bm' || language === 'bm'
@@ -7579,187 +8224,65 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           )
         )}
 
-      </div>
+        {/* FLOATING HAZARD PILL & ROUTE CTA OVER FULL-BLEED MAP */}
+        {!activeRoute &&
+          !isCalculatingRoute &&
+          !selectedPlace &&
+          !selectedTownshipHubModal &&
+          !selectedHazardModal &&
+          (() => {
+            const topHazard = combinedActiveHazards[0];
 
-      {/* DOCKED BOTTOM TELEMETRY & CORRIDOR STATUS SHEET (map_2d746547.jpeg) */}
-      {!activeRoute &&
-        !isCalculatingRoute &&
-        !selectedPlace &&
-        !selectedTownshipHubModal &&
-        !selectedHazardModal &&
-        (() => {
-          const topHazard = combinedActiveHazards[0];
-          const segTanah =
-            incidentAdjustedSegments.find((s) => s.id === 'central-tanah-rata-town') ||
-            incidentAdjustedSegments.find((s) => s.corridor === 'central');
-          const segBrinchang =
-            incidentAdjustedSegments.find((s) => s.id === 'central-golden-hills-brinchang') ||
-            incidentAdjustedSegments.find((s) => s.id === 'central-kea-farm-gridlock');
-          const segFt185 =
-            incidentAdjustedSegments.find((s) => s.id === 'ft185-flatland') ||
-            incidentAdjustedSegments.find((s) => s.corridor === 'simpang-pulai');
-          const segFt59 =
-            incidentAdjustedSegments.find((s) => s.id === 'ft59-lata-iskandar-approach') ||
-            incidentAdjustedSegments.find((s) => s.corridor === 'tapah');
-
-          const corridorCards = [
-            {
-              id: 'ringlet-tanah-rata',
-              title: 'Ringlet – Tanah Rata',
-              seg: segTanah,
-              fallbackStatus: 'Smooth',
-              fallbackDetail: 'Avg speed 42 km/h · High visibility',
-              coords: [4.4718, 101.3767] as [number, number],
-              zoom: 13,
-            },
-            {
-              id: 'brinchang-center',
-              title: 'Brinchang Town Center',
-              seg: segBrinchang,
-              fallbackStatus: 'Moderate',
-              fallbackDetail: 'Congestion near market · Rainy',
-              coords: [4.4926, 101.3892] as [number, number],
-              zoom: 14,
-            },
-            {
-              id: 'ft185-simpang-pulai',
-              title: 'Simpang Pulai Route (FT185)',
-              seg: segFt185,
-              fallbackStatus: 'Clear',
-              fallbackDetail: 'No active hazards reported',
-              corridorId: 'simpang-pulai' as const,
-              coords: [4.565, 101.29] as [number, number],
-              zoom: 12,
-            },
-            {
-              id: 'ft59-tapah',
-              title: 'Tapah – Ringlet Route (FT59)',
-              seg: segFt59,
-              fallbackStatus: 'Clear',
-              fallbackDetail: 'Slight mist near 19th mile',
-              corridorId: 'tapah' as const,
-              coords: [4.331, 101.328] as [number, number],
-              zoom: 12,
-            },
-          ];
-
-          return (
-            <div className="shrink-0 bg-[#081410] border-t border-white/10 px-3 pt-2.5 pb-3 space-y-2.5 max-h-[45dvh] overflow-y-auto z-40">
-              {/* Critical Traffic Alert Banner */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (topHazard) {
-                    setSelectedHazardModal(topHazard);
-                    const hazardCoords = resolveHazardCoords(topHazard);
-                    if (mapInstanceRef.current && hazardCoords) {
-                      mapInstanceRef.current.flyTo(
-                        [hazardCoords.lat, hazardCoords.lng],
-                        14,
-                        { duration: 0.9 }
-                      );
-                    }
-                  } else {
-                    setIngestFeedback(null);
-                    setIsHazardIngestModalOpen(true);
-                  }
-                }}
-                className="w-full text-left rounded-2xl bg-[#221110] hover:bg-[#2a1514] border border-red-500/45 px-3.5 py-2.5 space-y-1 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-1.5 text-[12px] font-extrabold text-red-400">
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                  <span className="truncate">
-                    {topHazard
-                      ? `Critical Traffic Alert · ${topHazard.landmark || topHazard.location || topHazard.title}`
-                      : 'Critical Traffic Alert · FT185 Lojing–Gua Musang'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-stone-200 leading-snug line-clamp-2">
-                  {topHazard
-                    ? topHazard.description
-                    : 'Single lane open via diversion at Section 84.15 due to minor debris clearing. Traffic monitored by PDRM.'}
-                </p>
-                <div className="text-[10px] text-stone-400 tabular-nums">
-                  {topHazard
-                    ? `Updated live · Severity: ${topHazard.severity.toUpperCase()}`
-                    : 'Updated 2 mins ago · Expected clearance: 3:00 PM'}
-                </div>
-              </button>
-
-              {/* 2x2 Corridor Telemetry Cards Grid */}
-              <div className="grid grid-cols-2 gap-2 no-mobile-clamp">
-                {corridorCards.map((card) => {
-                  const cond = card.seg?.condition;
-                  const isModerate = cond === 'moderate';
-                  const isHeavy = cond === 'heavy' || cond === 'gridlock';
-                  const statusLabel =
-                    cond === 'clear'
-                      ? 'Clear'
-                      : cond === 'moderate'
-                        ? 'Moderate'
-                        : isHeavy
-                          ? 'Slow'
-                          : card.fallbackStatus;
-                  const delayMin = card.seg?.delayMins ?? 0;
-                  const metricText =
-                    delayMin > 0
-                      ? `${Math.max(10, 12 + delayMin)} mins (+${delayMin}m)`
-                      : cond === 'clear'
-                        ? 'Normal flow'
-                        : '12 mins';
-                  const dotColor = isHeavy
-                    ? 'bg-red-400'
-                    : isModerate || statusLabel === 'Moderate'
-                      ? 'bg-amber-400'
-                      : 'bg-emerald-400';
-                  const textColor = isHeavy
-                    ? 'text-red-400'
-                    : isModerate || statusLabel === 'Moderate'
-                      ? 'text-amber-300'
-                      : 'text-emerald-400';
-
-                  return (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => {
-                        if (card.corridorId) {
-                          setSelectedCorridorId(card.corridorId);
-                          handleSelectCorridorOnMap(card.corridorId);
+            return (
+              <div className="absolute bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 space-y-1.5">
+                {/* Compact Clickable Hazard Alert Capsule Pill */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (topHazard) {
+                        setSelectedHazardModal(topHazard);
+                        const hazardCoords = resolveHazardCoords(topHazard);
+                        if (mapInstanceRef.current && hazardCoords) {
+                          mapInstanceRef.current.flyTo(
+                            [hazardCoords.lat, hazardCoords.lng],
+                            14,
+                            { duration: 0.9 }
+                          );
                         }
-                        mapInstanceRef.current?.flyTo(card.coords, card.zoom, { duration: 0.9 });
-                      }}
-                      className="text-left rounded-xl bg-[#0e1f18] hover:bg-[#132920] border border-white/10 p-2.5 space-y-0.5 transition-colors cursor-pointer"
-                    >
-                      <div className="text-[11.5px] font-bold text-white truncate">
-                        {card.title}
-                      </div>
-                      <div className={`flex items-center gap-1.5 text-[10.5px] font-semibold tabular-nums ${textColor}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
-                        <span className="truncate">
-                          {statusLabel} · {metricText}
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-stone-400 truncate">
-                        {card.seg?.advisory || card.fallbackDetail}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      } else {
+                        setIngestFeedback(null);
+                        setIsHazardIngestModalOpen(true);
+                      }
+                    }}
+                    className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full bg-[#221110]/85 hover:bg-[#2a1514]/92 backdrop-blur-md border border-red-500/45 px-3 py-1.5 text-left transition-colors cursor-pointer shadow-lg"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                    <span className="text-[11px] font-extrabold text-red-200 truncate">
+                      {topHazard
+                        ? `${topHazard.landmark || topHazard.location || topHazard.title}`
+                        : 'Section 84.15 Diversion · FT185 Lojing'}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-red-500/25 text-[9.5px] font-black uppercase text-red-200 shrink-0">
+                      {topHazard ? topHazard.severity : 'MODERATE'}
+                    </span>
+                  </button>
+                </div>
 
-              {/* Start Route Navigation Primary CTA */}
-              <button
-                type="button"
-                onClick={() => setIsMapSearchOpen(true)}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#13a86b] hover:bg-[#10b981] text-[#031f14] font-extrabold text-[13.5px] flex items-center justify-center gap-2 shadow-lg transition-colors active:scale-[0.99] cursor-pointer"
-              >
-                <Route className="w-4 h-4 shrink-0" />
-                <span>{language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Navigation'}</span>
-              </button>
-            </div>
-          );
-        })()}
+                {/* Start Route Navigation Primary CTA */}
+                <button
+                  type="button"
+                  onClick={() => setIsMapSearchOpen(true)}
+                  className="pointer-events-auto w-full py-2 px-4 rounded-xl bg-[#13a86b]/95 hover:bg-[#10b981] backdrop-blur-md text-[#031f14] font-extrabold text-[13px] flex items-center justify-center gap-2 shadow-xl transition-colors active:scale-[0.99] cursor-pointer"
+                >
+                  <Route className="w-4 h-4 shrink-0" />
+                  <span>{language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Navigation'}</span>
+                </button>
+              </div>
+            );
+          })()}
+
+      </div>
 
       {/* Real-Time & Predictive Traffic Forecasting Modal (Triggered from Floating HUD / Forecaster Pill) */}
       <TrafficForecastingModule

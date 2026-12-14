@@ -184,6 +184,11 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
     };
   }, [activeChannelId, activeDmThreadId]);
 
+  // Acquire real-time Firestore chat listeners while standalone chat view is active
+  useEffect(() => {
+    return chatLoungeService.acquireRealtimeSync();
+  }, []);
+
   // Sync active foreground thread for FCM background push suppression
   useEffect(() => {
     chatLoungeService.setActiveForegroundThread(activeDmThreadId || activeChannelId);

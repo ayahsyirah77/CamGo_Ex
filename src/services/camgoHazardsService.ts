@@ -422,40 +422,66 @@ class CamgoHazardsService {
     return this.withAuthoritativeBaselines(readLocalHazards());
   }
 
-  public subscribeActiveHazards(onUpdate: (hazards: CamgoHazard[]) => void): () => void {
-    const initial = this.getCachedActiveHazards();
-    onUpdate(initial);
+  private activeHazardSubscribers = new Set<(hazards: CamgoHazard[]) => void>();
+  private sharedUnsubStatusQuery: (() => void) | null = null;
+  private sharedUnsubActiveQuery: (() => void) | null = null;
+  private sharedStatusMap = new Map<string, CamgoHazard>();
+  private sharedActiveMap = new Map<string, CamgoHazard>();
+  private sharedLocalEventListener: ((e: Event) => void) | null = null;
 
-    let unsubStatusQuery: (() => void) | null = null;
-    let unsubActiveQuery: (() => void) | null = null;
-    const statusMap = new Map<string, CamgoHazard>();
-    const activeMap = new Map<string, CamgoHazard>();
+  private emitSharedMergedHazards(): void {
+    const nowMs = Date.now();
+    const mergedById = new Map<string, CamgoHazard>();
 
-    const emitMerged = () => {
-      const nowMs = Date.now();
-      const mergedById = new Map<string, CamgoHazard>();
+    this.sharedStatusMap.forEach((h, id) => {
+      if (isHazardActive(h, nowMs)) mergedById.set(id, h);
+    });
+    this.sharedActiveMap.forEach((h, id) => {
+      if (isHazardActive(h, nowMs)) mergedById.set(id, h);
+    });
 
-      statusMap.forEach((h, id) => {
-        if (isHazardActive(h, nowMs)) mergedById.set(id, h);
-      });
-      activeMap.forEach((h, id) => {
-        if (isHazardActive(h, nowMs)) mergedById.set(id, h);
-      });
+    const localPending = readLocalHazards().filter(
+      (l) =>
+        isHazardActive(l, nowMs) &&
+        !mergedById.has(l.id) &&
+        (l.id.startsWith('local-') || l.id.startsWith('comm-rep-') || l.verifiedBy === 'web_search')
+    );
+    localPending.forEach((l) => mergedById.set(l.id, l));
 
-      const localPending = readLocalHazards().filter(
-        (l) =>
-          isHazardActive(l, nowMs) &&
-          !mergedById.has(l.id) &&
-          (l.id.startsWith('local-') || l.id.startsWith('comm-rep-') || l.verifiedBy === 'web_search')
-      );
-      localPending.forEach((l) => mergedById.set(l.id, l));
+    const merged = this.withAuthoritativeBaselines(Array.from(mergedById.values()));
+    this.memoryCache = merged;
+    writeLocalHazards(merged);
 
-      const merged = this.withAuthoritativeBaselines(Array.from(mergedById.values()));
+    this.activeHazardSubscribers.forEach((cb) => {
+      try {
+        cb(merged);
+      } catch (err) {
+        console.warn('[CamgoHazards] Subscriber notification notice:', err);
+      }
+    });
+  }
 
-      this.memoryCache = merged;
-      writeLocalHazards(merged);
-      onUpdate(merged);
-    };
+  private startSharedActiveHazardsStream(): void {
+    if (this.sharedUnsubStatusQuery || this.sharedUnsubActiveQuery) return;
+
+    if (typeof window !== 'undefined' && !this.sharedLocalEventListener) {
+      this.sharedLocalEventListener = (e: Event) => {
+        const custom = e as CustomEvent<CamgoHazard[]>;
+        if (Array.isArray(custom.detail)) {
+          const nowMs = Date.now();
+          const activeOnly = custom.detail.filter((h) => isHazardActive(h, nowMs));
+          this.memoryCache = activeOnly;
+          this.activeHazardSubscribers.forEach((cb) => {
+            try {
+              cb(activeOnly);
+            } catch (err) {
+              console.warn('[CamgoHazards] Subscriber notification notice:', err);
+            }
+          });
+        }
+      };
+      window.addEventListener('camgo-hazards-updated', this.sharedLocalEventListener);
+    }
 
     if (db) {
       try {
@@ -463,15 +489,15 @@ class CamgoHazardsService {
           collection(db, CAMGO_HAZARDS_COLLECTION),
           where('status', '==', 'active')
         );
-        unsubStatusQuery = onSnapshot(
+        this.sharedUnsubStatusQuery = onSnapshot(
           statusQ,
           (snapshot) => {
-            statusMap.clear();
+            this.sharedStatusMap.clear();
             snapshot.docs.forEach((d) => {
               const norm = normalizeHazardRecord(d.data(), d.id);
-              if (isHazardActive(norm)) statusMap.set(d.id, norm);
+              if (isHazardActive(norm)) this.sharedStatusMap.set(d.id, norm);
             });
-            emitMerged();
+            this.emitSharedMergedHazards();
           },
           (err) => {
             handleFirestoreError(err, OperationType.LIST, CAMGO_HAZARDS_COLLECTION);
@@ -482,15 +508,15 @@ class CamgoHazardsService {
           collection(db, CAMGO_HAZARDS_COLLECTION),
           where('active', '==', true)
         );
-        unsubActiveQuery = onSnapshot(
+        this.sharedUnsubActiveQuery = onSnapshot(
           activeQ,
           (snapshot) => {
-            activeMap.clear();
+            this.sharedActiveMap.clear();
             snapshot.docs.forEach((d) => {
               const norm = normalizeHazardRecord(d.data(), d.id);
-              if (isHazardActive(norm)) activeMap.set(d.id, norm);
+              if (isHazardActive(norm)) this.sharedActiveMap.set(d.id, norm);
             });
-            emitMerged();
+            this.emitSharedMergedHazards();
           },
           (err) => {
             handleFirestoreError(err, OperationType.LIST, CAMGO_HAZARDS_COLLECTION);
@@ -500,26 +526,36 @@ class CamgoHazardsService {
         handleFirestoreError(err, OperationType.LIST, CAMGO_HAZARDS_COLLECTION);
       }
     }
+  }
 
-    const handleLocalEvent = (e: Event) => {
-      const custom = e as CustomEvent<CamgoHazard[]>;
-      if (Array.isArray(custom.detail)) {
-        const nowMs = Date.now();
-        const activeOnly = custom.detail.filter((h) => isHazardActive(h, nowMs));
-        this.memoryCache = activeOnly;
-        onUpdate(activeOnly);
-      }
-    };
+  private stopSharedActiveHazardsStream(): void {
+    if (this.sharedUnsubStatusQuery) {
+      this.sharedUnsubStatusQuery();
+      this.sharedUnsubStatusQuery = null;
+    }
+    if (this.sharedUnsubActiveQuery) {
+      this.sharedUnsubActiveQuery();
+      this.sharedUnsubActiveQuery = null;
+    }
+    if (typeof window !== 'undefined' && this.sharedLocalEventListener) {
+      window.removeEventListener('camgo-hazards-updated', this.sharedLocalEventListener);
+      this.sharedLocalEventListener = null;
+    }
+  }
 
-    if (typeof window !== 'undefined') {
-      window.addEventListener('camgo-hazards-updated', handleLocalEvent);
+  public subscribeActiveHazards(onUpdate: (hazards: CamgoHazard[]) => void): () => void {
+    const initial = this.getCachedActiveHazards();
+    onUpdate(initial);
+
+    this.activeHazardSubscribers.add(onUpdate);
+    if (this.activeHazardSubscribers.size === 1) {
+      this.startSharedActiveHazardsStream();
     }
 
     return () => {
-      if (unsubStatusQuery) unsubStatusQuery();
-      if (unsubActiveQuery) unsubActiveQuery();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('camgo-hazards-updated', handleLocalEvent);
+      this.activeHazardSubscribers.delete(onUpdate);
+      if (this.activeHazardSubscribers.size === 0) {
+        this.stopSharedActiveHazardsStream();
       }
     };
   }

@@ -1328,22 +1328,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const unsub = camgoHazardsService.subscribeAllHazards((list) => {
       setCommunityHazards(list);
     });
-    const unsubHazardAlerts = db
-      ? onSnapshot(collection(db, 'hazard_alerts'), (snap) => {
-          const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
-          if (items.length > 0) setTickerHazardAlerts(items);
-        })
-      : undefined;
-    const unsubTrafficAlerts = db
-      ? onSnapshot(collection(db, 'traffic_alerts'), (snap) => {
-          const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as TrafficAlert));
-          if (items.length > 0) setTickerTrafficAlerts(items);
-        })
-      : undefined;
+    const syncSharedAlerts = () => {
+      setTickerHazardAlerts(firebaseService.getHazardAlerts());
+      setTickerTrafficAlerts(firebaseService.getTrafficAlerts());
+    };
+    syncSharedAlerts();
+
+    const handleHazardUpdate = () => setTickerHazardAlerts(firebaseService.getHazardAlerts());
+    const handleTrafficUpdate = () => setTickerTrafficAlerts(firebaseService.getTrafficAlerts());
+    const unsubFirebase = firebaseService.subscribeUser(syncSharedAlerts);
+
+    window.addEventListener('hazard-alerts-updated', handleHazardUpdate);
+    window.addEventListener('traffic-alerts-updated', handleTrafficUpdate);
+
     return () => {
       unsub();
-      if (unsubHazardAlerts) unsubHazardAlerts();
-      if (unsubTrafficAlerts) unsubTrafficAlerts();
+      unsubFirebase();
+      window.removeEventListener('hazard-alerts-updated', handleHazardUpdate);
+      window.removeEventListener('traffic-alerts-updated', handleTrafficUpdate);
     };
   }, []);
 

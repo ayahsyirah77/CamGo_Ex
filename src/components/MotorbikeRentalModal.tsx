@@ -26,8 +26,6 @@ import {
 } from '../types';
 import { firebaseService, UserProfile, isMockMotorbikePartner } from '../services/firebase';
 import { pushNotificationService } from '../services/pushNotificationService';
-import { collection, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { VerticalSwipeCarousel } from './VerticalSwipeCarousel';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
@@ -147,63 +145,21 @@ export const MotorbikeRentalModal: React.FC<MotorbikeRentalModalProps> = ({
   }, [currentUser]);
 
   useEffect(() => {
-    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     const refreshPartners = () => {
       setPartners(firebaseService.getMotorbikePartners());
       setVendorListings(firebaseService.getVendorListings());
       setIsLoading(false);
     };
 
-    if (isOpen) {
-      setIsLoading(true);
-      setPartners(firebaseService.getMotorbikePartners());
-      setVendorListings(firebaseService.getVendorListings());
-      settleTimer = setTimeout(() => {
-        setIsLoading(false);
-      }, 450);
-    } else {
-      refreshPartners();
-    }
-
-    const handleUpdate = () => refreshPartners();
-    window.addEventListener('motorbike-partners-updated', handleUpdate);
-    window.addEventListener('vendor-listings-updated', handleUpdate);
-
-    let unsub: (() => void) | undefined;
-    if (isOpen && db) {
-      unsub = onSnapshot(
-        collection(db, 'motorbike_partners'),
-        (snap) => {
-          if (!snap.empty) {
-            const fetched = snap.docs
-              .map((d) => d.data() as MotorbikeRentalPartner)
-              .filter((p) => !isMockMotorbikePartner(p) && !firebaseService.isMotorbikePartnerDeleted(p.id));
-            setPartners(fetched);
-            setVendorListings(firebaseService.getVendorListings());
-
-            snap.docs.forEach((docSnap) => {
-              const data = docSnap.data();
-              if (isMockMotorbikePartner(data) || firebaseService.isMotorbikePartnerDeleted(docSnap.id)) {
-                deleteDoc(doc(db, 'motorbike_partners', docSnap.id)).catch(() => {});
-              }
-            });
-          } else {
-            refreshPartners();
-          }
-          setIsLoading(false);
-        },
-        (err) => {
-          console.warn('Firestore motorbike partners listener warning:', err);
-          refreshPartners();
-        }
-      );
-    }
+    refreshPartners();
+    const unsubFirebase = firebaseService.subscribeUser(refreshPartners);
+    window.addEventListener('motorbike-partners-updated', refreshPartners);
+    window.addEventListener('vendor-listings-updated', refreshPartners);
 
     return () => {
-      if (settleTimer) clearTimeout(settleTimer);
-      window.removeEventListener('motorbike-partners-updated', handleUpdate);
-      window.removeEventListener('vendor-listings-updated', handleUpdate);
-      if (unsub) unsub();
+      unsubFirebase();
+      window.removeEventListener('motorbike-partners-updated', refreshPartners);
+      window.removeEventListener('vendor-listings-updated', refreshPartners);
     };
   }, [isOpen]);
 

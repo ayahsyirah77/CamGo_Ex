@@ -1,4 +1,4 @@
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { compressBackgroundImageFile } from '../utils/imageCompression';
 import { audioService } from './audioService';
@@ -197,13 +197,17 @@ export async function compressSplashImageToBase64(
   };
 }
 
+let splashFetchPromise: Promise<SplashConfig> | null = null;
+let hasFetchedSplashThisSession = false;
+
 export function subscribeSplashConfig(
   callback: (config: SplashConfig) => void,
   onFirstSync?: () => void
 ): () => void {
+  let isActive = true;
   let didNotifySync = false;
   const markSynced = () => {
-    if (!didNotifySync) {
+    if (isActive && !didNotifySync) {
       didNotifySync = true;
       onFirstSync?.();
     }
@@ -224,38 +228,20 @@ export function subscribeSplashConfig(
     window.addEventListener(SPLASH_CONFIG_EVENT, handleLocalEvent);
   }
 
-  let unsubFirestore: (() => void) | null = null;
-  if (db) {
-    const docRef = doc(db, 'app_settings', 'splash_config');
-    unsubFirestore = onSnapshot(
-      docRef,
-      (snap) => {
-        if (snap.exists()) {
-          const remote = cacheSplashConfigLocally(sanitizeSplashConfig(snap.data()));
-          callback(remote);
-        }
-        markSynced();
-      },
-      (error) => {
-        const info = buildFirestoreErrorContext(
-          error,
-          OperationType.GET,
-          'app_settings/splash_config'
-        );
-        console.warn('[SplashConfig] Firestore listener notice:', JSON.stringify(info));
-        markSynced();
-      }
-    );
+  if (db && !hasFetchedSplashThisSession) {
+    void fetchSplashConfigOnce().then((remote) => {
+      if (!isActive) return;
+      callback(remote);
+      markSynced();
+    });
   } else {
     markSynced();
   }
 
   return () => {
+    isActive = false;
     if (typeof window !== 'undefined') {
       window.removeEventListener(SPLASH_CONFIG_EVENT, handleLocalEvent);
-    }
-    if (unsubFirestore) {
-      unsubFirestore();
     }
   };
 }
@@ -263,20 +249,28 @@ export function subscribeSplashConfig(
 export async function fetchSplashConfigOnce(): Promise<SplashConfig> {
   const local = getCachedSplashConfig();
   if (!db) return local;
-  try {
-    const snap = await getDoc(doc(db, 'app_settings', 'splash_config'));
-    if (snap.exists()) {
-      return cacheSplashConfigLocally(sanitizeSplashConfig(snap.data()));
+  if (splashFetchPromise) return splashFetchPromise;
+
+  splashFetchPromise = (async () => {
+    try {
+      const snap = await getDoc(doc(db, 'app_settings', 'splash_config'));
+      hasFetchedSplashThisSession = true;
+      if (snap.exists()) {
+        return cacheSplashConfigLocally(sanitizeSplashConfig(snap.data()));
+      }
+    } catch (error) {
+      const info = buildFirestoreErrorContext(
+        error,
+        OperationType.GET,
+        'app_settings/splash_config'
+      );
+      console.warn('[SplashConfig] Read notice:', JSON.stringify(info));
+      splashFetchPromise = null;
     }
-  } catch (error) {
-    const info = buildFirestoreErrorContext(
-      error,
-      OperationType.GET,
-      'app_settings/splash_config'
-    );
-    console.warn('[SplashConfig] Read notice:', JSON.stringify(info));
-  }
-  return local;
+    return local;
+  })();
+
+  return splashFetchPromise;
 }
 
 export async function saveSplashConfig(

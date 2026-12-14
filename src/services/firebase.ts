@@ -460,6 +460,16 @@ class FirebaseStorageService {
   private prunedExpiredHazardIds = new Set<string>();
   private listeners: (() => void)[] = [];
   private loungeListeners: ((posts: LoungePost[]) => void)[] = [];
+  private unsubLoungeFirestore: (() => void) | null = null;
+  private unsubEmergencyCard: (() => void) | null = null;
+  private visitorStatsFetchPromise: Promise<SiteVisitorStats> | null = null;
+  private hasFetchedVisitorStatsThisSession = false;
+  private mainPageBgFetchPromise: Promise<string> | null = null;
+  private hasFetchedMainPageBgThisSession = false;
+  private visualBackgroundsFetchPromise: Promise<VisualBackgroundsConfig> | null = null;
+  private hasFetchedVisualBackgroundsThisSession = false;
+  private paymentNoticeFetchPromise: Promise<PaymentGatewayNoticeConfig> | null = null;
+  private hasFetchedPaymentNoticeThisSession = false;
   
   // In-memory caches
   private places: Place[] = [];
@@ -520,8 +530,6 @@ class FirebaseStorageService {
 
     this.ensureMotorbikeFreshStartLocal();
     this.syncCloudData();
-    this.initLoungeRealtimeListener();
-    this.initGsapImagesRealtimeListener();
   }
 
   private ensureMotorbikeFreshStartLocal(): void {
@@ -583,103 +591,123 @@ class FirebaseStorageService {
     }
   }
 
-  // Background real-time sync from Firestore to local cache
+  // Background one-time sync from Firestore to localStorage cache (writes dispatch custom events)
   private async syncCloudData() {
     if (!db) return;
 
     try {
-      // 1. Real-time Places Listener (always merges Firestore updates over base directory so admin edits never wipe base places)
+      // 1. Places (merges Firestore updates over base directory so admin edits never wipe base places)
       getDocs(collection(db, 'places'))
-        .then(snap => {
+        .then((snap) => {
           const cloudPlaces = snap.docs.map((d) => ({ ...(d.data() as Place), id: (d.data() as Place)?.id || d.id }));
-          if (cloudPlaces.length > 0) {
-            const merged = this.mergePlacesWithInitial(cloudPlaces);
-            this.places = merged;
-            this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(merged));
+          const merged = cloudPlaces.length > 0 ? this.mergePlacesWithInitial(cloudPlaces) : this.mergePlacesWithInitial([]);
+          this.places = merged;
+          this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(merged));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('places-updated', { detail: merged }));
+          }
+          this.notify();
+        })
+        .catch((err) => console.warn('Places fetch warning:', err));
+
+      // 2. Gallery
+      getDocs(collection(db, 'gallery'))
+        .then((snap) => {
+          const cloudGallery = snap.docs.map((d) => ({
+            ...(d.data() as GalleryItem),
+            id: (d.data() as GalleryItem)?.id || d.id,
+          }));
+          const activeGallery = this.pruneExpiredGalleryItems(cloudGallery, true);
+          if (activeGallery.length === cloudGallery.length) {
+            this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(activeGallery));
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('gallery-updated', { detail: activeGallery }));
+          }
+          this.notify();
+        })
+        .catch((err) => console.warn('Gallery fetch warning:', err));
+
+      // 3. Township Hubs
+      getDocs(collection(db, 'township_hubs'))
+        .then((snap) => {
+          const cloudHubs: Record<string, TownshipHubInfo> = {};
+          snap.docs.forEach((docSnap) => {
+            const hub = docSnap.data() as TownshipHubInfo;
+            if (hub && hub.township) {
+              cloudHubs[hub.township] = hub;
+            }
+          });
+          this.setLocalStorageItem(STORAGE_KEYS.TOWNSHIP_HUBS, JSON.stringify(cloudHubs));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('township-hub-updated'));
+          }
+          this.notify();
+        })
+        .catch((err) => console.warn('Township hubs fetch warning:', err));
+
+      // 4. Events
+      getDocs(collection(db, 'events'))
+        .then((snap) => {
+          const cloudEvents = snap.docs.map((d) => ({ ...(d.data() as EventNotification), id: d.id }));
+          const activeEvents = this.pruneExpiredEvents(cloudEvents, true);
+          if (activeEvents.length === cloudEvents.length) {
+            this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(activeEvents));
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('events-updated', { detail: activeEvents }));
+          }
+          this.notify();
+        })
+        .catch((err) => console.warn('Events fetch warning:', err));
+
+      // 5. Traffic Alerts
+      getDocs(collection(db, 'traffic_alerts'))
+        .then((snap) => {
+          const cloudTraffic = snap.docs.map((d) => d.data() as TrafficAlert);
+          this.setLocalStorageItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(cloudTraffic));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('traffic-alerts-updated', { detail: cloudTraffic }));
+          }
+          this.notify();
+        })
+        .catch((err) => console.warn('Traffic fetch warning:', err));
+
+      // 6. Hazard Alerts
+      getDocs(collection(db, 'hazard_alerts'))
+        .then((snap) => {
+          const cloudHazards = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
+          const activeHazards = this.pruneExpiredHazardAlerts(cloudHazards, true);
+          this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(activeHazards));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: activeHazards }));
+          }
+          this.notify();
+        })
+        .catch((err) => console.warn('Hazard fetch warning:', err));
+
+      // 7. GSAP Images (supports both gsap_images and gsap_card_images)
+      getDocs(collection(db, 'gsap_images'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const images: Record<string, string> = { ...this.getGsapCardImages() };
+            snap.docs.forEach((docSnap) => {
+              const data = docSnap.data() as any;
+              if (data && data.imageUrl) {
+                images[docSnap.id] = data.imageUrl;
+              }
+            });
+            this.setLocalStorageItem('camgo_gsap_card_images', JSON.stringify(images));
             if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('places-updated', { detail: merged }));
+              window.dispatchEvent(new CustomEvent('gsap-images-updated', { detail: images }));
             }
             this.notify();
           }
         })
-        .catch((err) => console.warn('Initial places fetch notice:', err));
-      onSnapshot(collection(db, 'places'), (snap) => {
-        const cloudPlaces = snap.docs.map((d) => ({ ...(d.data() as Place), id: (d.data() as Place)?.id || d.id }));
-        const merged = cloudPlaces.length > 0 ? this.mergePlacesWithInitial(cloudPlaces) : this.mergePlacesWithInitial([]);
-        this.places = merged;
-        this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(merged));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('places-updated', { detail: merged }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime places listener warning:', err));
+        .catch((err) => console.warn('gsap_images fetch warning:', err));
 
-      // 2. Real-time Gallery Listener
-      onSnapshot(collection(db, 'gallery'), (snap) => {
-        const cloudGallery = snap.docs.map((d) => ({
-          ...(d.data() as GalleryItem),
-          id: (d.data() as GalleryItem)?.id || d.id,
-        }));
-        const activeGallery = this.pruneExpiredGalleryItems(cloudGallery, true);
-        if (activeGallery.length === cloudGallery.length) {
-          this.setLocalStorageItem(STORAGE_KEYS.GALLERY, JSON.stringify(activeGallery));
-        }
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('gallery-updated', { detail: activeGallery }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime gallery listener warning:', err));
-
-      // 3. Real-time Township Hubs Listener
-      onSnapshot(collection(db, 'township_hubs'), (snap) => {
-        const cloudHubs: Record<string, TownshipHubInfo> = {};
-        snap.docs.forEach((docSnap) => {
-          const hub = docSnap.data() as TownshipHubInfo;
-          if (hub && hub.township) {
-            cloudHubs[hub.township] = hub;
-          }
-        });
-        this.setLocalStorageItem(STORAGE_KEYS.TOWNSHIP_HUBS, JSON.stringify(cloudHubs));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('township-hub-updated'));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime township hubs listener warning:', err));
-
-      // 4. Real-time Events Listener
-      onSnapshot(collection(db, 'events'), (snap) => {
-        const cloudEvents = snap.docs.map((d) => ({ ...(d.data() as EventNotification), id: d.id }));
-        const activeEvents = this.pruneExpiredEvents(cloudEvents, true);
-        if (activeEvents.length === cloudEvents.length) {
-          this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(activeEvents));
-        }
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('events-updated', { detail: activeEvents }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime events listener warning:', err));
-
-      // 5. Real-time Traffic Alerts Listener
-      onSnapshot(collection(db, 'traffic_alerts'), (snap) => {
-        const cloudTraffic = snap.docs.map((d) => d.data() as TrafficAlert);
-        this.setLocalStorageItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(cloudTraffic));
-        this.notify();
-      }, (err) => console.warn('Realtime traffic listener warning:', err));
-
-      // 6. Real-time Hazard Alerts Listener
-      onSnapshot(collection(db, 'hazard_alerts'), (snap) => {
-        const cloudHazards = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
-        const activeHazards = this.pruneExpiredHazardAlerts(cloudHazards, true);
-        this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(activeHazards));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: activeHazards }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime hazard listener warning:', err));
-
-      // 7. Real-time GSAP Images Listener (supports both gsap_images and gsap_card_images)
-      onSnapshot(collection(db, 'gsap_images'), (snap) => {
-        if (!snap.empty) {
+      getDocs(collection(db, 'gsap_card_images'))
+        .then((snap) => {
           const images: Record<string, string> = { ...this.getGsapCardImages() };
           snap.docs.forEach((docSnap) => {
             const data = docSnap.data() as any;
@@ -692,85 +720,63 @@ class FirebaseStorageService {
             window.dispatchEvent(new CustomEvent('gsap-images-updated', { detail: images }));
           }
           this.notify();
-        }
-      }, (err) => console.warn('Realtime gsap_images listener warning:', err));
+        })
+        .catch((err) => console.warn('gsap_card_images fetch warning:', err));
 
-      onSnapshot(collection(db, 'gsap_card_images'), (snap) => {
-        const images: Record<string, string> = { ...this.getGsapCardImages() };
-        snap.docs.forEach((docSnap) => {
-          const data = docSnap.data() as any;
-          if (data && data.imageUrl) {
-            images[docSnap.id] = data.imageUrl;
+      // 8. Farm Tickets (auto-seeds 2026 attractions if Firestore farm_tickets collection is empty)
+      getDocs(collection(db, 'farm_tickets'))
+        .then((snap) => {
+          if (snap.empty) {
+            if (!this.hasSeededFarmTickets) {
+              this.hasSeededFarmTickets = true;
+              this.seedDefaultFarmTickets(false).catch((seedErr) =>
+                console.warn('Auto-seed farm_tickets notice:', seedErr)
+              );
+            }
+            const seededLocal = POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
+            this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(seededLocal));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: seededLocal }));
+            }
+            this.notify();
+            return;
           }
-        });
-        this.setLocalStorageItem('camgo_gsap_card_images', JSON.stringify(images));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('gsap-images-updated', { detail: images }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime gsap_card_images listener warning:', err));
-
-      // 8. Real-time Tickets Listener (auto-seeds 2026 attractions if Firestore farm_tickets collection is empty)
-      onSnapshot(collection(db, 'farm_tickets'), (snap) => {
-        if (snap.empty) {
-          if (!this.hasSeededFarmTickets) {
-            this.hasSeededFarmTickets = true;
-            this.seedDefaultFarmTickets(false).catch((seedErr) =>
-              console.warn('Auto-seed farm_tickets notice:', seedErr)
-            );
-          }
-          const seededLocal = POPULAR_FARM_TICKETS.map((t) => normalizeFarmTicket(t));
-          this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(seededLocal));
+          const cloudTickets = snap.docs.map((d) =>
+            normalizeFarmTicket({ ...(d.data() as Record<string, any>), id: (d.data() as any)?.id || d.id })
+          );
+          this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(cloudTickets));
           if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: seededLocal }));
+            window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: cloudTickets }));
           }
           this.notify();
-          return;
-        }
-        const cloudTickets = snap.docs.map((d) =>
-          normalizeFarmTicket({ ...(d.data() as Record<string, any>), id: (d.data() as any)?.id || d.id })
-        );
-        this.setLocalStorageItem(STORAGE_KEYS.TICKETS, JSON.stringify(cloudTickets));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('farm-tickets-updated', { detail: cloudTickets }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime tickets listener warning:', err));
+        })
+        .catch((err) => console.warn('Tickets fetch warning:', err));
 
-      // 9. Real-time Vendor Listings Listener
+      // 9. Vendor Listings
       getDocs(collection(db, 'vendor_listings'))
-        .then(snap => {
+        .then((snap) => {
           const cloudListings = snap.docs
             .map((d) => d.data() as VendorListing)
             .filter((v) => !isMockVendorListing(v) && !isDirectoryAccommodationId(v.id));
+
+          snap.docs.forEach((docSnap) => {
+            const v = docSnap.data() as VendorListing;
+            if (isMockVendorListing(v) || isDirectoryAccommodationId(docSnap.id)) {
+              deleteDoc(doc(db, 'vendor_listings', docSnap.id)).catch(() => {});
+            }
+          });
+
           this.setLocalStorageItem(STORAGE_KEYS.VENDOR_LISTINGS, JSON.stringify(cloudListings));
+          const enrichedPlaces = this.getPlaces();
+          const syncedAccoms = this.getAccommodationListings();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: cloudListings }));
+            window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: syncedAccoms }));
+            window.dispatchEvent(new CustomEvent('places-updated', { detail: enrichedPlaces }));
+          }
           this.notify();
         })
-        .catch((err) => console.warn('Initial vendor listings fetch notice:', err));
-      onSnapshot(collection(db, 'vendor_listings'), (snap) => {
-
-        const cloudListings = snap.docs
-          .map((d) => d.data() as VendorListing)
-          .filter((v) => !isMockVendorListing(v) && !isDirectoryAccommodationId(v.id));
-
-        // Purge mock or directory-place listings from Firestore vendor_listings if detected
-        snap.docs.forEach((docSnap) => {
-          const v = docSnap.data() as VendorListing;
-          if (isMockVendorListing(v) || isDirectoryAccommodationId(docSnap.id)) {
-            deleteDoc(doc(db, 'vendor_listings', docSnap.id)).catch(() => {});
-          }
-        });
-
-        this.setLocalStorageItem(STORAGE_KEYS.VENDOR_LISTINGS, JSON.stringify(cloudListings));
-        const enrichedPlaces = this.getPlaces();
-        const syncedAccoms = this.getAccommodationListings();
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: cloudListings }));
-          window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: syncedAccoms }));
-          window.dispatchEvent(new CustomEvent('places-updated', { detail: enrichedPlaces }));
-        }
-        this.notify();
-      }, (err) => console.error('Realtime vendor listings listener error:', err));
+        .catch((err) => console.warn('Vendor listings fetch notice:', err));
 
       // One-time cloud fresh-start purge for pre-existing Motorbike & Scooter Rentals entry
       try {
@@ -831,164 +837,172 @@ class FirebaseStorageService {
         console.warn('Motorbike fresh-start cloud check warning:', err);
       }
 
-      // 10. Real-time Motorbike Partners Listener
-      onSnapshot(collection(db, 'motorbike_partners'), (snap) => {
-        const deletedIds = new Set(this.getDeletedMotorbikePartnerIds());
-        const cloudPartners = snap.docs
-          .map((d) => d.data() as MotorbikeRentalPartner)
-          .filter((p) => !isMockMotorbikePartner(p) && !deletedIds.has(p.id));
+      // 10. Motorbike Partners
+      getDocs(collection(db, 'motorbike_partners'))
+        .then((snap) => {
+          const deletedIds = new Set(this.getDeletedMotorbikePartnerIds());
+          const cloudPartners = snap.docs
+            .map((d) => d.data() as MotorbikeRentalPartner)
+            .filter((p) => !isMockMotorbikePartner(p) && !deletedIds.has(p.id));
 
-        // Purge mock or explicitly removed motorbike partners from Firestore if detected
-        snap.docs.forEach((docSnap) => {
-          const p = docSnap.data() as MotorbikeRentalPartner;
-          if (isMockMotorbikePartner(p) || deletedIds.has(docSnap.id)) {
-            deleteDoc(doc(db, 'motorbike_partners', docSnap.id)).catch(() => {});
-          }
-        });
-
-        this.setLocalStorageItem('camgo_motorbike_partners', JSON.stringify(cloudPartners));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('motorbike-partners-updated', { detail: cloudPartners }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime motorbike partners listener warning:', err));
-
-      // 11. Real-time Motorbike Bookings Listener
-      onSnapshot(collection(db, 'motorbike_rentals'), (snap) => {
-        const cloudBookings = snap.docs.map((d) => d.data() as MotorbikeBookingRecord);
-        this.setLocalStorageItem('camgo_motorbike_bookings', JSON.stringify(cloudBookings));
-        this.notify();
-      }, (err) => console.warn('Realtime motorbike bookings listener warning:', err));
-
-      // 12. Real-time Home Glass Cards Listener
-      onSnapshot(collection(db, 'home_glass_cards'), (snap) => {
-        if (!snap.empty) {
-          const cloudCards = snap.docs.map((d) => {
-            const c = d.data() as MobileHomeCard;
-            if (
-              c.id === 'card-2-hazard' &&
-              (c.title === 'Live Traffic/Hazard' || c.title === 'Live Notice/Hazard')
-            ) {
-              return {
-                ...c,
-                title: 'Notice / Alert',
-                subtitle:
-                  !c.subtitle || c.subtitle === 'Kea Farm' || c.subtitle === 'PDRM • JKR • MDCH'
-                    ? 'Live road & weather updates'
-                    : c.subtitle,
-              };
+          snap.docs.forEach((docSnap) => {
+            const p = docSnap.data() as MotorbikeRentalPartner;
+            if (isMockMotorbikePartner(p) || deletedIds.has(docSnap.id)) {
+              deleteDoc(doc(db, 'motorbike_partners', docSnap.id)).catch(() => {});
             }
-            if (c.id === 'card-3-map' && c.title === 'Plan Your Highland Escape') {
-              return { ...c, title: 'Highland Map' };
-            }
-            return c;
           });
-          cloudCards.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-          this.setLocalStorageItem(STORAGE_KEYS.HOME_CARDS, JSON.stringify(cloudCards));
+
+          this.setLocalStorageItem('camgo_motorbike_partners', JSON.stringify(cloudPartners));
           if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('home-cards-updated', { detail: cloudCards }));
+            window.dispatchEvent(new CustomEvent('motorbike-partners-updated', { detail: cloudPartners }));
           }
           this.notify();
-        }
-      }, (err) => console.warn('Realtime home glass cards listener warning:', err));
+        })
+        .catch((err) => console.warn('Motorbike partners fetch warning:', err));
 
-      // Real-time Verified Homestays & Stays Listener (strictly admin/vendor only)
-      onSnapshot(collection(db, 'accommodation_listings'), (snap) => {
-        const cloudAccoms = snap.docs
-          .map((d) => d.data() as AccommodationListing)
-          .filter((a) => a && a.id && !isDirectoryAccommodationId(a.id));
+      // 11. Motorbike Bookings
+      getDocs(collection(db, 'motorbike_rentals'))
+        .then((snap) => {
+          const cloudBookings = snap.docs.map((d) => d.data() as MotorbikeBookingRecord);
+          this.setLocalStorageItem('camgo_motorbike_bookings', JSON.stringify(cloudBookings));
+          this.notify();
+        })
+        .catch((err) => console.warn('Motorbike bookings fetch warning:', err));
 
-        // Purge any legacy mock or directory entries from Firestore accommodation_listings
-        snap.docs.forEach((docSnap) => {
-          if (isDirectoryAccommodationId(docSnap.id)) {
-            deleteDoc(doc(db, 'accommodation_listings', docSnap.id)).catch(() => {});
+      // 12. Home Glass Cards
+      getDocs(collection(db, 'home_glass_cards'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const cloudCards = snap.docs.map((d) => {
+              const c = d.data() as MobileHomeCard;
+              if (
+                c.id === 'card-2-hazard' &&
+                (c.title === 'Live Traffic/Hazard' || c.title === 'Live Notice/Hazard')
+              ) {
+                return {
+                  ...c,
+                  title: 'Notice / Alert',
+                  subtitle:
+                    !c.subtitle || c.subtitle === 'Kea Farm' || c.subtitle === 'PDRM • JKR • MDCH'
+                      ? 'Live road & weather updates'
+                      : c.subtitle,
+                };
+              }
+              if (c.id === 'card-3-map' && c.title === 'Plan Your Highland Escape') {
+                return { ...c, title: 'Highland Map' };
+              }
+              return c;
+            });
+            cloudCards.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            this.setLocalStorageItem(STORAGE_KEYS.HOME_CARDS, JSON.stringify(cloudCards));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('home-cards-updated', { detail: cloudCards }));
+            }
+            this.notify();
           }
-        });
+        })
+        .catch((err) => console.warn('Home glass cards fetch warning:', err));
 
-        this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(cloudAccoms));
-        const synced = this.getAccommodationListings();
-        const syncedVendors = this.getVendorListings();
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: synced }));
-          window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: syncedVendors }));
-        }
-        this.notify();
-      }, (err) => console.warn('Realtime accommodation listings listener warning:', err));
+      // 13. Verified Homestays & Stays (strictly admin/vendor only)
+      getDocs(collection(db, 'accommodation_listings'))
+        .then((snap) => {
+          const cloudAccoms = snap.docs
+            .map((d) => d.data() as AccommodationListing)
+            .filter((a) => a && a.id && !isDirectoryAccommodationId(a.id));
 
-      // 13. Real-time Classifieds / Jobs Listener
-      onSnapshot(collection(db, 'jobs'), (snap) => {
-        if (!snap.empty) {
-          const cloudJobs = snap.docs.map((d) =>
-            this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
-          );
-          const mergedMap = new Map<string, JobClassified>();
-          cloudJobs.forEach((j) => {
-            if (j && j.id) mergedMap.set(j.id, j);
-          });
-          INITIAL_JOBS.forEach((seed) => {
-            if (!mergedMap.has(seed.id)) {
-              mergedMap.set(seed.id, seed);
+          snap.docs.forEach((docSnap) => {
+            if (isDirectoryAccommodationId(docSnap.id)) {
+              deleteDoc(doc(db, 'accommodation_listings', docSnap.id)).catch(() => {});
             }
           });
-          const merged = Array.from(mergedMap.values());
-          this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(merged));
+
+          this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(cloudAccoms));
+          const synced = this.getAccommodationListings();
+          const syncedVendors = this.getVendorListings();
           if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('jobs-updated', { detail: merged }));
+            window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: synced }));
+            window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: syncedVendors }));
           }
           this.notify();
-        }
-      }, (err) => console.warn('Realtime jobs listener warning:', err));
+        })
+        .catch((err) => console.warn('Accommodation listings fetch warning:', err));
 
-      // 14. Real-time Accommodation Bookings Listener
-      onSnapshot(collection(db, 'accommodation_bookings'), (snap) => {
-        if (!snap.empty) {
-          const cloudBookings = snap.docs.map((d) => d.data() as AccommodationBooking);
-          const localBookings = this.getAccommodationBookings();
-          const map = new Map<string, AccommodationBooking>();
-          localBookings.forEach((b) => b?.id && map.set(b.id, b));
-          cloudBookings.forEach((b) => b?.id && map.set(b.id, b));
+      // 14. Classifieds / Jobs
+      getDocs(collection(db, 'jobs'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const cloudJobs = snap.docs.map((d) =>
+              this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
+            );
+            const mergedMap = new Map<string, JobClassified>();
+            cloudJobs.forEach((j) => {
+              if (j && j.id) mergedMap.set(j.id, j);
+            });
+            INITIAL_JOBS.forEach((seed) => {
+              if (!mergedMap.has(seed.id)) {
+                mergedMap.set(seed.id, seed);
+              }
+            });
+            const merged = Array.from(mergedMap.values());
+            this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(merged));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('jobs-updated', { detail: merged }));
+            }
+            this.notify();
+          }
+        })
+        .catch((err) => console.warn('Jobs fetch warning:', err));
+
+      // 15. Accommodation Bookings
+      getDocs(collection(db, 'accommodation_bookings'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const cloudBookings = snap.docs.map((d) => d.data() as AccommodationBooking);
+            const localBookings = this.getAccommodationBookings();
+            const map = new Map<string, AccommodationBooking>();
+            localBookings.forEach((b) => b?.id && map.set(b.id, b));
+            cloudBookings.forEach((b) => b?.id && map.set(b.id, b));
+            const merged = Array.from(map.values()).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+            this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_BOOKINGS, JSON.stringify(merged));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('accommodation-bookings-updated', { detail: merged }));
+            }
+            this.notify();
+          }
+        })
+        .catch((err) => console.warn('Accommodation bookings fetch warning:', err));
+
+      // 16. Vendor Booking Alerts
+      getDocs(collection(db, 'vendor_booking_alerts'))
+        .then((snap) => {
+          const cloudAlerts = snap.docs.map((d) => d.data() as VendorBookingAlert);
+          const existingAlerts = this.getVendorBookingAlerts();
+          const existingIds = new Set(existingAlerts.map((a) => a.id));
+          const map = new Map<string, VendorBookingAlert>();
+          existingAlerts.forEach((a) => a?.id && map.set(a.id, a));
+          cloudAlerts.forEach((a) => a?.id && map.set(a.id, a));
           const merged = Array.from(map.values()).sort(
             (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
           );
-          this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_BOOKINGS, JSON.stringify(merged));
+          this.setLocalStorageItem(STORAGE_KEYS.VENDOR_BOOKING_ALERTS, JSON.stringify(merged));
           if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('accommodation-bookings-updated', { detail: merged }));
+            window.dispatchEvent(new CustomEvent('vendor-booking-alerts-updated', { detail: merged }));
+            const nowMs = Date.now();
+            cloudAlerts.forEach((a) => {
+              if (!a || a.isRead || existingIds.has(a.id)) return;
+              const ageMs = nowMs - new Date(a.createdAt || 0).getTime();
+              if (ageMs < 10 * 60 * 1000) {
+                window.dispatchEvent(new CustomEvent('vendor-booking-alert', { detail: a }));
+              }
+            });
           }
           this.notify();
-        }
-      }, (err) => console.warn('Realtime accommodation bookings listener warning:', err));
-
-      // 15. Real-time Vendor Booking Alerts Listener
-      let initialVendorAlertsLoaded = false;
-      onSnapshot(collection(db, 'vendor_booking_alerts'), (snap) => {
-        const cloudAlerts = snap.docs.map((d) => d.data() as VendorBookingAlert);
-        const existingAlerts = this.getVendorBookingAlerts();
-        const existingIds = new Set(existingAlerts.map((a) => a.id));
-        const map = new Map<string, VendorBookingAlert>();
-        existingAlerts.forEach((a) => a?.id && map.set(a.id, a));
-        cloudAlerts.forEach((a) => a?.id && map.set(a.id, a));
-        const merged = Array.from(map.values()).sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-        this.setLocalStorageItem(STORAGE_KEYS.VENDOR_BOOKING_ALERTS, JSON.stringify(merged));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('vendor-booking-alerts-updated', { detail: merged }));
-          const nowMs = Date.now();
-          // Emit incoming alert event for newly arrived unread cloud alerts (or unread alerts within 10 mins on fresh load)
-          cloudAlerts.forEach((a) => {
-            if (!a || a.isRead || existingIds.has(a.id)) return;
-            const ageMs = nowMs - new Date(a.createdAt || 0).getTime();
-            if (initialVendorAlertsLoaded || ageMs < 10 * 60 * 1000) {
-              window.dispatchEvent(new CustomEvent('vendor-booking-alert', { detail: a }));
-            }
-          });
-        }
-        initialVendorAlertsLoaded = true;
-        this.notify();
-      }, (err) => console.warn('Realtime vendor booking alerts listener warning:', err));
-
+        })
+        .catch((err) => console.warn('Vendor booking alerts fetch warning:', err));
     } catch (e) {
-      console.warn("Cloud sync offline mode active, using local cache:", e);
+      console.warn('Cloud sync offline mode active, using local cache:', e);
     }
   }
 
@@ -1025,6 +1039,10 @@ class FirebaseStorageService {
   private initFirebaseAuthListener() {
     if (auth) {
       onAuthStateChanged(auth, async (fbUser) => {
+        if (this.unsubEmergencyCard) {
+          this.unsubEmergencyCard();
+          this.unsubEmergencyCard = null;
+        }
         if (fbUser) {
           const isAdmin = Boolean(fbUser.emailVerified && isAllowedAdminEmail(fbUser.email));
 
@@ -1042,22 +1060,24 @@ class FirebaseStorageService {
 
           // Attempt to load live emergency card & user profile from Firestore cloud across PC & Mobile
           if (db) {
-            // Real-time listener for emergency card
-            onSnapshot(doc(db, 'emergency_cards', fbUser.uid), (snap) => {
-              if (snap.exists()) {
-                const cardData = snap.data() as EmergencyCard;
-                const sanitized = sanitizeEmergencyCard(cardData);
-                this.setLocalStorageItem(STORAGE_KEYS.EMERGENCY_CARD, JSON.stringify(sanitized));
-                if (this.currentUser) {
-                  this.currentUser.emergencyCard = sanitized;
-                  this.setLocalStorageItem(STORAGE_KEYS.USER, JSON.stringify(this.currentUser));
+            // Attach real-time emergency card listener only for signed-in non-anonymous accounts
+            if (!fbUser.isAnonymous) {
+              this.unsubEmergencyCard = onSnapshot(doc(db, 'emergency_cards', fbUser.uid), (snap) => {
+                if (snap.exists()) {
+                  const cardData = snap.data() as EmergencyCard;
+                  const sanitized = sanitizeEmergencyCard(cardData);
+                  this.setLocalStorageItem(STORAGE_KEYS.EMERGENCY_CARD, JSON.stringify(sanitized));
+                  if (this.currentUser) {
+                    this.currentUser.emergencyCard = sanitized;
+                    this.setLocalStorageItem(STORAGE_KEYS.USER, JSON.stringify(this.currentUser));
+                  }
+                  this.notify();
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('emergency-card-updated', { detail: sanitized }));
+                  }
                 }
-                this.notify();
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('emergency-card-updated', { detail: sanitized }));
-                }
-              }
-            }, (err) => console.warn('Realtime emergency card listener warning:', err));
+              }, (err) => console.warn('Realtime emergency card listener warning:', err));
+            }
 
             try {
               const cleanEmail = (fbUser.email || '').trim().toLowerCase();
@@ -2259,10 +2279,17 @@ class FirebaseStorageService {
 
   public subscribeLoungePosts(callback: (posts: LoungePost[]) => void): () => void {
     this.loungeListeners.push(callback);
+    if (this.loungeListeners.length === 1) {
+      this.initLoungeRealtimeListener();
+    }
     // Send immediate cached/initial data
     callback(this.getLoungePosts());
     return () => {
       this.loungeListeners = this.loungeListeners.filter((cb) => cb !== callback);
+      if (this.loungeListeners.length === 0 && this.unsubLoungeFirestore) {
+        this.unsubLoungeFirestore();
+        this.unsubLoungeFirestore = null;
+      }
     };
   }
 
@@ -2281,10 +2308,10 @@ class FirebaseStorageService {
   }
 
   private initLoungeRealtimeListener() {
-    if (!db) return;
+    if (!db || this.unsubLoungeFirestore) return;
     try {
       const loungeCol = collection(db, 'lounge');
-      onSnapshot(
+      this.unsubLoungeFirestore = onSnapshot(
         loungeCol,
         (snapshot) => {
           if (!snapshot.empty) {
@@ -5585,6 +5612,7 @@ class FirebaseStorageService {
   }
 
   public subscribeSiteVisitorStats(callback: (stats: SiteVisitorStats) => void): () => void {
+    let isActive = true;
     callback(this.getSiteVisitorStats());
     const handleEvent = (e: any) => {
       if (e?.detail) callback(e.detail as SiteVisitorStats);
@@ -5593,28 +5621,22 @@ class FirebaseStorageService {
       window.addEventListener('site-visitor-stats-updated', handleEvent);
     }
 
-    let unsubFirestore: (() => void) | null = null;
-    if (db) {
-      try {
-        unsubFirestore = onSnapshot(
-          doc(db, 'settings', 'site_visitor_analytics'),
-          (snap) => {
-            if (snap.exists()) {
-              const normalized = this.normalizeVisitorStatsFromCloud(snap.data());
-              this.setLocalStorageItem(STORAGE_KEYS.STATS, JSON.stringify(normalized));
-              callback(normalized);
-            }
-          },
-          (err) => console.warn('[FirebaseService] Visitor analytics snapshot warning:', err)
-        );
-      } catch {}
+    if (db && !this.hasFetchedVisitorStatsThisSession) {
+      const fetchPromise =
+        this.visitorStatsFetchPromise ||
+        (this.visitorStatsFetchPromise = this.fetchSiteVisitorStats().finally(() => {
+          this.hasFetchedVisitorStatsThisSession = true;
+        }));
+      void fetchPromise.then((stats) => {
+        if (isActive) callback(stats);
+      });
     }
 
     return () => {
+      isActive = false;
       if (typeof window !== 'undefined') {
         window.removeEventListener('site-visitor-stats-updated', handleEvent);
       }
-      if (unsubFirestore) unsubFirestore();
     };
   }
 
@@ -5734,29 +5756,42 @@ class FirebaseStorageService {
   }
 
   public subscribeMainPageBackground(callback: (url: string) => void): () => void {
+    let isActive = true;
     callback(this.getMainPageBackground());
     const handler = (e: any) => callback(e?.detail || '');
     if (typeof window !== 'undefined') {
       window.addEventListener('main-page-bg-updated', handler);
     }
-    let unsubFirestore: (() => void) | null = null;
-    if (db) {
-      try {
-        unsubFirestore = onSnapshot(doc(db, 'settings', 'main_page_background'), (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as any;
-            const url = data?.url || '';
-            this.setLocalStorageItem(STORAGE_KEYS.MAIN_PAGE_BG, url);
-            callback(url);
+
+    if (db && !this.hasFetchedMainPageBgThisSession) {
+      if (!this.mainPageBgFetchPromise) {
+        this.mainPageBgFetchPromise = (async () => {
+          try {
+            const snap = await getDoc(doc(db, 'settings', 'main_page_background'));
+            this.hasFetchedMainPageBgThisSession = true;
+            if (snap.exists()) {
+              const data = snap.data() as any;
+              const url = data?.url || '';
+              this.setLocalStorageItem(STORAGE_KEYS.MAIN_PAGE_BG, url);
+              return url;
+            }
+          } catch (err) {
+            console.warn('[FirebaseService] Main page background fetch warning:', err);
+            this.mainPageBgFetchPromise = null;
           }
-        });
-      } catch {}
+          return this.getMainPageBackground();
+        })();
+      }
+      void this.mainPageBgFetchPromise.then((url) => {
+        if (isActive) callback(url);
+      });
     }
+
     return () => {
+      isActive = false;
       if (typeof window !== 'undefined') {
         window.removeEventListener('main-page-bg-updated', handler);
       }
-      if (unsubFirestore) unsubFirestore();
     };
   }
 
@@ -5852,6 +5887,7 @@ class FirebaseStorageService {
   public subscribeVisualBackgrounds(
     callback: (config: VisualBackgroundsConfig) => void
   ): () => void {
+    let isActive = true;
     callback(this.getVisualBackgrounds());
     const handler = (e: any) => {
       if (e?.detail) {
@@ -5863,44 +5899,56 @@ class FirebaseStorageService {
     if (typeof window !== 'undefined') {
       window.addEventListener('visual-backgrounds-updated', handler);
     }
-    let unsubFirestore: (() => void) | null = null;
-    if (db) {
-      try {
-        unsubFirestore = onSnapshot(doc(db, 'settings', 'visual_backgrounds'), (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as any;
-            const synced: VisualBackgroundsConfig = {
-              headerBackgroundUrl:
-                typeof data?.headerBackgroundUrl === 'string' ? data.headerBackgroundUrl : '',
-              directoryCardBgUrl:
-                typeof data?.directoryCardBgUrl === 'string' ? data.directoryCardBgUrl : '',
-              verifiedStaysBgUrl:
-                typeof data?.verifiedStaysBgUrl === 'string' ? data.verifiedStaysBgUrl : '',
-              motorbikeRentalsBgUrl:
-                typeof data?.motorbikeRentalsBgUrl === 'string' ? data.motorbikeRentalsBgUrl : '',
-              exploreWeatherBgUrl:
-                typeof data?.exploreWeatherBgUrl === 'string' ? data.exploreWeatherBgUrl : '',
-              exploreNoticeAlertBgUrl:
-                typeof data?.exploreNoticeAlertBgUrl === 'string' ? data.exploreNoticeAlertBgUrl : '',
-              exploreHighlandMapsBgUrl:
-                typeof data?.exploreHighlandMapsBgUrl === 'string' ? data.exploreHighlandMapsBgUrl : '',
-              exploreItineraryBgUrl:
-                typeof data?.exploreItineraryBgUrl === 'string' ? data.exploreItineraryBgUrl : '',
-              scan2PayQrUrl:
-                typeof data?.scan2PayQrUrl === 'string' ? data.scan2PayQrUrl : '',
-              updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : undefined,
-            };
-            this.setLocalStorageItem(STORAGE_KEYS.VISUAL_BACKGROUNDS, JSON.stringify(synced));
-            callback(synced);
+
+    if (db && !this.hasFetchedVisualBackgroundsThisSession) {
+      if (!this.visualBackgroundsFetchPromise) {
+        this.visualBackgroundsFetchPromise = (async () => {
+          try {
+            const snap = await getDoc(doc(db, 'settings', 'visual_backgrounds'));
+            this.hasFetchedVisualBackgroundsThisSession = true;
+            if (snap.exists()) {
+              const data = snap.data() as any;
+              const synced: VisualBackgroundsConfig = {
+                headerBackgroundUrl:
+                  typeof data?.headerBackgroundUrl === 'string' ? data.headerBackgroundUrl : '',
+                directoryCardBgUrl:
+                  typeof data?.directoryCardBgUrl === 'string' ? data.directoryCardBgUrl : '',
+                verifiedStaysBgUrl:
+                  typeof data?.verifiedStaysBgUrl === 'string' ? data.verifiedStaysBgUrl : '',
+                motorbikeRentalsBgUrl:
+                  typeof data?.motorbikeRentalsBgUrl === 'string' ? data.motorbikeRentalsBgUrl : '',
+                exploreWeatherBgUrl:
+                  typeof data?.exploreWeatherBgUrl === 'string' ? data.exploreWeatherBgUrl : '',
+                exploreNoticeAlertBgUrl:
+                  typeof data?.exploreNoticeAlertBgUrl === 'string' ? data.exploreNoticeAlertBgUrl : '',
+                exploreHighlandMapsBgUrl:
+                  typeof data?.exploreHighlandMapsBgUrl === 'string' ? data.exploreHighlandMapsBgUrl : '',
+                exploreItineraryBgUrl:
+                  typeof data?.exploreItineraryBgUrl === 'string' ? data.exploreItineraryBgUrl : '',
+                scan2PayQrUrl:
+                  typeof data?.scan2PayQrUrl === 'string' ? data.scan2PayQrUrl : '',
+                updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : undefined,
+              };
+              this.setLocalStorageItem(STORAGE_KEYS.VISUAL_BACKGROUNDS, JSON.stringify(synced));
+              return synced;
+            }
+          } catch (err) {
+            console.warn('[FirebaseService] Visual backgrounds fetch warning:', err);
+            this.visualBackgroundsFetchPromise = null;
           }
-        });
-      } catch {}
+          return this.getVisualBackgrounds();
+        })();
+      }
+      void this.visualBackgroundsFetchPromise.then((synced) => {
+        if (isActive) callback(synced);
+      });
     }
+
     return () => {
+      isActive = false;
       if (typeof window !== 'undefined') {
         window.removeEventListener('visual-backgrounds-updated', handler);
       }
-      if (unsubFirestore) unsubFirestore();
     };
   }
 
@@ -5989,6 +6037,7 @@ class FirebaseStorageService {
   public subscribePaymentGatewayNotice(
     callback: (config: PaymentGatewayNoticeConfig) => void
   ): () => void {
+    let isActive = true;
     callback(this.getPaymentGatewayNotice());
     const handler = (e: any) => {
       if (e?.detail) {
@@ -6000,39 +6049,51 @@ class FirebaseStorageService {
     if (typeof window !== 'undefined') {
       window.addEventListener('payment-gateway-notice-updated', handler);
     }
-    let unsubFirestore: (() => void) | null = null;
-    if (db) {
-      try {
-        unsubFirestore = onSnapshot(doc(db, 'settings', 'payment_gateway_notice'), (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as any;
-            const synced: PaymentGatewayNoticeConfig = {
-              enabled:
-                typeof data?.enabled === 'boolean'
-                  ? data.enabled
-                  : DEFAULT_PAYMENT_GATEWAY_NOTICE.enabled,
-              title:
-                typeof data?.title === 'string' && data.title.trim()
-                  ? data.title
-                  : DEFAULT_PAYMENT_GATEWAY_NOTICE.title,
-              message:
-                typeof data?.message === 'string' && data.message.trim()
-                  ? data.message
-                  : DEFAULT_PAYMENT_GATEWAY_NOTICE.message,
-              paymentQrUrl: typeof data?.paymentQrUrl === 'string' ? data.paymentQrUrl : '',
-              updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : undefined,
-            };
-            this.setLocalStorageItem(STORAGE_KEYS.PAYMENT_GATEWAY_NOTICE, JSON.stringify(synced));
-            callback(synced);
+
+    if (db && !this.hasFetchedPaymentNoticeThisSession) {
+      if (!this.paymentNoticeFetchPromise) {
+        this.paymentNoticeFetchPromise = (async () => {
+          try {
+            const snap = await getDoc(doc(db, 'settings', 'payment_gateway_notice'));
+            this.hasFetchedPaymentNoticeThisSession = true;
+            if (snap.exists()) {
+              const data = snap.data() as any;
+              const synced: PaymentGatewayNoticeConfig = {
+                enabled:
+                  typeof data?.enabled === 'boolean'
+                    ? data.enabled
+                    : DEFAULT_PAYMENT_GATEWAY_NOTICE.enabled,
+                title:
+                  typeof data?.title === 'string' && data.title.trim()
+                    ? data.title
+                    : DEFAULT_PAYMENT_GATEWAY_NOTICE.title,
+                message:
+                  typeof data?.message === 'string' && data.message.trim()
+                    ? data.message
+                    : DEFAULT_PAYMENT_GATEWAY_NOTICE.message,
+                paymentQrUrl: typeof data?.paymentQrUrl === 'string' ? data.paymentQrUrl : '',
+                updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : undefined,
+              };
+              this.setLocalStorageItem(STORAGE_KEYS.PAYMENT_GATEWAY_NOTICE, JSON.stringify(synced));
+              return synced;
+            }
+          } catch (err) {
+            console.warn('[FirebaseService] Payment notice fetch warning:', err);
+            this.paymentNoticeFetchPromise = null;
           }
-        });
-      } catch {}
+          return this.getPaymentGatewayNotice();
+        })();
+      }
+      void this.paymentNoticeFetchPromise.then((synced) => {
+        if (isActive) callback(synced);
+      });
     }
+
     return () => {
+      isActive = false;
       if (typeof window !== 'undefined') {
         window.removeEventListener('payment-gateway-notice-updated', handler);
       }
-      if (unsubFirestore) unsubFirestore();
     };
   }
 }

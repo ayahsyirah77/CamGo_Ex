@@ -5,7 +5,6 @@
  */
 
 import {
-  getFirestore,
   collection,
   addDoc,
   serverTimestamp,
@@ -13,14 +12,9 @@ import {
   setDoc,
   updateDoc,
   getDoc,
-  getDocs,
-  query,
-  where,
-  limit,
   DocumentReference,
-  FieldValue,
 } from 'firebase/firestore';
-import { app, db } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import {
   MainCategory,
   SubCategory,
@@ -244,8 +238,12 @@ export async function savePlaceToFirestore(placeData: PlaceFormData): Promise<st
     // 2. Prepare clean sanitized document
     const sanitizedRecord = sanitizePlaceDocument(placeData);
 
-    // 3. Resolve Firestore instance (from shared db or getFirestore)
-    const firestoreDb = db || getFirestore(app);
+    // 3. Ensure shared Firestore singleton is initialized
+    if (!db) {
+      console.warn('[placeFirestoreService] Firestore singleton db is not available.');
+      return null;
+    }
+    const firestoreDb = db;
     const placesColRef = collection(firestoreDb, 'places');
 
     // 4. Attach serverTimestamp for audit and sorting
@@ -293,8 +291,8 @@ export async function savePlaceToFirestore(placeData: PlaceFormData): Promise<st
 export async function getPlaceFromFirestore(placeId: string): Promise<Place | null> {
   if (!placeId) return null;
   try {
-    const firestoreDb = db || getFirestore(app);
-    const placeDocRef = doc(firestoreDb, 'places', placeId);
+    if (!db) return null;
+    const placeDocRef = doc(db, 'places', placeId);
     const snap = await getDoc(placeDocRef);
 
     if (snap.exists()) {
@@ -316,8 +314,8 @@ export async function updatePlaceInFirestore(
 ): Promise<boolean> {
   if (!placeId) return false;
   try {
-    const firestoreDb = db || getFirestore(app);
-    const placeDocRef = doc(firestoreDb, 'places', placeId);
+    if (!db) return false;
+    const placeDocRef = doc(db, 'places', placeId);
 
     const updatePayload: Record<string, any> = {
       ...partialData,

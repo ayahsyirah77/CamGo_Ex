@@ -514,151 +514,167 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       >
         {/* LEFT CLUSTER: Tall ferns, golden corn tilted up-right, serrated strawberry foliage, 3 red strawberries & white blossoms */}
         <div
-          className={`botanical-rise-in ${
+          className={`${
             isPreviewMode ? '-left-6 bottom-8 scale-[0.58]' : '-left-6 sm:left-2 bottom-10 sm:bottom-8'
           } absolute origin-bottom`}
-          style={{ animationDelay: '50ms' }}
         >
-          <div className="botanical-sway-left origin-bottom">
-            <BotanicalFernCluster className="w-44 h-52 sm:w-52 sm:h-60 opacity-95 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]" />
-          </div>
-        </div>
-
-        <div
-          className={`botanical-rise-in ${
-            isPreviewMode ? '-left-2 bottom-24 scale-[0.55]' : '-left-1 sm:left-6 bottom-40 sm:bottom-36'
-          } absolute origin-bottom`}
-          style={{ animationDelay: '110ms' }}
-        >
-          <div className="botanical-sway-right origin-bottom">
-            <BotanicalCorn className="w-24 h-36 sm:w-28 sm:h-42 rotate-[26deg] drop-shadow-[0_14px_22px_rgba(0,0,0,0.7)]" />
-          </div>
-        </div>
-
-        <div
-          className={`botanical-rise-in ${
-            isPreviewMode ? 'left-3 bottom-10 scale-[0.58]' : 'left-2 sm:left-10 bottom-16 sm:bottom-14'
-          } absolute origin-bottom`}
-          style={{ animationDelay: '160ms' }}
-        >
-          <div className="botanical-sway-left origin-bottom flex items-end">
-            <BotanicalSerratedLeaf className="w-28 h-28 sm:w-32 sm:h-32 -rotate-12 -mr-10 drop-shadow-[0_8px_14px_rgba(0,0,0,0.55)]" />
-            <BotanicalSerratedLeaf flip className="w-28 h-28 sm:w-32 sm:h-32 rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.55)]" />
-          </div>
-        </div>
-
-        {/* Far-left small berry + upper small berry */}
-        <div
-          className={`botanical-rise-in ${
-            isPreviewMode ? 'left-1 bottom-14 scale-[0.55]' : '-left-1 sm:left-4 bottom-24 sm:bottom-22'
-          } absolute origin-bottom`}
-          style={{ animationDelay: '210ms' }}
-        >
-          <div className="botanical-bob-gentle">
-            <BotanicalStrawberry className="w-11 h-14 sm:w-13 sm:h-16 rotate-12 drop-shadow-[0_8px_14px_rgba(0,0,0,0.65)]" />
-          </div>
-        </div>
-
-        <div
-          className={`botanical-rise-in ${
-            isPreviewMode ? 'left-6 bottom-22 scale-[0.52]' : 'left-8 sm:left-16 bottom-36 sm:bottom-34'
-          } absolute origin-bottom`}
-          style={{ animationDelay: '240ms' }}
-        >
-          <div className="botanical-bob-gentle">
-            <BotanicalStrawberry className="w-10 h-12 sm:w-12 sm:h-14 rotate-[24deg] drop-shadow-[0_8px_14px_rgba(0,0,0,0.65)]" />
-          </div>
-        </div>
-
-        {/* Main plump foreground left strawberry + two white blossoms */}
-        <div
-          className={`botanical-rise-in ${
-            isPreviewMode ? 'left-8 bottom-10 scale-[0.58]' : 'left-9 sm:left-20 bottom-16 sm:bottom-14'
-          } absolute origin-bottom`}
-          style={{ animationDelay: '270ms' }}
-        >
-          <div className="botanical-bob-gentle relative flex items-end">
-            <BotanicalStrawberry className="w-14 h-17 sm:w-16 sm:h-20 -rotate-[10deg] drop-shadow-[0_12px_18px_rgba(0,0,0,0.7)]" />
-            <div className="botanical-sway-right -ml-3 mb-2">
-              <BotanicalWhiteFlower className="w-8 h-8 sm:w-10 sm:h-10 drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]" />
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '50ms' }}>
+            <div className="botanical-sway-fern origin-bottom" style={{ animationDelay: '-0.8s' }}>
+              <BotanicalFernCluster className="w-44 h-52 sm:w-52 sm:h-60 opacity-95 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]" />
             </div>
           </div>
         </div>
 
         <div
-          className={`botanical-rise-in ${
-            isPreviewMode ? 'left-10 bottom-20 scale-[0.52]' : 'left-14 sm:left-28 bottom-32 sm:bottom-28'
-          } absolute origin-center`}
-          style={{ animationDelay: '300ms' }}
+          className={`${
+            isPreviewMode ? '-left-2 bottom-24 scale-[0.55]' : '-left-1 sm:left-6 bottom-40 sm:bottom-36'
+          } absolute origin-bottom`}
         >
-          <div className="botanical-sway-left">
-            <BotanicalWhiteFlower className="w-7 h-7 sm:w-9 sm:h-9 drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]" />
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '110ms' }}>
+            <div className="botanical-sway-slow origin-bottom" style={{ animationDelay: '-2.2s' }}>
+              <div className="rotate-[26deg] origin-bottom">
+                <BotanicalCorn className="w-24 h-36 sm:w-28 sm:h-42 drop-shadow-[0_14px_22px_rgba(0,0,0,0.7)]" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          className={`${
+            isPreviewMode ? 'left-3 bottom-10 scale-[0.58]' : 'left-2 sm:left-10 bottom-16 sm:bottom-14'
+          } absolute origin-bottom`}
+        >
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '160ms' }}>
+            <div className="botanical-sway-left origin-bottom flex items-end" style={{ animationDelay: '-1.5s' }}>
+              <BotanicalSerratedLeaf className="w-28 h-28 sm:w-32 sm:h-32 -rotate-12 -mr-10 drop-shadow-[0_8px_14px_rgba(0,0,0,0.55)]" />
+              <BotanicalSerratedLeaf flip className="w-28 h-28 sm:w-32 sm:h-32 rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.55)]" />
+            </div>
+          </div>
+        </div>
+
+        {/* Far-left small berry + upper small berry */}
+        <div
+          className={`${
+            isPreviewMode ? 'left-1 bottom-14 scale-[0.55]' : '-left-1 sm:left-4 bottom-24 sm:bottom-22'
+          } absolute origin-bottom`}
+        >
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '210ms' }}>
+            <div className="botanical-bob-gentle origin-bottom" style={{ animationDelay: '-0.6s' }}>
+              <BotanicalStrawberry className="w-11 h-14 sm:w-13 sm:h-16 rotate-12 drop-shadow-[0_8px_14px_rgba(0,0,0,0.65)]" />
+            </div>
+          </div>
+        </div>
+
+        <div
+          className={`${
+            isPreviewMode ? 'left-6 bottom-22 scale-[0.52]' : 'left-8 sm:left-16 bottom-36 sm:bottom-34'
+          } absolute origin-bottom`}
+        >
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '240ms' }}>
+            <div className="botanical-bob-gentle origin-bottom" style={{ animationDelay: '-2.4s' }}>
+              <BotanicalStrawberry className="w-10 h-12 sm:w-12 sm:h-14 rotate-[24deg] drop-shadow-[0_8px_14px_rgba(0,0,0,0.65)]" />
+            </div>
+          </div>
+        </div>
+
+        {/* Main plump foreground left strawberry + two white blossoms */}
+        <div
+          className={`${
+            isPreviewMode ? 'left-8 bottom-10 scale-[0.58]' : 'left-9 sm:left-20 bottom-16 sm:bottom-14'
+          } absolute origin-bottom`}
+        >
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '270ms' }}>
+            <div className="botanical-bob-gentle relative flex items-end origin-bottom" style={{ animationDelay: '-1.3s' }}>
+              <BotanicalStrawberry className="w-14 h-17 sm:w-16 sm:h-20 -rotate-[10deg] drop-shadow-[0_12px_18px_rgba(0,0,0,0.7)]" />
+              <div className="botanical-sway-right -ml-3 mb-2 origin-bottom" style={{ animationDelay: '-2.9s' }}>
+                <BotanicalWhiteFlower className="w-8 h-8 sm:w-10 sm:h-10 drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          className={`${
+            isPreviewMode ? 'left-10 bottom-20 scale-[0.52]' : 'left-14 sm:left-28 bottom-32 sm:bottom-28'
+          } absolute origin-bottom`}
+        >
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '300ms' }}>
+            <div className="botanical-sway-left origin-bottom" style={{ animationDelay: '-3.1s' }}>
+              <BotanicalWhiteFlower className="w-7 h-7 sm:w-9 sm:h-9 drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]" />
+            </div>
           </div>
         </div>
 
         {/* CENTER-BOTTOM CLUSTER: Lush dark fern foliage + peeking blossom & strawberry above sound toggle */}
         <div
-          className={`botanical-rise-in ${
+          className={`${
             isPreviewMode ? 'left-1/2 -translate-x-1/2 bottom-8 scale-[0.58]' : 'left-1/2 -translate-x-1/2 bottom-14 sm:bottom-14'
-          } absolute origin-bottom flex items-end justify-center gap-3`}
-          style={{ animationDelay: '220ms' }}
+          } absolute origin-bottom`}
         >
-          <div className="botanical-sway-left -mr-4">
-            <BotanicalSerratedLeaf className="w-20 h-20 sm:w-24 sm:h-24 -rotate-6 opacity-90" />
-          </div>
-          <div className="botanical-sway-right flex items-end gap-1.5 mb-1">
-            <BotanicalWhiteFlower className="w-7 h-7 sm:w-8 sm:h-8 drop-shadow" />
-            <BotanicalStrawberry className="w-9 h-11 sm:w-11 sm:h-13 -rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.65)]" />
-          </div>
-          <div className="botanical-sway-right -ml-4">
-            <BotanicalFernCluster flip className="w-28 h-28 sm:w-32 sm:h-32 opacity-90" />
+          <div className="botanical-rise-in origin-bottom flex items-end justify-center gap-3" style={{ animationDelay: '220ms' }}>
+            <div className="botanical-sway-left -mr-4 origin-bottom" style={{ animationDelay: '-1.9s' }}>
+              <BotanicalSerratedLeaf className="w-20 h-20 sm:w-24 sm:h-24 -rotate-6 opacity-90" />
+            </div>
+            <div className="botanical-bob-gentle flex items-end gap-1.5 mb-1 origin-bottom" style={{ animationDelay: '-0.4s' }}>
+              <BotanicalWhiteFlower className="w-7 h-7 sm:w-8 sm:h-8 drop-shadow" />
+              <BotanicalStrawberry className="w-9 h-11 sm:w-11 sm:h-13 -rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.65)]" />
+            </div>
+            <div className="botanical-sway-fern -ml-4 origin-bottom" style={{ animationDelay: '-3.4s' }}>
+              <BotanicalFernCluster flip className="w-28 h-28 sm:w-32 sm:h-32 opacity-90" />
+            </div>
           </div>
         </div>
 
         {/* RIGHT CLUSTER: Mirrored tall ferns, prominent tilted corn cob with long husks, red strawberry, white blossom & serrated leaves */}
         <div
-          className={`botanical-rise-in ${
+          className={`${
             isPreviewMode ? '-right-6 bottom-8 scale-[0.58]' : '-right-6 sm:right-2 bottom-10 sm:bottom-8'
           } absolute origin-bottom`}
-          style={{ animationDelay: '80ms' }}
         >
-          <div className="botanical-sway-right origin-bottom">
-            <BotanicalFernCluster flip className="w-44 h-52 sm:w-52 sm:h-60 opacity-95 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]" />
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '80ms' }}>
+            <div className="botanical-sway-fern origin-bottom" style={{ animationDelay: '-2.6s' }}>
+              <BotanicalFernCluster flip className="w-44 h-52 sm:w-52 sm:h-60 opacity-95 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]" />
+            </div>
           </div>
         </div>
 
         <div
-          className={`botanical-rise-in ${
+          className={`${
             isPreviewMode ? 'right-1 bottom-18 scale-[0.58]' : 'right-1 sm:right-10 bottom-24 sm:bottom-22'
           } absolute origin-bottom`}
-          style={{ animationDelay: '150ms' }}
         >
-          <div className="botanical-sway-left origin-bottom">
-            <BotanicalCorn flip className="w-24 h-36 sm:w-28 sm:h-44 -rotate-[22deg] drop-shadow-[0_14px_24px_rgba(0,0,0,0.72)]" />
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '150ms' }}>
+            <div className="botanical-sway-slow origin-bottom" style={{ animationDelay: '-4.0s' }}>
+              <div className="-rotate-[22deg] origin-bottom">
+                <BotanicalCorn flip className="w-24 h-36 sm:w-28 sm:h-44 drop-shadow-[0_14px_24px_rgba(0,0,0,0.72)]" />
+              </div>
+            </div>
           </div>
         </div>
 
         <div
-          className={`botanical-rise-in ${
+          className={`${
             isPreviewMode ? 'right-5 bottom-9 scale-[0.55]' : 'right-6 sm:right-16 bottom-12 sm:bottom-10'
           } absolute origin-bottom`}
-          style={{ animationDelay: '220ms' }}
         >
-          <div className="botanical-sway-right origin-bottom flex items-end">
-            <BotanicalSerratedLeaf className="w-24 h-24 sm:w-28 sm:h-28 -rotate-12 -mr-6" />
-            <BotanicalSerratedLeaf flip className="w-24 h-24 sm:w-28 sm:h-28 rotate-12" />
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '220ms' }}>
+            <div className="botanical-sway-right origin-bottom flex items-end" style={{ animationDelay: '-1.1s' }}>
+              <BotanicalSerratedLeaf className="w-24 h-24 sm:w-28 sm:h-28 -rotate-12 -mr-6" />
+              <BotanicalSerratedLeaf flip className="w-24 h-24 sm:w-28 sm:h-28 rotate-12" />
+            </div>
           </div>
         </div>
 
         <div
-          className={`botanical-rise-in ${
+          className={`${
             isPreviewMode ? 'right-12 bottom-14 scale-[0.55]' : 'right-16 sm:right-28 bottom-20 sm:bottom-18'
           } absolute origin-bottom`}
-          style={{ animationDelay: '270ms' }}
         >
-          <div className="botanical-bob-gentle flex items-end gap-1">
-            <BotanicalWhiteFlower className="w-7 h-7 sm:w-8 sm:h-8 -mr-2 mb-3 drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]" />
-            <BotanicalStrawberry className="w-11 h-14 sm:w-13 sm:h-16 rotate-12 drop-shadow-[0_10px_16px_rgba(0,0,0,0.7)]" />
+          <div className="botanical-rise-in origin-bottom" style={{ animationDelay: '270ms' }}>
+            <div className="botanical-bob-gentle flex items-end gap-1 origin-bottom" style={{ animationDelay: '-3.3s' }}>
+              <BotanicalWhiteFlower className="w-7 h-7 sm:w-8 sm:h-8 -mr-2 mb-3 drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]" />
+              <BotanicalStrawberry className="w-11 h-14 sm:w-13 sm:h-16 rotate-12 drop-shadow-[0_10px_16px_rgba(0,0,0,0.7)]" />
+            </div>
           </div>
         </div>
 

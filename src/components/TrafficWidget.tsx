@@ -7,6 +7,7 @@ import {
   evaluateSpatialTemporalNetwork,
   evaluateIntraHighlandIncidentAdvisory,
 } from '../services/cameronTrafficModel';
+import { fetchLiveTrafficPayload } from '../services/tomtomTrafficService';
 import {
   Car,
   CheckCircle2,
@@ -429,21 +430,14 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     setIsRefreshing(true);
     setSyncError(null);
     try {
-      const storedTomTomKey = (localStorage.getItem('tomtom_api_key') || '').trim();
-      const resp = await fetch('/api/traffic-live', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(storedTomTomKey ? { 'x-tomtom-key': storedTomTomKey } : {}),
-        },
-        body: JSON.stringify({}),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data?.ok || !Array.isArray(data?.alerts)) {
-        throw new Error(data?.error || `HTTP ${resp.status}`);
+      const data = await fetchLiveTrafficPayload(true);
+      if (!data?.ok || !Array.isArray(data?.alerts)) {
+        throw new Error(data?.error || 'Unavailable');
       }
 
-      firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+      if (data.alerts.length > 0) {
+        firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+      }
       if (data.gatewayUpdates && typeof data.gatewayUpdates === 'object') {
         setGatewayUpdates(data.gatewayUpdates);
       }

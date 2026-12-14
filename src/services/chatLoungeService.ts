@@ -105,6 +105,10 @@ class ChatLoungeService {
   private isInitialFirestoreSnapshotDone = false;
   private expiryTimer: ReturnType<typeof setInterval> | null = null;
   private activeForegroundThreadId: string | null = null;
+  private realtimeRefCount = 0;
+  private unsubMessages: (() => void) | null = null;
+  private unsubPresence: (() => void) | null = null;
+  private unsubTyping: (() => void) | null = null;
 
   constructor() {
     this.currentChatUser = this.loadCurrentUser();
@@ -112,11 +116,43 @@ class ChatLoungeService {
     this.loadState();
     this.initBroadcastChannel();
     this.initWebSocket();
-    this.initFirestore();
-    this.initPresence();
-    this.initTypingListener();
     this.startExpirySweep();
     this.initVisibilityPresence();
+  }
+
+  public acquireRealtimeSync(): () => void {
+    this.realtimeRefCount += 1;
+    if (this.realtimeRefCount === 1) {
+      this.initFirestore();
+      this.initPresence();
+      this.initTypingListener();
+    }
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.realtimeRefCount = Math.max(0, this.realtimeRefCount - 1);
+      if (this.realtimeRefCount === 0) {
+        this.stopRealtimeSync();
+      }
+    };
+  }
+
+  private stopRealtimeSync(): void {
+    if (this.unsubMessages) {
+      this.unsubMessages();
+      this.unsubMessages = null;
+    }
+    if (this.unsubPresence) {
+      this.unsubPresence();
+      this.unsubPresence = null;
+    }
+    if (this.unsubTyping) {
+      this.unsubTyping();
+      this.unsubTyping = null;
+    }
+    this.isInitialFirestoreSnapshotDone = false;
   }
 
   private initVisibilityPresence(): void {
@@ -239,7 +275,24 @@ class ChatLoungeService {
       // ignore
     }
 
-    this.initPresence();
+    if (typeof window !== 'undefined' && db) {
+      try {
+        const presenceRef = doc(db, 'chat_lounge_presence', this.currentChatUser.id);
+        setDoc(
+          presenceRef,
+          {
+            ...this.currentChatUser,
+            lastSeen: Date.now(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
+    if (this.realtimeRefCount > 0 && !this.unsubPresence) {
+      this.initPresence();
+    }
     void pushNotificationService.loadRemoteNotificationPrefs(user.uid);
     if (pushNotificationService.getPermission() === 'granted') {
       void pushNotificationService.syncFcmToken(user.uid);
@@ -329,11 +382,11 @@ class ChatLoungeService {
    * Initializes real-time Firebase Firestore synchronization across all devices and sessions
    */
   private initFirestore(): void {
-    if (typeof window === 'undefined' || !db) return;
+    if (typeof window === 'undefined' || !db || this.unsubMessages) return;
     try {
       console.log('[ChatLoungeService] Initializing Firestore listener...');
       const msgsCol = collection(db, 'chat_lounge_messages');
-      onSnapshot(
+      this.unsubMessages = onSnapshot(
         msgsCol,
         (snapshot) => {
           console.log('[ChatLoungeService] Firestore messages snapshot received. Docs:', snapshot.size);
@@ -542,7 +595,7 @@ class ChatLoungeService {
   }
 
   private initPresence(): void {
-    if (typeof window === 'undefined' || !db) return;
+    if (typeof window === 'undefined' || !db || this.unsubPresence) return;
     try {
       const presenceRef = doc(db, 'chat_lounge_presence', this.currentChatUser.id);
       setDoc(presenceRef, {
@@ -551,7 +604,7 @@ class ChatLoungeService {
       }, { merge: true }).catch(() => {});
 
       const presenceCol = collection(db, 'chat_lounge_presence');
-      onSnapshot(presenceCol, (snapshot) => {
+      this.unsubPresence = onSnapshot(presenceCol, (snapshot) => {
         const firestoreUsers: ChatUser[] = [];
         snapshot.forEach((docSnap) => {
           const userData = docSnap.data() as ChatUser;
@@ -569,10 +622,10 @@ class ChatLoungeService {
   }
 
   private initTypingListener(): void {
-    if (typeof window === 'undefined' || !db) return;
+    if (typeof window === 'undefined' || !db || this.unsubTyping) return;
     try {
       const typingCol = collection(db, 'chat_lounge_typing');
-      onSnapshot(
+      this.unsubTyping = onSnapshot(
         typingCol,
         (snapshot) => {
           const newTypingMap = new Map<string, string[]>();

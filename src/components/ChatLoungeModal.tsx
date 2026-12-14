@@ -203,6 +203,12 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
     };
   }, [activeChannelId, activeDmThreadId]);
 
+  // Acquire real-time Firestore chat listeners only while ChatLoungeModal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    return chatLoungeService.acquireRealtimeSync();
+  }, [isOpen]);
+
   // Keep foreground active thread synced for server-side FCM suppression
   useEffect(() => {
     if (!isOpen) {

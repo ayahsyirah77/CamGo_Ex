@@ -37,6 +37,7 @@ import { firebaseService } from '../services/firebase';
 import { geminiService } from '../services/gemini';
 import { camgoHazardsService } from '../services/camgoHazardsService';
 import { hazardFeedService } from '../services/hazardFeedService';
+import { fetchLiveTrafficPayload } from '../services/tomtomTrafficService';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { calculateDistanceKm, calculateTravelTimeMins } from '../utils/highlandLogic';
@@ -1143,20 +1144,12 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
       let freshFeedHazards: HazardAlert[] = hazards;
 
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        const storedTomTomKey = (localStorage.getItem('tomtom_api_key') || '').trim();
         const [trafficRes, hazardsRes] = await Promise.allSettled([
-          fetch('/api/traffic-live', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(storedTomTomKey ? { 'x-tomtom-key': storedTomTomKey } : {}),
-            },
-            body: JSON.stringify({}),
-          }).then((r) => (r.ok ? r.json() : null)),
+          fetchLiveTrafficPayload(false),
           hazardFeedService.fetchLiveFeed(true),
         ]);
 
-        if (trafficRes.status === 'fulfilled' && trafficRes.value?.ok && Array.isArray(trafficRes.value?.alerts)) {
+        if (trafficRes.status === 'fulfilled' && trafficRes.value?.ok && Array.isArray(trafficRes.value?.alerts) && trafficRes.value.alerts.length > 0) {
           freshTrafficAlerts = trafficRes.value.alerts as TrafficAlert[];
           firebaseService.replaceTrafficAlerts(freshTrafficAlerts);
         }
@@ -1662,7 +1655,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             cursor: pointer;
             transform: translate3d(0, 0, 0);
           ">
-            <span style="font-size: 13px;">📍</span> <span>${townshipName} Hub</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> <span>${townshipName} Hub</span>
           </div>
         `,
         iconSize: [140, 30],
