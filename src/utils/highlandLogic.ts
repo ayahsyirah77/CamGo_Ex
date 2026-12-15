@@ -244,6 +244,39 @@ export function isHazardClearedOrResolved(alert: any): boolean {
   return false;
 }
 
+function extractTimestampMs(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw < 1e12 ? raw * 1000 : raw;
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as { toMillis?: () => number; seconds?: number; _seconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    const secs = typeof obj.seconds === 'number' ? obj.seconds : obj._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      return secs * 1000;
+    }
+    return null;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const trimmed = raw.trim();
+    const lower = trimmed.toLowerCase();
+    if (lower === 'standby' || lower === 'live') return null;
+    const asNum = Number(trimmed);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return asNum < 1e12 ? asNum * 1000 : asNum;
+    }
+    // Avoid display-only localized strings without a 4-digit year (e.g. "Dec 11, 05:00 AM")
+    if (!/\b20\d{2}\b/.test(trimmed)) return null;
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
 export function getHazardPublicationMs(alert: any): number | null {
   if (!alert || typeof alert !== 'object') return null;
   const candidates = [
@@ -254,37 +287,16 @@ export function getHazardPublicationMs(alert: any): number | null {
     alert.updatedAt,
   ];
   for (const raw of candidates) {
-    if (typeof raw === 'number' && Number.isFinite(raw)) {
-      return raw < 1e12 ? raw * 1000 : raw;
-    }
-    if (typeof raw === 'string' && raw.trim()) {
-      const trimmed = raw.trim();
-      const lower = trimmed.toLowerCase();
-      if (lower === 'standby' || lower === 'live') continue;
-      // Avoid display-only localized strings without a 4-digit year (e.g. "Dec 11, 05:00 AM")
-      if (!/\b20\d{2}\b/.test(trimmed)) continue;
-      const ms = Date.parse(trimmed);
-      if (Number.isFinite(ms)) return ms;
-    }
+    const ms = extractTimestampMs(raw);
+    if (ms !== null) return ms;
   }
   return null;
 }
 
 export function parseHazardExpiryTimestampMs(expiresAt: unknown): number | null {
   if (expiresAt === 'never' || expiresAt === 0) return null;
-  if (typeof expiresAt === 'number' && Number.isFinite(expiresAt)) {
-    return expiresAt < 1e12 ? expiresAt * 1000 : expiresAt;
-  }
-  if (typeof expiresAt === 'string' && expiresAt.trim()) {
-    const asNum = Number(expiresAt);
-    if (Number.isFinite(asNum)) {
-      if (asNum === 0) return null;
-      return asNum < 1e12 ? asNum * 1000 : asNum;
-    }
-    const parsed = Date.parse(expiresAt);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
+  if (typeof expiresAt === 'string' && expiresAt.trim() === '0') return null;
+  return extractTimestampMs(expiresAt);
 }
 
 export function isHazardAlertExpired24h(alert: any, nowMs: number = Date.now()): boolean {

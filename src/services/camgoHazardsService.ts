@@ -125,6 +125,26 @@ function inferNormalizedCorridorStatus(raw: any): CorridorLaneState | undefined 
   return undefined;
 }
 
+function coerceTimestampIso(raw: unknown): string | undefined {
+  if (!raw) return undefined;
+  if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return new Date(raw < 1e12 ? raw * 1000 : raw).toISOString();
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as { toMillis?: () => number; seconds?: number; _seconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+    }
+    const secs = typeof obj.seconds === 'number' ? obj.seconds : obj._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      return new Date(secs * 1000).toISOString();
+    }
+  }
+  return undefined;
+}
+
 function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
   const status: 'active' | 'cleared' | 'pending' =
     raw.status || (raw.active === true ? 'active' : 'cleared');
@@ -133,6 +153,11 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
   const summaryEn = raw.summaryEn || raw.summary || raw.description || titleEn;
   const summaryMs = raw.summaryMs || raw.descriptionBm || raw.description || raw.summary || titleMs;
   const corridorStatus = inferNormalizedCorridorStatus(raw);
+  const reportedAtIso = coerceTimestampIso(raw.reportedAt);
+  const createdAtIso = coerceTimestampIso(raw.createdAt);
+  const updatedAtIso = coerceTimestampIso(raw.updatedAt);
+  const timestampIso =
+    coerceTimestampIso(raw.timestamp) || reportedAtIso || createdAtIso || updatedAtIso || new Date().toISOString();
 
   return {
     ...raw,
@@ -159,7 +184,10 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
     active: raw.active !== undefined ? Boolean(raw.active) : status === 'active',
     stillThereVotes: typeof raw.stillThereVotes === 'number' ? raw.stillThereVotes : 0,
     clearedVotes: typeof raw.clearedVotes === 'number' ? raw.clearedVotes : 0,
-    timestamp: raw.timestamp || raw.reportedAt || raw.updatedAt || new Date().toISOString(),
+    ...(reportedAtIso ? { reportedAt: reportedAtIso } : {}),
+    ...(createdAtIso ? { createdAt: createdAtIso } : {}),
+    ...(updatedAtIso ? { updatedAt: updatedAtIso } : {}),
+    timestamp: timestampIso,
   } as CamgoHazard;
 }
 

@@ -344,28 +344,34 @@ export async function fetchTomTomFlowSegment(
     const url = `https://api.tomtom.com/traffic/services/4/flowSegmentData/relative0/10/json?${params.toString()}`;
     const res = await fetch(url, { signal });
     if (!res.ok) {
-      return null;
+      return cached || null;
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      return cached || null;
     }
 
     const data = await res.json();
     const flow = data?.flowSegmentData;
-    if (!flow) return null;
+    if (!flow) return cached || null;
 
-    const currentSpeed = Number(flow.currentSpeed || 0);
-    const freeFlowSpeed = Number(flow.freeFlowSpeed || 0);
-    const confidence = Number(flow.confidence ?? 0);
+    const currentSpeed = Number(flow.currentSpeed ?? 0);
+    const freeFlowSpeed = Number(flow.freeFlowSpeed ?? 0);
+    const rawConfidence = Number(flow.confidence ?? 0.35);
+    const confidence = Number.isFinite(rawConfidence) ? Math.max(0, Math.min(1, rawConfidence)) : 0.35;
     const currentTravelTime = Number(flow.currentTravelTime || 0);
     const freeFlowTravelTime = Number(flow.freeFlowTravelTime || 0);
     const roadClosure = Boolean(flow.roadClosure);
 
-    // Sparse telemetry guard: reject zero speeds or low-confidence (< 0.35) rural probes
-    if (currentSpeed <= 0 || freeFlowSpeed <= 0 || confidence < 0.35) {
-      return null;
+    // Sparse telemetry guard: reject completely zero/invalid free-flow unless roadClosure is true,
+    // while retaining low-confidence (< 0.5) readings so UI can label them "Estimated (Low Probe)".
+    if (freeFlowSpeed <= 0 || (!roadClosure && currentSpeed <= 0)) {
+      return cached || null;
     }
 
     const entry: TomTomFlowCacheEntry = {
       timestamp: Date.now(),
-      currentSpeed,
+      currentSpeed: roadClosure ? Math.max(0, currentSpeed) : currentSpeed,
       freeFlowSpeed,
       confidence,
       currentTravelTime,
@@ -376,7 +382,7 @@ export async function fetchTomTomFlowSegment(
     flowProbeCache.set(cacheKey, entry);
     return entry;
   } catch {
-    return null;
+    return cached || null;
   }
 }
 
@@ -445,22 +451,29 @@ export async function enrichSegmentsWithPredictiveFlow(
         0,
         Math.round((live.currentTravelTime - live.freeFlowTravelTime) / 60)
       );
-      const effectiveSpeed = Math.max(5, Math.round(live.currentSpeed));
+      const effectiveSpeed = live.roadClosure ? 5 : Math.max(5, Math.round(live.currentSpeed));
       const { condition, color, statusLabel } = classifyTrafficSpeed(
         effectiveSpeed,
         Math.max(seg.freeFlowSpeedKmh, live.freeFlowSpeed)
       );
+      const isLowProbe = live.confidence < 0.5;
 
       return {
         ...seg,
         speedKmh: effectiveSpeed,
-        delayMins,
-        condition,
-        color,
-        statusLabel,
+        delayMins: live.roadClosure ? Math.max(35, delayMins) : delayMins,
+        condition: live.roadClosure ? 'gridlock' : condition,
+        color: live.roadClosure ? '#dc2626' : color,
+        statusLabel: live.roadClosure
+          ? 'Road Blocked'
+          : isLowProbe
+            ? `${statusLabel} · Estimated (Low Probe)`
+            : statusLabel,
         confidence: Number(live.confidence.toFixed(2)),
         dataSource: 'tomtom_live_flow' as const,
-        fallbackReason: undefined,
+        fallbackReason: isLowProbe
+          ? `Estimated (Low Probe) · TomTom confidence ${Math.round(live.confidence * 100)}%`
+          : undefined,
       };
     })
   );
@@ -1493,6 +1506,25 @@ export function predictHazardTrafficImpact(
   };
 }
 
+export type CoreCorridorStatus = 'Smooth' | 'Moderate' | 'Heavy' | 'Blocked';
+
+export interface CoreCorridorCapsule {
+  id: 'ringlet-tanah-rata' | 'brinchang-kea-farm' | 'simpang-pulai' | 'tapah-ringlet';
+  name: string;
+  shortTitle: string;
+  corridorKey: 'central' | 'simpang-pulai' | 'tapah';
+  midpoint: [number, number];
+  zoom: number;
+  status: CoreCorridorStatus;
+  currentSpeed: number;
+  freeFlowSpeed: number;
+  delayMinutes: number;
+  confidence: number;
+  probeLabel: 'Live Probe' | 'Estimated (Low Probe)';
+  summary: string;
+}
+
+const LAST_LIVE_TRAFFIC_STORAGE_KEY = 'camgo_last_live_traffic_v1';
 let cachedTrafficPayload: any = null;
 let trafficPayloadTimestamp = 0;
 let lastTrafficErrorTimestamp = 0;
@@ -1500,12 +1532,100 @@ let trafficInFlightPromise: Promise<any> | null = null;
 const TRAFFIC_TTL_MS = 300_000; // 5 minutes
 const TRAFFIC_ERROR_COOLDOWN_MS = 300_000; // 5 minutes backoff on 404/5xx/HTML responses
 
+function readPersistedTrafficPayload(): any | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(LAST_LIVE_TRAFFIC_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.ok && Array.isArray(parsed.alerts) && parsed.alerts.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage read errors
+  }
+  return null;
+}
+
+function persistTrafficPayload(payload: any): void {
+  try {
+    if (typeof localStorage === 'undefined' || !payload) return;
+    localStorage.setItem(LAST_LIVE_TRAFFIC_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function buildTrafficBaselineFallback() {
   const iso = new Date().toISOString();
+  const corridorCapsules: CoreCorridorCapsule[] = [
+    {
+      id: 'ringlet-tanah-rata',
+      name: 'Ringlet – Tanah Rata (FT59)',
+      shortTitle: 'Ringlet – Tanah Rata',
+      corridorKey: 'central',
+      midpoint: [4.4445, 101.3792],
+      zoom: 13,
+      status: 'Smooth',
+      currentSpeed: 41,
+      freeFlowSpeed: 45,
+      delayMinutes: 0,
+      confidence: 0.38,
+      probeLabel: 'Estimated (Low Probe)',
+      summary: 'Highland baseline flow along Ringlet – Tanah Rata (FT59).',
+    },
+    {
+      id: 'brinchang-kea-farm',
+      name: 'Brinchang Town Center & Kea Farm (FT59)',
+      shortTitle: 'Brinchang Town Center',
+      corridorKey: 'central',
+      midpoint: [4.5028, 101.4045],
+      zoom: 14,
+      status: 'Moderate',
+      currentSpeed: 24,
+      freeFlowSpeed: 38,
+      delayMinutes: 8,
+      confidence: 0.42,
+      probeLabel: 'Estimated (Low Probe)',
+      summary: 'Market & town approach active; watch midday pedestrian/stall slowdowns.',
+    },
+    {
+      id: 'simpang-pulai',
+      name: 'Simpang Pulai Route (FT185)',
+      shortTitle: 'Simpang Pulai (FT185)',
+      corridorKey: 'simpang-pulai',
+      midpoint: [4.5680, 101.3650],
+      zoom: 12,
+      status: 'Smooth',
+      currentSpeed: 54,
+      freeFlowSpeed: 58,
+      delayMinutes: 0,
+      confidence: 0.41,
+      probeLabel: 'Estimated (Low Probe)',
+      summary: 'Wide multi-lane FT185 climb operating smoothly.',
+    },
+    {
+      id: 'tapah-ringlet',
+      name: 'Tapah – Ringlet Route (FT59)',
+      shortTitle: 'Tapah – Ringlet (FT59)',
+      corridorKey: 'tapah',
+      midpoint: [4.3512, 101.3345],
+      zoom: 12,
+      status: 'Smooth',
+      currentSpeed: 39,
+      freeFlowSpeed: 45,
+      delayMinutes: 3,
+      confidence: 0.36,
+      probeLabel: 'Estimated (Low Probe)',
+      summary: 'Winding FT59 mountain ascent passable; watch wet hairpins near Lata Iskandar.',
+    },
+  ];
+
   return {
     ok: true,
     source: 'baseline_client_fallback',
     syncedAt: iso,
+    corridorCapsules,
     gatewayUpdates: {
       ft185: { delayMins: 0, status: 'smooth', ascentSpeed: '~55 km/h', roadConditionEn: 'Wide Highway • Clear', roadConditionBm: 'Lebuhraya Luas • Lancar' },
       ft59: { delayMins: 10, status: 'smooth', ascentSpeed: '~35 km/h', roadConditionEn: 'Normal Flow / Peak Watch', roadConditionBm: 'Aliran Biasa / Pantauan' },
@@ -1526,7 +1646,7 @@ function buildTrafficBaselineFallback() {
         reportedTime: 'Baseline Live',
         updatedAt: iso,
         source: 'CamGo Baseline',
-        coordinates: [4.56, 101.22],
+        coordinates: [4.568, 101.365],
       },
       {
         id: 'alert-tapah-lata-iskandar',
@@ -1534,14 +1654,14 @@ function buildTrafficBaselineFallback() {
         route: 'FT 59 Tapah Corridor',
         location: 'FT59 Tapah – Lata Iskandar – Ringlet',
         status: 'smooth',
-        delayMinutes: 5,
+        delayMinutes: 3,
         speedKmh: 45,
         message: 'Winding pass open; watch wet corners near Lata Iskandar.',
         alternativeRoute: 'FT185 Simpang Pulai offers a wider alternative.',
         reportedTime: 'Baseline Live',
         updatedAt: iso,
         source: 'CamGo Baseline',
-        coordinates: [4.331, 101.328],
+        coordinates: [4.3512, 101.3345],
       },
       {
         id: 'alert-blue-valley-merge',
@@ -1567,8 +1687,9 @@ export async function fetchLiveTrafficPayload(force = false): Promise<any> {
   if (!force && cachedTrafficPayload && now - trafficPayloadTimestamp < TRAFFIC_TTL_MS) {
     return cachedTrafficPayload;
   }
+  const persistedFallback = cachedTrafficPayload || readPersistedTrafficPayload();
   if (!force && lastTrafficErrorTimestamp > 0 && now - lastTrafficErrorTimestamp < TRAFFIC_ERROR_COOLDOWN_MS) {
-    return cachedTrafficPayload || buildTrafficBaselineFallback();
+    return persistedFallback || buildTrafficBaselineFallback();
   }
   if (!force && trafficInFlightPromise) {
     return trafficInFlightPromise;
@@ -1588,25 +1709,26 @@ export async function fetchLiveTrafficPayload(force = false): Promise<any> {
       });
       if (res.status === 404 || res.status >= 500 || !res.ok) {
         lastTrafficErrorTimestamp = Date.now();
-        return cachedTrafficPayload || buildTrafficBaselineFallback();
+        return persistedFallback || buildTrafficBaselineFallback();
       }
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.toLowerCase().includes('application/json')) {
         lastTrafficErrorTimestamp = Date.now();
-        return cachedTrafficPayload || buildTrafficBaselineFallback();
+        return persistedFallback || buildTrafficBaselineFallback();
       }
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.alerts) && data.alerts.length > 0) {
         cachedTrafficPayload = data;
         trafficPayloadTimestamp = Date.now();
         lastTrafficErrorTimestamp = 0;
+        persistTrafficPayload(data);
         return data;
       }
       lastTrafficErrorTimestamp = Date.now();
-      return cachedTrafficPayload || buildTrafficBaselineFallback();
+      return persistedFallback || buildTrafficBaselineFallback();
     } catch {
       lastTrafficErrorTimestamp = Date.now();
-      return cachedTrafficPayload || buildTrafficBaselineFallback();
+      return persistedFallback || buildTrafficBaselineFallback();
     } finally {
       trafficInFlightPromise = null;
     }

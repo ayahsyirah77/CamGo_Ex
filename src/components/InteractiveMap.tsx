@@ -94,6 +94,8 @@ import {
   PredictiveFlowSummaryStats,
   TrafficFlowDataSource,
   HazardTrafficImpactPrediction,
+  CoreCorridorCapsule,
+  CoreCorridorStatus,
   evaluateHistoricalSegmentFlow,
   enrichSegmentsWithPredictiveFlow,
   applyLiveTrafficAlertsToSegments,
@@ -1161,16 +1163,24 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     attractionsList: string;
   } | null>(null);
 
+  const [liveCorridorCapsules, setLiveCorridorCapsules] = useState<CoreCorridorCapsule[]>([]);
+
   const [activeCorridorSheet, setActiveCorridorSheet] = useState<{
     id: string;
     title: string;
-    statusLabel: string;
+    shortTitle: string;
+    statusLabel: CoreCorridorStatus;
     metricText: string;
     detailText: string;
-    speedKmh?: number;
+    speedKmh: number;
+    freeFlowSpeedKmh: number;
     delayMins: number;
+    confidence: number;
+    probeLabel: 'Live Probe' | 'Estimated (Low Probe)';
+    corridorHazards: CamgoHazard[];
     dotColor: string;
     textColor: string;
+    badgeBg: string;
     corridorId?: 'simpang-pulai' | 'tapah' | 'sungai-koyan';
     coords: [number, number];
     zoom: number;
@@ -1514,8 +1524,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       if (cancelled) return;
       try {
         const data = await fetchLiveTrafficPayload(false);
-        if (!cancelled && data?.ok && Array.isArray(data?.alerts) && data.alerts.length > 0) {
-          firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+        if (!cancelled && data?.ok) {
+          if (Array.isArray(data?.alerts) && data.alerts.length > 0) {
+            firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+          }
+          if (Array.isArray(data?.corridorCapsules) && data.corridorCapsules.length > 0) {
+            setLiveCorridorCapsules(data.corridorCapsules as CoreCorridorCapsule[]);
+          }
         }
       } catch {
         // non-fatal cached fallback
@@ -3496,6 +3511,230 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     () => applyHazardImpactToSegments(trafficSegments, combinedActiveHazards),
     [trafficSegments, combinedActiveHazards]
   );
+
+  const coreCorridorCards = useMemo(() => {
+    const specs: Array<{
+      id: CoreCorridorCapsule['id'];
+      title: string;
+      shortTitle: string;
+      coords: [number, number];
+      zoom: number;
+      segmentIds: string[];
+      corridorKey: 'central' | 'simpang-pulai' | 'tapah';
+      corridorNavId?: 'simpang-pulai' | 'tapah';
+      freeFlowFallbackKmh: number;
+      keywords: string[];
+      fallbackDetail: string;
+    }> = [
+      {
+        id: 'ringlet-tanah-rata',
+        title: 'Ringlet – Tanah Rata (FT59)',
+        shortTitle: 'Ringlet – Tanah Rata',
+        coords: [4.4445, 101.3792],
+        zoom: 13,
+        segmentIds: ['central-tanah-rata-town', 'central-ringlet-tanah-rata'],
+        corridorKey: 'central',
+        freeFlowFallbackKmh: 45,
+        keywords: ['ringlet', 'tanah rata', 'habu', 'boh', 'terminal'],
+        fallbackDetail: 'Highland valley spine between Ringlet & Tanah Rata.',
+      },
+      {
+        id: 'brinchang-kea-farm',
+        title: 'Brinchang Town Center & Kea Farm',
+        shortTitle: 'Brinchang Town Center',
+        coords: [4.5028, 101.4045],
+        zoom: 14,
+        segmentIds: ['central-kea-farm-gridlock', 'central-golden-hills-brinchang'],
+        corridorKey: 'central',
+        freeFlowFallbackKmh: 38,
+        keywords: ['brinchang', 'kea farm', 'golden hills', 'pasar malam', 'trincap'],
+        fallbackDetail: 'Town center & Kea Farm agricultural market corridor.',
+      },
+      {
+        id: 'simpang-pulai',
+        title: 'Simpang Pulai Route (FT185)',
+        shortTitle: 'Simpang Pulai (FT185)',
+        coords: [4.5680, 101.3650],
+        zoom: 12,
+        segmentIds: ['ft185-flatland', 'ft185-pos-slim', 'ft185-blue-valley'],
+        corridorKey: 'simpang-pulai',
+        corridorNavId: 'simpang-pulai',
+        freeFlowFallbackKmh: 58,
+        keywords: ['simpang pulai', 'ft185', 'pos slim', 'blue valley', 'kampung raja'],
+        fallbackDetail: 'Wide multi-lane highway climb via Pos Slim.',
+      },
+      {
+        id: 'tapah-ringlet',
+        title: 'Tapah – Ringlet Route (FT59)',
+        shortTitle: 'Tapah – Ringlet (FT59)',
+        coords: [4.3512, 101.3345],
+        zoom: 12,
+        segmentIds: ['ft59-lata-iskandar-approach', 'ft59-lata-iskandar-choke', 'ft59-ascent-ringlet'],
+        corridorKey: 'tapah',
+        corridorNavId: 'tapah',
+        freeFlowFallbackKmh: 45,
+        keywords: ['tapah', 'lata iskandar', 'ft59', 'batu 22', 'batu 19'],
+        fallbackDetail: 'Winding mountain ascent from Tapah toward Ringlet.',
+      },
+    ];
+
+    const severityRank: Record<CoreCorridorStatus, number> = {
+      Smooth: 0,
+      Moderate: 1,
+      Heavy: 2,
+      Blocked: 3,
+    };
+
+    const segConditionToStatus = (cond?: string): CoreCorridorStatus => {
+      if (cond === 'gridlock') return 'Blocked';
+      if (cond === 'heavy') return 'Heavy';
+      if (cond === 'moderate') return 'Moderate';
+      return 'Smooth';
+    };
+
+    return specs.map((spec) => {
+      const liveCapsule = liveCorridorCapsules.find((c) => c.id === spec.id);
+      const seg =
+        spec.segmentIds
+          .map((id) => incidentAdjustedSegments.find((s) => s.id === id))
+          .find(Boolean) ||
+        incidentAdjustedSegments.find((s) => s.corridor === spec.corridorKey);
+
+      const corridorHazards = combinedActiveHazards.filter((h) => {
+        const hLat = Number(h.lat);
+        const hLng = Number(h.lng);
+        const withinDist =
+          Number.isFinite(hLat) &&
+          Number.isFinite(hLng) &&
+          hLat !== 0 &&
+          calculateDistanceKm(hLat, hLng, spec.coords[0], spec.coords[1]) <= 6.0;
+        const blob = `${h.title || ''} ${h.location || ''} ${h.landmark || ''} ${h.corridor || ''}`.toLowerCase();
+        const matchesKeyword = spec.keywords.some((kw) => blob.includes(kw));
+        return withinDist || matchesKeyword;
+      });
+
+      const hasBlockedHazard = corridorHazards.some(
+        (h) => h.corridorStatus === 'closed' || h.type === 'road_closure'
+      );
+      const hasHighHazard = corridorHazards.some(
+        (h) => h.severity === 'critical' || h.severity === 'high' || h.type === 'landslide' || h.type === 'fallen_tree'
+      );
+      const hasModerateHazard = corridorHazards.some(
+        (h) => !(h.corridorStatus === 'monitored' && h.severity === 'low')
+      );
+
+      const segStatus = segConditionToStatus(seg?.condition);
+      const liveStatus: CoreCorridorStatus = liveCapsule?.status || 'Smooth';
+      const hazardStatus: CoreCorridorStatus = hasBlockedHazard
+        ? 'Blocked'
+        : hasHighHazard
+          ? 'Heavy'
+          : hasModerateHazard
+            ? 'Moderate'
+            : 'Smooth';
+
+      const statusLabel = [segStatus, liveStatus, hazardStatus].reduce((best, cur) =>
+        severityRank[cur] > severityRank[best] ? cur : best
+      );
+
+      const confidence =
+        typeof liveCapsule?.confidence === 'number'
+          ? liveCapsule.confidence
+          : typeof seg?.confidence === 'number'
+            ? seg.confidence
+            : 0.4;
+      const probeLabel: 'Live Probe' | 'Estimated (Low Probe)' =
+        confidence < 0.5 || liveCapsule?.probeLabel === 'Estimated (Low Probe)'
+          ? 'Estimated (Low Probe)'
+          : 'Live Probe';
+
+      const freeFlowSpeedKmh = liveCapsule?.freeFlowSpeed || seg?.freeFlowSpeedKmh || spec.freeFlowFallbackKmh;
+      const speedKmh =
+        statusLabel === 'Blocked'
+          ? Math.min(liveCapsule?.currentSpeed ?? seg?.speedKmh ?? 5, 8)
+          : liveCapsule?.currentSpeed ?? seg?.speedKmh ?? freeFlowSpeedKmh;
+      const delayMins = Math.max(
+        liveCapsule?.delayMinutes ?? 0,
+        seg?.delayMins ?? 0,
+        hasBlockedHazard ? 45 : 0
+      );
+
+      const dotColor =
+        statusLabel === 'Blocked'
+          ? 'bg-red-500 animate-pulse'
+          : statusLabel === 'Heavy'
+            ? 'bg-red-400'
+            : statusLabel === 'Moderate'
+              ? 'bg-amber-400'
+              : 'bg-emerald-400';
+      const textColor =
+        statusLabel === 'Blocked' || statusLabel === 'Heavy'
+          ? 'text-red-300'
+          : statusLabel === 'Moderate'
+            ? 'text-amber-300'
+            : 'text-emerald-300';
+      const badgeBg =
+        statusLabel === 'Blocked' || statusLabel === 'Heavy'
+          ? 'bg-red-500/20 border-red-400/45 text-red-200'
+          : statusLabel === 'Moderate'
+            ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+            : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200';
+
+      const metricText =
+        delayMins > 0 ? `+${delayMins}m delay` : `${speedKmh} km/h · Normal flow`;
+
+      return {
+        id: spec.id,
+        title: spec.title,
+        shortTitle: spec.shortTitle,
+        coords: spec.coords,
+        zoom: spec.zoom,
+        corridorId: spec.corridorNavId,
+        statusLabel,
+        metricText,
+        detailText:
+          corridorHazards[0]?.title ||
+          liveCapsule?.summary ||
+          seg?.advisory ||
+          spec.fallbackDetail,
+        speedKmh,
+        freeFlowSpeedKmh,
+        delayMins,
+        confidence,
+        probeLabel,
+        corridorHazards,
+        dotColor,
+        textColor,
+        badgeBg,
+      };
+    });
+  }, [liveCorridorCapsules, incidentAdjustedSegments, combinedActiveHazards]);
+
+  const selectCorridorCapsule = (card: (typeof coreCorridorCards)[number], focusMap = true) => {
+    setActiveCorridorSheet({
+      id: card.id,
+      title: card.title,
+      shortTitle: card.shortTitle,
+      statusLabel: card.statusLabel,
+      metricText: card.metricText,
+      detailText: card.detailText,
+      speedKmh: card.speedKmh,
+      freeFlowSpeedKmh: card.freeFlowSpeedKmh,
+      delayMins: card.delayMins,
+      confidence: card.confidence,
+      probeLabel: card.probeLabel,
+      corridorHazards: card.corridorHazards,
+      dotColor: card.dotColor,
+      textColor: card.textColor,
+      badgeBg: card.badgeBg,
+      corridorId: card.corridorId,
+      coords: card.coords,
+      zoom: card.zoom,
+    });
+    if (focusMap && mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo(card.coords, card.zoom, { duration: 0.85 });
+    }
+  };
 
   // Derive active congestion hotspot markers strictly from synced/incident-adjusted segments
   // so clear green stretches do not display misleading red gridlock beacons.
@@ -6331,197 +6570,41 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 </div>
 
                 {/* Live Corridor Status Capsules Inside Map Layers & Utilities */}
-                {(() => {
-                  const segTanah =
-                    incidentAdjustedSegments.find((s) => s.id === 'central-tanah-rata-town') ||
-                    incidentAdjustedSegments.find((s) => s.corridor === 'central');
-                  const segBrinchang =
-                    incidentAdjustedSegments.find((s) => s.id === 'central-golden-hills-brinchang') ||
-                    incidentAdjustedSegments.find((s) => s.id === 'central-kea-farm-gridlock');
-                  const segFt185 =
-                    incidentAdjustedSegments.find((s) => s.id === 'ft185-flatland') ||
-                    incidentAdjustedSegments.find((s) => s.corridor === 'simpang-pulai');
-                  const segFt59 =
-                    incidentAdjustedSegments.find((s) => s.id === 'ft59-lata-iskandar-approach') ||
-                    incidentAdjustedSegments.find((s) => s.corridor === 'tapah');
-
-                  const corridorCards = [
-                    {
-                      id: 'ft185-simpang-pulai',
-                      title: 'Simpang Pulai Route (FT185)',
-                      shortTitle: 'Simpang Pulai FT185',
-                      seg: segFt185,
-                      fallbackStatus: 'Clear',
-                      fallbackDetail: 'Wide multi-lane highway · Clear ascent flow',
-                      corridorId: 'simpang-pulai' as const,
-                      coords: [4.565, 101.29] as [number, number],
-                      zoom: 12,
-                    },
-                    {
-                      id: 'ft59-tapah',
-                      title: 'Tapah – Ringlet Route (FT59)',
-                      shortTitle: 'Tapah – Ringlet FT59',
-                      seg: segFt59,
-                      fallbackStatus: 'Clear',
-                      fallbackDetail: 'Winding mountain pass · Watch mist & hairpins',
-                      corridorId: 'tapah' as const,
-                      coords: [4.331, 101.328] as [number, number],
-                      zoom: 12,
-                    },
-                    {
-                      id: 'ringlet-tanah-rata',
-                      title: 'Ringlet – Tanah Rata',
-                      shortTitle: 'Ringlet – Tanah Rata',
-                      seg: segTanah,
-                      fallbackStatus: 'Clear',
-                      fallbackDetail: 'Normal highland baseline flow · High visibility',
-                      coords: [4.4718, 101.3767] as [number, number],
-                      zoom: 13,
-                    },
-                    {
-                      id: 'brinchang-center',
-                      title: 'Brinchang Town Center',
-                      shortTitle: 'Brinchang',
-                      seg: segBrinchang,
-                      fallbackStatus: 'Moderate',
-                      fallbackDetail: 'Township market approach · Watch peak slowdown',
-                      coords: [4.4926, 101.3892] as [number, number],
-                      zoom: 14,
-                    },
-                  ];
-
-                  return (
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
-                        {language === 'bm' ? 'Status Laluan Koridor' : 'Corridor Route Status'}
-                      </div>
-                      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
-                        {corridorCards.map((card) => {
-                          const cond = card.seg?.condition;
-                          const isModerate = cond === 'moderate';
-                          const isHeavy = cond === 'heavy' || cond === 'gridlock';
-                          const statusLabel =
-                            cond === 'clear'
-                              ? 'Clear'
-                              : cond === 'moderate'
-                                ? 'Moderate'
-                                : isHeavy
-                                  ? 'Slow'
-                                  : card.fallbackStatus;
-                          const delayMin = card.seg?.delayMins ?? 0;
-                          const speedKmh = card.seg?.speedKmh;
-                          const metricText =
-                            delayMin > 0
-                              ? `+${delayMin}m delay`
-                              : speedKmh
-                                ? `${speedKmh} km/h · Normal flow`
-                                : 'Normal flow';
-                          const dotColor = isHeavy
-                            ? 'bg-red-400'
-                            : isModerate || statusLabel === 'Moderate'
-                              ? 'bg-amber-400'
-                              : 'bg-emerald-400';
-                          const textColor = isHeavy
-                            ? 'text-red-400'
-                            : isModerate || statusLabel === 'Moderate'
-                              ? 'text-amber-300'
-                              : 'text-emerald-400';
-                          const isActiveCapsule = activeCorridorSheet?.id === card.id;
-
-                          return (
-                            <button
-                              key={card.id}
-                              type="button"
-                              onClick={() => {
-                                if (isActiveCapsule) {
-                                  setActiveCorridorSheet(null);
-                                  return;
-                                }
-                                setActiveCorridorSheet({
-                                  id: card.id,
-                                  title: card.title,
-                                  statusLabel,
-                                  metricText,
-                                  detailText: card.seg?.advisory || card.fallbackDetail,
-                                  speedKmh,
-                                  delayMins: delayMin,
-                                  dotColor,
-                                  textColor,
-                                  corridorId: card.corridorId,
-                                  coords: card.coords,
-                                  zoom: card.zoom,
-                                });
-                              }}
-                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 border text-[11px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                                isActiveCapsule
-                                  ? 'bg-[#132f24] border-emerald-400/70 text-white'
-                                  : 'bg-stone-900/90 hover:bg-stone-800 border-white/10 text-stone-200'
-                              }`}
-                            >
-                              <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
-                              <span>{card.shortTitle}</span>
-                              <span className={`text-[10px] font-semibold ${textColor}`}>
-                                {statusLabel}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {activeCorridorSheet && (
-                        <div className="rounded-xl bg-[#0c1e17] border border-emerald-500/35 p-2.5 space-y-1.5 animate-in fade-in duration-150">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-extrabold text-white truncate">
-                                {activeCorridorSheet.title}
-                              </div>
-                              <div className={`flex items-center gap-1.5 text-[10.5px] font-bold mt-0.5 ${activeCorridorSheet.textColor}`}>
-                                <span className={`w-2 h-2 rounded-full shrink-0 ${activeCorridorSheet.dotColor}`} />
-                                <span>
-                                  {activeCorridorSheet.statusLabel} · {activeCorridorSheet.metricText}
-                                </span>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setActiveCorridorSheet(null)}
-                              className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-stone-300 hover:text-white cursor-pointer shrink-0"
-                              aria-label="Close corridor details"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                          <p className="text-[10.5px] text-stone-300 leading-relaxed">
-                            {activeCorridorSheet.detailText}
-                          </p>
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
-                            {typeof activeCorridorSheet.speedKmh === 'number' && (
-                              <span className="text-[10px] font-mono text-emerald-300">
-                                {activeCorridorSheet.speedKmh} km/h
-                                {activeCorridorSheet.delayMins > 0 ? ` (+${activeCorridorSheet.delayMins}m delay)` : ''}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (activeCorridorSheet.corridorId) {
-                                  setSelectedCorridorId(activeCorridorSheet.corridorId);
-                                  handleSelectCorridorOnMap(activeCorridorSheet.corridorId);
-                                }
-                                mapInstanceRef.current?.flyTo(activeCorridorSheet.coords, activeCorridorSheet.zoom, { duration: 0.9 });
-                                setActiveCorridorSheet(null);
-                                setIsToolsMenuOpen(false);
-                              }}
-                              className="ml-auto px-2.5 py-1 rounded-full bg-[#13a86b] hover:bg-[#10b981] text-[#031f14] text-[10.5px] font-extrabold cursor-pointer transition-colors"
-                            >
-                              {language === 'bm' ? 'Lihat di Peta' : 'Focus on Map'}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
+                    {language === 'bm' ? 'Status Laluan Koridor' : 'Corridor Route Status'}
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                    {coreCorridorCards.map((card) => {
+                      const isActiveCapsule = activeCorridorSheet?.id === card.id;
+                      return (
+                        <button
+                          key={card.id}
+                          type="button"
+                          onClick={() => {
+                            if (isActiveCapsule) {
+                              setActiveCorridorSheet(null);
+                              return;
+                            }
+                            selectCorridorCapsule(card, true);
+                            setIsToolsMenuOpen(false);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 border text-[11px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                            isActiveCapsule
+                              ? 'bg-[#132f24] border-emerald-400/70 text-white'
+                              : 'bg-stone-900/90 hover:bg-stone-800 border-white/10 text-stone-200'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${card.dotColor}`} />
+                          <span>{card.shortTitle}</span>
+                          <span className={`text-[10px] font-semibold ${card.textColor}`}>
+                            {card.statusLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <div className="space-y-1.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
@@ -6836,7 +6919,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           className={`absolute right-3 z-30 flex flex-col items-center gap-2 pointer-events-auto transition-all duration-300 ${
             activeRoute || selectedPlace || selectedTownshipHubModal || selectedHazardModal
               ? (isNavCardMinimized || isPlaceCardMinimized ? 'bottom-16 sm:bottom-6' : 'bottom-44 sm:bottom-6')
-              : 'bottom-[100px] sm:bottom-[106px]'
+              : activeCorridorSheet
+                ? 'bottom-[218px] sm:bottom-6'
+                : 'bottom-[138px] sm:bottom-[142px]'
           }`}
         >
           {mapToolsVisibility.locateButton && (
@@ -8224,7 +8309,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           )
         )}
 
-        {/* FLOATING HAZARD PILL & ROUTE CTA OVER FULL-BLEED MAP */}
+        {/* FLOATING ALERT CAPSULE, 4 CORRIDOR CAPSULES & COMPACT BOTTOM SHEET OVER FULL-BLEED MAP */}
         {!activeRoute &&
           !isCalculatingRoute &&
           !selectedPlace &&
@@ -8232,10 +8317,109 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           !selectedHazardModal &&
           (() => {
             const topHazard = combinedActiveHazards[0];
+            const jammedCorridors = coreCorridorCards.filter(
+              (c) => c.statusLabel === 'Blocked' || c.statusLabel === 'Heavy' || c.statusLabel === 'Moderate'
+            );
+            const activeAlertCount = combinedActiveHazards.length + jammedCorridors.length;
+
+            if (activeCorridorSheet) {
+              return (
+                <div className="absolute bottom-0 inset-x-0 z-40 px-2.5 sm:px-5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
+                  <div className="pointer-events-auto mx-auto max-w-xl max-h-[28dvh] overflow-y-auto rounded-2xl bg-[#081410]/95 backdrop-blur-xl border border-emerald-500/35 shadow-2xl p-3 space-y-2 animate-in slide-in-from-bottom-3 duration-200">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
+                            {activeCorridorSheet.title}
+                          </h3>
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${activeCorridorSheet.badgeBg}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${activeCorridorSheet.dotColor}`} />
+                            <span>{activeCorridorSheet.statusLabel}</span>
+                          </span>
+                          {activeCorridorSheet.confidence < 0.5 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[9.5px] font-bold">
+                              Estimated (Low Probe)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveCorridorSheet(null)}
+                        className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-stone-300 hover:text-white cursor-pointer shrink-0"
+                        aria-label="Close corridor bottom sheet"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-xl bg-stone-900/90 border border-white/10 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-400 font-semibold">Live Speed</div>
+                        <div className="text-xs font-extrabold text-white tabular-nums">
+                          {activeCorridorSheet.speedKmh} km/h
+                        </div>
+                        <div className="text-[9px] text-stone-400">
+                          Free {activeCorridorSheet.freeFlowSpeedKmh} km/h
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-stone-900/90 border border-white/10 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-400 font-semibold">Est. Delay</div>
+                        <div className={`text-xs font-extrabold tabular-nums ${activeCorridorSheet.delayMins > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                          {activeCorridorSheet.delayMins > 0 ? `+${activeCorridorSheet.delayMins} min` : 'On time'}
+                        </div>
+                        <div className="text-[9px] text-stone-400">
+                          {activeCorridorSheet.probeLabel === 'Estimated (Low Probe)' ? 'Low Probe' : 'Live Probe'}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-stone-900/90 border border-white/10 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-400 font-semibold">Confidence</div>
+                        <div className="text-xs font-extrabold text-stone-100 tabular-nums">
+                          {Math.round(activeCorridorSheet.confidence * 100)}%
+                        </div>
+                        <div className="text-[9px] text-stone-400">
+                          {activeCorridorSheet.corridorHazards.length} hazard{activeCorridorSheet.corridorHazards.length === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {activeCorridorSheet.corridorHazards.length > 0 ? (
+                      <div className="space-y-1">
+                        {activeCorridorSheet.corridorHazards.slice(0, 2).map((hz) => (
+                          <button
+                            key={hz.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveCorridorSheet(null);
+                              setSelectedHazardModal(hz);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-red-500/12 hover:bg-red-500/20 border border-red-500/30 text-left cursor-pointer transition-colors"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                              <span className="text-[11px] font-bold text-red-100 truncate">
+                                {hz.title}
+                              </span>
+                            </div>
+                            <span className="text-[9.5px] font-extrabold uppercase text-red-300 shrink-0">
+                              {hz.severity}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-stone-300 leading-snug px-0.5 truncate">
+                        {activeCorridorSheet.detailText}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <div className="absolute bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 space-y-1.5">
-                {/* Compact Clickable Hazard Alert Capsule Pill */}
+                {/* Single Clickable Alert Capsule Showing Active Hazard / Jam Count */}
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
@@ -8250,23 +8434,65 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                             { duration: 0.9 }
                           );
                         }
+                      } else if (jammedCorridors[0]) {
+                        selectCorridorCapsule(jammedCorridors[0], true);
                       } else {
                         setIngestFeedback(null);
                         setIsHazardIngestModalOpen(true);
                       }
                     }}
-                    className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full bg-[#221110]/85 hover:bg-[#2a1514]/92 backdrop-blur-md border border-red-500/45 px-3 py-1.5 text-left transition-colors cursor-pointer shadow-lg"
+                    className={`pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full backdrop-blur-md border px-3 py-1.5 text-left transition-colors cursor-pointer shadow-lg ${
+                      activeAlertCount > 0
+                        ? 'bg-[#221110]/85 hover:bg-[#2a1514]/92 border-red-500/45'
+                        : 'bg-[#081410]/82 hover:bg-[#0d211a]/92 border-emerald-500/35'
+                    }`}
                   >
-                    <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                    <span className="text-[11px] font-extrabold text-red-200 truncate">
-                      {topHazard
-                        ? `${topHazard.landmark || topHazard.location || topHazard.title}`
-                        : 'Section 84.15 Diversion · FT185 Lojing'}
+                    <AlertTriangle
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        activeAlertCount > 0 ? 'text-red-400' : 'text-emerald-400'
+                      }`}
+                    />
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-black uppercase shrink-0 tabular-nums ${
+                        activeAlertCount > 0
+                          ? 'bg-red-500/25 text-red-200'
+                          : 'bg-emerald-500/20 text-emerald-200'
+                      }`}
+                    >
+                      {activeAlertCount} {activeAlertCount === 1 ? 'Alert' : 'Alerts'}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-red-500/25 text-[9.5px] font-black uppercase text-red-200 shrink-0">
-                      {topHazard ? topHazard.severity : 'MODERATE'}
+                    <span
+                      className={`text-[11px] font-extrabold truncate ${
+                        activeAlertCount > 0 ? 'text-red-100' : 'text-emerald-100'
+                      }`}
+                    >
+                      {topHazard
+                        ? topHazard.landmark || topHazard.location || topHazard.title
+                        : jammedCorridors[0]
+                          ? `${jammedCorridors[0].shortTitle} · ${jammedCorridors[0].statusLabel}`
+                          : language === 'bm'
+                            ? 'Semua Koridor Lancar'
+                            : 'Highland Roads Clear'}
                     </span>
                   </button>
+                </div>
+
+                {/* 4 Horizontal Scrollable Route Capsules */}
+                <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                  {coreCorridorCards.map((card) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => selectCorridorCapsule(card, true)}
+                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 bg-[#081410]/85 hover:bg-[#0f241c]/95 backdrop-blur-md border border-white/15 text-[11px] font-bold text-stone-100 whitespace-nowrap shrink-0 shadow-md transition-all active:scale-95 cursor-pointer"
+                    >
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${card.dotColor}`} />
+                      <span>{card.shortTitle}</span>
+                      <span className={`text-[10px] font-semibold ${card.textColor}`}>
+                        {card.statusLabel}
+                      </span>
+                    </button>
+                  ))}
                 </div>
 
                 {/* Start Route Navigation Primary CTA */}
