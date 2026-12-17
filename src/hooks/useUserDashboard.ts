@@ -6,7 +6,6 @@ import { AppThemeMode, applyThemeMode, getStoredThemeMode } from '../utils/theme
 export type DashboardWidgetId =
   | 'highwayWatch'
   | 'goOutAdvisor'
-  | 'itinerary'
   | 'passport'
   | 'packing';
 
@@ -50,7 +49,6 @@ export interface UserDashboardState {
 export const DEFAULT_WIDGET_ORDER: DashboardWidgetId[] = [
   'highwayWatch',
   'goOutAdvisor',
-  'itinerary',
   'passport',
   'packing',
 ];

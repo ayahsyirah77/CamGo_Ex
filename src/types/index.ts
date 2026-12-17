@@ -482,9 +482,35 @@ export interface VisitorLogEntry {
   timestamp: string;
   device: 'Mobile' | 'Desktop';
   path: string;
+  section?: string;
+  locationLabel?: string;
+  userType?: 'registered' | 'anonymous';
+  userId?: string;
   userRole?: 'admin' | 'vendor' | 'user' | 'guest';
   userName?: string;
   isUniqueNew?: boolean;
+}
+
+export interface VisitorAnalyticsRecord {
+  id: string;
+  visitorId: string;
+  sessionId: string;
+  userType: 'registered' | 'anonymous';
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  city: string;
+  region: string;
+  country: string;
+  timezone?: string;
+  lat: number | null;
+  lng: number | null;
+  locationLabel: string;
+  page: string;
+  section: string;
+  device: 'Mobile' | 'Desktop';
+  timestamp: string;
+  timestampMs: number;
 }
 
 export interface SiteVisitorStats {

@@ -16,6 +16,7 @@ export type ModalThemeId =
   | 'portals'
   | 'bus'
   | 'translator'
+  | 'flora'
   | 'stays'
   | 'motorbike'
   | 'dashboard'
@@ -167,6 +168,12 @@ export const MODAL_THEME_SLOTS: ModalThemeSlotMeta[] = [
     id: 'translator',
     label: 'Menu & Signboard Translator',
     description: 'Live camera & photo AI translator',
+    category: 'Community & Account',
+  },
+  {
+    id: 'flora',
+    label: 'CamGo AI Flora Scanner',
+    description: 'Botanical identification with offline history & background sync',
     category: 'Community & Account',
   },
   {

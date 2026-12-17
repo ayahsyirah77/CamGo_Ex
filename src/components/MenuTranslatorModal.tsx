@@ -1587,22 +1587,22 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       />
 
       {/* Compact Top Header */}
-      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md px-3.5 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
-              className="min-w-[40px] min-h-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 cursor-pointer shrink-0 transition-colors flex items-center justify-center"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 cursor-pointer shrink-0 transition-colors flex items-center justify-center"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
+            <div className="p-1.5 sm:p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
               <ScanText className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight whitespace-normal break-words leading-snug">
+              <h2 className="no-mobile-clamp text-[15px] sm:text-lg font-heading font-extrabold text-white tracking-tight whitespace-normal break-words leading-snug">
                 {isBm ? 'Penterjemah Kamera & Menu' : 'Menu & Signboard Translator'}
               </h2>
               <p className="no-mobile-clamp text-[11px] text-stone-400 hidden sm:block">
@@ -1614,10 +1614,77 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <div className="hidden sm:flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleResetAndCancelScan}
+                className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  isCompressing || isTranslating || speakingId !== null
+                    ? 'bg-rose-600/90 hover:bg-rose-500 text-white border-rose-400 shadow-sm'
+                    : 'bg-stone-900 hover:bg-stone-800 text-stone-200 border-white/10'
+                }`}
+                aria-label={isBm ? 'Set Semula / Batal Imbasan' : 'Reset / Cancel Scan'}
+              >
+                {isCompressing || isTranslating || speakingId !== null ? (
+                  <>
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>{isBm ? 'Batal' : 'Cancel'}</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{isBm ? 'Set Semula' : 'Reset'}</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowHistoryPanel((v) => !v)}
+                className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  showHistoryPanel
+                    ? 'bg-amber-500 text-stone-950 border-amber-400'
+                    : 'bg-stone-900 hover:bg-stone-800 text-stone-200 border-white/10'
+                }`}
+                aria-label={isBm ? 'Sejarah & Dipin' : 'Saved & Recent Translations'}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>{isBm ? 'Disimpan' : 'Saved'}</span>
+                {historyItems.length > 0 && (
+                  <span
+                    className={`tabular-nums text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                      showHistoryPanel
+                        ? 'bg-stone-950/20 text-stone-950'
+                        : 'bg-white/10 text-teal-300'
+                    }`}
+                  >
+                    {pinnedCount > 0 ? `${pinnedCount}★ / ${historyItems.length}` : historyItems.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Quick Utilities Row (full description visibility without truncation) */}
+        <div className="flex sm:hidden flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p className="no-mobile-clamp text-[11.5px] leading-snug text-stone-300 whitespace-normal break-words flex-1 min-w-[160px]">
+            {isBm ? 'Imbasan kamera langsung & muat naik foto' : 'Live camera scan & photo upload'}
+          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleResetAndCancelScan}
-              className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                 isCompressing || isTranslating || speakingId !== null
                   ? 'bg-rose-600/90 hover:bg-rose-500 text-white border-rose-400 shadow-sm'
                   : 'bg-stone-900 hover:bg-stone-800 text-stone-200 border-white/10'
@@ -1631,7 +1698,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                 </>
               ) : (
                 <>
-                  <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                  <RotateCcw className="w-3 h-3 text-amber-400" />
                   <span>{isBm ? 'Set Semula' : 'Reset'}</span>
                 </>
               )}
@@ -1640,35 +1707,26 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             <button
               type="button"
               onClick={() => setShowHistoryPanel((v) => !v)}
-              className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                 showHistoryPanel
                   ? 'bg-amber-500 text-stone-950 border-amber-400'
                   : 'bg-stone-900 hover:bg-stone-800 text-stone-200 border-white/10'
               }`}
               aria-label={isBm ? 'Sejarah & Dipin' : 'Saved & Recent Translations'}
             >
-              <History className="w-3.5 h-3.5" />
+              <History className="w-3 h-3" />
               <span>{isBm ? 'Disimpan' : 'Saved'}</span>
               {historyItems.length > 0 && (
                 <span
-                  className={`tabular-nums text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                  className={`tabular-nums text-[10px] font-mono px-1 rounded ${
                     showHistoryPanel
                       ? 'bg-stone-950/20 text-stone-950'
                       : 'bg-white/10 text-teal-300'
                   }`}
                 >
-                  {pinnedCount > 0 ? `${pinnedCount}★ / ${historyItems.length}` : historyItems.length}
+                  {pinnedCount > 0 ? `${pinnedCount}★/${historyItems.length}` : historyItems.length}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-w-[40px] min-h-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
             </button>
           </div>
         </div>

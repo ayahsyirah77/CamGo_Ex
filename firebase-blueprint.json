@@ -495,6 +495,48 @@
         "createdAt": { "type": "number" }
       },
       "required": ["id", "dmThreadId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "VisitorAnalyticsRecord": {
+      "title": "VisitorAnalyticsRecord",
+      "description": "Anonymous and registered visitor browsing & approximate location analytics event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "visitorId": { "type": "string", "maxLength": 120 },
+        "sessionId": { "type": "string", "maxLength": 120 },
+        "userType": { "type": "string", "enum": ["registered", "anonymous"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 100 },
+        "region": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 100 },
+        "timezone": { "type": "string", "maxLength": 80 },
+        "lat": { "type": ["number", "null"] },
+        "lng": { "type": ["number", "null"] },
+        "locationLabel": { "type": "string", "maxLength": 180 },
+        "page": { "type": "string", "maxLength": 160 },
+        "section": { "type": "string", "maxLength": 80 },
+        "device": { "type": "string", "enum": ["Mobile", "Desktop"] },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "timestampMs": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "visitorId",
+        "sessionId",
+        "userType",
+        "userId",
+        "city",
+        "region",
+        "country",
+        "locationLabel",
+        "page",
+        "section",
+        "device",
+        "timestamp",
+        "timestampMs"
+      ]
     }
   },
   "firestore": {
@@ -629,6 +671,10 @@
     "dms/{threadId}/messages/{msgId}": {
       "schema": { "$ref": "DirectMessageItem" },
       "description": "Direct message subcollection triggering background FCM notifications"
+    },
+    "visitor_analytics/{visitId}": {
+      "schema": { "$ref": "VisitorAnalyticsRecord" },
+      "description": "Browsing & origin/location analytics for anonymous and registered visitors (admin readable)"
     }
   }
 }

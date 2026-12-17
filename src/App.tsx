@@ -77,6 +77,8 @@ import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ForeignerMedicalChargesModal } from './components/ForeignerMedicalChargesModal';
 import { LocalLingoModal } from './components/LocalLingoModal';
 import { MenuTranslatorModal } from './components/MenuTranslatorModal';
+import { FloraScannerModal } from './components/FloraScannerModal';
+import { attachFloraSyncListeners } from './lib/floraStorage';
 import { BusScheduleModal } from './components/BusScheduleModal';
 import { TaxiFareCalculator } from './components/TaxiFareCalculator';
 import { VendorBookingAlertModal } from './components/VendorBookingAlertModal';
@@ -340,6 +342,8 @@ export default function App() {
   const [isForeignerMedicalOpen, setIsForeignerMedicalOpen] = useState(false);
   const [isLocalLingoOpen, setIsLocalLingoOpen] = useState(false);
   const [isTranslatorOpen, setIsTranslatorOpen] = useState(false);
+  const [isFloraScannerOpen, setIsFloraScannerOpen] = useState(false);
+  const [floraSyncedCount, setFloraSyncedCount] = useState<number | null>(null);
   const [isBusScheduleOpen, setIsBusScheduleOpen] = useState(false);
   const [isTaxiCalculatorOpen, setIsTaxiCalculatorOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<MainCategory>('food');
@@ -385,7 +389,7 @@ export default function App() {
       document.body.style.paddingRight = '';
       return;
     }
-    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isLocalLingoOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
+    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isFloraScannerOpen || isForeignerMedicalOpen || isLocalLingoOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -398,7 +402,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isLocalLingoOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
+  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isFloraScannerOpen, isForeignerMedicalOpen, isLocalLingoOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -595,6 +599,7 @@ export default function App() {
     applyThemeMode(getStoredThemeMode(), false);
     refreshStorageData();
     firebaseService.recordSiteVisit().catch(() => {});
+    firebaseService.recordBrowsingActivity('home').catch(() => {});
     hazardFeedService.fetchLiveFeed(false).then((liveAlerts) => {
       if (Array.isArray(liveAlerts) && liveAlerts.length > 0) {
         setHazards(liveAlerts);
@@ -743,6 +748,16 @@ export default function App() {
     const handleOpenTranslator = () => setIsTranslatorOpen(true);
     window.addEventListener('open-menu-translator', handleOpenTranslator);
 
+    const handleOpenFloraScanner = () => setIsFloraScannerOpen(true);
+    window.addEventListener('open-flora-scanner', handleOpenFloraScanner);
+
+    const detachFloraSync = attachFloraSyncListeners((count) => {
+      if (count > 0) {
+        setFloraSyncedCount(count);
+        window.setTimeout(() => setFloraSyncedCount(null), 5000);
+      }
+    });
+
     const handleOpenBusSchedule = () => setIsBusScheduleOpen(true);
     window.addEventListener('open-bus-schedule', handleOpenBusSchedule);
     window.addEventListener('open-bus-schedules', handleOpenBusSchedule);
@@ -842,6 +857,8 @@ export default function App() {
       window.removeEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
       window.removeEventListener('open-local-lingo', handleOpenLocalLingo);
       window.removeEventListener('open-menu-translator', handleOpenTranslator);
+      window.removeEventListener('open-flora-scanner', handleOpenFloraScanner);
+      detachFloraSync();
       window.removeEventListener('open-bus-schedule', handleOpenBusSchedule);
       window.removeEventListener('open-bus-schedules', handleOpenBusSchedule);
       window.removeEventListener('open-taxi-calculator', handleOpenTaxiCalculator);
@@ -994,6 +1011,10 @@ export default function App() {
       setIsTranslatorOpen(false);
       return true;
     }
+    if (isFloraScannerOpen) {
+      setIsFloraScannerOpen(false);
+      return true;
+    }
     if (isForeignerMedicalOpen) {
       setIsForeignerMedicalOpen(false);
       return true;
@@ -1048,6 +1069,7 @@ export default function App() {
     isFarmMatrixOpen,
     isParkingEvOpen,
     isTranslatorOpen,
+    isFloraScannerOpen,
     isForeignerMedicalOpen,
     isLocalLingoOpen,
     isBusScheduleOpen,
@@ -1056,6 +1078,85 @@ export default function App() {
     isAdminOpen,
     isAdminLoginOpen,
     isAuthOpen,
+  ]);
+
+  // Real-time Browsing & Location Analytics Tracker (Anonymous + Registered Users)
+  useEffect(() => {
+    const activeSection = isMapModalOpen
+      ? 'Highland Map & Traffic'
+      : isItineraryOpen
+      ? 'Trip Planner'
+      : isDirectoriesModalOpen
+      ? 'Highland Directories'
+      : isClassifiedsModalOpen
+      ? 'Highland Classifieds'
+      : isTranslatorOpen
+      ? 'Menu & Signboard Translator'
+      : isFloraScannerOpen
+      ? 'CamGo AI Flora Scanner'
+      : isTrailEngineOpen
+      ? 'Highland Trails'
+      : isFindMyPartyOpen
+      ? 'Find My Party'
+      : isChatOpen
+      ? 'Community Chat Lounge'
+      : isAccommodationModalOpen
+      ? 'Homestays & Stays'
+      : isMotorbikeRentalOpen
+      ? 'Motorbike Rentals'
+      : isFarmMatrixOpen
+      ? 'Ticket Matrix'
+      : isForeignerMedicalOpen
+      ? 'Emergency & Medical'
+      : isLocalLingoOpen
+      ? 'Local Lingo & Slang'
+      : isCurrencyOpen
+      ? 'Currency Converter'
+      : isParkingEvOpen
+      ? 'Parking & EV'
+      : isBusScheduleOpen
+      ? 'Bus Schedule'
+      : isTaxiCalculatorOpen
+      ? 'Taxi Fare Calculator'
+      : isMasjidModalOpen
+      ? 'Masjid & Surau'
+      : isGalleryOpen
+      ? 'Photo Gallery'
+      : isUserDashboardOpen
+      ? 'My Highland Hub'
+      : isAiOpen
+      ? 'AI Guide'
+      : null;
+
+    if (activeSection) {
+      firebaseService.recordBrowsingActivity(activeSection).catch(() => {});
+    } else if (currentUser?.uid) {
+      firebaseService.recordBrowsingActivity('home').catch(() => {});
+    }
+  }, [
+    currentUser?.uid,
+    isMapModalOpen,
+    isItineraryOpen,
+    isDirectoriesModalOpen,
+    isClassifiedsModalOpen,
+    isTranslatorOpen,
+    isFloraScannerOpen,
+    isTrailEngineOpen,
+    isFindMyPartyOpen,
+    isChatOpen,
+    isAccommodationModalOpen,
+    isMotorbikeRentalOpen,
+    isFarmMatrixOpen,
+    isForeignerMedicalOpen,
+    isLocalLingoOpen,
+    isCurrencyOpen,
+    isParkingEvOpen,
+    isBusScheduleOpen,
+    isTaxiCalculatorOpen,
+    isMasjidModalOpen,
+    isGalleryOpen,
+    isUserDashboardOpen,
+    isAiOpen,
   ]);
 
   const { showExitToast, exitMessage, dismissToast, remainingSeconds } =
@@ -1521,17 +1622,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsCurrencyOpen(true)}
-              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
+              className="group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
                   <ArrowRightLeft className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors whitespace-normal break-words leading-snug">
                     {language === 'bm' ? 'Penukar Mata Wang' : 'Currency Converter'}
                   </h3>
-                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
+                  <p className="no-mobile-clamp text-xs text-stone-400 whitespace-normal break-words leading-relaxed mt-0.5">
                     {language === 'bm'
                       ? 'Kadar langsung SGD, USD, EUR ke MYR'
                       : 'Live SGD, USD, EUR to MYR tourist rates'}
@@ -1545,17 +1646,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsClassifiedsModalOpen(true)}
-              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
+              className="group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-teal-500/12 border border-teal-400/25 text-teal-400 flex items-center justify-center shrink-0">
                   <Briefcase className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors whitespace-normal break-words leading-snug">
                     {language === 'bm' ? 'Iklan & Kerja Komuniti' : 'Highland Classifieds'}
                   </h3>
-                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
+                  <p className="no-mobile-clamp text-xs text-stone-400 whitespace-normal break-words leading-relaxed mt-0.5">
                     {language === 'bm'
                       ? 'Kerja tempatan, bilik sewa, servis'
                       : 'Local jobs, room rentals, services'}
@@ -1569,17 +1670,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsForeignerMedicalOpen(true)}
-              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
+              className="group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
                   <Hospital className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors whitespace-normal break-words leading-snug">
                     {language === 'bm' ? 'Kecemasan & Perubatan' : 'Emergency & Medical'}
                   </h3>
-                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
+                  <p className="no-mobile-clamp text-xs text-stone-400 whitespace-normal break-words leading-relaxed mt-0.5">
                     {language === 'bm'
                       ? 'Fi hospital, jadual klinik, talian kecemasan'
                       : 'Hospital fees, clinic schedules, emergency contacts'}
@@ -1593,20 +1694,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsLocalLingoOpen(true)}
-              className="group w-full text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 min-h-[68px]"
+              className="group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-white/10 hover:border-emerald-500/40 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
                   <BookOpen className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors truncate">
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors whitespace-normal break-words leading-snug">
                     {language === 'bm' ? 'Loghat & Slanga' : 'Local Lingo & Slang'}
                   </h3>
-                  <p className="text-[11.5px] sm:text-xs text-stone-400 truncate mt-0.5">
-                    {language === 'bm'
-                      ? 'Loghat Cameron & frasa tempatan autentik'
-                      : 'Cameron slang & authentic highland phrases'}
+                  <p className="no-mobile-clamp text-xs text-stone-400 whitespace-normal break-words leading-relaxed mt-0.5">
+                    Malaysian slang
                   </p>
                 </div>
               </div>
@@ -1912,7 +2011,7 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, CamGo AI, SOS */}
+      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, Flora, CamGo AI, SOS */}
       <MobileStickyFooter
         language={language}
         activeModal={
@@ -1922,6 +2021,8 @@ export default function App() {
             ? 'chat'
             : isTranslatorOpen
             ? 'translator'
+            : isFloraScannerOpen
+            ? 'flora'
             : isAiOpen
             ? 'ai'
             : null
@@ -1935,6 +2036,7 @@ export default function App() {
           setIsDirectoriesModalOpen(false);
           setIsPortalsModalOpen(false);
           setIsTranslatorOpen(false);
+          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -1943,6 +2045,7 @@ export default function App() {
           setIsAiOpen(false);
           setIsTrailEngineOpen(false);
           setIsTranslatorOpen(false);
+          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsDirectoriesModalOpen(true);
         }}
@@ -1951,6 +2054,7 @@ export default function App() {
           setIsAiOpen(false);
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
+          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsChatOpen(true);
         }}
@@ -1959,14 +2063,25 @@ export default function App() {
           setIsChatOpen(false);
           setIsAiOpen(false);
           setIsDirectoriesModalOpen(false);
+          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsTranslatorOpen(true);
+        }}
+        onOpenFloraScanner={() => {
+          setIsTrailEngineOpen(false);
+          setIsChatOpen(false);
+          setIsAiOpen(false);
+          setIsDirectoriesModalOpen(false);
+          setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
+          setIsFloraScannerOpen(true);
         }}
         onOpenAi={() => {
           setIsTrailEngineOpen(false);
           setIsChatOpen(false);
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
+          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsAiOpen(true);
         }}
@@ -2087,6 +2202,22 @@ export default function App() {
         onClose={() => setIsTranslatorOpen(false)}
         language={language}
       />
+
+      <FloraScannerModal
+        isOpen={isFloraScannerOpen}
+        onClose={() => setIsFloraScannerOpen(false)}
+        language={language}
+      />
+
+      {floraSyncedCount && !isFloraScannerOpen && (
+        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-2xl border border-emerald-300/40 flex items-center gap-2 whitespace-nowrap">
+          <span>
+            {language === 'bm'
+              ? `${floraSyncedCount} imbasan flora berjaya diselaraskan`
+              : `Synced ${floraSyncedCount} queued flora scan(s)`}
+          </span>
+        </div>
+      )}
 
       <BusScheduleModal
         isOpen={isBusScheduleOpen}

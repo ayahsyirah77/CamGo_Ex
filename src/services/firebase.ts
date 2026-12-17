@@ -1,4 +1,4 @@
-import { Place, PlaceReview, GalleryItem, EventNotification, LoungePost, LoungePostReply, ItineraryPlan, TownshipHubInfo, JobClassified, TrafficAlert, HazardAlert, EmergencyCard, EmergencyDispatchRecord, FarmTicket, VendorListing, VendorVoucher, VendorEventItem, VendorStaffMember, VendorAnalyticsData, MotorbikeRentalPartner, MotorbikePackage, MotorbikeBookingRecord, MotorbikeBookingStatus, MobileHomeCard, AccommodationBooking, AccommodationListing, RoomAvailabilityStatus, SiteVisitorStats, VisitorLogEntry, VendorBookingAlert, MainCategory, SubCategory, Township } from '../types';
+import { Place, PlaceReview, GalleryItem, EventNotification, LoungePost, LoungePostReply, ItineraryPlan, TownshipHubInfo, JobClassified, TrafficAlert, HazardAlert, EmergencyCard, EmergencyDispatchRecord, FarmTicket, VendorListing, VendorVoucher, VendorEventItem, VendorStaffMember, VendorAnalyticsData, MotorbikeRentalPartner, MotorbikePackage, MotorbikeBookingRecord, MotorbikeBookingStatus, MobileHomeCard, AccommodationBooking, AccommodationListing, RoomAvailabilityStatus, SiteVisitorStats, VisitorLogEntry, VisitorAnalyticsRecord, VendorBookingAlert, MainCategory, SubCategory, Township } from '../types';
 import {
   INITIAL_PLACES,
   INITIAL_GALLERY,
@@ -27,7 +27,7 @@ import {
   updateProfile 
 } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
-import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, onSnapshot, updateDoc, increment, query, where } from 'firebase/firestore';
+import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, onSnapshot, updateDoc, increment, query, where, orderBy, limit } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import { pruneVendorForSector, resolveVendorSectorKey } from '../utils/sectorIsolation';
@@ -96,6 +96,8 @@ const STORAGE_KEYS = {
   VISUAL_BACKGROUNDS: 'camgo_visual_backgrounds_v1',
   PAYMENT_GATEWAY_NOTICE: 'camgo_payment_gateway_notice_v1',
   DELETED_PLACES: 'camgo_deleted_places_v1',
+  DELETED_JOBS: 'camgo_deleted_jobs_v1',
+  VISITOR_ANALYTICS: 'camgo_visitor_analytics_v1',
 };
 
 function stripUndefinedDeep<T>(value: T): T {
@@ -927,19 +929,35 @@ class FirebaseStorageService {
         })
         .catch((err) => console.warn('Accommodation listings fetch warning:', err));
 
-      // 14. Classifieds / Jobs
-      getDocs(collection(db, 'jobs'))
-        .then((snap) => {
-          if (!snap.empty) {
-            const cloudJobs = snap.docs.map((d) =>
-              this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
-            );
+      // 14. Classifieds / Jobs (respecting permanently deleted classifieds tombstones)
+      Promise.all([
+        getDocs(collection(db, 'jobs')),
+        getDoc(doc(db, 'settings', 'deleted_classifieds')).catch(() => null),
+      ])
+        .then(([snap, deletedSnap]) => {
+          const deletedIds = new Set<string>(this.getDeletedJobIds());
+          if (deletedSnap && deletedSnap.exists()) {
+            const cloudIds = (deletedSnap.data() as any)?.ids;
+            if (Array.isArray(cloudIds)) {
+              cloudIds.forEach((id) => {
+                if (typeof id === 'string' && id.trim()) deletedIds.add(id.trim());
+              });
+              this.setLocalStorageItem(STORAGE_KEYS.DELETED_JOBS, JSON.stringify(Array.from(deletedIds)));
+            }
+          }
+
+          if (!snap.empty || deletedIds.size > 0) {
+            const cloudJobs = snap.docs
+              .map((d) =>
+                this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
+              )
+              .filter((j) => j && j.id && !deletedIds.has(j.id));
             const mergedMap = new Map<string, JobClassified>();
             cloudJobs.forEach((j) => {
               if (j && j.id) mergedMap.set(j.id, j);
             });
             INITIAL_JOBS.forEach((seed) => {
-              if (!mergedMap.has(seed.id)) {
+              if (!deletedIds.has(seed.id) && !mergedMap.has(seed.id)) {
                 mergedMap.set(seed.id, seed);
               }
             });
@@ -2696,25 +2714,51 @@ class FirebaseStorageService {
     return sanitized;
   }
 
+  private getDeletedJobIds(): string[] {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DELETED_JOBS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private addDeletedJobId(id: string): string[] {
+    const cleanId = (id || '').trim();
+    const existing = this.getDeletedJobIds();
+    if (!cleanId || existing.includes(cleanId)) return existing;
+    const updated = [...existing, cleanId].slice(-500);
+    this.setLocalStorageItem(STORAGE_KEYS.DELETED_JOBS, JSON.stringify(updated));
+    return updated;
+  }
+
   public getJobs(): JobClassified[] {
+    const deletedSet = new Set(this.getDeletedJobIds());
     const saved = localStorage.getItem(STORAGE_KEYS.JOBS);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.map((j) => this.sanitizeJobClassified(j));
+          return parsed
+            .filter((j) => j && j.id && !deletedSet.has(j.id))
+            .map((j) => this.sanitizeJobClassified(j));
         }
-        return INITIAL_JOBS;
       } catch {
-        return INITIAL_JOBS;
+        // fall through to filtered INITIAL_JOBS
       }
     }
-    this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(INITIAL_JOBS));
-    return INITIAL_JOBS;
+    const seedFiltered = INITIAL_JOBS.filter((j) => !deletedSet.has(j.id));
+    this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(seedFiltered));
+    return seedFiltered;
   }
 
   public saveJob(newJob: JobClassified): JobClassified[] {
     const sanitizedJob = this.sanitizeJobClassified(newJob);
+    const remainingDeleted = this.getDeletedJobIds().filter((delId) => delId !== sanitizedJob.id);
+    this.setLocalStorageItem(STORAGE_KEYS.DELETED_JOBS, JSON.stringify(remainingDeleted));
+
     const jobs = this.getJobs();
     const existingIdx = jobs.findIndex((j) => j.id === sanitizedJob.id);
     let updated: JobClassified[];
@@ -2741,17 +2785,47 @@ class FirebaseStorageService {
   }
 
   public deleteJob(id: string): JobClassified[] {
+    const deletedIds = this.addDeletedJobId(id);
     const jobs = this.getJobs().filter((j) => j.id !== id);
     this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(jobs));
     if (db) {
       deleteDoc(doc(db, 'jobs', id)).catch((e) => {
         console.warn('Error deleting job classified from Firestore:', e);
       });
+      if (this.getCurrentUser()?.role === 'admin') {
+        setDoc(
+          doc(db, 'settings', 'deleted_classifieds'),
+          { ids: deletedIds, updatedAt: new Date().toISOString() },
+          { merge: true }
+        ).catch(() => {});
+      }
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('jobs-updated', { detail: jobs }));
     }
     this.notify();
+    return jobs;
+  }
+
+  public async deleteJobAsync(id: string): Promise<JobClassified[]> {
+    const deletedIds = this.addDeletedJobId(id);
+    const jobs = this.getJobs().filter((j) => j.id !== id);
+    this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(jobs));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('jobs-updated', { detail: jobs }));
+    }
+    this.notify();
+
+    if (db) {
+      await deleteDoc(doc(db, 'jobs', id));
+      if (this.getCurrentUser()?.role === 'admin') {
+        await setDoc(
+          doc(db, 'settings', 'deleted_classifieds'),
+          { ids: deletedIds, updatedAt: new Date().toISOString() },
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
     return jobs;
   }
 
@@ -5653,7 +5727,7 @@ class FirebaseStorageService {
     let visitorId = localStorage.getItem('camgo_visitor_id');
     let isUniqueNew = false;
     if (!visitorId) {
-      visitorId = 'vis-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 7);
+      visitorId = 'anon-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 7);
       localStorage.setItem('camgo_visitor_id', visitorId);
       isUniqueNew = true;
     }
@@ -5668,10 +5742,13 @@ class FirebaseStorageService {
 
     const logEntry: VisitorLogEntry = {
       id: 'v-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 5),
-      visitorId: visitorId.slice(0, 12),
+      visitorId: visitorId.slice(0, 16),
       timestamp: nowIso,
       device,
       path: window.location.pathname || '/',
+      section: 'home',
+      userType: user ? 'registered' : 'anonymous',
+      userId: user?.uid || visitorId,
       userRole: user?.role || 'guest',
       userName: user?.displayName || user?.fullName || undefined,
       isUniqueNew,
@@ -5695,7 +5772,9 @@ class FirebaseStorageService {
     this.setLocalStorageItem(STORAGE_KEYS.STATS, JSON.stringify(updatedLocal));
     window.dispatchEvent(new CustomEvent('site-visitor-stats-updated', { detail: updatedLocal }));
 
-    if (db) {
+    // Only admins can mutate settings/site_visitor_analytics directly per security rules;
+    // regular & anonymous visitors record their entry via visitor_analytics collection.
+    if (db && user?.role === 'admin' && auth?.currentUser) {
       try {
         const analyticsRef = doc(db, 'settings', 'site_visitor_analytics');
         const existingSnap = await getDoc(analyticsRef);
@@ -5723,11 +5802,240 @@ class FirebaseStorageService {
           { merge: true }
         );
       } catch (err) {
-        console.warn('[FirebaseService] Could not sync site visit to Firestore:', err);
+        console.warn('[FirebaseService] Could not sync admin site stats summary:', err);
       }
     }
 
     return updatedLocal;
+  }
+
+  private lastTrackedSectionMap = new Map<string, number>();
+
+  private getOrCreateVisitorIdentity(): { visitorId: string; sessionId: string } {
+    if (typeof window === 'undefined') {
+      return { visitorId: 'anon-server', sessionId: 'sess-server' };
+    }
+    let visitorId = localStorage.getItem('camgo_visitor_id') || '';
+    if (!visitorId) {
+      visitorId = 'anon-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 7);
+      localStorage.setItem('camgo_visitor_id', visitorId);
+    }
+    let sessionId = sessionStorage.getItem('camgo_tab_session_id') || '';
+    if (!sessionId) {
+      sessionId = 'sess-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
+      sessionStorage.setItem('camgo_tab_session_id', sessionId);
+    }
+    return { visitorId: visitorId.slice(0, 64), sessionId: sessionId.slice(0, 64) };
+  }
+
+  private async resolveApproximateOriginGeo(): Promise<{
+    city: string;
+    region: string;
+    country: string;
+    timezone: string;
+    lat: number | null;
+    lng: number | null;
+    locationLabel: string;
+  }> {
+    let timezone = 'Asia/Kuala_Lumpur';
+    try {
+      timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kuala_Lumpur';
+    } catch {}
+
+    let city = '';
+    let region = '';
+    let country = '';
+    let lat: number | null = null;
+    let lng: number | null = null;
+
+    if (typeof window !== 'undefined') {
+      const cachedRaw = sessionStorage.getItem('camgo_geo_origin_v1');
+      if (cachedRaw) {
+        try {
+          const parsed = JSON.parse(cachedRaw);
+          city = typeof parsed.city === 'string' ? parsed.city : '';
+          region = typeof parsed.region === 'string' ? parsed.region : '';
+          country = typeof parsed.country === 'string' ? parsed.country : '';
+          lat = typeof parsed.lat === 'number' && Number.isFinite(parsed.lat) ? parsed.lat : null;
+          lng = typeof parsed.lng === 'number' && Number.isFinite(parsed.lng) ? parsed.lng : null;
+        } catch {}
+      } else {
+        try {
+          const resp = await fetch('/api/visitor-geo', { method: 'GET' });
+          if (resp.ok) {
+            const data = await resp.json();
+            city = typeof data?.city === 'string' && data.city !== 'Unknown' ? data.city : '';
+            region = typeof data?.region === 'string' ? data.region : '';
+            country = typeof data?.country === 'string' && data.country !== 'Unknown' ? data.country : '';
+            lat = typeof data?.lat === 'number' && Number.isFinite(data.lat) ? data.lat : null;
+            lng = typeof data?.lng === 'number' && Number.isFinite(data.lng) ? data.lng : null;
+            sessionStorage.setItem(
+              'camgo_geo_origin_v1',
+              JSON.stringify({ city, region, country, lat, lng })
+            );
+          }
+        } catch {
+          // Graceful fallback below
+        }
+      }
+
+      // Enrich with device GPS coordinates ONLY if permission is already granted (zero intrusive popup)
+      try {
+        if (navigator?.permissions?.query && navigator?.geolocation?.getCurrentPosition) {
+          const perm = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+          if (perm.state === 'granted') {
+            const pos = await new Promise<GeolocationPosition | null>((resolve) => {
+              navigator.geolocation.getCurrentPosition(
+                (p) => resolve(p),
+                () => resolve(null),
+                { maximumAge: 300_000, timeout: 2500 }
+              );
+            });
+            if (pos?.coords) {
+              lat = Number(pos.coords.latitude.toFixed(4));
+              lng = Number(pos.coords.longitude.toFixed(4));
+            }
+          }
+        }
+      } catch {
+        // Ignore permissions API errors on unsupported browsers
+      }
+    }
+
+    const safeCity = (city || 'Unknown').slice(0, 100);
+    const safeRegion = (region || '').slice(0, 100);
+    const safeCountry = (country || (timezone.startsWith('Asia/Kuala_Lumpur') ? 'MY (Approx)' : 'Unknown')).slice(0, 100);
+
+    const parts = [
+      safeCity !== 'Unknown' ? safeCity : '',
+      safeRegion,
+      safeCountry !== 'Unknown' ? safeCountry : '',
+    ].filter(Boolean);
+
+    const locationLabel = (
+      parts.length > 0
+        ? parts.join(', ')
+        : lat !== null && lng !== null
+        ? `GPS (${lat.toFixed(3)}, ${lng.toFixed(3)})`
+        : timezone.replace('_', ' ')
+    ).slice(0, 180);
+
+    return {
+      city: safeCity,
+      region: safeRegion,
+      country: safeCountry,
+      timezone: timezone.slice(0, 80),
+      lat,
+      lng,
+      locationLabel,
+    };
+  }
+
+  public getCachedVisitorAnalyticsRecords(): VisitorAnalyticsRecord[] {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.VISITOR_ANALYTICS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async recordBrowsingActivity(section: string, pagePath?: string): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const cleanSection = (section || 'home').trim().slice(0, 80) || 'home';
+    const user = this.getCurrentUser();
+    const userKey = user?.uid || 'anon';
+    const dedupeKey = `${userKey}:${cleanSection}`;
+    const nowMs = Date.now();
+    const lastTs = this.lastTrackedSectionMap.get(dedupeKey) || 0;
+    if (nowMs - lastTs < 25_000) {
+      return;
+    }
+    this.lastTrackedSectionMap.set(dedupeKey, nowMs);
+
+    try {
+      const { visitorId, sessionId } = this.getOrCreateVisitorIdentity();
+      const geo = await this.resolveApproximateOriginGeo();
+      const isMobile =
+        window.innerWidth < 768 ||
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '');
+      const device: 'Mobile' | 'Desktop' = isMobile ? 'Mobile' : 'Desktop';
+      const nowIso = new Date(nowMs).toISOString();
+      const recordId = `va_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+      const record: VisitorAnalyticsRecord = {
+        id: recordId,
+        visitorId,
+        sessionId,
+        userType: user ? 'registered' : 'anonymous',
+        userId: (user?.uid || visitorId).slice(0, 128),
+        ...(user?.displayName || user?.fullName
+          ? { userName: String(user.displayName || user.fullName).slice(0, 120) }
+          : { userName: 'Anonymous Visitor' }),
+        ...(user?.email ? { userEmail: String(user.email).slice(0, 160) } : {}),
+        city: geo.city,
+        region: geo.region,
+        country: geo.country,
+        timezone: geo.timezone,
+        lat: geo.lat,
+        lng: geo.lng,
+        locationLabel: geo.locationLabel,
+        page: (pagePath || window.location.pathname || '/').slice(0, 160),
+        section: cleanSection,
+        device,
+        timestamp: nowIso,
+        timestampMs: nowMs,
+      };
+
+      const existingLocal = this.getCachedVisitorAnalyticsRecords();
+      const updatedLocal = [record, ...existingLocal.filter((r) => r.id !== record.id)].slice(0, 150);
+      this.setLocalStorageItem(STORAGE_KEYS.VISITOR_ANALYTICS, JSON.stringify(updatedLocal));
+      window.dispatchEvent(new CustomEvent('visitor-analytics-updated', { detail: updatedLocal }));
+
+      if (db) {
+        const cleanFirestoreDoc = Object.fromEntries(
+          Object.entries(record).filter(([_, v]) => v !== undefined)
+        );
+        await setDoc(doc(db, 'visitor_analytics', recordId), cleanFirestoreDoc);
+      }
+    } catch (err) {
+      console.warn('[FirebaseService] Visitor analytics log skipped:', err);
+    }
+  }
+
+  public async fetchVisitorAnalyticsRecords(maxRecords = 200): Promise<VisitorAnalyticsRecord[]> {
+    const local = this.getCachedVisitorAnalyticsRecords();
+    const user = this.getCurrentUser();
+    if (!db || user?.role !== 'admin' || !auth?.currentUser) {
+      return local;
+    }
+
+    try {
+      const q = query(
+        collection(db, 'visitor_analytics'),
+        orderBy('timestampMs', 'desc'),
+        limit(Math.min(Math.max(1, maxRecords), 300))
+      );
+      const snap = await getDocs(q);
+      const cloudRows: VisitorAnalyticsRecord[] = snap.docs.map((d) => d.data() as VisitorAnalyticsRecord);
+      const mergedMap = new Map<string, VisitorAnalyticsRecord>();
+      cloudRows.forEach((row) => {
+        if (row?.id) mergedMap.set(row.id, row);
+      });
+      local.forEach((row) => {
+        if (row?.id && !mergedMap.has(row.id)) mergedMap.set(row.id, row);
+      });
+      const merged = Array.from(mergedMap.values())
+        .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0))
+        .slice(0, 250);
+      this.setLocalStorageItem(STORAGE_KEYS.VISITOR_ANALYTICS, JSON.stringify(merged));
+      return merged;
+    } catch (err) {
+      console.warn('[FirebaseService] Could not fetch visitor_analytics from Firestore:', err);
+      return local;
+    }
   }
 
   public getMainPageBackground(): string {

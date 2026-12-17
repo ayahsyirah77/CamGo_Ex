@@ -143,6 +143,39 @@ service cloud.firestore {
         && request.resource.data.createdAt is number;
     }
 
+    function isValidVisitorAnalyticsPayload() {
+      return request.resource.data.keys().hasAll([
+          'id', 'visitorId', 'sessionId', 'userType', 'userId',
+          'city', 'region', 'country', 'locationLabel',
+          'page', 'section', 'device', 'timestamp', 'timestampMs'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'visitorId', 'sessionId', 'userType', 'userId',
+          'userName', 'userEmail', 'city', 'region', 'country',
+          'timezone', 'lat', 'lng', 'locationLabel',
+          'page', 'section', 'device', 'timestamp', 'timestampMs'
+        ])
+        && request.resource.data.id is string && request.resource.data.id.size() > 0 && request.resource.data.id.size() <= 160
+        && request.resource.data.visitorId is string && request.resource.data.visitorId.size() > 0 && request.resource.data.visitorId.size() <= 120
+        && request.resource.data.sessionId is string && request.resource.data.sessionId.size() > 0 && request.resource.data.sessionId.size() <= 120
+        && request.resource.data.userType in ['registered', 'anonymous']
+        && request.resource.data.userId is string && request.resource.data.userId.size() > 0 && request.resource.data.userId.size() <= 128
+        && (!('userName' in request.resource.data) || (request.resource.data.userName is string && request.resource.data.userName.size() <= 120))
+        && (!('userEmail' in request.resource.data) || (request.resource.data.userEmail is string && request.resource.data.userEmail.size() <= 160))
+        && request.resource.data.city is string && request.resource.data.city.size() <= 100
+        && request.resource.data.region is string && request.resource.data.region.size() <= 100
+        && request.resource.data.country is string && request.resource.data.country.size() <= 100
+        && (!('timezone' in request.resource.data) || (request.resource.data.timezone is string && request.resource.data.timezone.size() <= 80))
+        && (!('lat' in request.resource.data) || request.resource.data.lat == null || (request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90))
+        && (!('lng' in request.resource.data) || request.resource.data.lng == null || (request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180))
+        && request.resource.data.locationLabel is string && request.resource.data.locationLabel.size() <= 180
+        && request.resource.data.page is string && request.resource.data.page.size() <= 160
+        && request.resource.data.section is string && request.resource.data.section.size() > 0 && request.resource.data.section.size() <= 80
+        && request.resource.data.device in ['Mobile', 'Desktop']
+        && request.resource.data.timestamp is string && request.resource.data.timestamp.size() <= 64
+        && request.resource.data.timestampMs is number && request.resource.data.timestampMs > 0;
+    }
+
     // 0. Server-Provisioned Admin Registry (Read by own UID or existing Admin; Client Writes Denied)
     match /admins/{adminId} {
       allow read: if isOwner(adminId) || isAdmin();
@@ -648,6 +681,13 @@ service cloud.firestore {
         );
         allow update, delete: if isAdmin();
       }
+    }
+
+    // 11. Anonymous & Registered Visitor Browsing + Origin Location Analytics (Admin Read/Delete Only)
+    match /visitor_analytics/{visitId} {
+      allow read, delete: if isAdmin();
+      allow create: if isValidId(visitId) && isValidVisitorAnalyticsPayload();
+      allow update: if false;
     }
 
     // Default deny for unmatched documents

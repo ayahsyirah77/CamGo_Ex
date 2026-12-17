@@ -4,11 +4,9 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
-  ArrowUpDown,
   Award,
   Backpack,
   Bookmark,
-  Calendar,
   Camera,
   Check,
   CheckCircle,
@@ -126,21 +124,6 @@ interface AvatarProcessResult {
   aspectRatioLabel: string;
 }
 
-const PRESET_ITINERARY_STOPS: { name: string; zone: HighlandZone }[] = [
-  { name: 'Ringlet Lake & Habu Valley', zone: 'Ringlet' },
-  { name: 'Cameron Bharat Tea Valley', zone: 'Tanah Rata' },
-  { name: 'Robinson Falls Jungle Trail', zone: 'Tanah Rata' },
-  { name: 'Tanah Rata Town & Cafe Walk', zone: 'Tanah Rata' },
-  { name: 'Time Tunnel Museum', zone: 'Brinchang' },
-  { name: 'Brinchang Night Market (Golden Hills)', zone: 'Brinchang' },
-  { name: 'BOH Sungei Palas Tea Centre', zone: 'Brinchang' },
-  { name: 'Kea Farm Morning Market', zone: 'Kea Farm' },
-  { name: 'Mossy Forest Boardwalk', zone: 'Kea Farm' },
-  { name: 'Cameron Flora Park', zone: 'Kea Farm' },
-  { name: 'Lavender Garden', zone: 'Tringkap / Kampung Raja' },
-  { name: 'Tringkap Honey Bee Farm', zone: 'Tringkap / Kampung Raja' },
-];
-
 const PACKING_CORE_ITEMS: {
   key: string;
   labelEn: string;
@@ -241,12 +224,6 @@ const WIDGET_META: Record<
     titleBm: 'Masa Terbaik Keluar & Meter Sesak',
     subtitleEn: 'MYT peak traffic + live Open-Meteo weather',
     subtitleBm: 'Puncak trafik MYT + cuaca langsung Open-Meteo',
-  },
-  itinerary: {
-    titleEn: 'Saved Cameron Itinerary Checklist',
-    titleBm: 'Senarai Semak Jadual Cameron',
-    subtitleEn: 'Day 1–3 stops with South → North route sort',
-    subtitleBm: 'Hentian Hari 1–3 dengan susunan Selatan → Utara',
   },
   passport: {
     titleEn: 'Explorer Stamp Passport',
@@ -395,10 +372,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     saveLayoutNow,
     resetDefaultLayout,
     setThemeMode,
-    addItineraryStop,
-    toggleItineraryStop,
-    removeItineraryStop,
-    smartSortItinerarySouthToNorth,
     togglePassportStamp,
     togglePackingItem,
     addCustomPackingItem,
@@ -514,13 +487,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   );
   const isMistyFernActive =
     !isNight && passportCloudState.mossyThemeUnlocked && passportCloudState.mossyThemeEnabled;
-
-  // Itinerary widget form state
-  const [dayFilter, setDayFilter] = useState<'all' | 1 | 2 | 3>('all');
-  const [newStopName, setNewStopName] = useState('');
-  const [newStopZone, setNewStopZone] = useState<HighlandZone>('Tanah Rata');
-  const [newStopDay, setNewStopDay] = useState<1 | 2 | 3>(1);
-  const [showPresetDropdown, setShowPresetDropdown] = useState(false);
 
   // Packing widget custom item input
   const [newPackingInput, setNewPackingInput] = useState('');
@@ -781,19 +747,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     () => places.filter((p) => currentUser?.bookmarks?.includes(p.id)),
     [places, currentUser?.bookmarks]
   );
-
-  // Itinerary stats
-  const itineraryStats = useMemo(() => {
-    const total = dashState.itinerary.length;
-    const done = dashState.itinerary.filter((i) => i.completed).length;
-    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-    return { total, done, pct };
-  }, [dashState.itinerary]);
-
-  const filteredItinerary = useMemo(() => {
-    if (dayFilter === 'all') return dashState.itinerary;
-    return dashState.itinerary.filter((item) => item.day === dayFilter);
-  }, [dashState.itinerary, dayFilter]);
 
   // Passport stats
   const passportStats = useMemo(() => {
@@ -1203,195 +1156,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       );
     }
 
-    if (widgetId === 'itinerary') {
-      return (
-        <div className="space-y-3">
-          {/* Progress & Smart Sort Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              {(['all', 1, 2, 3] as const).map((d) => (
-                <button
-                  key={String(d)}
-                  type="button"
-                  onClick={() => setDayFilter(d)}
-                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                    dayFilter === d
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-stone-800/80 text-stone-300 hover:text-white'
-                  }`}
-                >
-                  {d === 'all' ? (isBm ? 'Semua' : 'All') : `${isBm ? 'Hari' : 'Day'} ${d}`}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={smartSortItinerarySouthToNorth}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              title="Sort Ringlet → Tanah Rata → Brinchang → Kea Farm → Tringkap / Kampung Raja"
-            >
-              <ArrowUpDown className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-              <span>{isBm ? 'Susun Selatan → Utara' : 'Smart Sort South → North'}</span>
-            </button>
-          </div>
-
-          {/* Completion Progress Bar */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-mono text-stone-400 tabular-nums">
-              <span>{isBm ? 'Kemajuan Hentian' : 'Stop Progress'}</span>
-              <span className="text-emerald-300 font-bold">
-                {itineraryStats.done}/{itineraryStats.total} ({itineraryStats.pct}%)
-              </span>
-            </div>
-            <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-white/10">
-              <div
-                className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
-                style={{ width: `${itineraryStats.pct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Checklist Items */}
-          <div className="space-y-2 pr-0.5">
-            {filteredItinerary.length === 0 ? (
-              <div className={`rounded-xl p-4 text-center text-xs border ${innerTileClass} ${mutedTextClass}`}>
-                {isBm ? 'Tiada hentian dalam penapis ini. Tambah di bawah.' : 'No stops in this filter yet. Add one below.'}
-              </div>
-            ) : (
-              filteredItinerary.map((item) => (
-                <div
-                  key={item.id}
-                  className={`rounded-xl px-3 py-2 border ${innerTileClass} flex items-center justify-between gap-2`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleItineraryStop(item.id)}
-                    className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                        item.completed
-                          ? 'bg-emerald-500 border-emerald-400 text-stone-950'
-                          : 'border-white/25 bg-stone-900'
-                      }`}
-                    >
-                      {item.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`text-xs font-bold leading-snug ${
-                          item.completed ? 'line-through text-stone-500' : 'text-stone-100'
-                        }`}
-                      >
-                        {item.name}
-                      </p>
-                      <span className="text-[10px] font-mono text-emerald-400">
-                        {isBm ? 'Hari' : 'Day'} {item.day} · {item.zone}
-                      </span>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeItineraryStop(item.id)}
-                    aria-label="Remove stop"
-                    className="p-2 rounded-lg text-stone-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Add Preset or Custom Stop */}
-          <div className={`rounded-2xl p-3 border ${innerTileClass} space-y-2`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-stone-300">
-                {isBm ? 'Tambah Hentian Baru' : 'Add Stop'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowPresetDropdown((v) => !v)}
-                className="text-[11px] font-bold text-emerald-400 hover:underline cursor-pointer"
-              >
-                {showPresetDropdown
-                  ? isBm
-                    ? 'Tutup Senarai Cadangan'
-                    : 'Hide Presets'
-                  : isBm
-                  ? '+ Pilih Cadangan Popular'
-                  : '+ Quick Presets'}
-              </button>
-            </div>
-
-            {showPresetDropdown && (
-              <div className="flex flex-wrap gap-1.5 pt-1 pb-1">
-                {PRESET_ITINERARY_STOPS.map((preset) => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    onClick={() => {
-                      addItineraryStop(preset.name, preset.zone, newStopDay);
-                      setShowPresetDropdown(false);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-emerald-600/30 border border-white/10 hover:border-emerald-500/40 text-[11px] text-stone-200 cursor-pointer transition-colors"
-                  >
-                    + {preset.name}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newStopName.trim()) return;
-                addItineraryStop(newStopName, newStopZone, newStopDay);
-                setNewStopName('');
-              }}
-              className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2"
-            >
-              <input
-                type="text"
-                value={newStopName}
-                onChange={(e) => setNewStopName(e.target.value)}
-                placeholder={isBm ? 'Nama tempat atau kafe...' : 'Custom stop name...'}
-                className="px-3 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-emerald-500"
-              />
-              <select
-                value={newStopZone}
-                onChange={(e) => setNewStopZone(e.target.value as HighlandZone)}
-                className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-200 outline-none"
-              >
-                {HIGHLAND_ZONE_SOUTH_TO_NORTH.map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={newStopDay}
-                onChange={(e) => setNewStopDay(Number(e.target.value) as 1 | 2 | 3)}
-                className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-200 outline-none"
-              >
-                <option value={1}>Day 1</option>
-                <option value={2}>Day 2</option>
-                <option value={3}>Day 3</option>
-              </select>
-              <button
-                type="submit"
-                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isBm ? 'Tambah' : 'Add'}</span>
-              </button>
-            </form>
-          </div>
-        </div>
-      );
-    }
-
     if (widgetId === 'passport') {
       return (
         <div className="space-y-3">
@@ -1688,7 +1452,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const renderWidgetIcon = (widgetId: DashboardWidgetId) => {
     if (widgetId === 'highwayWatch') return <Route className="w-5 h-5 text-emerald-400" />;
     if (widgetId === 'goOutAdvisor') return <Clock className="w-5 h-5 text-amber-400" />;
-    if (widgetId === 'itinerary') return <Calendar className="w-5 h-5 text-teal-400" />;
     if (widgetId === 'passport') return <Award className="w-5 h-5 text-amber-300" />;
     return <Backpack className="w-5 h-5 text-sky-400" />;
   };
@@ -1748,15 +1511,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           ? `Hijau · Masa Ideal (${highlandWeather.temp}°C)`
           : `Green · Ideal Now (${highlandWeather.temp}°C)`,
         badgeClass: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300',
-      };
-    }
-
-    if (widgetId === 'itinerary') {
-      return {
-        label: isBm
-          ? `${itineraryStats.done}/${itineraryStats.total} Hentian (${itineraryStats.pct}%)`
-          : `${itineraryStats.done}/${itineraryStats.total} Stops (${itineraryStats.pct}%)`,
-        badgeClass: 'bg-teal-500/20 border-teal-500/40 text-teal-200',
       };
     }
 

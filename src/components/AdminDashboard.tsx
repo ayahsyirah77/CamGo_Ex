@@ -26,6 +26,8 @@ import {
   MobileHomeCard,
   AccommodationListing,
   SiteVisitorStats,
+  VisitorAnalyticsRecord,
+  JobClassified,
   CamgoHazard,
   CamgoHazardType,
   HazardAlert,
@@ -137,6 +139,7 @@ import {
   BookOpen,
   Camera,
   QrCode,
+  Briefcase,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -2323,21 +2326,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [visitorStats, setVisitorStats] = useState<SiteVisitorStats>(() =>
     firebaseService.getSiteVisitorStats()
   );
+  const [visitorAnalyticsRecords, setVisitorAnalyticsRecords] = useState<VisitorAnalyticsRecord[]>(() =>
+    firebaseService.getCachedVisitorAnalyticsRecords()
+  );
+  const [visitorFilterType, setVisitorFilterType] = useState<'all' | 'registered' | 'anonymous'>('all');
+  const [visitorSearchQuery, setVisitorSearchQuery] = useState('');
   const [isRefreshingVisitors, setIsRefreshingVisitors] = useState(false);
+
+  // Classifieds Management State
+  const [classifiedJobs, setClassifiedJobs] = useState<JobClassified[]>(() =>
+    firebaseService.getJobs()
+  );
+  const [classifiedSearchQuery, setClassifiedSearchQuery] = useState('');
+  const [confirmDeleteJobId, setConfirmDeleteJobId] = useState<string | null>(null);
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncJobs = () => setClassifiedJobs(firebaseService.getJobs());
+    window.addEventListener('jobs-updated', syncJobs);
+    return () => window.removeEventListener('jobs-updated', syncJobs);
+  }, []);
+
+  const handleDeleteClassifiedListing = async (job: JobClassified) => {
+    setDeletingJobId(job.id);
+    try {
+      const updated = await firebaseService.deleteJobAsync(job.id);
+      setClassifiedJobs(updated);
+      setConfirmDeleteJobId(null);
+      addActivity(`Deleted classified listing: ${job.title}`);
+      onRefreshData();
+    } catch (err) {
+      console.error('[AdminDashboard] Failed to delete classified:', err);
+      addActivity(`Error deleting classified: ${job.title}`);
+    } finally {
+      setDeletingJobId(null);
+    }
+  };
 
   useEffect(() => {
     const unsubVisitors = firebaseService.subscribeSiteVisitorStats((nextStats) => {
       setVisitorStats(nextStats);
     });
+    const onAnalyticsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<VisitorAnalyticsRecord[]>)?.detail;
+      if (Array.isArray(detail)) {
+        setVisitorAnalyticsRecords(detail);
+      } else {
+        setVisitorAnalyticsRecords(firebaseService.getCachedVisitorAnalyticsRecords());
+      }
+    };
+    window.addEventListener('visitor-analytics-updated', onAnalyticsUpdated);
     firebaseService.fetchSiteVisitorStats().catch(() => {});
-    return () => unsubVisitors();
+    firebaseService.fetchVisitorAnalyticsRecords(200).then((rows) => {
+      setVisitorAnalyticsRecords(rows);
+    }).catch(() => {});
+    return () => {
+      unsubVisitors();
+      window.removeEventListener('visitor-analytics-updated', onAnalyticsUpdated);
+    };
   }, []);
 
   const handleRefreshVisitorStats = async () => {
     setIsRefreshingVisitors(true);
     try {
-      const fresh = await firebaseService.fetchSiteVisitorStats();
+      const [fresh, freshAnalytics] = await Promise.all([
+        firebaseService.fetchSiteVisitorStats(),
+        firebaseService.fetchVisitorAnalyticsRecords(200),
+      ]);
       setVisitorStats(fresh);
+      setVisitorAnalyticsRecords(freshAnalytics);
     } finally {
       setIsRefreshingVisitors(false);
     }
@@ -3439,6 +3496,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'appearance'
     | 'splash'
     | 'lingo'
+    | 'classifieds'
     | 'payments'
     | 'tickets';
 
@@ -3713,6 +3771,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           iconClass: 'text-amber-400',
           onClick: () => openAdminSection('lingo'),
           isActive: activeAdminSection === 'lingo',
+        },
+        {
+          id: 'classifieds',
+          label: 'Classifieds & Jobs',
+          subtitle: 'Review & delete community listings',
+          icon: Briefcase,
+          iconClass: 'text-teal-400',
+          badge: classifiedJobs.length,
+          badgeTone: 'bg-teal-500/20 text-teal-300 border-teal-500/30',
+          onClick: () => openAdminSection('classifieds'),
+          isActive: activeAdminSection === 'classifieds',
         },
       ],
     },
@@ -4331,7 +4400,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-stone-200 flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-emerald-400" />
-                    <span>Recent Visitor Entries</span>
+                    <span>Recent Entry Check-ins</span>
                   </span>
                   <span className="text-[10px] font-mono text-stone-500">
                     Latest {Math.min(visitorStats.recentVisits.length, 30)}
@@ -4355,7 +4424,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <Monitor className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                           )}
                           <span className="font-mono text-stone-300 truncate">
-                            {entry.visitorId}
+                            {entry.userName || entry.visitorId}
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-stone-800 text-[9px] font-mono text-stone-400 shrink-0">
                             {entry.userRole || 'guest'}
@@ -4379,7 +4448,423 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* User Browsing & Origin Location Analytics (Anonymous + Registered) */}
+            {(() => {
+              const allRecords = visitorAnalyticsRecords;
+              const registeredCount = allRecords.filter((r) => r.userType === 'registered').length;
+              const anonymousCount = allRecords.filter((r) => r.userType === 'anonymous').length;
+              const uniqueOriginsCount = new Set(
+                allRecords.map((r) => r.locationLabel).filter(Boolean)
+              ).size;
+
+              const q = visitorSearchQuery.trim().toLowerCase();
+              const filteredRecords = allRecords.filter((r) => {
+                if (visitorFilterType !== 'all' && r.userType !== visitorFilterType) return false;
+                if (!q) return true;
+                return (
+                  (r.userName || '').toLowerCase().includes(q) ||
+                  (r.userEmail || '').toLowerCase().includes(q) ||
+                  (r.userId || '').toLowerCase().includes(q) ||
+                  (r.visitorId || '').toLowerCase().includes(q) ||
+                  (r.locationLabel || '').toLowerCase().includes(q) ||
+                  (r.city || '').toLowerCase().includes(q) ||
+                  (r.country || '').toLowerCase().includes(q) ||
+                  (r.section || '').toLowerCase().includes(q)
+                );
+              });
+
+              const originCountsMap = new Map<string, number>();
+              const sectionCountsMap = new Map<string, number>();
+              filteredRecords.forEach((r) => {
+                const origin = r.locationLabel || 'Unknown';
+                originCountsMap.set(origin, (originCountsMap.get(origin) || 0) + 1);
+                const sec = r.section || 'home';
+                sectionCountsMap.set(sec, (sectionCountsMap.get(sec) || 0) + 1);
+              });
+
+              const topOrigins = Array.from(originCountsMap.entries())
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 6);
+              const topSections = Array.from(sectionCountsMap.entries())
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 6);
+
+              return (
+                <div className="space-y-4 pt-2 border-t border-white/10">
+                  {/* Browsing Filter Controls */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <h5 className="text-sm font-bold text-white flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-emerald-400" />
+                        <span>User Browsing &amp; Location Origin Trends</span>
+                      </h5>
+                      <p className="text-[11px] text-stone-400">
+                        Tracks who is browsing (registered account or anonymous session), approximate origin, section visited, and MYT timestamp.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(
+                        [
+                          { id: 'all', label: `All (${allRecords.length})` },
+                          { id: 'registered', label: `Registered (${registeredCount})` },
+                          { id: 'anonymous', label: `Anonymous (${anonymousCount})` },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setVisitorFilterType(tab.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            visitorFilterType === tab.id
+                              ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                              : 'bg-stone-950/70 border-white/10 text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={visitorSearchQuery}
+                          onChange={(e) => setVisitorSearchQuery(e.target.value)}
+                          placeholder="Filter user, city, section..."
+                          className="pl-8 pr-3 py-1.5 rounded-xl bg-stone-950 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-cyan-400 w-48 sm:w-56"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Origin & Section Trends Breakdown */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-2xl bg-stone-950/70 border border-white/5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-stone-200 flex items-center gap-1.5">
+                          <Globe className="w-4 h-4 text-emerald-400" />
+                          <span>Top Visitor Origins ({uniqueOriginsCount} distinct)</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-stone-500">
+                          {filteredRecords.length} events
+                        </span>
+                      </div>
+                      {topOrigins.length === 0 ? (
+                        <p className="text-xs text-stone-500 italic py-4 text-center">
+                          No origin data recorded for current filter.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {topOrigins.map(([origin, count]) => {
+                            const pct = Math.max(
+                              6,
+                              Math.round((count / Math.max(1, filteredRecords.length)) * 100)
+                            );
+                            return (
+                              <div key={origin} className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-stone-200 font-medium truncate pr-2">
+                                    {origin}
+                                  </span>
+                                  <span className="font-mono text-emerald-300 font-bold shrink-0">
+                                    {count} ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-stone-950/70 border border-white/5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-stone-200 flex items-center gap-1.5">
+                          <Activity className="w-4 h-4 text-cyan-400" />
+                          <span>Most Visited Sections &amp; Features</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-stone-500">Section Share</span>
+                      </div>
+                      {topSections.length === 0 ? (
+                        <p className="text-xs text-stone-500 italic py-4 text-center">
+                          No section browsing events logged yet.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {topSections.map(([sectionName, count]) => {
+                            const pct = Math.max(
+                              6,
+                              Math.round((count / Math.max(1, filteredRecords.length)) * 100)
+                            );
+                            return (
+                              <div key={sectionName} className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-stone-200 font-medium truncate pr-2 capitalize">
+                                    {sectionName}
+                                  </span>
+                                  <span className="font-mono text-cyan-300 font-bold shrink-0">
+                                    {count} ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-cyan-500 to-indigo-400 rounded-full"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Detailed Visitor Activity Log */}
+                  <div className="p-4 rounded-2xl bg-stone-950/70 border border-white/5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-stone-200 flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-cyan-400" />
+                        <span>Live Visitor Browsing Activity ({filteredRecords.length})</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-stone-500">Latest first</span>
+                    </div>
+
+                    {filteredRecords.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-stone-500 italic">
+                        No browsing records match this filter yet.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="sticky top-0 bg-stone-950 z-10">
+                            <tr className="border-b border-white/10 text-stone-400">
+                              <th className="py-2 pr-3">Visitor / User</th>
+                              <th className="py-2 pr-3">Type</th>
+                              <th className="py-2 pr-3">Origin / Location</th>
+                              <th className="py-2 pr-3">Section Visited</th>
+                              <th className="py-2 pr-3">Device</th>
+                              <th className="py-2 text-right">Time (MYT)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {filteredRecords.slice(0, 100).map((rec) => (
+                              <tr key={rec.id} className="hover:bg-white/5">
+                                <td className="py-2.5 pr-3">
+                                  <div className="font-bold text-stone-100">
+                                    {rec.userType === 'registered'
+                                      ? rec.userName || 'Registered Member'
+                                      : 'Anonymous Visitor'}
+                                  </div>
+                                  <div className="text-[10px] font-mono text-stone-400 truncate max-w-[180px]">
+                                    {rec.userEmail || rec.userId || rec.visitorId}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      rec.userType === 'registered'
+                                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                        : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                    }`}
+                                  >
+                                    {rec.userType === 'registered' ? 'Registered' : 'Anonymous'}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  <div className="text-stone-200 font-medium">
+                                    {rec.locationLabel || 'Unknown'}
+                                  </div>
+                                  {typeof rec.lat === 'number' && typeof rec.lng === 'number' && (
+                                    <div className="text-[10px] font-mono text-emerald-400">
+                                      {rec.lat.toFixed(4)}, {rec.lng.toFixed(4)}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  <span className="px-2 py-0.5 rounded-lg bg-stone-900 border border-white/10 text-cyan-300 font-medium capitalize">
+                                    {rec.section}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 pr-3 text-stone-300">
+                                  <span className="inline-flex items-center gap-1">
+                                    {rec.device === 'Mobile' ? (
+                                      <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                                    ) : (
+                                      <Monitor className="w-3.5 h-3.5 text-indigo-400" />
+                                    )}
+                                    <span>{rec.device}</span>
+                                  </span>
+                                </td>
+                                <td className="py-2.5 text-right font-mono text-[11px] text-stone-400 whitespace-nowrap">
+                                  {new Date(rec.timestamp).toLocaleString('en-MY', {
+                                    timeZone: 'Asia/Kuala_Lumpur',
+                                    month: 'short',
+                                    day: '2-digit',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
+          )}
+
+          {activeAdminSection === 'classifieds' && (
+            <div className="p-5 sm:p-6 rounded-3xl bg-stone-900/95 border border-teal-500/30 shadow-2xl space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-teal-500/20 text-teal-400 border border-teal-500/30 flex items-center justify-center">
+                    <Briefcase className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-base font-bold text-stone-100">
+                      Classifieds &amp; Community Listings ({classifiedJobs.length})
+                    </h4>
+                    <p className="text-xs text-stone-400">
+                      Inspect posted jobs, rooms, services, and items — permanently delete outdated or spam listings with instant Firestore sync.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={classifiedSearchQuery}
+                    onChange={(e) => setClassifiedSearchQuery(e.target.value)}
+                    placeholder="Search title, company, township..."
+                    className="pl-8 pr-3 py-2 rounded-xl bg-stone-950 border border-white/10 text-xs text-white placeholder-stone-500 outline-none focus:border-teal-400 w-full sm:w-64"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const q = classifiedSearchQuery.trim().toLowerCase();
+                const visibleJobs = classifiedJobs.filter((j) => {
+                  if (!q) return true;
+                  return (
+                    j.title.toLowerCase().includes(q) ||
+                    j.company.toLowerCase().includes(q) ||
+                    j.township.toLowerCase().includes(q) ||
+                    j.type.toLowerCase().includes(q) ||
+                    (j.authorName || '').toLowerCase().includes(q) ||
+                    (j.authorEmail || '').toLowerCase().includes(q)
+                  );
+                });
+
+                if (visibleJobs.length === 0) {
+                  return (
+                    <div className="py-10 text-center rounded-2xl bg-stone-950/60 border border-white/5 text-xs text-stone-500 italic">
+                      No classified listings found.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+                    {visibleJobs.map((job) => {
+                      const isConfirming = confirmDeleteJobId === job.id;
+                      const isDeleting = deletingJobId === job.id;
+                      return (
+                        <div
+                          key={job.id}
+                          className="p-4 rounded-2xl bg-stone-950/75 border border-white/10 hover:border-teal-500/30 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-300">
+                                {job.type || job.category || 'Classified'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-stone-800 text-[10px] font-mono text-stone-300">
+                                {job.township}
+                              </span>
+                              <span className="text-[10px] font-mono text-stone-500">
+                                {job.postedDate}
+                              </span>
+                            </div>
+
+                            <h5 className="text-sm font-bold text-white leading-snug">
+                              {job.title}
+                            </h5>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
+                              <span className="text-emerald-300 font-semibold">{job.salary}</span>
+                              <span>• {job.company}</span>
+                              <span>• Contact: {job.contact}</span>
+                              {(job.authorName || job.authorEmail) && (
+                                <span>
+                                  • Poster: {job.authorName || job.authorEmail}
+                                </span>
+                              )}
+                            </div>
+
+                            {job.description && (
+                              <p className="text-xs text-stone-400 line-clamp-2 pt-0.5">
+                                {job.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {!isConfirming ? (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteJobId(job.id)}
+                                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-rose-950/80 border border-rose-500/40">
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => handleDeleteClassifiedListing(job)}
+                                  className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  {isDeleting ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteJobId(null)}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
           )}
 
           {activeAdminSection === 'splash' && (

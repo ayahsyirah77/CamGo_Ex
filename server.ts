@@ -18,6 +18,8 @@ import prayerTimesHandler from './api/prayer-times';
 import trafficLiveHandler from './api/traffic-live';
 import generateInvoiceHandler from './api/generate-invoice';
 import invoiceHandler from './api/invoice';
+import visitorGeoHandler from './api/visitor-geo';
+import floraScanHandler from './api/flora-scan';
 import { runCamGoAI, stripMarkdownCodeFences } from './api/aiRouter';
 import {
   applyApiSecurityHeaders,
@@ -2001,6 +2003,12 @@ Use Google Search grounding to find accurate, up-to-date answers from the live w
 
   // Live Highland Traffic Telemetry Endpoint (TomTom + Grounded AI + Regional Feeds)
   app.all('/api/traffic-live', (req, res) => trafficLiveHandler(req as any, res as any));
+
+  // Privacy-safe visitor origin geo headers endpoint (edge proxy parity with Vercel)
+  app.all('/api/visitor-geo', (req, res) => visitorGeoHandler(req as any, res as any));
+
+  // CamGo AI Flora Scanner Endpoint (Gemini Vision + GBIF Taxonomy + Optional Pl@ntNet)
+  app.all('/api/flora-scan', (req, res) => floraScanHandler(req as any, res as any));
 
   // Automated PDF Deposit Invoice Generation & Token-Verified Retrieval
   app.all('/api/generate-invoice', (req, res) => generateInvoiceHandler(req as any, res as any));
