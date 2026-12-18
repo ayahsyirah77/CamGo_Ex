@@ -10,17 +10,19 @@ import { processAndIngestHazard } from './server/hazardIngestion';
 import rssHandler from './api/rss';
 import hazardsHandler from './api/hazards';
 import translateHandler from './api/translate';
-import parseReceiptHandler from './api/parse-receipt';
+import parseReceiptHandler from './api/_parse-receipt';
 import chatHandler from './api/chat';
-import extractSpatialIntentHandler from './api/ai/extract-spatial-intent';
-import generateItineraryHandler from './api/ai/generate-itinerary';
+import extractSpatialIntentHandler from './api/_ai-spatial-intent';
+import generateItineraryHandler from './api/_ai-generate-itinerary';
 import prayerTimesHandler from './api/prayer-times';
 import trafficLiveHandler from './api/traffic-live';
-import generateInvoiceHandler from './api/generate-invoice';
-import invoiceHandler from './api/invoice';
+import {
+  generateInvoiceHandler,
+  invoiceGetHandler as invoiceHandler,
+} from './api/_invoice-core';
 import visitorGeoHandler from './api/visitor-geo';
 import floraScanHandler from './api/flora-scan';
-import { runCamGoAI, stripMarkdownCodeFences } from './api/aiRouter';
+import { runCamGoAI, stripMarkdownCodeFences } from './api/_aiRouter';
 import {
   applyApiSecurityHeaders,
   checkRateLimit,

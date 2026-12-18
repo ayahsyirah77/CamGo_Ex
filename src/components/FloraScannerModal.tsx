@@ -176,6 +176,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
@@ -207,6 +208,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setCameraReady(false);
     setCameraActive(false);
   }, []);
 
@@ -305,6 +307,19 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
     return () => window.clearTimeout(t);
   }, [syncToast]);
 
+  // Attach active MediaStream reliably after React renders <video>
+  useEffect(() => {
+    if (!cameraActive || !streamRef.current || !videoRef.current) return;
+    const videoEl = videoRef.current;
+    if (videoEl.srcObject !== streamRef.current) {
+      videoEl.srcObject = streamRef.current;
+    }
+    if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+      setCameraReady(true);
+    }
+    void videoEl.play().catch(() => {});
+  }, [cameraActive]);
+
   const startCamera = async () => {
     setCameraError(null);
     setErrorBanner(null);
@@ -330,19 +345,15 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
         audio: false,
       });
       streamRef.current = stream;
+      setCameraReady(false);
       setCameraActive(true);
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => {});
-        }
-      });
     } catch {
       setCameraError(
         isBm
           ? 'Akses kamera ditolak atau tiada kamera dikesan. Gunakan butang Muat Naik dari Galeri di bawah.'
           : 'Camera permission denied or no camera available. Use Upload from Gallery below.'
       );
+      setCameraReady(false);
       setCameraActive(false);
     }
   };
@@ -424,8 +435,6 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
 
       window.clearTimeout(timeoutId);
 
-      // If multipart upload hit 404/415 on an intermediary proxy, try JSON payload fallback
-      if (response.status === 404 || response.status === 415) {
         const jsonFallbackController = new AbortController();
         const jsonFallbackTimer = window.setTimeout(() => jsonFallbackController.abort(), 22000);
         try {
@@ -457,7 +466,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
           setQueuedNotice(
             isBm
               ? 'Pelayan Imbasan Flora (/api/flora-scan) memulangkan HTTP 404 pada hos ini. Foto anda telah disimpan dalam Baris Gilir; pastikan versi pelayan terkini telah diterbitkan.'
-              : 'Flora Scanner API (/api/flora-scan) returned HTTP 404 on this host. Your photo was saved safely in Retry Queue — please ensure the latest deployment is live.'
+              : 'Flora Scanner API (/api/flora-scan) returned HTTP 404 on this host. Your photo was saved safely in Retry Queue \u2014 please ensure the latest deployment is live.'
           );
           setIsAnalyzing(false);
           return;
@@ -510,9 +519,26 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
   };
 
   const handleCaptureCamera = async () => {
-    if (!videoRef.current) return;
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
     try {
-      const { scanBlob, thumbnailBlob } = await compressImageToScanBlobs(videoRef.current);
+      if (videoEl.videoWidth === 0 || videoEl.readyState < 2) {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(
+            () => reject(new Error(isBm ? 'Kamera masih dimulakan. Sila tunggu sebentar dan cuba lagi.' : 'Camera feed is still warming up. Please try again in a moment.')),
+            1800
+          );
+          const onReady = () => {
+            if (videoEl.videoWidth > 0 && videoEl.readyState >= 2) {
+              window.clearTimeout(timeout);
+              videoEl.removeEventListener('loadeddata', onReady);
+              resolve();
+            }
+          };
+          videoEl.addEventListener('loadeddata', onReady);
+        });
+      }
+      const { scanBlob, thumbnailBlob } = await compressImageToScanBlobs(videoEl);
       stopCamera();
       await processFloraBlobs(scanBlob, thumbnailBlob);
     } catch (err: any) {
@@ -879,17 +905,27 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
                       autoPlay
                       playsInline
                       muted
+                      onLoadedMetadata={() => setCameraReady(true)}
+                      onCanPlay={() => setCameraReady(true)}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute bottom-3 inset-x-3 flex items-center justify-center gap-3">
                       <button
                         type="button"
                         onClick={handleCaptureCamera}
-                        disabled={isAnalyzing}
-                        className="min-h-[48px] px-6 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs sm:text-sm shadow-xl flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                        disabled={isAnalyzing || !cameraReady}
+                        className="min-h-[48px] px-6 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-stone-950 font-black text-xs sm:text-sm shadow-xl flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
                       >
                         <Camera className="w-4 h-4" />
-                        <span>{isBm ? 'Tangkap & Imbas' : 'Capture & Identify'}</span>
+                        <span>
+                          {!cameraReady
+                            ? isBm
+                              ? 'Memulakan Kamera...'
+                              : 'Starting Camera...'
+                            : isBm
+                            ? 'Tangkap & Imbas'
+                            : 'Capture & Identify'}
+                        </span>
                       </button>
                       <button
                         type="button"
