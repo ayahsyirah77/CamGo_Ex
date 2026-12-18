@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { applyApiSecurityHeaders, checkRateLimit, getClientIp } from './_security.js';
 
 interface NormalizedPrayerPayload {
   ok: boolean;
@@ -51,13 +52,7 @@ function formatHhMm(raw: unknown, fallback: string): string {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  applyApiSecurityHeaders(req, res, 'GET,OPTIONS');
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   if (req.method === 'OPTIONS') {
@@ -66,7 +61,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET, OPTIONS');
-    return res.status(405).json({ ok: false, error: `Method ${req.method || 'UNKNOWN'} not allowed. Use GET.` });
+    return res.status(405).json({ ok: false, error: 'Method not allowed. Use GET.' });
+  }
+
+  const rl = checkRateLimit(`prayer-times:${getClientIp(req)}`, 40, 60_000);
+  if (!rl.allowed) {
+    return res.status(429).json({ ok: false, error: 'Too many prayer schedule requests.' });
   }
 
   const rawZone = typeof req.query?.zone === 'string' ? req.query.zone.trim().toUpperCase() : '';

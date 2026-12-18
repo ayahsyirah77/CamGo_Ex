@@ -2008,7 +2008,7 @@ Use Google Search grounding to find accurate, up-to-date answers from the live w
   app.all('/api/visitor-geo', (req, res) => visitorGeoHandler(req as any, res as any));
 
   // CamGo AI Flora Scanner Endpoint (Gemini Vision + GBIF Taxonomy + Optional Pl@ntNet)
-  app.all('/api/flora-scan', (req, res) => floraScanHandler(req as any, res as any));
+  app.all(['/api/flora-scan', '/api/flora-scan/'], (req, res) => floraScanHandler(req as any, res as any));
 
   // Automated PDF Deposit Invoice Generation & Token-Verified Retrieval
   app.all('/api/generate-invoice', (req, res) => generateInvoiceHandler(req as any, res as any));

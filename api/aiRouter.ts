@@ -29,7 +29,8 @@ export interface CamGoAiResponse {
 const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const GEMINI_LITE_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const GROQ_TEXT_FALLBACK_MODEL = 'openai/gpt-oss-20b';
-const GROQ_VISION_FALLBACK_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+const GROQ_VISION_FALLBACK_MODEL = 'qwen/qwen3.8-27b';
+const GROQ_VISION_SECONDARY_MODEL = 'qwen/qwen3-vl-32b-instruct';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 export function stripMarkdownCodeFences(raw: string): string {
@@ -61,11 +62,32 @@ export function stripBase64DataUrlPrefix(rawBase64: string): {
   };
 }
 
+/**
+ * Extract only valid HTTP status codes (400..599) from an error object.
+ * Deliberately ignores non-HTTP `err.code` values (e.g. Node string error codes or gRPC codes).
+ */
+export function extractHttpStatus(err: any): number {
+  const candidates = [err?.status, err?.statusCode, err?.response?.status];
+  for (const val of candidates) {
+    if (typeof val === 'number' && Number.isInteger(val) && val >= 400 && val <= 599) {
+      return val;
+    }
+    if (typeof val === 'string' && /^\d{3}$/.test(val.trim())) {
+      const parsed = Number(val.trim());
+      if (parsed >= 400 && parsed <= 599) {
+        return parsed;
+      }
+    }
+  }
+  return 0;
+}
+
 export function isRateLimitError(err: any): boolean {
-  const status = Number(err?.status || err?.code || 0);
+  const status = extractHttpStatus(err);
   const msg = String(err?.message || err || '').toLowerCase();
   return (
     status === 429 ||
+    err?.code === 'RATE_LIMITED' ||
     msg.includes('429') ||
     msg.includes('resource_exhausted') ||
     msg.includes('rate limit') ||
@@ -74,13 +96,27 @@ export function isRateLimitError(err: any): boolean {
   );
 }
 
-export function isRetryableOrFallbackError(err: any): boolean {
-  if (isRateLimitError(err)) return true;
-  const status = Number(err?.status || err?.code || 0);
+function isAuthError(err: any): { isAuth: boolean; status: 401 | 403 } {
+  const status = extractHttpStatus(err);
   const msg = String(err?.message || err || '').toLowerCase();
-  if (status === 401 || status === 403 || msg.includes('api_key_invalid') || msg.includes('permission_denied')) {
+  if (status === 401 || msg.includes('unauthorized') || msg.includes('invalid api key') || msg.includes('api_key_invalid')) {
+    return { isAuth: true, status: 401 };
+  }
+  if (status === 403 || msg.includes('permission_denied') || msg.includes('forbidden')) {
+    return { isAuth: true, status: 403 };
+  }
+  return { isAuth: false, status: 401 };
+}
+
+export function isRetryableOrFallbackError(err: any): boolean {
+  if (isAuthError(err).isAuth) {
     return false;
   }
+  if (isRateLimitError(err)) {
+    return true;
+  }
+  const status = extractHttpStatus(err);
+  const msg = String(err?.message || err || '').toLowerCase();
   return (
     status === 404 ||
     status === 408 ||
@@ -88,6 +124,7 @@ export function isRetryableOrFallbackError(err: any): boolean {
     status === 502 ||
     status === 503 ||
     status === 504 ||
+    err?.name === 'AbortError' ||
     msg.includes('503') ||
     msg.includes('unavailable') ||
     msg.includes('high demand') ||
@@ -95,14 +132,50 @@ export function isRetryableOrFallbackError(err: any): boolean {
     msg.includes('not found') ||
     msg.includes('timed out') ||
     msg.includes('timeout') ||
-    msg.includes('overloaded')
+    msg.includes('overloaded') ||
+    msg.includes('empty response') ||
+    msg.includes('fetch failed') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout')
   );
 }
 
+function normalizeAiError(err: any): Error & { status: number; code: string } {
+  const auth = isAuthError(err);
+  if (auth.isAuth) {
+    return Object.assign(
+      new Error(err?.message || 'AI provider authentication failed. Please verify API key configuration.'),
+      { status: auth.status, code: auth.status === 403 ? 'PERMISSION_DENIED' : 'AUTH_ERROR' }
+    );
+  }
+  if (isRateLimitError(err)) {
+    return Object.assign(
+      new Error(err?.message || 'AI translation/request rate limit reached (429).'),
+      { status: 429, code: 'RATE_LIMITED' }
+    );
+  }
+  const status = extractHttpStatus(err);
+  const msg = String(err?.message || 'Upstream AI service unavailable.');
+  const existingCode = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : '';
+
+  if (status === 504 || err?.name === 'AbortError' || /timed out|timeout/i.test(msg)) {
+    return Object.assign(new Error(msg), { status: 504, code: existingCode || 'TIMEOUT' });
+  }
+  if (status === 502 || /empty response|unreadable/i.test(msg)) {
+    return Object.assign(new Error(msg), { status: 502, code: existingCode || 'UPSTREAM_ERROR' });
+  }
+  if (status === 503 || status === 0 || status >= 500) {
+    return Object.assign(new Error(msg), { status: 503, code: existingCode || 'AI_UNAVAILABLE' });
+  }
+  return Object.assign(new Error(msg), { status, code: existingCode || 'AI_REQUEST_ERROR' });
+}
+
 function resolveThinkingLevel(model: string, req: CamGoAiRequest): ThinkingLevel | undefined {
+  // Never pass ThinkingLevel.MINIMAL to gemini-3.1-flash-lite or gemini-4-*
   if (model === GEMINI_LITE_FALLBACK_MODEL) {
-    // gemini-3.1-flash-lite defaults to MINIMAL latency and rejects nothing for MINIMAL/LOW
-    return req.thinkingLevel === 'high' ? ThinkingLevel.MEDIUM : ThinkingLevel.MINIMAL;
+    if (req.thinkingLevel === 'high') return ThinkingLevel.MEDIUM;
+    if (req.thinkingLevel === 'medium' || req.thinkingLevel === 'low') return ThinkingLevel.LOW;
+    return undefined;
   }
   if (req.thinkingLevel === 'high') return ThinkingLevel.HIGH;
   if (req.thinkingLevel === 'medium') return ThinkingLevel.MEDIUM;
@@ -112,12 +185,21 @@ function resolveThinkingLevel(model: string, req: CamGoAiRequest): ThinkingLevel
   return undefined;
 }
 
-function createGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+function getEnvKey(name: 'GEMINI_API_KEY' | 'GROQ_API_KEY'): string {
+  try {
+    if (typeof process === 'undefined' || !process?.env) return '';
+    const val = process.env[name] || process.env[`VITE_${name}`];
+    return typeof val === 'string' ? val.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function createGeminiClient(apiKey: string): GoogleGenAI {
   if (!apiKey) {
     throw Object.assign(
-      new Error('Server configuration error: GEMINI_API_KEY is not set in environment variables.'),
-      { status: 500 }
+      new Error('AI service unavailable: GEMINI_API_KEY is not configured in environment variables.'),
+      { status: 503, code: 'MISSING_GEMINI_KEY' }
     );
   }
   return new GoogleGenAI({
@@ -128,6 +210,25 @@ function createGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+function extractGeminiResponseText(response: any): string {
+  try {
+    if (typeof response?.text === 'string' && response.text.trim()) {
+      return response.text.trim();
+    }
+  } catch {
+    // response.text getter can throw when candidates are safety-blocked or empty
+  }
+  const parts = response?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    const combined = parts
+      .map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+      .join('')
+      .trim();
+    if (combined) return combined;
+  }
+  return '';
 }
 
 async function withOptionalTimeout<T>(
@@ -145,7 +246,12 @@ async function withOptionalTimeout<T>(
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
-          reject(Object.assign(new Error(`AI request timed out after ${timeoutMs}ms`), { status: 504 }));
+          reject(
+            Object.assign(new Error(`AI request timed out after ${timeoutMs}ms`), {
+              status: 504,
+              code: 'TIMEOUT',
+            })
+          );
         }, timeoutMs);
       }),
     ]);
@@ -192,10 +298,17 @@ async function runGeminiMultimodal(
     req.timeoutMs
   );
 
-  const rawText = (response.text || '').trim();
+  const rawText = extractGeminiResponseText(response);
+  if (!rawText) {
+    throw Object.assign(new Error(`Gemini model ${model} returned an empty response.`), {
+      status: 502,
+      code: 'EMPTY_RESPONSE',
+    });
+  }
+
   return {
     text: req.jsonMode ? stripMarkdownCodeFences(rawText) : rawText,
-    groundingMetadata: (response.candidates?.[0] as any)?.groundingMetadata,
+    groundingMetadata: (response?.candidates?.[0] as any)?.groundingMetadata,
   };
 }
 
@@ -239,22 +352,82 @@ async function runGeminiText(
     req.timeoutMs
   );
 
-  const rawText = (response.text || '').trim();
+  const rawText = extractGeminiResponseText(response);
+  if (!rawText) {
+    throw Object.assign(new Error(`Gemini model ${model} returned an empty response.`), {
+      status: 502,
+      code: 'EMPTY_RESPONSE',
+    });
+  }
+
   return {
     text: req.jsonMode ? stripMarkdownCodeFences(rawText) : rawText,
-    groundingMetadata: (response.candidates?.[0] as any)?.groundingMetadata,
+    groundingMetadata: (response?.candidates?.[0] as any)?.groundingMetadata,
+  };
+}
+
+async function executeGroqRequest(
+  model: string,
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: any }>,
+  req: CamGoAiRequest,
+  groqApiKey: string
+): Promise<{ text: string; model: string }> {
+  const payload: Record<string, any> = {
+    model,
+    messages,
+    temperature: 0.2,
+  };
+
+  if (req.jsonMode) {
+    payload.response_format = { type: 'json_object' };
+  }
+
+  const resp = await withOptionalTimeout(
+    (abortSignal) =>
+      fetch(GROQ_CHAT_COMPLETIONS_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqApiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: abortSignal,
+      }),
+    req.timeoutMs || 12000
+  );
+
+  const data: any = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const errMsg = data?.error?.message || `Groq fallback HTTP ${resp.status}`;
+    throw Object.assign(new Error(errMsg), {
+      status: resp.status,
+      code: resp.status === 429 ? 'RATE_LIMITED' : 'GROQ_ERROR',
+    });
+  }
+
+  const rawContent = String(data?.choices?.[0]?.message?.content || '').trim();
+  if (!rawContent) {
+    throw Object.assign(new Error('Groq fallback returned an empty response.'), {
+      status: 502,
+      code: 'EMPTY_RESPONSE',
+    });
+  }
+
+  return {
+    text: req.jsonMode ? stripMarkdownCodeFences(rawContent) : rawContent,
+    model,
   };
 }
 
 async function runGroqFallback(
   req: CamGoAiRequest,
+  groqApiKey: string,
   vision?: { base64Data: string; mimeType: string }
 ): Promise<{ text: string; model: string }> {
-  const groqApiKey = process.env.GROQ_API_KEY?.trim();
   if (!groqApiKey) {
     throw Object.assign(
       new Error('Primary AI capacity temporarily busy and GROQ_API_KEY is not configured for fallback.'),
-      { status: 503 }
+      { status: 503, code: 'MISSING_GROQ_KEY' }
     );
   }
 
@@ -304,63 +477,49 @@ async function runGroqFallback(
     });
   }
 
-  const model = vision ? GROQ_VISION_FALLBACK_MODEL : GROQ_TEXT_FALLBACK_MODEL;
-  const payload: Record<string, any> = {
-    model,
-    messages,
-    temperature: 0.2,
-  };
-
-  if (req.jsonMode) {
-    payload.response_format = { type: 'json_object' };
+  if (!vision) {
+    return executeGroqRequest(GROQ_TEXT_FALLBACK_MODEL, messages, req, groqApiKey);
   }
 
-  const resp = await withOptionalTimeout(
-    (abortSignal) =>
-      fetch(GROQ_CHAT_COMPLETIONS_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${groqApiKey}`,
-        },
-        body: JSON.stringify(payload),
-        signal: abortSignal,
-      }),
-    req.timeoutMs || 12000
-  );
+  try {
+    return await executeGroqRequest(GROQ_VISION_FALLBACK_MODEL, messages, req, groqApiKey);
+  } catch (err: any) {
+    const status = extractHttpStatus(err);
+    if (status === 404 || status === 400) {
+      return executeGroqRequest(GROQ_VISION_SECONDARY_MODEL, messages, req, groqApiKey);
+    }
+    throw err;
+  }
+}
 
-  const data: any = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    const errMsg = data?.error?.message || `Groq fallback HTTP ${resp.status}`;
-    throw Object.assign(new Error(errMsg), {
-      status: resp.status,
-      ...(resp.status === 429 ? { code: 'RATE_LIMITED' } : {}),
+export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> {
+  if (!req || typeof req.prompt !== 'string' || !req.prompt.trim()) {
+    throw Object.assign(new Error('AI request requires a non-empty prompt.'), {
+      status: 400,
+      code: 'INVALID_PROMPT',
     });
   }
 
-  const rawContent = String(data?.choices?.[0]?.message?.content || '').trim();
-  if (!rawContent) {
-    throw Object.assign(new Error('Groq fallback returned an empty response.'), { status: 502 });
-  }
-
-  return {
-    text: req.jsonMode ? stripMarkdownCodeFences(rawContent) : rawContent,
-    model,
-  };
-}
-
-/**
- * Centralized CamGo AI Router:
- * - Multimodal vision requests: gemini-4-hydrogen -> gemini-3.1-flash-lite -> Groq Vision (if GROQ_API_KEY configured)
- * - Text-only requests: gemini-4-hydrogen -> gemini-3.1-flash-lite -> Groq openai/gpt-oss-20b (if GROQ_API_KEY configured)
- */
-export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> {
+  const geminiKey = getEnvKey('GEMINI_API_KEY');
+  const groqKey = getEnvKey('GROQ_API_KEY');
   const hasImage = Boolean(req.imageBase64 && req.imageBase64.trim());
-  const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
-  const hasGroqKey = Boolean(process.env.GROQ_API_KEY?.trim());
+
+  if (!geminiKey && !groqKey) {
+    throw Object.assign(
+      new Error('AI service unavailable: set GEMINI_API_KEY or GROQ_API_KEY in environment variables.'),
+      { status: 503, code: 'NO_AI_PROVIDER' }
+    );
+  }
 
   if (hasImage) {
     const { base64Data, detectedMimeType } = stripBase64DataUrlPrefix(req.imageBase64 || '');
+    if (!base64Data) {
+      throw Object.assign(new Error('Image payload is empty or invalid base64.'), {
+        status: 400,
+        code: 'INVALID_IMAGE',
+      });
+    }
+
     const mimeType =
       detectedMimeType ||
       (req.mimeType && /^image\/(jpeg|jpg|png|webp|gif)$/i.test(req.mimeType)
@@ -369,8 +528,8 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
           : req.mimeType.toLowerCase()
         : 'image/jpeg');
 
-    if (hasGeminiKey) {
-      const ai = createGeminiClient();
+    if (geminiKey) {
+      const ai = createGeminiClient(geminiKey);
       try {
         const primary = await runGeminiMultimodal(
           ai,
@@ -388,7 +547,7 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
         };
       } catch (primaryErr: any) {
         if (!isRetryableOrFallbackError(primaryErr)) {
-          throw primaryErr;
+          throw normalizeAiError(primaryErr);
         }
 
         const primaryWas429 = isRateLimitError(primaryErr);
@@ -408,36 +567,49 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
             groundingMetadata: lite.groundingMetadata,
           };
         } catch (liteErr: any) {
-          if (hasGroqKey && isRetryableOrFallbackError(liteErr)) {
-            const groqVision = await runGroqFallback(req, { base64Data, mimeType });
-            return {
-              text: groqVision.text,
-              provider: 'groq',
-              model: groqVision.model,
-              fellBackFrom429: primaryWas429 || isRateLimitError(liteErr),
-            };
+          const hadRateLimit = primaryWas429 || isRateLimitError(liteErr);
+          if (groqKey && isRetryableOrFallbackError(liteErr)) {
+            try {
+              const groqVision = await runGroqFallback(req, groqKey, { base64Data, mimeType });
+              return {
+                text: groqVision.text,
+                provider: 'groq',
+                model: groqVision.model,
+                fellBackFrom429: hadRateLimit,
+              };
+            } catch (groqErr: any) {
+              const groqStatus = extractHttpStatus(groqErr);
+              if (hadRateLimit && (groqStatus === 404 || groqStatus === 400 || isRateLimitError(groqErr))) {
+                throw normalizeAiError(
+                  Object.assign(
+                    new Error('Translation quota is temporarily busy (429) and fallback provider was unavailable.'),
+                    { status: 429, code: 'RATE_LIMITED' }
+                  )
+                );
+              }
+              throw normalizeAiError(groqErr);
+            }
           }
-          throw liteErr;
+          throw normalizeAiError(liteErr);
         }
       }
     }
 
-    if (hasGroqKey) {
-      const groqVision = await runGroqFallback(req, { base64Data, mimeType });
+    try {
+      const groqVision = await runGroqFallback(req, groqKey, { base64Data, mimeType });
       return {
         text: groqVision.text,
         provider: 'groq',
         model: groqVision.model,
         fellBackFrom429: false,
       };
+    } catch (groqErr: any) {
+      throw normalizeAiError(groqErr);
     }
-
-    createGeminiClient();
   }
 
-  // Text-only request path: gemini-4-hydrogen -> gemini-3.1-flash-lite -> Groq openai/gpt-oss-20b
-  if (hasGeminiKey) {
-    const ai = createGeminiClient();
+  if (geminiKey) {
+    const ai = createGeminiClient(geminiKey);
     try {
       const primary = await runGeminiText(ai, GEMINI_PRIMARY_MODEL, req);
       return {
@@ -449,7 +621,7 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
       };
     } catch (primaryErr: any) {
       if (!isRetryableOrFallbackError(primaryErr)) {
-        throw primaryErr;
+        throw normalizeAiError(primaryErr);
       }
 
       const primaryWas429 = isRateLimitError(primaryErr);
@@ -463,32 +635,45 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
           groundingMetadata: lite.groundingMetadata,
         };
       } catch (liteErr: any) {
-        if (hasGroqKey && isRetryableOrFallbackError(liteErr)) {
-          const groqText = await runGroqFallback(req);
-          return {
-            text: groqText.text,
-            provider: 'groq',
-            model: groqText.model,
-            fellBackFrom429: primaryWas429 || isRateLimitError(liteErr),
-          };
+        const hadRateLimit = primaryWas429 || isRateLimitError(liteErr);
+        if (groqKey && isRetryableOrFallbackError(liteErr)) {
+          try {
+            const groqText = await runGroqFallback(req, groqKey);
+            return {
+              text: groqText.text,
+              provider: 'groq',
+              model: groqText.model,
+              fellBackFrom429: hadRateLimit,
+            };
+          } catch (groqErr: any) {
+            const groqStatus = extractHttpStatus(groqErr);
+            if (hadRateLimit && (groqStatus === 404 || groqStatus === 400 || isRateLimitError(groqErr))) {
+              throw normalizeAiError(
+                Object.assign(
+                  new Error('Primary AI quota rate limit reached (429) and fallback provider was unavailable.'),
+                  { status: 429, code: 'RATE_LIMITED' }
+                )
+              );
+            }
+            throw normalizeAiError(groqErr);
+          }
         }
-        throw liteErr;
+        throw normalizeAiError(liteErr);
       }
     }
   }
 
-  if (hasGroqKey) {
-    const groqText = await runGroqFallback(req);
+  try {
+    const groqText = await runGroqFallback(req, groqKey);
     return {
       text: groqText.text,
       provider: 'groq',
       model: groqText.model,
       fellBackFrom429: false,
     };
+  } catch (groqErr: any) {
+    throw normalizeAiError(groqErr);
   }
-
-  createGeminiClient();
-  throw Object.assign(new Error('No AI provider key configured.'), { status: 500 });
 }
 
 export default function handler(req: VercelRequest, res: VercelResponse) {

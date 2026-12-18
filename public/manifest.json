@@ -1,8 +1,8 @@
 {
-  "id": "/",
-  "name": "CamGo - Cameron Highlands Travel & Live Guide",
+  "id": "/camgo-pwa",
+  "name": "CamGo",
   "short_name": "CamGo",
-  "description": "Cameron Highlands real-time travel guide, directory, weather, traffic, and live Chat Lounge.",
+  "description": "Cameron Highlands real-time travel guide, directory, weather, traffic, and community.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

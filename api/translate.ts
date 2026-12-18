@@ -5,7 +5,14 @@ import {
   stripBase64DataUrlPrefix,
   stripMarkdownCodeFences,
   isRateLimitError,
+  extractHttpStatus,
 } from './aiRouter.js';
+import {
+  applyApiSecurityHeaders,
+  checkRateLimit,
+  getClientIp,
+  safePublicError,
+} from './_security.js';
 
 function parseJsonBody(req: VercelRequest): Record<string, any> {
   let body: any = req?.body;
@@ -65,13 +72,7 @@ export interface TranslatedTextRegion {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  applyApiSecurityHeaders(req, res, 'POST,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -79,7 +80,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST, OPTIONS');
-    return res.status(405).json({ error: `Method ${req.method || 'UNKNOWN'} not allowed. Use POST.` });
+    return res.status(405).json({ error: 'Method not allowed. Use POST.' });
+  }
+
+  const rl = checkRateLimit(`translate:${getClientIp(req)}`, 25, 60_000);
+  if (!rl.allowed) {
+    return res.status(429).json({
+      error: 'Translation rate limit exceeded. Please pause briefly and try again.',
+      code: 'RATE_LIMITED',
+    });
   }
 
   try {
@@ -102,7 +111,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const rawTargetLang = String(
       body.targetLang || body.targetLanguage || 'English'
     ).trim();
-    const customPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
     const scanMode = body.mode === 'live' ? 'live' : 'photo';
 
     const targetLanguage = ALLOWED_LANGUAGES.has(rawTargetLang) ? rawTargetLang : 'English';
@@ -132,9 +140,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const systemInstruction = `You are CamGo's real-time AI Menu, Signboard & Trail Notice Translator for travelers visiting Cameron Highlands, Malaysia.
 Always return accurate JSON matching the requested schema. Never store or invent text that is not visible in the image.`;
 
-    const prompt = `${
-      customPrompt ? `Additional caller instruction: ${customPrompt}\n\n` : ''
-    }Analyze this ${scanMode === 'live' ? 'live camera viewfinder frame' : 'photo'} carefully:
+    const prompt = `Analyze this ${scanMode === 'live' ? 'live camera viewfinder frame' : 'photo'} carefully:
 1. Determine if there is readable text (menu items, prices, stall signboard, road sign, forestry/trail warning, shop notice). Set "hasText" to false if the frame only shows scenery, blur, or no readable text.
 2. Extract ALL visible text cleanly into "originalText" (preserving RM prices and lines) and identify the primary source language(s) in "detectedLanguage".
 3. Translate all extracted text naturally and accurately into ${targetLanguage} in "translatedText".
@@ -210,7 +216,15 @@ Always return accurate JSON matching the requested schema. Never store or invent
       timeoutMs: scanMode === 'live' ? 9500 : 15000,
     });
 
-    const parsed = extractJsonObject(aiResult.text);
+    const rawAiText = typeof aiResult?.text === 'string' ? aiResult.text.trim() : '';
+    if (!rawAiText) {
+      return res.status(502).json({
+        error: 'The translator received an empty AI response. Please hold steady and try again.',
+        code: 'EMPTY_RESPONSE',
+      });
+    }
+
+    const parsed = extractJsonObject(rawAiText);
     if (!parsed) {
       return res.status(502).json({
         error: 'The translator returned an unreadable format. Please hold steady and try again.',
@@ -258,7 +272,7 @@ Always return accurate JSON matching the requested schema. Never store or invent
 
     return res.status(200).json({
       ok: true,
-      text: aiResult.text,
+      text: rawAiText,
       provider: aiResult.provider,
       model: aiResult.model,
       fellBackFrom429: aiResult.fellBackFrom429,
@@ -280,18 +294,40 @@ Always return accurate JSON matching the requested schema. Never store or invent
       });
     }
 
-    const rawStatus = Number(err?.status || err?.code || 0);
+    const rawStatus = extractHttpStatus(err);
     const msg = String(err?.message || '');
+    const isTimeout = rawStatus === 504 || err?.name === 'AbortError' || /timed out|timeout/i.test(msg);
     const isBusy =
       rawStatus === 503 ||
-      rawStatus === 504 ||
-      /503|unavailable|high demand|overloaded|timed out/i.test(msg);
-    const status = rawStatus >= 400 && rawStatus < 600 ? rawStatus : isBusy ? 503 : 500;
+      /503|unavailable|high demand|overloaded|not configured|no ai provider/i.test(msg);
+
+    const status =
+      rawStatus >= 400 && rawStatus <= 599
+        ? rawStatus
+        : isTimeout
+          ? 504
+          : isBusy
+            ? 503
+            : 502;
+
+    const code =
+      typeof err?.code === 'string' && err.code.trim()
+        ? err.code.trim()
+        : isTimeout
+          ? 'TIMEOUT'
+          : isBusy
+            ? 'MODEL_BUSY'
+            : status === 401 || status === 403
+              ? 'AUTH_ERROR'
+              : 'UPSTREAM_ERROR';
+
     return res.status(status).json({
-      error: isBusy
-        ? 'AI translation service is briefly busy. Retrying automatically...'
-        : msg || 'Unexpected error while translating image.',
-      ...(isBusy ? { code: 'MODEL_BUSY' } : {}),
+      error: isTimeout
+        ? 'AI translation timed out. Please try again.'
+        : isBusy && status === 503
+          ? 'AI translation service is briefly busy. Retrying automatically...'
+          : safePublicError('Unexpected error while translating image.'),
+      code,
     });
   }
 }

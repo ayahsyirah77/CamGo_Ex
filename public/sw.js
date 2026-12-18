@@ -3,12 +3,10 @@
  * Merges push, skipWaiting, and sync-sos IndexedDB outbox flushing directly without external importScripts.
  */
 
-const CACHE_NAME = 'camgo-chat-v4';
+const CACHE_NAME = 'camgo-v7';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/manifest.json',
-  '/manifest-vendor.json',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
@@ -254,38 +252,60 @@ self.addEventListener('push', (event) => {
     }
   } catch {
     data = {
-      title: 'New Chat Message',
-      body: event.data ? event.data.text() : 'Someone sent you a message in CamGo Lounge.',
+      title: 'CamGo Safety Alert',
+      body: event.data ? event.data.text() : 'New update in CamGo.',
     };
   }
 
-  const targetUrl = data.url || '/chat';
+  const targetUrl =
+    data.url ||
+    (data.sessionId ? `/?track=${encodeURIComponent(data.sessionId)}` : '/chat');
+  const isTrailAlert = Boolean(data.sessionId || String(targetUrl).includes('?track='));
   const title = data.title || 'CamGo Notification';
   const options = {
     body: data.body || 'You have a new update in CamGo.',
     icon: data.icon || '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     image: data.image || undefined,
-    vibrate: [200, 100, 200],
+    vibrate: isTrailAlert ? [500, 200, 500, 200, 500] : [200, 100, 200],
     tag: data.tag || `camgo-${Date.now()}`,
     renotify: true,
     requireInteraction: true,
     timestamp: Date.now(),
     data: {
       url: targetUrl,
+      sessionId: data.sessionId || null,
+      eventType: data.eventType || null,
       threadId: data.threadId || null,
       channelId: data.channelId || null,
       senderId: data.senderId || null,
       senderName: data.senderName || 'CamGo Member',
     },
     actions: [
-      { action: 'open', title: targetUrl === '/vendor' ? 'Open Vendor Portal' : 'Open App' },
+      {
+        action: 'open',
+        title: isTrailAlert
+          ? 'Open Live Tracker'
+          : targetUrl === '/vendor'
+          ? 'Open Vendor Portal'
+          : 'Open App',
+      },
       { action: 'dismiss', title: 'Dismiss' },
     ],
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
+
+function sanitizeSameOriginUrl(rawUrl, fallbackPath = '/chat') {
+  try {
+    const parsed = new URL(typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : fallbackPath, self.location.origin);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && (parsed.origin === self.location.origin || parsed.origin === 'https://camgo.my')) {
+      return parsed.href;
+    }
+  } catch {}
+  return `${self.location.origin}${fallbackPath}`;
+}
 
 // Notification Click Event
 self.addEventListener('notificationclick', (event) => {
@@ -295,16 +315,32 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  const targetUrl = event.notification.data?.url || '/chat';
+  const targetUrl = sanitizeSameOriginUrl(event.notification.data?.url, '/chat');
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        const matchesTrack =
+          event.notification.data?.sessionId &&
+          client.url &&
+          client.url.includes(event.notification.data.sessionId);
+        if (matchesTrack && 'focus' in client) {
+          client.postMessage({
+            type: 'PUSH_NOTIFICATION_OPENED',
+            data: event.notification.data,
+          });
+          return client.focus();
+        }
+      }
       for (const client of clientList) {
         if ('focus' in client) {
           client.postMessage({
             type: 'PUSH_NOTIFICATION_OPENED',
             data: event.notification.data,
           });
+          if (targetUrl && 'navigate' in client) {
+            return client.navigate(targetUrl).then((navClient) => navClient?.focus());
+          }
           return client.focus();
         }
       }
@@ -315,10 +351,130 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Background Sync Event (SOS Outbox)
+const FLORA_DB_NAME = 'camgo_flora_db';
+const FLORA_DB_VERSION = 1;
+const FLORA_HISTORY_STORE = 'flora_history';
+const FLORA_QUEUE_STORE = 'flora_queue';
+const FLORA_SYNC_TAG = 'flora-scan-sync';
+const FLORA_BROADCAST_CHANNEL = 'camgo-flora-sync';
+
+function openFloraDbSw() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable in Service Worker'));
+      return;
+    }
+    const req = indexedDB.open(FLORA_DB_NAME, FLORA_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(FLORA_HISTORY_STORE)) {
+        const hs = db.createObjectStore(FLORA_HISTORY_STORE, { keyPath: 'id' });
+        hs.createIndex('by_createdAt', 'createdAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(FLORA_QUEUE_STORE)) {
+        const qs = db.createObjectStore(FLORA_QUEUE_STORE, { keyPath: 'id' });
+        qs.createIndex('by_status', 'status', { unique: false });
+        qs.createIndex('by_nextRetryAt', 'nextRetryAt', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function syncQueuedFloraScansFromSw() {
+  const db = await openFloraDbSw();
+  const queue = await new Promise((resolve, reject) => {
+    const tx = db.transaction(FLORA_QUEUE_STORE, 'readonly');
+    const req = tx.objectStore(FLORA_QUEUE_STORE).getAll();
+    req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+    req.onerror = () => reject(req.error);
+  });
+
+  const now = Date.now();
+  let syncedCount = 0;
+
+  for (const item of queue) {
+    if (!item || !item.id || item.status === 'syncing') continue;
+    if ((item.attempts || 0) >= 5 || (item.nextRetryAt || 0) > now) continue;
+
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(FLORA_QUEUE_STORE, 'readwrite');
+        tx.objectStore(FLORA_QUEUE_STORE).put({ ...item, status: 'syncing' });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+
+      const formData = new FormData();
+      formData.append('image', item.imageBlob, `flora-${item.id}.jpg`);
+      formData.append('locale', item.locale || 'en');
+      if (item.location) {
+        formData.append('location', JSON.stringify(item.location));
+      }
+
+      const resp = await fetch('/api/flora-scan', { method: 'POST', body: formData });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (!data?.ok || !data?.result) throw new Error(data?.error || 'Invalid response');
+
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction([FLORA_HISTORY_STORE, FLORA_QUEUE_STORE], 'readwrite');
+        tx.objectStore(FLORA_HISTORY_STORE).put({
+          id: `flora-h-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          createdAt: item.createdAt || Date.now(),
+          thumbnailBlob: item.imageBlob,
+          location: item.location,
+          result: data.result,
+        });
+        tx.objectStore(FLORA_QUEUE_STORE).delete(item.id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      syncedCount += 1;
+    } catch (err) {
+      const nextAttempts = (item.attempts || 0) + 1;
+      const backoffMs = Math.min(300000, 10000 * Math.pow(2, Math.max(0, nextAttempts - 1)));
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(FLORA_QUEUE_STORE, 'readwrite');
+        tx.objectStore(FLORA_QUEUE_STORE).put({
+          ...item,
+          attempts: nextAttempts,
+          status: nextAttempts >= 5 ? 'failed' : 'queued',
+          nextRetryAt: Date.now() + backoffMs,
+          lastError: err?.message || 'Network unavailable',
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+  }
+
+  if (syncedCount > 0) {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel(FLORA_BROADCAST_CHANNEL);
+        bc.postMessage({ type: 'FLORA_SYNCED', syncedCount });
+        bc.close();
+      }
+    } catch {}
+    try {
+      const winClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const c of winClients) {
+        c.postMessage({ type: 'FLORA_SYNCED', syncedCount });
+      }
+    } catch {}
+  }
+
+  return syncedCount;
+}
+
+// Background Sync Event (SOS Outbox & Flora Scanner Queue)
 self.addEventListener('sync', (event) => {
   if (event.tag === SOS_SYNC_TAG) {
     event.waitUntil(flushSosOutboxFromSw('background-sync'));
+  } else if (event.tag === FLORA_SYNC_TAG) {
+    event.waitUntil(syncQueuedFloraScansFromSw());
   }
 });
 
@@ -335,6 +491,8 @@ self.addEventListener('message', (event) => {
     self.skipWaiting();
   } else if (event.data.type === 'TRIGGER_SOS_SYNC') {
     event.waitUntil(flushSosOutboxFromSw('client-message').catch(() => {}));
+  } else if (event.data.type === 'TRIGGER_FLORA_SYNC') {
+    event.waitUntil(syncQueuedFloraScansFromSw().catch(() => {}));
   }
 });
 
@@ -351,7 +509,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/node_modules/') ||
     url.pathname === '/sw.js' ||
     url.pathname === '/sw-custom.js' ||
-    url.pathname === '/sw-sos-sync.js'
+    url.pathname === '/sw-sos-sync.js' ||
+    url.pathname === '/firebase-messaging-sw.js'
   ) {
     return;
   }
@@ -364,15 +523,32 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((networkRes) => {
-          if (networkRes && networkRes.ok) {
+          if (
+            networkRes &&
+            networkRes.ok &&
+            networkRes.status === 200 &&
+            networkRes.type === 'basic'
+          ) {
             const copy = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(event.request, copy))
+                .catch(() => {})
+            );
           }
           return networkRes;
         })
         .catch(() =>
           caches.match(event.request).then((cached) => cached || caches.match('/index.html'))
         )
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/manifest')) {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request))
     );
     return;
   }

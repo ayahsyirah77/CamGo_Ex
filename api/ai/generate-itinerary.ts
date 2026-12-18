@@ -1,5 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, stripMarkdownCodeFences, isRateLimitError } from '../aiRouter';
+import { runCamGoAI, stripMarkdownCodeFences, isRateLimitError } from '../aiRouter.js';
+import {
+  applyApiSecurityHeaders,
+  checkRateLimit,
+  getClientIp,
+  sanitizePromptInput,
+  safePublicError,
+} from '../_security.js';
 
 function parseJsonBody(req: VercelRequest): Record<string, any> {
   let body: any = req?.body;
@@ -15,13 +22,7 @@ function parseJsonBody(req: VercelRequest): Record<string, any> {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  applyApiSecurityHeaders(req, res, 'POST,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -32,16 +33,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ ok: false, error: 'Method not allowed. Use POST.' });
   }
 
+  const rl = checkRateLimit(`generate-itinerary:${getClientIp(req)}`, 15, 60_000);
+  if (!rl.allowed) {
+    return res.status(429).json({ ok: false, error: 'Too many itinerary requests. Please wait a moment.', code: 'RATE_LIMITED' });
+  }
+
   try {
     const body = parseJsonBody(req);
-    const startDate = String(body.startDate || '').trim() || new Date().toISOString().slice(0, 10);
+    const startDate = sanitizePromptInput(body.startDate, 20) || new Date().toISOString().slice(0, 10);
     const numDays = Math.max(1, Math.min(4, Number(body.numDays) || 2));
-    const entryCorridor = String(body.entryCorridor || 'FT185_SIMPANG_PULAI');
-    const exitCorridor = String(body.exitCorridor || 'FT59_TAPAH');
-    const departureTime = String(body.departureTime || '10:30 AM');
-    const travelerMode = String(body.travelerMode || 'with_car');
-    const weatherSummary = String(body.weatherSummary || 'Cool mornings, possible afternoon showers');
-    const activeHazards = Array.isArray(body.activeHazards) ? body.activeHazards.slice(0, 6) : [];
+    const entryCorridor = sanitizePromptInput(body.entryCorridor || 'FT185_SIMPANG_PULAI', 64);
+    const exitCorridor = sanitizePromptInput(body.exitCorridor || 'FT59_TAPAH', 64);
+    const departureTime = sanitizePromptInput(body.departureTime || '10:30 AM', 32);
+    const travelerMode = sanitizePromptInput(body.travelerMode || 'with_car', 32);
+    const weatherSummary = sanitizePromptInput(body.weatherSummary || 'Cool mornings, possible afternoon showers', 200);
+    const activeHazards = Array.isArray(body.activeHazards) ? body.activeHazards.slice(0, 8) : [];
+    const liveTrafficAlerts = Array.isArray(body.liveTrafficAlerts) ? body.liveTrafficAlerts.slice(0, 8) : [];
     const catalogPlaces = Array.isArray(body.places) ? body.places.slice(0, 40) : [];
 
     const systemInstruction = `You are CamGo's Cameron Highlands Senior Route Architect.
@@ -54,21 +61,36 @@ MANDATORY DOMAIN RULES:
 2. Zero-Backtrack Single-Spine Geography:
    - Cameron Highlands sits along ONE linear spine: Ringlet <-> Bertam Valley <-> Habu <-> Tanah Rata <-> Brinchang <-> Kea Farm <-> Tringkap <-> Kuala Terla <-> Kampung Raja <-> Blue Valley.
    - Sequence each day strictly geographically north->south or south->north with ZERO backtracking! Never suggest fake bypasses or Sungai Palas estate tracks as shortcuts.
-3. Traveler Modes:
+3. Pre-Flight Road Incident & Disruption Handling:
+   - Inspect EVERY active road incident in activeHazards and congested/closed segment in liveTrafficAlerts BEFORE selecting stops and entry/exit timing.
+   - Where disruptions are active or likely, estimate realistic delay impact (e.g. "+25–45 mins"), avoid scheduling congested hotspots at peak queue times or suggest safer alternative attractions (e.g. BOH Tea Centre Habu / MARDI Tanah Rata / Time Tunnel when Kea Farm/Brinchang is disrupted), and advise safer real corridor switches (FT185 Simpang Pulai, FT102 Sungai Koyan, FT59 Tapah — NEVER fake bypasses).
+   - Output clear structured advisories in "disruptionAdvisories" (or [] if all routes are clear).
+4. Traveler Modes:
    - "with_car": Full spine scenic routing.
    - "no_car_walkable": Stay strictly in Tanah Rata walkable loop (Trails 4/10, MARDI, heritage cafes) or short Grab hops; no remote Kampung Raja/Tringkap legs.
    - "family_kids": Stroller-friendly farms, Sheep Sanctuary, Lavender Garden, Time Tunnel, easy parking stops.
    - "hiker": Prioritize early 07:00 AM summit trails (Mossy Forest, Irau, Brinchang, Jasar, Siku).
    - "halal_friendly": Prioritize 100% halal/Muslim-owned dining (Abang Strawberry, KHM Strawberries, Halal Steamboat, Malay/Mamak spots, easy Surau/Masjid access).
-4. Golden Hills Night Market (Pasar Malam Brinchang) Rule (Asia/Kuala_Lumpur):
+5. Golden Hills Night Market (Pasar Malam Brinchang) Rule (Asia/Kuala_Lumpur):
    - ONLY schedule Golden Hills Night Market on Friday or Saturday evenings (noting public/school holidays).
    - For Sunday-Thursday evenings, ALWAYS substitute curated alternatives (Tanah Rata/Brinchang steamboat dinner, Brinchang Square stroll, cozy glasshouse cafe).
-5. Every outdoor stop MUST include an indoor "rainyDayAlternative" ({ title, township, coordinates: { lat, lng }, estimatedCost, openingHours, reason }).
-6. Allowed townships ONLY: "Ringlet", "Bertam Valley", "Habu", "Tanah Rata", "Brinchang", "Kea Farm", "Tringkap", "Kuala Terla", "Kampung Raja", "Blue Valley".
+6. Every outdoor stop MUST include an indoor "rainyDayAlternative" ({ title, township, coordinates: { lat, lng }, estimatedCost, openingHours, reason }).
+7. Allowed townships ONLY: "Ringlet", "Bertam Valley", "Habu", "Tanah Rata", "Brinchang", "Kea Farm", "Tringkap", "Kuala Terla", "Kampung Raja", "Blue Valley".
 
 Return ONLY valid raw JSON matching:
 {
   "title": "Trip Title",
+  "disruptionAdvisories": [
+    {
+      "corridor": "FT 59 / Central Spine",
+      "incidentTitle": "Incident or congestion description",
+      "severity": "critical | high | moderate",
+      "delayEstimate": "+25–40 mins est. delay",
+      "saferAlternativeRoute": "Real Cameron route adjustment",
+      "saferAlternativeAttraction": "Optional safer stop suggestion",
+      "advisoryText": "Clear 1-2 sentence travel advisory for drivers"
+    }
+  ],
   "days": [
     {
       "dayNumber": 1,
@@ -108,6 +130,7 @@ Return ONLY valid raw JSON matching:
 - Traveler Mode: ${travelerMode}
 - Open-Meteo Weather Summary: ${weatherSummary}
 - Active Corridor Hazards: ${JSON.stringify(activeHazards)}
+- Live Road Traffic Telemetry Alerts: ${JSON.stringify(liveTrafficAlerts)}
 - Verified Local Directory Places (use exact names & coords where fitting): ${JSON.stringify(catalogPlaces)}`;
 
     const aiResult = await runCamGoAI({
@@ -136,13 +159,13 @@ Return ONLY valid raw JSON matching:
     if (isRateLimitError(err)) {
       return res.status(429).json({
         ok: false,
-        error: err?.message || 'AI itinerary generator rate limited.',
+        error: safePublicError('AI itinerary generator rate limited.'),
         code: 'RATE_LIMITED',
       });
     }
     return res.status(500).json({
       ok: false,
-      error: err?.message || 'Failed to generate itinerary.',
+      error: safePublicError('Failed to generate itinerary.'),
     });
   }
 }

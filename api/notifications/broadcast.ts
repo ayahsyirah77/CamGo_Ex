@@ -1,20 +1,50 @@
 /**
  * Vercel Serverless Function: /api/notifications/broadcast
- * Handles broadcast alert requests and always returns valid JSON HTTP 200 responses.
+ * Authenticated notification broadcaster with event-level authorization and rate limiting.
  */
+import {
+  applyApiSecurityHeaders,
+  checkRateLimit,
+  getClientIp,
+  verifyFirebaseBearerToken,
+  safePublicError,
+} from '../_security.js';
+
+const ADMIN_ONLY_EVENTS = new Set([
+  'sos_alert',
+  'camgo_hazard_ingested',
+  'admin_broadcast',
+  'emergency_advisory',
+  'weather_alert',
+  'road_closure',
+  'general_notification',
+]);
+
+const USER_ALLOWED_EVENTS = new Set([
+  'job_posted',
+  'vendor_booking_alert',
+]);
 
 export default async function handler(req: any, res: any) {
-  // Always set CORS headers
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  applyApiSecurityHeaders(req, res, 'POST,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    return res.status(405).json({ success: false, error: 'Method not allowed. Use POST.' });
+  }
+
+  const rl = checkRateLimit(`broadcast:${getClientIp(req)}`, 20, 60_000);
+  if (!rl.allowed) {
+    return res.status(429).json({ success: false, error: 'Too many broadcast requests. Please slow down.' });
+  }
+
+  const caller = await verifyFirebaseBearerToken(req);
+  if (!caller) {
+    return res.status(401).json({ success: false, error: 'Authentication required to send broadcasts.' });
   }
 
   try {
@@ -28,15 +58,23 @@ export default async function handler(req: any, res: any) {
     }
     body = body || {};
 
-    const { event = 'general_notification', priority = 'normal', payload = {} } = body;
+    const eventName = typeof body.event === 'string' && body.event.trim() ? body.event.trim().slice(0, 64) : 'general_notification';
+    const isAdminEvent = ADMIN_ONLY_EVENTS.has(eventName) || !USER_ALLOWED_EVENTS.has(eventName);
+    if (isAdminEvent && !caller.isAdmin) {
+      return res.status(403).json({ success: false, error: 'Administrator privileges required for this broadcast event.' });
+    }
+
+    const priority = ['critical', 'high', 'normal', 'low'].includes(String(body.priority))
+      ? String(body.priority)
+      : 'normal';
+    const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const broadcastId = 'bc-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
     const timestamp = new Date().toISOString();
 
-    // Always return clean JSON with HTTP status 200
     return res.status(200).json({
       success: true,
       broadcastId,
-      event,
+      event: eventName,
       priority,
       payload,
       deliveredClients: 1,
@@ -45,11 +83,11 @@ export default async function handler(req: any, res: any) {
     });
   } catch (err: any) {
     console.error('[API BROADCAST ERROR]', err);
-    return res.status(200).json({
+    return res.status(500).json({
       success: false,
       broadcastId: 'bc-err-' + Date.now(),
       deliveredClients: 0,
-      error: err?.message || 'Broadcast processing failed'
+      error: safePublicError('Broadcast processing failed')
     });
   }
 }

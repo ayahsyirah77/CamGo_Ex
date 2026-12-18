@@ -4,6 +4,12 @@
  * Gua Musang / Lojing road closures, accidents, and landslides directly from the backend
  * (eliminating browser CORS proxy failures) with 5-minute edge caching.
  */
+import {
+  applyApiSecurityHeaders,
+  checkRateLimit,
+  getClientIp,
+  safePublicError,
+} from './_security.js';
 
 const GOOGLE_NEWS_RSS_SOURCES = [
   {
@@ -62,13 +68,7 @@ function parseRssXmlEntries(xmlText: string, lang: 'ms' | 'en'): RssFeedEntry[] 
 }
 
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  applyApiSecurityHeaders(req, res, 'GET,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -76,7 +76,12 @@ export default async function handler(req: any, res: any) {
 
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET, OPTIONS');
-    return res.status(405).json({ error: `Method ${req.method || 'UNKNOWN'} not allowed. Use GET.` });
+    return res.status(405).json({ error: 'Method not allowed. Use GET.' });
+  }
+
+  const rl = checkRateLimit(`rss:${getClientIp(req)}`, 30, 60_000);
+  if (!rl.allowed) {
+    return res.status(429).json({ success: false, error: 'Too many RSS requests. Please wait a moment.' });
   }
 
   try {
@@ -132,7 +137,7 @@ export default async function handler(req: any, res: any) {
       const firstValidXml = feedResults.find((r) => r.xml)?.xml;
       if (!firstValidXml) {
         return res.status(502).json({
-          error: feedResults.map((r) => r.error).filter(Boolean).join('; ') || 'No RSS XML available',
+          error: safePublicError('No RSS XML available from upstream feed.'),
         });
       }
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -145,7 +150,7 @@ export default async function handler(req: any, res: any) {
     if (entries.length === 0 && errors.length === feedResults.length) {
       return res.status(502).json({
         success: false,
-        error: errors.join('; '),
+        error: safePublicError('Upstream RSS feeds unavailable.'),
         entries: [],
       });
     }
@@ -155,13 +160,13 @@ export default async function handler(req: any, res: any) {
       fetchedAt: new Date().toISOString(),
       count: entries.length,
       entries,
-      warnings: errors.length > 0 ? errors : undefined,
+      warnings: errors.length > 0 ? ['One or more RSS feeds failed to respond'] : undefined,
     });
   } catch (err: any) {
     console.error('[VERCEL /api/rss ERROR]', err);
     return res.status(500).json({
       success: false,
-      error: err?.message || 'Unexpected RSS proxy failure',
+      error: safePublicError('Unexpected RSS proxy failure'),
     });
   }
 }

@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { runCamGoAI, isRateLimitError } from './aiRouter.js';
+import { applyApiSecurityHeaders, checkRateLimit, getClientIp, safePublicError } from './_security.js';
 
 function parseJsonBody(req: VercelRequest): Record<string, any> {
   let body: any = req?.body;
@@ -15,13 +16,7 @@ function parseJsonBody(req: VercelRequest): Record<string, any> {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  applyApiSecurityHeaders(req, res, 'POST,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -29,7 +24,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST, OPTIONS');
-    return res.status(405).json({ error: `Method ${req.method || 'UNKNOWN'} not allowed. Use POST.` });
+    return res.status(405).json({ error: 'Method not allowed. Use POST.' });
+  }
+
+  const rl = checkRateLimit(`chat:${getClientIp(req)}`, 30, 60_000);
+  if (!rl.allowed) {
+    return res.status(429).json({
+      error: 'Too many AI chat requests. Please wait a moment and try again.',
+      code: 'RATE_LIMITED',
+    });
   }
 
   try {
@@ -128,7 +131,7 @@ Respond helpfully, accurately, and concisely in ${language === 'bm' ? 'Bahasa Ma
     console.error('[VERCEL /api/chat ERROR]', err);
     if (isRateLimitError(err)) {
       return res.status(429).json({
-        error: err?.message || 'AI chat rate limit reached. Please try again in a few seconds.',
+        error: 'AI chat rate limit reached. Please try again in a few seconds.',
         code: 'RATE_LIMITED',
       });
     }
@@ -137,7 +140,7 @@ Respond helpfully, accurately, and concisely in ${language === 'bm' ? 'Bahasa Ma
         ? err.status
         : 500;
     return res.status(status).json({
-      error: err?.message || 'Unexpected error while processing AI chat request.',
+      error: safePublicError('Unexpected error while processing AI chat request.'),
     });
   }
 }

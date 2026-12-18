@@ -67,6 +67,18 @@ interface ActiveResultView {
 const MAX_SCAN_DIMENSION = 1280;
 const JPEG_QUALITY = 0.78;
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to encode image'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function compressImageToScanBlobs(
   input: Blob | HTMLVideoElement
 ): Promise<{ scanBlob: Blob; thumbnailBlob: Blob }> {
@@ -76,13 +88,32 @@ async function compressImageToScanBlobs(
     input instanceof HTMLVideoElement ? input.videoHeight || 720 : 0;
 
   let bitmap: ImageBitmap | null = null;
+  let fallbackImg: HTMLImageElement | null = null;
+  let fallbackObjectUrl: string | null = null;
   let naturalW = sourceWidth;
   let naturalH = sourceHeight;
 
   if (!(input instanceof HTMLVideoElement)) {
-    bitmap = await createImageBitmap(input);
-    naturalW = bitmap.width;
-    naturalH = bitmap.height;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(input);
+        naturalW = bitmap.width;
+        naturalH = bitmap.height;
+      } catch {
+        bitmap = null;
+      }
+    }
+    if (!bitmap) {
+      fallbackObjectUrl = URL.createObjectURL(input);
+      fallbackImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Unsupported or unreadable image file'));
+        img.src = fallbackObjectUrl!;
+      });
+      naturalW = fallbackImg.naturalWidth || 1280;
+      naturalH = fallbackImg.naturalHeight || 960;
+    }
   }
 
   try {
@@ -102,6 +133,8 @@ async function compressImageToScanBlobs(
       ctx.drawImage(input, 0, 0, targetW, targetH);
     } else if (bitmap) {
       ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+    } else if (fallbackImg) {
+      ctx.drawImage(fallbackImg, 0, 0, targetW, targetH);
     }
 
     const scanBlob = await new Promise<Blob>((resolve, reject) => {
@@ -117,6 +150,9 @@ async function compressImageToScanBlobs(
   } finally {
     if (bitmap) {
       bitmap.close();
+    }
+    if (fallbackObjectUrl) {
+      URL.revokeObjectURL(fallbackObjectUrl);
     }
   }
 }
@@ -378,9 +414,9 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
       }
 
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+      const timeoutId = window.setTimeout(() => controller.abort(), 22000);
 
-      const response = await fetch('/api/flora-scan', {
+      let response = await fetch('/api/flora-scan', {
         method: 'POST',
         body: formData,
         signal: controller.signal,
@@ -388,8 +424,44 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
 
       window.clearTimeout(timeoutId);
 
+      // If multipart upload hit 404/415 on an intermediary proxy, try JSON payload fallback
+      if (response.status === 404 || response.status === 415) {
+        const jsonFallbackController = new AbortController();
+        const jsonFallbackTimer = window.setTimeout(() => jsonFallbackController.abort(), 22000);
+        try {
+          const base64Url = await blobToBase64(scanBlob);
+          response = await fetch('/api/flora-scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageBase64: base64Url,
+              mimeType: 'image/jpeg',
+              locale: floraLocale,
+              ...(locationTag ? { location: locationTag } : {}),
+            }),
+            signal: jsonFallbackController.signal,
+          });
+        } finally {
+          window.clearTimeout(jsonFallbackTimer);
+        }
+      }
+
       if (!response.ok) {
         const errPayload = await response.json().catch(() => ({}));
+        if (response.status === 404) {
+          await queueLocally(
+            isBm
+              ? 'Laluan /api/flora-scan belum aktif (HTTP 404). Foto disimpan dalam baris gilir.'
+              : 'Flora Scanner route (/api/flora-scan) returned HTTP 404. Photo saved safely to queue.'
+          );
+          setQueuedNotice(
+            isBm
+              ? 'Pelayan Imbasan Flora (/api/flora-scan) memulangkan HTTP 404 pada hos ini. Foto anda telah disimpan dalam Baris Gilir; pastikan versi pelayan terkini telah diterbitkan.'
+              : 'Flora Scanner API (/api/flora-scan) returned HTTP 404 on this host. Your photo was saved safely in Retry Queue — please ensure the latest deployment is live.'
+          );
+          setIsAnalyzing(false);
+          return;
+        }
         if (response.status >= 500 || response.status === 429 || response.status === 408) {
           await queueLocally(errPayload?.error || `HTTP ${response.status}`);
           setIsAnalyzing(false);
