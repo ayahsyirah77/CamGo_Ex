@@ -6,7 +6,7 @@ import {
   stripMarkdownCodeFences,
   isRateLimitError,
   extractHttpStatus,
-} from './aiRouter.js';
+} from './_aiRouter.js';
 import { applyApiSecurityHeaders, checkRateLimit, getClientIp, safePublicError } from './_security.js';
 
 const EXPENSE_CATEGORIES = [

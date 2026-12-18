@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, stripMarkdownCodeFences, extractHttpStatus } from './aiRouter.js';
+import { runCamGoAI, stripMarkdownCodeFences, extractHttpStatus } from './_aiRouter.js';
 import {
   applyApiSecurityHeaders,
   checkRateLimit,
@@ -91,13 +91,13 @@ const HAZARD_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour active TTL unless continuo
 const HAZARD_SEARCH_PROMPT = `Search live official bulletins (PDRM IPD Cameron Highlands, JKR, Bomba, APM, NADMA), Malaysian news portals (Bernama, Harian Metro, Sinar Harian, Kosmo, Berita Harian, The Star, Astro Awani, Utusan, NST), and public traffic/social reports in the LAST 72 HOURS ONLY for ANY road accident or hazard WITHIN Cameron Highlands AND across ALL 5 Gateway Routes within 90 km to Cameron Highlands. Priority #1: road accidents / collisions / overturned vehicles / crashes ("kemalangan", "nahas", "terbabas", "terbalik", "bertembung", "pelanggaran", "accident", "crash"), plus landslides, flash floods, mudflows, fallen trees, sinkholes, rockfalls, road closures, diversions, and single-lane openings.
 
 Run grounded searches covering ALL FIVE hyper-local query scopes:
-1. INSIDE Cameron Highlands Interior (Tanah Rata – Brinchang – Kea Farm – Tringkap – Kuala Terla – Kampung Raja – Ringlet – Habu – Bertam Valley – Golden Hills):
+1. INSIDE Cameron Highlands Interior (Tanah Rata â€“ Brinchang â€“ Kea Farm â€“ Tringkap â€“ Kuala Terla â€“ Kampung Raja â€“ Ringlet â€“ Habu â€“ Bertam Valley â€“ Golden Hills):
    ("Tanah Rata" OR "Brinchang" OR "Kea Farm" OR "Tringkap" OR "Kuala Terla" OR "Kampung Raja" OR "Ringlet" OR "Habu" OR "Bertam Valley" OR "Golden Hills" OR "Cameron Highlands") ("kemalangan" OR "nahas" OR "accident" OR "crash" OR "terbabas" OR "terbalik" OR "tanah runtuh" OR "pokok tumbang" OR "banjir kilat" OR "jalan ditutup" OR "sesak teruk")
-2. FT59 Tapah Gateway within 90 km (Tapah – Kuala Woh – Lata Iskandar – Batu 14 to Batu 26 – Ringlet – Habu):
+2. FT59 Tapah Gateway within 90 km (Tapah â€“ Kuala Woh â€“ Lata Iskandar â€“ Batu 14 to Batu 26 â€“ Ringlet â€“ Habu):
    ("Jalan Tapah Cameron Highlands" OR "Tapah Cameron" OR "Lata Iskandar" OR "Kuala Woh" OR "Batu 14" OR "Batu 18" OR "Batu 22" OR "Batu 26" OR "Ringlet") ("kemalangan" OR "nahas" OR "accident" OR "crash" OR "terbabas" OR "pokok tumbang" OR "tanah runtuh" OR "banjir" OR "jalan mendap" OR "jalan ditutup" OR "satu lorong" OR "selamat untuk dilalui" OR "fallen tree" OR "landslide" OR "flash flood")
-3. FT185 Simpang Pulai & Lojing / Gua Musang Gateways within 90 km (Simpang Pulai – Pos Slim – Seksyen 27/42/43/44 – Blue Valley – Kampung Raja – Lojing – Gua Musang):
+3. FT185 Simpang Pulai & Lojing / Gua Musang Gateways within 90 km (Simpang Pulai â€“ Pos Slim â€“ Seksyen 27/42/43/44 â€“ Blue Valley â€“ Kampung Raja â€“ Lojing â€“ Gua Musang):
    ("Jalan Simpang Pulai Cameron Highlands" OR "Simpang Pulai Cameron" OR "Pos Slim" OR "Blue Valley" OR "Kampung Raja" OR "Lojing Gua Musang" OR "Seksyen 84.15" OR "Seksyen 42" OR "FT185") ("kemalangan" OR "nahas" OR "accident" OR "crash" OR "tanah runtuh" OR "banjir" OR "pokok tumbang" OR "laluan lencongan" OR "satu lorong dibuka" OR "pemantauan cerun" OR "selamat untuk dilalui" OR "landslide" OR "diversion" OR "flash flood")
-4. FT102 Sungai Koyan Gateway within 90 km (Sungai Koyan – Pos Betau – Bertam Valley – Ringlet):
+4. FT102 Sungai Koyan Gateway within 90 km (Sungai Koyan â€“ Pos Betau â€“ Bertam Valley â€“ Ringlet):
    ("Sungai Koyan" OR "Pos Betau" OR "Bertam Valley" OR "FT102") Cameron Highlands ("kemalangan" OR "nahas" OR "accident" OR "banjir kilat" OR "tanah runtuh" OR "pokok tumbang" OR "flood" OR "landslide")
 5. Multi-Medium Agency & Community Channels:
    ("PDRM Cameron Highlands" OR "IPD Cameron Highlands" OR "JKR Cameron Highlands" OR "JKR Batang Padang" OR "JKR Kinta" OR "JKR Kelantan" OR "Bomba Cameron Highlands" OR "Bomba Tapah" OR "Bomba Simpang Pulai" OR "IPD Tapah" OR "APM Cameron Highlands" OR "Info Trafik Cameron Highlands") (kemalangan OR nahas OR terbabas OR tanah runtuh OR banjir OR pokok tumbang OR jalan ditutup OR terkini)
@@ -127,18 +127,18 @@ Return ONLY a raw JSON array where each item matches:
     "id": "ft185-sec84-15-lojing-diversion",
     "corridor": "FT185",
     "corridorDetail": "FT185_GUA_MUSANG_LOJING",
-    "locationLabel": "Seksyen 84.15 (near Yayasan Albarakah), Jalan Lojing–Gua Musang (FT185)",
+    "locationLabel": "Seksyen 84.15 (near Yayasan Albarakah), Jalan Lojingâ€“Gua Musang (FT185)",
     "hazardType": "landslide",
     "corridorStatus": "diversion",
     "severity": "medium",
     "status": "active",
-    "titleEn": "FT185 Lojing–Gua Musang Accessible via Diversion at Section 84.15",
-    "titleBm": "FT185 Lojing–Gua Musang Boleh Dilalui Melalui Laluan Lencongan di Seksyen 84.15",
+    "titleEn": "FT185 Lojingâ€“Gua Musang Accessible via Diversion at Section 84.15",
+    "titleBm": "FT185 Lojingâ€“Gua Musang Boleh Dilalui Melalui Laluan Lencongan di Seksyen 84.15",
     "summaryEn": "1-2 sentence English summary with exact mile marker/section, lane passability, and source confirmation.",
     "summaryBm": "1-2 ayat ringkasan Bahasa Melayu termasuk lokasi batu/seksyen, status laluan dan pengesahan sumber.",
     "laneStatus": "diversion_active",
     "passableStatus": "Passable via diversion / Boleh dilalui melalui laluan lencongan",
-    "alternativeRoute": "Use FT102 Sungai Koyan – Ringlet or follow on-site JKR diversion signs",
+    "alternativeRoute": "Use FT102 Sungai Koyan â€“ Ringlet or follow on-site JKR diversion signs",
     "lat": 4.6215,
     "lng": 101.4882,
     "source": "JKR Kelantan / Info Trafik",
@@ -206,34 +206,34 @@ const CORRIDOR_DEFAULTS: Record<
   FT185_GUA_MUSANG_LOJING: {
     corridor: 'FT185',
     routeCode: 'FT185',
-    label: 'Jalan Lojing–Gua Musang (FT185)',
+    label: 'Jalan Lojingâ€“Gua Musang (FT185)',
     lat: 4.6215,
     lng: 101.4882,
-    altEn: 'Use FT102 Sungai Koyan – Ringlet if heading from Kelantan / East Coast, or FT59 Tapah from the south.',
+    altEn: 'Use FT102 Sungai Koyan â€“ Ringlet if heading from Kelantan / East Coast, or FT59 Tapah from the south.',
   },
   FT185_SIMPANG_PULAI: {
     corridor: 'FT185',
     routeCode: 'FT185',
-    label: 'Jalan Simpang Pulai–Blue Valley (FT185)',
+    label: 'Jalan Simpang Pulaiâ€“Blue Valley (FT185)',
     lat: 4.558,
     lng: 101.345,
-    altEn: 'Use FT59 Tapah – Ringlet from PLUS Highway (note narrow bends) or FT102 Sungai Koyan.',
+    altEn: 'Use FT59 Tapah â€“ Ringlet from PLUS Highway (note narrow bends) or FT102 Sungai Koyan.',
   },
   FT59_TAPAH: {
     corridor: 'FT59',
     routeCode: 'FT59',
-    label: 'Jalan Tapah–Cameron Highlands (FT59)',
+    label: 'Jalan Tapahâ€“Cameron Highlands (FT59)',
     lat: 4.332,
     lng: 101.328,
-    altEn: 'Use FT185 Simpang Pulai – Cameron Highlands from PLUS Exit 137 for wider dual-lane access.',
+    altEn: 'Use FT185 Simpang Pulai â€“ Cameron Highlands from PLUS Exit 137 for wider dual-lane access.',
   },
   FT102_SUNGAI_KOYAN: {
     corridor: 'FT102',
     routeCode: 'FT102',
-    label: 'Jalan Sungai Koyan–Ringlet (FT102)',
+    label: 'Jalan Sungai Koyanâ€“Ringlet (FT102)',
     lat: 4.289,
     lng: 101.592,
-    altEn: 'Use FT185 Lojing – Gua Musang or FT59 Tapah – Ringlet depending on your origin.',
+    altEn: 'Use FT185 Lojing â€“ Gua Musang or FT59 Tapah â€“ Ringlet depending on your origin.',
   },
   LOCAL: {
     corridor: 'LOCAL',
@@ -241,7 +241,7 @@ const CORRIDOR_DEFAULTS: Record<
     label: 'Brinchang / Tanah Rata Spine',
     lat: 4.4825,
     lng: 101.3845,
-    altEn: 'Use local bypass windows outside peak pasar malam hours (4 PM – 9 PM).',
+    altEn: 'Use local bypass windows outside peak pasar malam hours (4 PM â€“ 9 PM).',
   },
 };
 
@@ -335,61 +335,61 @@ function inferCorridorAndGeo(
   ) {
     const batuNum = batuMatch ? Number(batuMatch[1]) : null;
     if (batuNum === 14) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 14, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.265, lng: 101.309 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 14, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.265, lng: 101.309 };
     }
     if (batuNum === 15) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 15, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.279, lng: 101.314 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 15, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.279, lng: 101.314 };
     }
     if (batuNum === 18) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 18, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.316, lng: 101.326 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 18, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.316, lng: 101.326 };
     }
     if (batuNum === 19) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 19, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.329, lng: 101.329 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 19, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.329, lng: 101.329 };
     }
     if (batuNum === 22) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 22, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.355, lng: 101.334 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 22, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.355, lng: 101.334 };
     }
     if (batuNum === 26) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 26, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.382, lng: 101.348 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Batu 26, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.382, lng: 101.348 };
     }
     if (batuNum) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: `Batu ${batuNum}, Jalan Tapah–Cameron Highlands (FT59)`, lat: 4.332, lng: 101.328 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: `Batu ${batuNum}, Jalan Tapahâ€“Cameron Highlands (FT59)`, lat: 4.332, lng: 101.328 };
     }
     if (lower.includes('kuala woh')) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Kuala Woh, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.234, lng: 101.298 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Kuala Woh, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.234, lng: 101.298 };
     }
     if (lower.includes('lata iskandar')) {
-      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Lata Iskandar, Jalan Tapah–Cameron Highlands (FT59)', lat: 4.326, lng: 101.328 };
+      return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Lata Iskandar, Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.326, lng: 101.328 };
     }
-    return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Jalan Tapah–Cameron Highlands (FT59)', lat: 4.332, lng: 101.328 };
+    return { corridor: 'FT59', corridorDetail: 'FT59_TAPAH', routeCode: 'FT59', locationLabel: 'Jalan Tapahâ€“Cameron Highlands (FT59)', lat: 4.332, lng: 101.328 };
   }
 
-  // FT185 Lojing – Gua Musang
+  // FT185 Lojing â€“ Gua Musang
   if (lower.includes('84.15') || lower.includes('seksyen 84') || lower.includes('section 84') || lower.includes('yayasan albarakah') || lower.includes('albarakah')) {
-    return { corridor: 'FT185', corridorDetail: 'FT185_GUA_MUSANG_LOJING', routeCode: 'FT185', locationLabel: 'Seksyen 84.15 (Yayasan Albarakah), Jalan Lojing–Gua Musang (FT185)', lat: 4.6215, lng: 101.4882 };
+    return { corridor: 'FT185', corridorDetail: 'FT185_GUA_MUSANG_LOJING', routeCode: 'FT185', locationLabel: 'Seksyen 84.15 (Yayasan Albarakah), Jalan Lojingâ€“Gua Musang (FT185)', lat: 4.6215, lng: 101.4882 };
   }
   if (lower.includes('pos blau') || lower.includes('blau')) {
     return { corridor: 'FT185', corridorDetail: 'FT185_GUA_MUSANG_LOJING', routeCode: 'FT185', locationLabel: 'Pos Blau, Lojing (FT185)', lat: 4.649, lng: 101.518 };
   }
   if (lower.includes('lojing') || lower.includes('gua musang')) {
-    return { corridor: 'FT185', corridorDetail: 'FT185_GUA_MUSANG_LOJING', routeCode: 'FT185', locationLabel: 'Jalan Lojing–Gua Musang (FT185)', lat: 4.6215, lng: 101.4882 };
+    return { corridor: 'FT185', corridorDetail: 'FT185_GUA_MUSANG_LOJING', routeCode: 'FT185', locationLabel: 'Jalan Lojingâ€“Gua Musang (FT185)', lat: 4.6215, lng: 101.4882 };
   }
 
-  // FT185 Simpang Pulai – Blue Valley
+  // FT185 Simpang Pulai â€“ Blue Valley
   if (lower.includes('seksyen 42') || lower.includes('section 42') || lower.includes('sec 42')) {
-    return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Seksyen 42, Jalan Simpang Pulai–Cameron Highlands (FT185)', lat: 4.5608, lng: 101.3412 };
+    return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Seksyen 42, Jalan Simpang Pulaiâ€“Cameron Highlands (FT185)', lat: 4.5608, lng: 101.3412 };
   }
   if (lower.includes('seksyen 27') || lower.includes('section 27') || lower.includes('seksyen 43') || lower.includes('seksyen 44')) {
-    return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Jalan Simpang Pulai–Cameron Highlands (FT185)', lat: 4.555, lng: 101.335 };
+    return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Jalan Simpang Pulaiâ€“Cameron Highlands (FT185)', lat: 4.555, lng: 101.335 };
   }
   if (lower.includes('blue valley') || lower.includes('kampung raja') || lower.includes('kg raja')) {
     return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Blue Valley / Kampung Raja (FT185)', lat: 4.576, lng: 101.416 };
   }
   if (lower.includes('simpang pulai') || lower.includes('jalan pulai') || lower.includes('pos slim') || lower.includes('pos selim') || lower.includes('pos terisu')) {
-    return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Jalan Simpang Pulai–Cameron Highlands (FT185)', lat: 4.558, lng: 101.345 };
+    return { corridor: 'FT185', corridorDetail: 'FT185_SIMPANG_PULAI', routeCode: 'FT185', locationLabel: 'Jalan Simpang Pulaiâ€“Cameron Highlands (FT185)', lat: 4.558, lng: 101.345 };
   }
 
-  // FT102 Sungai Koyan – Ringlet – Bertam Valley
+  // FT102 Sungai Koyan â€“ Ringlet â€“ Bertam Valley
   if (
     lower.includes('sungai koyan') ||
     lower.includes('sg koyan') ||
@@ -405,8 +405,8 @@ function inferCorridorAndGeo(
       corridorDetail: 'FT102_SUNGAI_KOYAN',
       routeCode: 'FT102',
       locationLabel: lower.includes('bertam')
-        ? 'Bertam Valley–Ringlet (FT102)'
-        : 'Jalan Sungai Koyan–Ringlet (FT102)',
+        ? 'Bertam Valleyâ€“Ringlet (FT102)'
+        : 'Jalan Sungai Koyanâ€“Ringlet (FT102)',
       lat: lower.includes('bertam') ? 4.4178 : 4.289,
       lng: lower.includes('bertam') ? 101.3985 : 101.592,
     };
@@ -912,7 +912,7 @@ function convertRssItemsToHazards(items: ParsedRssHazardItem[]): {
         : corridorStatus === 'single_lane'
         ? '1 lane open / Satu lorong dibuka'
         : corridorStatus === 'monitored'
-        ? 'Passable — Active JKR slope/runoff monitoring'
+        ? 'Passable â€” Active JKR slope/runoff monitoring'
         : corridorStatus === 'caution'
         ? 'Passable with caution / Berwaspada'
         : 'Closed to all vehicles / Check JKR traffic control';

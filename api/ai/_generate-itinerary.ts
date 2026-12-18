@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, stripMarkdownCodeFences, isRateLimitError } from '../aiRouter.js';
+import { runCamGoAI, stripMarkdownCodeFences, isRateLimitError } from '../_aiRouter.js';
 import {
   applyApiSecurityHeaders,
   checkRateLimit,
@@ -63,7 +63,7 @@ MANDATORY DOMAIN RULES:
    - Sequence each day strictly geographically north->south or south->north with ZERO backtracking! Never suggest fake bypasses or Sungai Palas estate tracks as shortcuts.
 3. Pre-Flight Road Incident & Disruption Handling:
    - Inspect EVERY active road incident in activeHazards and congested/closed segment in liveTrafficAlerts BEFORE selecting stops and entry/exit timing.
-   - Where disruptions are active or likely, estimate realistic delay impact (e.g. "+25–45 mins"), avoid scheduling congested hotspots at peak queue times or suggest safer alternative attractions (e.g. BOH Tea Centre Habu / MARDI Tanah Rata / Time Tunnel when Kea Farm/Brinchang is disrupted), and advise safer real corridor switches (FT185 Simpang Pulai, FT102 Sungai Koyan, FT59 Tapah — NEVER fake bypasses).
+   - Where disruptions are active or likely, estimate realistic delay impact (e.g. "+25â€“45 mins"), avoid scheduling congested hotspots at peak queue times or suggest safer alternative attractions (e.g. BOH Tea Centre Habu / MARDI Tanah Rata / Time Tunnel when Kea Farm/Brinchang is disrupted), and advise safer real corridor switches (FT185 Simpang Pulai, FT102 Sungai Koyan, FT59 Tapah â€” NEVER fake bypasses).
    - Output clear structured advisories in "disruptionAdvisories" (or [] if all routes are clear).
 4. Traveler Modes:
    - "with_car": Full spine scenic routing.
@@ -85,7 +85,7 @@ Return ONLY valid raw JSON matching:
       "corridor": "FT 59 / Central Spine",
       "incidentTitle": "Incident or congestion description",
       "severity": "critical | high | moderate",
-      "delayEstimate": "+25–40 mins est. delay",
+      "delayEstimate": "+25â€“40 mins est. delay",
       "saferAlternativeRoute": "Real Cameron route adjustment",
       "saferAlternativeAttraction": "Optional safer stop suggestion",
       "advisoryText": "Clear 1-2 sentence travel advisory for drivers"
@@ -104,7 +104,7 @@ Return ONLY valid raw JSON matching:
           "coordinates": { "lat": 4.5245, "lng": 101.3818 },
           "elevation": "2,032 m",
           "estimatedCost": 30,
-          "openingHours": "07:00 AM – 04:00 PM",
+          "openingHours": "07:00 AM â€“ 04:00 PM",
           "isOutdoor": true,
           "isHighElevationTrail": true,
           "notes": "Why this slot works",
@@ -113,7 +113,7 @@ Return ONLY valid raw JSON matching:
             "township": "Brinchang",
             "coordinates": { "lat": 4.4946, "lng": 101.3911 },
             "estimatedCost": 8,
-            "openingHours": "09:00 AM – 06:00 PM",
+            "openingHours": "09:00 AM â€“ 06:00 PM",
             "reason": "100% sheltered indoor backup"
           }
         }

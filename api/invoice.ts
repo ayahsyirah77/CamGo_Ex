@@ -9,7 +9,7 @@ import {
   renderInvoicePdfBuffer,
   resolveSafeRequestOrigin,
   verifyInvoiceToken,
-} from './generate-invoice.js';
+} from './_generate-invoice.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyApiSecurityHeaders(req, res, 'GET,OPTIONS');

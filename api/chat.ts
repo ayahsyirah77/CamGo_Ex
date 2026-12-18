@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, isRateLimitError } from './aiRouter.js';
+import { runCamGoAI, isRateLimitError } from './_aiRouter.js';
 import { applyApiSecurityHeaders, checkRateLimit, getClientIp, safePublicError } from './_security.js';
 
 function parseJsonBody(req: VercelRequest): Record<string, any> {

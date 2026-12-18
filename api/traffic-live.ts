@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, stripMarkdownCodeFences, extractHttpStatus } from './aiRouter.js';
+import { runCamGoAI, stripMarkdownCodeFences, extractHttpStatus } from './_aiRouter.js';
 import {
   applyApiSecurityHeaders,
   checkRateLimit,
@@ -21,7 +21,7 @@ interface WaypointSpec {
 const MONITORED_WAYPOINTS: WaypointSpec[] = [
   {
     id: 'alert-kea-farm-gridlock',
-    roadName: 'FT 59 (Brinchang – Kea Farm)',
+    roadName: 'FT 59 (Brinchang â€“ Kea Farm)',
     route: 'FT 59 Central Spine',
     location: 'Kea Farm Market & Nova Highland Approach',
     coords: [4.5028, 101.4072],
@@ -30,9 +30,9 @@ const MONITORED_WAYPOINTS: WaypointSpec[] = [
   },
   {
     id: 'alert-tapah-lata-iskandar',
-    roadName: 'FT 59 (Tapah – Ringlet)',
+    roadName: 'FT 59 (Tapah â€“ Ringlet)',
     route: 'FT 59 Tapah Corridor',
-    location: 'FT59 Tapah – Lata Iskandar – Ringlet',
+    location: 'FT59 Tapah â€“ Lata Iskandar â€“ Ringlet',
     coords: [4.331, 101.328],
     gatewayId: 'ft59',
     freeFlowFallbackKmh: 45,
@@ -41,7 +41,7 @@ const MONITORED_WAYPOINTS: WaypointSpec[] = [
   {
     id: 'alert-golden-hills-pasarmalam',
     roadName: 'Jalan Sungai Ruil / Golden Hills',
-    route: 'FT 59 Tanah Rata – Brinchang',
+    route: 'FT 59 Tanah Rata â€“ Brinchang',
     location: 'Golden Hills Pasar Malam & Brinchang Curve',
     coords: [4.4815, 101.3855],
     freeFlowFallbackKmh: 40,
@@ -49,9 +49,9 @@ const MONITORED_WAYPOINTS: WaypointSpec[] = [
   },
   {
     id: 'alert-simpang-pulai-pos-slim',
-    roadName: 'FT 185 (Simpang Pulai – Pos Slim)',
+    roadName: 'FT 185 (Simpang Pulai â€“ Pos Slim)',
     route: 'FT 185 Simpang Pulai Corridor',
-    location: 'FT185 Simpang Pulai – Pos Slim Pass',
+    location: 'FT185 Simpang Pulai â€“ Pos Slim Pass',
     coords: [4.56, 101.22],
     gatewayId: 'ft185',
     freeFlowFallbackKmh: 58,
@@ -59,9 +59,9 @@ const MONITORED_WAYPOINTS: WaypointSpec[] = [
   },
   {
     id: 'alert-sg-koyan-csr',
-    roadName: 'FT 102 (Sungai Koyan – Ringlet)',
+    roadName: 'FT 102 (Sungai Koyan â€“ Ringlet)',
     route: 'FT 102 Sungai Koyan Corridor',
-    location: 'FT102 Sungai Koyan – Ringlet (CSR Entry)',
+    location: 'FT102 Sungai Koyan â€“ Ringlet (CSR Entry)',
     coords: [4.351, 101.528],
     gatewayId: 'ft102',
     freeFlowFallbackKmh: 75,
@@ -78,13 +78,13 @@ const MONITORED_WAYPOINTS: WaypointSpec[] = [
   },
   {
     id: 'alert-blue-valley-merge',
-    roadName: 'FT 185 (Blue Valley – Lojing)',
+    roadName: 'FT 185 (Blue Valley â€“ Lojing)',
     route: 'FT 185 Lojing Corridor',
     location: 'Blue Valley Junction & FT185 Lojing Sec 84.15',
     coords: [4.6215, 101.4882],
     gatewayId: 'ft185-lojing',
     freeFlowFallbackKmh: 55,
-    defaultBypass: 'Use FT102 Sungai Koyan – Ringlet if East Coast slope diversions delay Lojing',
+    defaultBypass: 'Use FT102 Sungai Koyan â€“ Ringlet if East Coast slope diversions delay Lojing',
   },
 ];
 
@@ -102,8 +102,8 @@ interface CoreCorridorSpec {
 const CORE_CORRIDORS: CoreCorridorSpec[] = [
   {
     id: 'ringlet-tanah-rata',
-    name: 'Ringlet – Tanah Rata (FT59)',
-    shortTitle: 'Ringlet – Tanah Rata',
+    name: 'Ringlet â€“ Tanah Rata (FT59)',
+    shortTitle: 'Ringlet â€“ Tanah Rata',
     corridorKey: 'central',
     midpoint: [4.4445, 101.3792],
     zoom: 13,
@@ -132,8 +132,8 @@ const CORE_CORRIDORS: CoreCorridorSpec[] = [
   },
   {
     id: 'tapah-ringlet',
-    name: 'Tapah – Ringlet Route (FT59)',
-    shortTitle: 'Tapah – Ringlet (FT59)',
+    name: 'Tapah â€“ Ringlet Route (FT59)',
+    shortTitle: 'Tapah â€“ Ringlet (FT59)',
     corridorKey: 'tapah',
     midpoint: [4.3512, 101.3345],
     zoom: 12,
@@ -374,7 +374,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }).join('\n');
 
   const headlinesSummary = liveHeadlines.length > 0
-    ? liveHeadlines.map((h) => `- [${h.pubDate || 'recent'} · ${h.source}] ${h.title}`).join('\n')
+    ? liveHeadlines.map((h) => `- [${h.pubDate || 'recent'} Â· ${h.source}] ${h.title}`).join('\n')
     : '- No recent Google News RSS traffic incident headlines in last 72h';
 
   const prompt = `Current Malaysia Time (MYT): ${nowInfo.formattedMyt} (${nowInfo.iso}).
@@ -388,17 +388,17 @@ Live recent regional news RSS hits (last 72h):
 ${headlinesSummary}
 
 Use Google Search grounding to check CURRENT real road conditions today in Malaysia time (${nowInfo.formattedMyt}) for:
-1. FT59 Tapah – Ringlet – Tanah Rata – Brinchang – Kea Farm (weekend/holiday congestion, landslides, roadworks, single-lane closures)
-2. FT185 Simpang Pulai – Pos Slim – Kampung Raja
-3. FT185 Lojing – Gua Musang (including JKR Kelantan diversion notices such as Sec 84.15 if active)
-4. FT102 Sungai Koyan – Ringlet (Central Spine Road)
+1. FT59 Tapah â€“ Ringlet â€“ Tanah Rata â€“ Brinchang â€“ Kea Farm (weekend/holiday congestion, landslides, roadworks, single-lane closures)
+2. FT185 Simpang Pulai â€“ Pos Slim â€“ Kampung Raja
+3. FT185 Lojing â€“ Gua Musang (including JKR Kelantan diversion notices such as Sec 84.15 if active)
+4. FT102 Sungai Koyan â€“ Ringlet (Central Spine Road)
 
 Return ONLY valid raw JSON matching this structure:
 {
   "alerts": [
     {
       "id": "alert-kea-farm-gridlock",
-      "roadName": "FT 59 (Brinchang – Kea Farm)",
+      "roadName": "FT 59 (Brinchang â€“ Kea Farm)",
       "route": "FT 59 Central Spine",
       "location": "Kea Farm Market & Nova Highland Approach",
       "status": "smooth | moderate | heavy | closed",
@@ -411,7 +411,7 @@ Return ONLY valid raw JSON matching this structure:
     }
   ],
   "gatewayUpdates": {
-    "ft185": { "delayMins": 0, "status": "smooth | moderate | heavy", "ascentSpeed": "~45 km/h", "roadConditionEn": "Wide Highway • Clear", "roadConditionBm": "Lebuhraya Luas • Lancar" },
+    "ft185": { "delayMins": 0, "status": "smooth | moderate | heavy", "ascentSpeed": "~45 km/h", "roadConditionEn": "Wide Highway â€¢ Clear", "roadConditionBm": "Lebuhraya Luas â€¢ Lancar" },
     "ft59": { "delayMins": 15, "status": "smooth | moderate | heavy", "ascentSpeed": "~22 km/h", "roadConditionEn": "Slow Winding / Active Watch", "roadConditionBm": "Selekoh Perlahan / Pantauan" },
     "ft102": { "delayMins": 0, "status": "smooth | moderate | heavy", "ascentSpeed": "~75-88 km/h", "roadConditionEn": "Clear CSR Highway", "roadConditionBm": "Lebuhraya CSR Lancar" },
     "ft185-lojing": { "delayMins": 15, "status": "smooth | moderate | heavy", "ascentSpeed": "~45-60 km/h", "roadConditionEn": "Check JKR Diversion Notice", "roadConditionBm": "Semak Lencongan JKR" }
@@ -473,7 +473,7 @@ Return ONLY valid raw JSON matching this structure:
           : String(aiItem.message || `${wp.location} checked at ${nowInfo.timeShortMyt} MYT.`).trim(),
         alternativeRoute: String(aiItem.alternativeRoute || wp.defaultBypass),
         reportedTime: tt
-          ? `TomTom • ${nowInfo.timeShortMyt} MYT`
+          ? `TomTom â€¢ ${nowInfo.timeShortMyt} MYT`
           : String(aiItem.reportedTime || `${nowInfo.timeShortMyt} MYT`),
         updatedAt: nowInfo.iso,
         source: tt ? 'TomTom Live + Grounded AI' : `Live Sync (${aiRes.model})`,
@@ -595,12 +595,12 @@ Return ONLY valid raw JSON matching this structure:
         delayMinutes: tt ? tt.delayMinutes : matchingNews ? 12 : 0,
         speedKmh: tt?.currentSpeedKmh || wp.freeFlowFallbackKmh,
         message: tt
-          ? `TomTom Live speed ${tt.currentSpeedKmh} km/h (free-flow ${tt.freeFlowSpeedKmh} km/h) · ${tt.probeLabel}.`
+          ? `TomTom Live speed ${tt.currentSpeedKmh} km/h (free-flow ${tt.freeFlowSpeedKmh} km/h) Â· ${tt.probeLabel}.`
           : matchingNews
             ? `Recent report (${matchingNews.source}): ${matchingNews.title}`
             : `${wp.location} traffic operating at normal highland baseline flow at ${nowInfo.timeShortMyt} MYT.`,
         alternativeRoute: wp.defaultBypass,
-        reportedTime: tt ? `TomTom • ${nowInfo.timeShortMyt} MYT` : `Baseline • ${nowInfo.timeShortMyt} MYT`,
+        reportedTime: tt ? `TomTom â€¢ ${nowInfo.timeShortMyt} MYT` : `Baseline â€¢ ${nowInfo.timeShortMyt} MYT`,
         updatedAt: nowInfo.iso,
         source: tt ? 'TomTom Live' : 'CamGo Baseline',
         coordinates: wp.coords,
@@ -650,7 +650,7 @@ Return ONLY valid raw JSON matching this structure:
       alerts,
       corridorCapsules,
       gatewayUpdates: {
-        ft185: { delayMins: 0, status: 'smooth', ascentSpeed: '~55 km/h', roadConditionEn: 'Wide Highway • Clear', roadConditionBm: 'Lebuhraya Luas • Lancar' },
+        ft185: { delayMins: 0, status: 'smooth', ascentSpeed: '~55 km/h', roadConditionEn: 'Wide Highway â€¢ Clear', roadConditionBm: 'Lebuhraya Luas â€¢ Lancar' },
         ft59: { delayMins: 10, status: 'smooth', ascentSpeed: '~35 km/h', roadConditionEn: 'Normal Flow / Peak Watch', roadConditionBm: 'Aliran Biasa / Pantauan' },
         ft102: { delayMins: 0, status: 'smooth', ascentSpeed: '~75 km/h', roadConditionEn: 'Clear CSR Highway', roadConditionBm: 'Lebuhraya CSR Lancar' },
         'ft185-lojing': { delayMins: 10, status: 'smooth', ascentSpeed: '~50 km/h', roadConditionEn: 'Normal Flow', roadConditionBm: 'Aliran Biasa' },

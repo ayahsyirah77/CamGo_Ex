@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { Type } from '@google/genai';
-import { runCamGoAI, isRateLimitError } from '../aiRouter.js';
+import { runCamGoAI, isRateLimitError } from '../_aiRouter.js';
 import {
   applyApiSecurityHeaders,
   checkRateLimit,
