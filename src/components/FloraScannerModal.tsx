@@ -453,7 +453,6 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
         } finally {
           window.clearTimeout(jsonFallbackTimer);
         }
-      }
 
       if (!response.ok) {
         const errPayload = await response.json().catch(() => ({}));
@@ -678,7 +677,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
             <div className="text-xs text-emerald-200 font-medium">
               <span className="italic font-semibold">{r.scientificName}</span>
               {r.family && r.family !== 'Unknown' && (
-                <span className="text-stone-400"> · {r.family}</span>
+                <span className="text-stone-400"> Â· {r.family}</span>
               )}
             </div>
 
@@ -779,7 +778,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
                 ) : (
                   <span className="inline-flex items-center gap-1 text-amber-300">
                     <WifiOff className="w-3 h-3" />
-                    <span>{isBm ? 'Luar Talian · Mod Giliran' : 'Offline · Queue Mode'}</span>
+                    <span>{isBm ? 'Luar Talian Â· Mod Giliran' : 'Offline Â· Queue Mode'}</span>
                   </span>
                 )}
               </div>
