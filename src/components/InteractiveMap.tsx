@@ -8477,8 +8477,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   </button>
                 </div>
 
-                {/* Horizontal Scrollable Route Capsules (Desktop/Tablet only — removed on mobile under Alerts for maximum map clarity) */}
-                <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                {/* Horizontal Scrollable Route Capsules (Desktop only — removed on mobile to maximize map visibility under Alerts) */}
+                <div className="hidden sm:flex pointer-events-auto items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
                   {coreCorridorCards.map((card) => (
                     <button
                       key={card.id}

@@ -1602,7 +1602,7 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               <ScanText className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="no-mobile-clamp text-[15px] sm:text-lg font-heading font-extrabold text-white tracking-tight whitespace-normal break-words leading-snug">
+              <h2 className="no-mobile-clamp text-[14px] sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug">
                 {isBm ? 'Penterjemah Kamera & Menu' : 'Menu & Signboard Translator'}
               </h2>
               <p className="no-mobile-clamp text-[11px] text-stone-400 hidden sm:block">
@@ -1675,12 +1675,12 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           </div>
         </div>
 
-        {/* Mobile Quick Utilities Row (full description visibility without truncation) */}
-        <div className="flex sm:hidden flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p className="no-mobile-clamp text-[11.5px] leading-snug text-stone-300 whitespace-normal break-words flex-1 min-w-[160px]">
-            {isBm ? 'Imbasan kamera langsung & muat naik foto' : 'Live camera scan & photo upload'}
+        {/* Mobile Quick Utilities Row (keeps main header title horizontal & full description visible without truncation) */}
+        <div className="flex sm:hidden flex-col gap-2">
+          <p className="no-mobile-clamp text-[11.5px] leading-snug text-stone-300 whitespace-normal break-words">
+            {isBm ? 'Imbasan kamera langsung & foto' : 'Live camera scan & photo upload'}
           </p>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleResetAndCancelScan}

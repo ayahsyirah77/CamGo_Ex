@@ -62,7 +62,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             setSosActive(false);
             onGoHome();
           }}
-          aria-label={isBm ? 'Utama' : 'Home'}
+          aria-label="Home"
           className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'home' ? 'text-emerald-400' : 'text-stone-400 hover:text-stone-200'
           }`}
@@ -83,7 +83,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
             setSosActive(false);
             onOpenChat();
           }}
-          aria-label={isBm ? 'Sembang Komuniti' : 'Community Chat'}
+          aria-label="Community Chat"
           className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'chat' ? 'text-emerald-400' : 'text-stone-300 hover:text-white'
           }`}

@@ -5,7 +5,6 @@ import {
   Zap,
   MapPin,
   X,
-  ArrowLeft,
   AlertTriangle,
   Sparkles,
   Search,
@@ -15,11 +14,16 @@ import {
   Info,
   QrCode,
   ExternalLink,
-  ChevronRight,
+  ArrowLeft,
+  ArrowRight,
+  RotateCcw,
 } from 'lucide-react';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
-import { firebaseService, VisualBackgroundsConfig } from '../services/firebase';
-import { INITIAL_PLACES } from '../data/initialData';
+import {
+  firebaseService,
+  VisualBackgroundsConfig,
+  DIRECTORY_PLACE_IDS,
+} from '../services/firebase';
 import { safeSrc } from '../utils/safeMedia';
 import bundledScan2PayPoster from '../assets/images/scan2pay_qr.jpeg';
 
@@ -53,8 +57,6 @@ export interface ParkingEvHub {
   coordinates: { lat: number; lng: number };
 }
 
-type SmartParkingPage = 'overview' | 'parking' | 'ev';
-
 interface SmartParkingEvModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -63,119 +65,136 @@ interface SmartParkingEvModalProps {
   onSelectOnMap?: (lat: number, lng: number, title: string) => void;
 }
 
-const STATIC_SEED_PLACE_IDS = new Set(INITIAL_PLACES.map((p) => p.id));
+type FinderPage = 'overview' | 'parking' | 'ev';
 
-const EXCLUDED_UNRELATED_PLACE_IDS = new Set([
+const EV_KEYWORD_REGEX =
+  /\bev\b|ev[-_\s]?charg|ev[-_\s]?station|pengecas|charging\s*station|fast\s*charg|shell\s*recharge|gentari|tnb\s*electron|chargev|jomcharge/i;
+
+const PARKING_KEYWORD_REGEX =
+  /\bparking\b|\bparkir\b|parking\s*complex|parking\s*hub|letak\s*kereta/i;
+
+const EXCLUDED_UNRELATED_IDS = new Set([
   'place-mw98zmb6', // Kea Farm Hotel
   'place-mwp3olxn', // Tulip Hotel & Apartment
   'place-mx4pjrj2', // Switch @ Cameron Centrum
 ]);
 
+const EXCLUDED_UNRELATED_NAME_TERMS = [
+  'kea farm hotel',
+  'tulip hotel',
+  'switch @ cameron centrum',
+  'apple devices',
+  'mock',
+  'placeholder',
+  'dummy',
+  'sample',
+];
+
 const NON_PARKING_SUBCATEGORIES = new Set([
   'hotels_resorts',
-  'homestays',
   'guesthouses',
-  'chalets_camping',
-  'apartments',
+  'chalets',
+  'hostels_roomstay',
+  'homestay',
+  'homestay_apartment',
+  'homestay_landed',
+  'camping_glamping',
+  'gadgets',
   'telecommunication',
-  'retail_shopping',
-  'restaurants',
-  'cafes_coffee',
-  'breweries_distilleries',
-  'shopping_malls',
-  'attractions',
-  'farms_gardens',
-  'tea_plantations',
+  'retail_electronics',
+  'retail_apparel',
+  'convenience_groceries',
+  'hardware_store',
+  'lighting_store',
+  'furniture',
 ]);
 
-const isExcludedUnrelatedPlace = (place: Place): boolean => {
-  if (!place) return true;
-  if (EXCLUDED_UNRELATED_PLACE_IDS.has(place.id)) return true;
-  const n = (place.name || '').toLowerCase();
-  return (
-    n.includes('kea farm hotel') ||
-    n.includes('switch @ cameron centrum') ||
-    n.includes('switch@cameron centrum') ||
-    n.includes('tulip hotel')
+const hasRealEvChargers = (place: Place): boolean =>
+  Array.isArray(place.evChargers) &&
+  place.evChargers.some(
+    (c) =>
+      c &&
+      typeof c.type === 'string' &&
+      c.type.trim().length > 0 &&
+      !(
+        c.operator === 'CamGo Verified Hub' &&
+        c.type === 'AC Destination Charger' &&
+        c.powerKw === 22
+      )
   );
-};
 
-const isEvTag = (tag: string): boolean => {
-  const low = tag.toLowerCase().trim();
-  return (
-    /(?:^|[^a-z])ev(?:$|[^a-z])/.test(low) ||
-    low.includes('evcharging') ||
-    low.includes('pengecas') ||
-    low.includes('charging') ||
-    low.includes('charger')
-  );
-};
+const isRealDynamicRecord = (place: Place): boolean => {
+  if (!place || !place.id || !place.name) return false;
+  const idLower = place.id.toLowerCase();
+  if (EXCLUDED_UNRELATED_IDS.has(idLower)) return false;
 
-const isDedicatedParkingTag = (tag: string): boolean => {
-  const low = tag.toLowerCase().trim();
-  if (low.includes('freeparking') || low.includes('free parking')) return false;
-  return (
-    low === 'smart parking' ||
-    low === 'public parking complex' ||
-    low === 'parking' ||
-    low === 'parkir' ||
-    low === 'parkibg' ||
-    low.includes('letak kereta') ||
-    low.includes('bypass parking')
-  );
-};
-
-const isDynamicLivePlace = (place: Place): boolean => {
-  if (!place || !place.id) return false;
-  if (isExcludedUnrelatedPlace(place)) return false;
-  const hasDynamicMetadata = Boolean(
-    place.updatedByAdmin ||
-      place.updatedAt ||
-      place.createdAt ||
-      (typeof place.totalBays === 'number' && place.totalBays > 0) ||
-      (Array.isArray(place.evChargers) && place.evChargers.length > 0)
-  );
-  // Untouched static seed entries from INITIAL_PLACES are excluded so only real dynamic data is shown
-  if (STATIC_SEED_PLACE_IDS.has(place.id) && !hasDynamicMetadata) {
+  const nameLower = place.name.toLowerCase().trim();
+  if (EXCLUDED_UNRELATED_NAME_TERMS.some((term) => nameLower.includes(term))) {
     return false;
   }
+
+  // Filter out static hardcoded INITIAL_PLACES seed entries unless genuinely updated/created dynamically
+  const isStaticSeedOnly =
+    DIRECTORY_PLACE_IDS.has(idLower) &&
+    !place.updatedByAdmin &&
+    !place.updatedAt &&
+    !place.createdAt;
+  if (isStaticSeedOnly) return false;
+
   return true;
 };
 
-const mapPlaceToParkingEvHub = (place: Place): ParkingEvHub => {
-  const tagsLower = (place.tags || []).map((t) => t.toLowerCase());
-  const nameLower = (place.name || '').toLowerCase();
+const classifyPlaceForFinder = (
+  place: Place
+): { isParkingHub: boolean; isEvHub: boolean } => {
+  if (!isRealDynamicRecord(place)) {
+    return { isParkingHub: false, isEvHub: false };
+  }
 
-  const evChargers: ParkingEvHub['evChargers'] = Array.isArray(place.evChargers)
-    ? place.evChargers.filter(
-        (c) =>
-          c &&
-          typeof c.type === 'string' &&
-          c.type.trim().length > 0 &&
-          !(
-            c.operator === 'CamGo Verified Hub' &&
-            c.type === 'AC Destination Charger' &&
-            c.powerKw === 22
-          )
-      )
-    : [];
+  const tagsText = Array.isArray(place.tags) ? place.tags.join(' ') : '';
+  const combinedText = `${place.name} ${place.nameBm || ''} ${tagsText}`;
+  const evPresent =
+    hasRealEvChargers(place) || EV_KEYWORD_REGEX.test(combinedText);
 
-  const isEv =
-    !isExcludedUnrelatedPlace(place) &&
-    (place.subCategory === 'fuel_ev_charging' ||
-      evChargers.length > 0 ||
-      tagsLower.some(isEvTag) ||
-      nameLower.includes('charging') ||
-      nameLower.includes('ev station') ||
-      nameLower.includes('ev charger'));
+  // Guard hospitality / retail venues from leaking into Parking or EV unless they carry verified EV station telemetry
+  const isHospitalityOrRetail =
+    place.category === 'accommodation' ||
+    place.category === 'shopping' ||
+    place.category === 'food' ||
+    NON_PARKING_SUBCATEGORIES.has(place.subCategory);
 
-  const isNonParkingVenue =
-    NON_PARKING_SUBCATEGORIES.has(place.subCategory) &&
-    !nameLower.includes('parking') &&
-    !nameLower.includes('parkir');
+  if (isHospitalityOrRetail && !hasRealEvChargers(place)) {
+    return { isParkingHub: false, isEvHub: false };
+  }
 
+  const hasParkingSubcat = place.subCategory === 'parking';
+  const hasParkingText = PARKING_KEYWORD_REGEX.test(combinedText);
   const hasRealBays =
-    !isNonParkingVenue &&
+    typeof place.totalBays === 'number' &&
+    place.totalBays > 0 &&
+    typeof place.availableBays === 'number' &&
+    place.availableBays >= 0;
+
+  const isParkingHub =
+    !isHospitalityOrRetail &&
+    (hasParkingSubcat ||
+      hasParkingText ||
+      (hasRealBays && place.category === 'transport'));
+
+  const isEvHub =
+    evPresent ||
+    (place.subCategory === 'fuel_ev_charging' &&
+      !hasParkingText &&
+      !hasParkingSubcat);
+
+  return { isParkingHub, isEvHub };
+};
+
+const mapPlaceToParkingEvHub = (
+  place: Place,
+  flags: { isParkingHub: boolean; isEvHub: boolean }
+): ParkingEvHub => {
+  const hasRealBays =
     typeof place.totalBays === 'number' &&
     place.totalBays > 0 &&
     typeof place.availableBays === 'number' &&
@@ -184,15 +203,6 @@ const mapPlaceToParkingEvHub = (place: Place): ParkingEvHub => {
   const availableBays = hasRealBays
     ? Math.min(place.totalBays!, Math.max(0, place.availableBays!))
     : undefined;
-
-  const isParking =
-    !isExcludedUnrelatedPlace(place) &&
-    !isNonParkingVenue &&
-    (place.subCategory === 'parking' ||
-      hasRealBays ||
-      tagsLower.some(isDedicatedParkingTag) ||
-      nameLower.includes('parking') ||
-      nameLower.includes('parkir'));
 
   let status: ParkingEvHub['status'] | undefined;
   if (place.parkingStatus === 'private_available') {
@@ -208,9 +218,23 @@ const mapPlaceToParkingEvHub = (place: Place): ParkingEvHub => {
     else status = 'Good Availability';
   }
 
-  if (tagsLower.some((t) => t.includes('bypass'))) {
+  if (place.tags.some((t) => t.toLowerCase().includes('bypass'))) {
     status = 'Locals Bypass Recommended';
   }
+
+  const evChargers: ParkingEvHub['evChargers'] = Array.isArray(place.evChargers)
+    ? place.evChargers.filter(
+        (c) =>
+          c &&
+          typeof c.type === 'string' &&
+          c.type.trim().length > 0 &&
+          !(
+            c.operator === 'CamGo Verified Hub' &&
+            c.type === 'AC Destination Charger' &&
+            c.powerKw === 22
+          )
+      )
+    : [];
 
   return {
     id: place.id,
@@ -220,14 +244,15 @@ const mapPlaceToParkingEvHub = (place: Place): ParkingEvHub => {
     totalBays,
     availableBays,
     status,
-    isParkingHub: isParking,
-    isEvHub: isEv,
+    isParkingHub: flags.isParkingHub,
+    isEvHub: flags.isEvHub,
     evChargers,
-    nearbySpots: (place.tags || []).slice(0, 3),
+    nearbySpots: place.tags.slice(0, 3),
     localTipEn: place.description,
     localTipBm: place.descriptionBm || place.description,
-    isLocalBypassZone: tagsLower.some(
-      (t) => t.includes('bypass') || t.includes('quiet')
+    isLocalBypassZone: place.tags.some(
+      (t) =>
+        t.toLowerCase().includes('bypass') || t.toLowerCase().includes('quiet')
     ),
     coordinates: place.coordinates,
   };
@@ -241,15 +266,18 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   onSelectOnMap,
 }) => {
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
-  const [activePage, setActivePage] = useState<SmartParkingPage>('overview');
+  const [activePage, setActivePage] = useState<FinderPage>('overview');
   const [searchQuery, setSearchQuery] = useState('');
-  const [onlyBypass, setOnlyBypass] = useState(false);
   const [selectedTownship, setSelectedTownship] = useState<string>('all');
+  const [onlyBypass, setOnlyBypass] = useState(false);
   const [showScan2PayModal, setShowScan2PayModal] = useState(false);
-  const [visualBackgrounds, setVisualBackgrounds] = useState<VisualBackgroundsConfig>(() =>
-    firebaseService.getVisualBackgrounds()
+  const [visualBackgrounds, setVisualBackgrounds] =
+    useState<VisualBackgroundsConfig>(() =>
+      firebaseService.getVisualBackgrounds()
+    );
+  const [scan2PayFallbackStage, setScan2PayFallbackStage] = useState<0 | 1 | 2>(
+    0
   );
-  const [scan2PayFallbackStage, setScan2PayFallbackStage] = useState<0 | 1 | 2>(0);
 
   const isBm = language === 'bm';
 
@@ -277,91 +305,53 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
       setShowScan2PayModal(false);
       setActivePage('overview');
       setSearchQuery('');
-      setOnlyBypass(false);
       setSelectedTownship('all');
+      setOnlyBypass(false);
     }
   }, [isOpen]);
 
-  const dynamicHubs = useMemo(() => {
-    return places
-      .filter((p) => {
-        if (!isDynamicLivePlace(p)) return false;
-        const isParkingSubcat = p.subCategory === 'parking';
-        const isEvSubcat = p.subCategory === 'fuel_ev_charging';
-        const hasIntentionalTag = (p.tags || []).some((t) => isDedicatedParkingTag(t) || isEvTag(t));
-        const hasIntentionalName =
-          p.name.toLowerCase().includes('parking') ||
-          p.name.toLowerCase().includes('parkir') ||
-          p.name.toLowerCase().includes('charging') ||
-          p.name.toLowerCase().includes('ev station') ||
-          p.name.toLowerCase().includes('ev charger');
-        const hasLiveFields =
-          (typeof p.totalBays === 'number' && p.totalBays > 0 && !NON_PARKING_SUBCATEGORIES.has(p.subCategory)) ||
-          (Array.isArray(p.evChargers) && p.evChargers.length > 0);
-
-        return isParkingSubcat || isEvSubcat || hasIntentionalTag || hasIntentionalName || hasLiveFields;
-      })
-      .map(mapPlaceToParkingEvHub)
-      .filter((h) => h.isParkingHub || h.isEvHub);
-  }, [places]);
-
-  const parkingHubs = useMemo(
-    () => dynamicHubs.filter((h) => h.isParkingHub),
-    [dynamicHubs]
-  );
-
-  const evHubs = useMemo(
-    () => dynamicHubs.filter((h) => h.isEvHub || h.evChargers.length > 0),
-    [dynamicHubs]
-  );
-
-  if (!shouldRender) return null;
-
-  const q = searchQuery.toLowerCase().trim();
-
-  const filterList = (source: ParkingEvHub[], applyBypassFilter: boolean) =>
-    source.filter((hub) => {
-      const matchSearch =
-        !q ||
-        hub.name.toLowerCase().includes(q) ||
-        (hub.nameBm && hub.nameBm.toLowerCase().includes(q)) ||
-        hub.township.toLowerCase().includes(q) ||
-        hub.nearbySpots.some((s) => s.toLowerCase().includes(q));
-
-      const matchTown = selectedTownship === 'all' || hub.township === selectedTownship;
-      const matchBypass = !applyBypassFilter || Boolean(hub.isLocalBypassZone);
-      return matchSearch && matchTown && matchBypass;
-    });
-
-  const filteredParkingHubs = filterList(parkingHubs, onlyBypass);
-  const filteredEvHubs = filterList(evHubs, false);
-
-  const hubsWithRealBays = parkingHubs.filter(
-    (h) =>
-      typeof h.totalBays === 'number' &&
-      h.totalBays > 0 &&
-      typeof h.availableBays === 'number'
-  );
-  const totalAvailableBays = hubsWithRealBays.reduce(
-    (acc, h) => acc + (h.availableBays || 0),
-    0
-  );
-  const realEvPorts = evHubs.reduce(
-    (acc, h) =>
-      acc +
-      h.evChargers.reduce(
-        (cAcc, c) => cAcc + (typeof c.available === 'number' ? c.available : 0),
-        0
-      ),
-    0
-  );
-
-  const openCategoryPage = (target: 'parking' | 'ev') => {
+  const openDedicatedPage = (page: 'parking' | 'ev') => {
     setSearchQuery('');
     setSelectedTownship('all');
     setOnlyBypass(false);
-    setActivePage(target);
+    setActivePage(page);
   };
+
+  const { parkingHubs, evHubs } = useMemo(() => {
+    const parking: ParkingEvHub[] = [];
+    const ev: ParkingEvHub[] = [];
+
+    for (const place of places) {
+      const flags = classifyPlaceForFinder(place);
+      if (!flags.isParkingHub && !flags.isEvHub) continue;
+      const mapped = mapPlaceToParkingEvHub(place, flags);
+      if (flags.isParkingHub) parking.push(mapped);
+      if (flags.isEvHub) ev.push(mapped);
+    }
+
+    return { parkingHubs: parking, evHubs: ev };
+  }, [places]);
+
+  if (!shouldRender) return null;
+
+  const activeList = activePage === 'parking' ? parkingHubs : evHubs;
+  const q = searchQuery.toLowerCase().trim();
+
+  const filteredList = activeList.filter((hub) => {
+    const matchSearch =
+      !q ||
+      hub.name.toLowerCase().includes(q) ||
+      (hub.nameBm && hub.nameBm.toLowerCase().includes(q)) ||
+      hub.township.toLowerCase().includes(q) ||
+      hub.nearbySpots.some((s) => s.toLowerCase().includes(q));
+
+    const matchTown =
+      selectedTownship === 'all' || hub.township === selectedTownship;
+
+    const matchBypass = activePage !== 'parking' || !onlyBypass || Boolean(hub.isLocalBypassZone);
+
+    return matchSearch && matchTown && matchBypass;
+  });
 
   const renderHubCard = (hub: ParkingEvHub, mode: 'parking' | 'ev') => {
     const hasRealBayCount =
@@ -375,70 +365,60 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
 
     return (
       <div
-        key={hub.id}
-        className="p-4 sm:p-5 rounded-3xl bg-stone-950/90 border border-white/10 hover:border-emerald-500/40 transition-all shadow-2xl flex flex-col justify-between gap-3 relative overflow-hidden group"
+        key={`${mode}-${hub.id}`}
+        className="p-4 sm:p-5 rounded-3xl bg-stone-950/90 border border-white/10 hover:border-emerald-500/40 transition-all shadow-xl flex flex-col justify-between gap-3.5"
       >
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                {hub.township}
-              </span>
-              {hub.isEvHub && (
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full border border-amber-500/30 flex items-center gap-1">
-                  <Zap className="w-3 h-3 text-amber-400" />
-                  <span>EV Hub</span>
-                </span>
-              )}
+          {/* Clean unboxed metadata row with middot separators */}
+          <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+            <div className="flex items-center gap-1.5 flex-wrap font-medium text-stone-300">
+              <span className="text-emerald-400 font-bold">{hub.township}</span>
               {hub.isLocalBypassZone && (
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-300 bg-teal-500/15 px-2 py-0.5 rounded-full border border-teal-500/30 flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3 text-teal-400" />
-                  <span>Local Bypass</span>
-                </span>
+                <>
+                  <span aria-hidden="true" className="text-stone-600">
+                    ·
+                  </span>
+                  <span className="text-teal-300 inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                    <span>{isBm ? 'Laluan Pintas Tempatan' : 'Local Bypass'}</span>
+                  </span>
+                </>
               )}
             </div>
 
             {hub.status && (
               <span
-                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 ${
+                className={`text-xs font-semibold ${
                   isCritical || hub.status === 'High Demand'
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                    ? 'text-rose-300'
                     : hub.status === 'Moderate'
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      ? 'text-amber-300'
+                      : 'text-emerald-300'
                 }`}
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isCritical || hub.status === 'High Demand'
-                      ? 'bg-rose-500'
-                      : hub.status === 'Moderate'
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500'
-                  }`}
-                />
-                <span>{hub.status}</span>
+                {hub.status}
               </span>
             )}
           </div>
 
-          <h3 className="text-base font-heading font-black text-stone-100 group-hover:text-emerald-300 transition-colors">
+          <h3 className="text-base font-heading font-black text-stone-100 leading-snug">
             {isBm && hub.nameBm ? hub.nameBm : hub.name}
           </h3>
 
+          {/* Real Parking Availability Meter (shown only when real live bays exist) */}
           {mode === 'parking' && hasRealBayCount && (
-            <div className="p-3 rounded-2xl bg-stone-900 border border-white/5 space-y-1.5">
+            <div className="p-3 rounded-2xl bg-stone-900 border border-white/10 space-y-1.5">
               <div className="flex items-center justify-between text-xs font-bold">
                 <span className="text-stone-300 flex items-center gap-1.5">
-                  <Car className="w-4 h-4 text-emerald-400" />
+                  <Car className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>{isBm ? 'Kekosongan Petak:' : 'Parking Availability:'}</span>
                 </span>
                 <span
-                  className={`tabular-nums font-mono ${
+                  className={`font-mono tabular-nums ${
                     isCritical ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
-                  {hub.availableBays} / {hub.totalBays} {isBm ? 'Kosong' : 'Bays Free'}
+                  {hub.availableBays} / {hub.totalBays} {isBm ? 'Kosong' : 'Free'}
                 </span>
               </div>
 
@@ -448,8 +428,8 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                     isCritical
                       ? 'bg-rose-500'
                       : availabilityRatio < 0.3
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500'
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
                   }`}
                   style={{ width: `${Math.round(availabilityRatio * 100)}%` }}
                 />
@@ -457,44 +437,40 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
             </div>
           )}
 
-          {hub.evChargers.length > 0 && (
-            <div className="p-3 rounded-2xl bg-stone-900/80 border border-amber-500/20 space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold text-amber-300">
-                <span className="flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-amber-400" />
-                  <span>{isBm ? 'Unit Pengecas EV:' : 'EV Charging Bays:'}</span>
-                </span>
+          {/* Real EV Charger Telemetry (shown only when real chargers exist on record) */}
+          {mode === 'ev' && hub.evChargers.length > 0 && (
+            <div className="p-3 rounded-2xl bg-stone-900/90 border border-amber-500/25 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>{isBm ? 'Pengecas EV Tersedia' : 'EV Chargers'}</span>
               </div>
-
               <div className="space-y-1.5">
-                {hub.evChargers.map((c, i) => (
+                {hub.evChargers.map((c, idx) => (
                   <div
-                    key={i}
-                    className="flex items-center justify-between text-xs p-2 rounded-xl bg-stone-950 border border-white/5"
+                    key={idx}
+                    className="flex items-center justify-between gap-2 text-xs p-2.5 rounded-xl bg-stone-950 border border-white/5"
                   >
-                    <div>
-                      <div className="font-bold text-stone-200">
+                    <div className="min-w-0">
+                      <div className="font-bold text-stone-100">
                         {c.type}
                         {c.powerKw ? ` (${c.powerKw}kW)` : ''}
                       </div>
                       {(c.operator || c.plugType) && (
-                        <div className="text-[10px] text-stone-400 font-mono">
-                          {[c.operator, c.plugType].filter(Boolean).join(' • ')}
+                        <div className="text-[11px] text-stone-400 font-mono">
+                          {[c.operator, c.plugType].filter(Boolean).join(' · ')}
                         </div>
                       )}
                     </div>
                     {typeof c.total === 'number' &&
                       c.total > 0 &&
                       typeof c.available === 'number' && (
-                        <div className="text-right font-mono tabular-nums">
-                          <span
-                            className={`font-bold block ${
-                              c.available > 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {c.available} / {c.total} {isBm ? 'Kosong' : 'Free'}
-                          </span>
-                        </div>
+                        <span
+                          className={`font-mono font-bold tabular-nums shrink-0 ${
+                            c.available > 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {c.available} / {c.total} {isBm ? 'Kosong' : 'Free'}
+                        </span>
                       )}
                   </div>
                 ))}
@@ -502,24 +478,9 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
             </div>
           )}
 
-          {hub.nearbySpots.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 pt-1">
-              <span className="text-[10px] text-stone-500 font-bold uppercase mr-1">
-                {isBm ? 'Berdekatan:' : 'Nearby:'}
-              </span>
-              {hub.nearbySpots.map((spot, i) => (
-                <span
-                  key={i}
-                  className="text-[10px] font-medium px-2 py-0.5 rounded-lg bg-stone-900 text-stone-300 border border-white/5"
-                >
-                  {spot}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {(hub.localTipBm || hub.localTipEn) && (
-            <div className="p-3 rounded-2xl bg-emerald-950/25 border border-emerald-500/25 text-xs text-stone-200 flex items-start gap-2.5">
+          {/* Description / Local Tip */}
+          {(hub.localTipEn || hub.localTipBm) && (
+            <div className="p-3 rounded-2xl bg-emerald-950/25 border border-emerald-500/20 text-xs text-stone-200 flex items-start gap-2.5">
               <Info className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <div className="leading-relaxed">
                 <strong className="text-emerald-400 block font-bold mb-0.5">
@@ -531,7 +492,8 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
           )}
         </div>
 
-        <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+        {/* Action Bar */}
+        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
           <button
             type="button"
             onClick={() => {
@@ -547,9 +509,9 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                 window.dispatchEvent(new CustomEvent('open-map-modal'));
               }
             }}
-            className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-center transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+            className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-center transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <MapPin className="w-3.5 h-3.5" />
+            <MapPin className="w-4 h-4 shrink-0" />
             <span>{isBm ? 'Lihat di Peta GPS' : 'View on GPS Map'}</span>
           </button>
 
@@ -557,112 +519,103 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
             href={`https://www.google.com/maps/search/?api=1&query=${hub.coordinates.lat},${hub.coordinates.lng}`}
             target="_blank"
             rel="noreferrer"
-            className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors flex items-center gap-1.5 cursor-pointer font-bold shrink-0"
+            className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 transition-colors flex items-center gap-1.5 cursor-pointer font-bold shrink-0"
             title="Open in Google Maps"
           >
-            <Navigation className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">{isBm ? 'Arah' : 'Directions'}</span>
+            <Navigation className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{isBm ? 'Arah' : 'Directions'}</span>
           </a>
         </div>
       </div>
     );
   };
 
-  const renderFilterControls = (includeBypassToggle: boolean) => (
-    <div className="p-3.5 rounded-2xl bg-stone-950 border border-white/10 space-y-3">
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              activePage === 'ev'
-                ? isBm
-                  ? 'Cari stesen pengecas EV, pengecas pantas, pekan...'
-                  : 'Search EV charger, operator, township...'
-                : isBm
-                ? 'Cari kawasan parkir, pekan...'
-                : 'Search parking zone, township...'
-            }
-            className="w-full min-h-[44px] pl-9 pr-9 py-2 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 placeholder-stone-400 outline-none focus:border-emerald-400 transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-white p-1"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="w-full sm:w-48">
-          <select
-            value={selectedTownship}
-            onChange={(e) => setSelectedTownship(e.target.value)}
-            className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-stone-900 border border-white/15 text-xs font-semibold text-stone-200 outline-none cursor-pointer"
-          >
-            <option value="all">{isBm ? 'Semua Pekan' : 'All Townships'}</option>
-            <option value="Brinchang">Brinchang</option>
-            <option value="Tanah Rata">Tanah Rata</option>
-            <option value="Kea Farm">Kea Farm</option>
-            <option value="Kampung Raja">Kampung Raja</option>
-            <option value="Tringkap">Tringkap</option>
-            <option value="Ringlet">Ringlet</option>
-          </select>
-        </div>
-      </div>
-
-      {includeBypassToggle && (
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/5">
-          <button
-            type="button"
-            onClick={() => setOnlyBypass((v) => !v)}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              onlyBypass
-                ? 'bg-teal-600 text-white shadow-md'
-                : 'bg-stone-900 text-stone-300 hover:text-white border border-white/10'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-teal-300" />
-            <span>{isBm ? 'Zon Pintasan Penduduk Sahaja' : 'Locals Quiet Bypass Only'}</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-
   return (
-    <div className={`fixed inset-0 z-[120] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}>
+    <div
+      className={`fixed inset-0 z-[120] bg-slate-950 flex flex-col overflow-hidden ${surfaceAnimClass}`}
+    >
       <FullPageModalBackdrop modalId="parking" />
-
-      {/* ===================================================================
-          LANDING OVERVIEW PAGE: Two Clickable Capsules (Parking & EV Charging)
-         =================================================================== */}
-      {activePage === 'overview' && (
-        <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
-          <header className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md z-30 gap-3">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-              <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0 shadow-inner">
-                <Car className="w-4 h-4 sm:w-5 sm:h-5" />
+      <div className="w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden relative z-10">
+        {/* Sticky Header */}
+        <header className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md z-30 gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            {activePage !== 'overview' ? (
+              <button
+                type="button"
+                onClick={() => setActivePage('overview')}
+                aria-label={isBm ? 'Kembali' : 'Back'}
+                className="min-h-[44px] min-w-[44px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 hover:border-emerald-400/50 transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            ) : (
+              <span className="p-2.5 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+                <Car className="w-5 h-5" />
               </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 sm:gap-2 mb-0.5 flex-wrap">
-                  <span className="text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
-                    {isBm ? 'DIREKTORI LANGSUNG' : 'LIVE DIRECTORY'}
-                  </span>
-                </div>
-                <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
-                  {isBm
-                    ? 'Carian Petak Letak Kereta & Stesen Pengecas EV'
-                    : 'Smart Parking & EV Charging Bay Finder'}
-                </h2>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-stone-400">
+                <span className="text-emerald-400 font-semibold">
+                  {activePage === 'overview'
+                    ? isBm
+                      ? 'Utiliti Mobiliti'
+                      : 'Mobility Finder'
+                    : activePage === 'parking'
+                      ? isBm
+                        ? 'Pencari Parkir'
+                        : 'Dedicated Parking View'
+                      : isBm
+                        ? 'Stesen EV'
+                        : 'Dedicated EV View'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
+                  {activePage === 'overview'
+                    ? `${parkingHubs.length + evHubs.length} ${isBm ? 'rekod langsung' : 'live records'}`
+                    : activePage === 'parking'
+                      ? `${parkingHubs.length} ${isBm ? 'lokasi parkir' : 'parking hubs'}`
+                      : `${evHubs.length} ${isBm ? 'stesen EV' : 'EV stations'}`}
+                </span>
               </div>
+              <h2 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white leading-snug whitespace-normal break-words">
+                {activePage === 'overview'
+                  ? isBm
+                    ? 'Carian Petak Letak Kereta & Stesen Pengecas EV'
+                    : 'Smart Parking & EV Charging Bay Finder'
+                  : activePage === 'parking'
+                    ? isBm
+                      ? 'Parking'
+                      : 'Parking'
+                    : isBm
+                      ? 'EV Charging'
+                      : 'EV Charging'}
+              </h2>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {activePage !== 'overview' && (
+              <button
+                type="button"
+                onClick={() =>
+                  openDedicatedPage(activePage === 'parking' ? 'ev' : 'parking')
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-stone-900 hover:bg-stone-800 border border-white/15 text-xs font-bold text-stone-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {activePage === 'parking' ? (
+                  <>
+                    <Zap className="w-3.5 h-3.5 text-amber-400" />
+                    <span>EV Charging</span>
+                  </>
+                ) : (
+                  <>
+                    <Car className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Parking</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               type="button"
@@ -672,448 +625,461 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
             >
               <X className="w-5 h-5" />
             </button>
-          </header>
+          </div>
+        </header>
 
+        {/* PAGE 1: OVERVIEW WITH TWO CLICKABLE CAPSULES (PARKING & EV CHARGING) */}
+        {activePage === 'overview' && (
           <div
             className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6 touch-pan-y"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            {/* Primary Two Clickable Capsules: Parking | EV Charging */}
-            <section aria-label={isBm ? 'Pilih Kategori' : 'Select Dedicated View'} className="space-y-3">
-              <p className="text-xs font-semibold text-stone-300">
-                {isBm
-                  ? 'Pilih kapsul di bawah untuk membuka halaman penuh berasingan bagi data langsung Parking atau EV Charging:'
-                  : 'Select a capsule below to open its dedicated full-page view for live Parking or EV Charging records:'}
-              </p>
+            <div className="max-w-5xl mx-auto space-y-6">
+              {/* Two Clickable Capsules */}
+              <section aria-label="Choose Parking or EV Charging" className="space-y-3">
+                <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
+                  {isBm
+                    ? 'Pilih kategori di bawah untuk membuka halaman penuh rekod langsung terkini:'
+                    : 'Select a category below to open its dedicated full-page live finder:'}
+                </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {/* Capsule 1: Parking */}
-                <button
-                  type="button"
-                  onClick={() => openCategoryPage('parking')}
-                  className="group w-full min-h-[112px] p-5 rounded-full sm:rounded-3xl bg-gradient-to-br from-emerald-950/90 via-[#0a1c15] to-stone-950 border-2 border-emerald-500/45 hover:border-emerald-400 shadow-xl flex items-center justify-between gap-4 text-left cursor-pointer active:scale-[0.98] transition-all"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <span className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-                      <Car className="w-6 h-6" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-base sm:text-lg font-heading font-black text-white group-hover:text-emerald-300 transition-colors">
-                        {isBm ? 'Parking' : 'Parking'}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {/* Capsule 1: Parking */}
+                  <button
+                    type="button"
+                    onClick={() => openDedicatedPage('parking')}
+                    className="group w-full min-h-[72px] rounded-full px-5 py-3.5 bg-gradient-to-r from-emerald-950/90 via-[#0d241c] to-stone-900 hover:from-emerald-900/90 hover:to-stone-800 border-2 border-emerald-500/45 hover:border-emerald-400 shadow-xl flex items-center justify-between gap-4 text-left transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-11 h-11 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                        <Car className="w-5 h-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-base sm:text-lg font-heading font-extrabold text-white leading-tight">
+                          Parking
+                        </div>
+                        <div className="text-xs text-stone-300 mt-0.5 tabular-nums">
+                          {parkingHubs.length > 0
+                            ? `${parkingHubs.length} ${isBm ? 'rekod langsung' : 'live hubs'}`
+                            : isBm
+                              ? 'Semak rekod parkir langsung'
+                              : 'Open Parking finder'}
+                        </div>
                       </div>
-                      <p className="text-xs text-stone-300 mt-0.5 tabular-nums">
-                        {parkingHubs.length > 0
-                          ? `${parkingHubs.length} ${isBm ? 'rekod langsung' : 'live records'}`
-                          : isBm
-                          ? 'Tiada rekod langsung'
-                          : 'No live records yet'}
-                      </p>
+                    </div>
+                    <span className="w-9 h-9 rounded-full bg-emerald-500 text-stone-950 flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                  </button>
+
+                  {/* Capsule 2: EV Charging */}
+                  <button
+                    type="button"
+                    onClick={() => openDedicatedPage('ev')}
+                    className="group w-full min-h-[72px] rounded-full px-5 py-3.5 bg-gradient-to-r from-amber-950/80 via-[#1f1a0d] to-stone-900 hover:from-amber-900/80 hover:to-stone-800 border-2 border-amber-500/45 hover:border-amber-400 shadow-xl flex items-center justify-between gap-4 text-left transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-11 h-11 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                        <Zap className="w-5 h-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-base sm:text-lg font-heading font-extrabold text-white leading-tight">
+                          EV Charging
+                        </div>
+                        <div className="text-xs text-stone-300 mt-0.5 tabular-nums">
+                          {evHubs.length > 0
+                            ? `${evHubs.length} ${isBm ? 'stesen langsung' : 'live stations'}`
+                            : isBm
+                              ? 'Semak stesen EV langsung'
+                              : 'Open EV Charging finder'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="w-9 h-9 rounded-full bg-amber-400 text-stone-950 flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              {/* Municipal Parking Policy & Rates (MDCH) */}
+              <section className="p-4 sm:p-5 rounded-3xl bg-stone-950/85 border border-amber-500/30 shadow-xl space-y-4">
+                <div className="flex items-center gap-3 border-b border-white/10 pb-3">
+                  <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                    <Clock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-stone-100 tracking-tight">
+                      {isBm
+                        ? 'Polisi & Kadar Parkir Majlis (MDCH)'
+                        : 'Municipal Parking Policy & Rates (MDCH)'}
+                    </h3>
+                    <p className="text-[11px] text-stone-400">
+                      Official Cameron Highlands Parking Regulations
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="text-[11px] font-bold text-stone-400 block">
+                          {isBm ? 'Waktu Operasi' : 'Operating Hours'}
+                        </span>
+                        <span className="text-xs text-stone-200 font-medium">
+                          {isBm
+                            ? 'Isnin hingga Ahad (termasuk cuti umum)'
+                            : 'Monday to Sunday (including public holidays)'}
+                        </span>
+                        <span className="text-xs font-black text-amber-400 block tabular-nums">
+                          8:00 AM – 6:00 PM
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <Car className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="text-[11px] font-bold text-stone-400 block">
+                          {isBm ? 'Kadar Sejam Standard' : 'Standard Hourly Rate'}
+                        </span>
+                        <span className="text-sm font-black text-white tabular-nums">
+                          RM 0.60{' '}
+                          <span className="text-xs font-normal text-stone-400">
+                            / {isBm ? 'jam' : 'hour'}
+                          </span>
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  <span className="min-h-[40px] px-3.5 py-2 rounded-full bg-emerald-500 text-stone-950 font-black text-xs inline-flex items-center gap-1 shrink-0 group-hover:bg-emerald-400 transition-colors">
-                    <span>{isBm ? 'Buka' : 'Open'}</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </span>
-                </button>
 
-                {/* Capsule 2: EV Charging */}
-                <button
-                  type="button"
-                  onClick={() => openCategoryPage('ev')}
-                  className="group w-full min-h-[112px] p-5 rounded-full sm:rounded-3xl bg-gradient-to-br from-amber-950/75 via-[#181408] to-stone-950 border-2 border-amber-500/45 hover:border-amber-400 shadow-xl flex items-center justify-between gap-4 text-left cursor-pointer active:scale-[0.98] transition-all"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <span className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
-                      <Zap className="w-6 h-6" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-base sm:text-lg font-heading font-black text-white group-hover:text-amber-300 transition-colors">
-                        {isBm ? 'EV Charging' : 'EV Charging'}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-4 p-2.5 rounded-xl bg-stone-900 border border-white/5 tabular-nums">
+                      <div>
+                        <span className="text-[10px] font-bold text-stone-400 block">
+                          {isBm ? 'Pas Harian' : 'Daily Pass'}
+                        </span>
+                        <span className="text-xs font-black text-white">RM 6.00</span>
                       </div>
-                      <p className="text-xs text-stone-300 mt-0.5 tabular-nums">
-                        {evHubs.length > 0
-                          ? `${evHubs.length} ${isBm ? 'stesen langsung' : 'live stations'}`
-                          : isBm
-                          ? 'Tiada rekod langsung'
-                          : 'No live stations yet'}
-                      </p>
+                      <div className="h-6 w-px bg-white/10" />
+                      <div className="text-right">
+                        <span className="text-[10px] font-bold text-stone-400 block">
+                          {isBm ? 'Pas Bulanan' : 'Monthly Pass'}
+                        </span>
+                        <span className="text-xs font-black text-white">RM 80.00</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <Zap className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[11px] font-bold text-stone-400 block">
+                            {isBm ? 'Kaedah Pembayaran' : 'Payment Methods'}
+                          </span>
+                          <p className="text-xs text-stone-300 leading-snug">
+                            {isBm
+                              ? 'Bayar melalui aplikasi PahangGo atau kupon gores daripada penjual tempatan.'
+                              : 'Pay digitally via PahangGo App or physical scratch coupons from local vendors.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowScan2PayModal(true)}
+                          className="min-h-[40px] px-4 py-2 rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-stone-950 font-black text-xs shadow-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+                        >
+                          <QrCode className="w-4 h-4 shrink-0" />
+                          <span>Scan2Pay</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <span className="min-h-[40px] px-3.5 py-2 rounded-full bg-amber-400 text-stone-950 font-black text-xs inline-flex items-center gap-1 shrink-0 group-hover:bg-amber-300 transition-colors">
-                    <span>{isBm ? 'Buka' : 'Open'}</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </span>
-                </button>
-              </div>
-            </section>
-
-            {/* Dual Benefit Info Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/80 via-stone-950 to-stone-900 border border-emerald-500/30 shadow-xl space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>{isBm ? 'Manfaat Penduduk Tempatan:' : 'Beneficial for Locals:'}</span>
                 </div>
-                <p className="text-xs text-stone-300 leading-relaxed">
-                  {isBm
-                    ? 'Membantu penduduk elak zon komersial sesak waktu cuti sekolah dengan rujukan laluan pintasan yang dikemas kini.'
-                    : 'Helps residents bypass congested commercial corridors during peak holidays using live verified entries.'}
-                </p>
-              </div>
 
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-teal-950/80 via-stone-950 to-stone-900 border border-teal-500/30 shadow-xl space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-teal-300">
-                  <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
-                  <span>{isBm ? 'Manfaat Pelancong:' : 'Beneficial for Tourists:'}</span>
+                <div className="p-3 rounded-2xl bg-rose-950/30 border border-rose-500/30 flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <span className="text-xs font-black text-rose-300 block">
+                      {isBm ? 'Penguatkuasaan & Kompaun' : 'Enforcement & Penalties'}
+                    </span>
+                    <p className="text-xs text-rose-200/85 leading-relaxed">
+                      {isBm
+                        ? 'Kegagalan mempamerkan kupon sah atau sesi digital aktif boleh dikenakan kompaun RM 30.00 – RM 300.00 (8 AM – 6 PM).'
+                        : 'Failing to display valid coupons or maintain an active digital session results in municipal compounds between RM 30.00 – RM 300.00 (8 AM – 6 PM).'}
+                    </p>
+                  </div>
                 </div>
-                <p className="text-xs text-stone-300 leading-relaxed">
-                  {isBm
-                    ? 'Semak status parkir, caj majlis MDCH & lokasi pengecas EV secara berasingan tanpa kekeliruan data.'
-                    : 'Browse real Parking availability, official MDCH municipal rates, and EV Charging stations in clean dedicated views.'}
-                </p>
+              </section>
+
+              {/* Local & Tourist Benefits */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-4 rounded-2xl bg-stone-950/85 border border-emerald-500/25 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isBm ? 'Manfaat Penduduk Tempatan' : 'For Locals'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-300 leading-relaxed">
+                    {isBm
+                      ? 'Membantu penduduk mengenal pasti zon parkir yang kurang sesak semasa hujung minggu dan cuti sekolah.'
+                      : 'Helps residents spot less congested parking zones during peak holiday weekends.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-stone-950/85 border border-teal-500/25 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-teal-300">
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>{isBm ? 'Manfaat Pelancong' : 'For Visitors'}</span>
+                  </div>
+                  <p className="text-xs text-stone-300 leading-relaxed">
+                    {isBm
+                      ? 'Semak lokasi parkir rasmi dan pengecas EV aktif terus sebelum tiba di Brinchang, Tanah Rata atau Kea Farm.'
+                      : 'Check verified parking availability and live EV chargers before reaching Brinchang, Tanah Rata, or Kea Farm.'}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* ===================================================================
-          DEDICATED FULL-PAGE VIEW 1: PARKING
-         =================================================================== */}
-      {activePage === 'parking' && (
-        <div className="fixed inset-0 z-[130] bg-slate-950 w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden">
-          <FullPageModalBackdrop modalId="parking" />
-          <header className="relative z-30 shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => setActivePage('overview')}
-                aria-label={isBm ? 'Kembali' : 'Back'}
-                className="min-h-[44px] min-w-[44px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
-                <Car className="w-5 h-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white leading-tight truncate">
-                  {isBm ? 'Parking Cameron Highlands' : 'Parking'}
-                </h2>
-                <p className="text-[11px] text-emerald-300 font-mono tabular-nums truncate">
-                  {parkingHubs.length} {isBm ? 'rekod dinamik' : 'live records'}
-                  {hubsWithRealBays.length > 0 ? ` · ${totalAvailableBays} free bays` : ''}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => openCategoryPage('ev')}
-                className="min-h-[40px] px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>EV Charging</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close"
-                className="min-h-[44px] min-w-[44px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </header>
-
+        {/* PAGE 2 & PAGE 3: DEDICATED PARKING VIEW OR DEDICATED EV CHARGING VIEW */}
+        {activePage !== 'overview' && (
           <div
-            className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6 space-y-5 touch-pan-y"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 touch-pan-y"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            {renderFilterControls(true)}
-
-            {/* Dynamic Live Parking Hub List or Honest Empty State */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredParkingHubs.length === 0 ? (
-                <div className="col-span-full p-8 text-center rounded-3xl bg-stone-950/90 border border-white/10 space-y-3">
-                  <Car className="w-9 h-9 text-stone-500 mx-auto" />
-                  <h3 className="text-sm sm:text-base font-heading font-bold text-stone-100">
-                    {parkingHubs.length === 0
-                      ? isBm
-                        ? 'Tiada rekod parkir langsung tersedia buat masa ini'
-                        : 'No live parking records available'
-                      : isBm
-                      ? 'Tiada rekod parkir sepadan dengan penapis anda'
-                      : 'No parking records match your filter'}
-                  </h3>
-                  <p className="text-xs text-stone-400 max-w-md mx-auto leading-relaxed">
-                    {parkingHubs.length === 0
-                      ? isBm
-                        ? 'Halaman ini hanya memaparkan kompleks parkir atau kemas kini petak langsung yang ditambah oleh pentadbir atau rakan berdaftar.'
-                        : 'This page displays only real, dynamically published parking complexes and live bay reports. No placeholder entries are shown.'
-                      : isBm
-                      ? 'Cuba tetapkan semula carian atau pilihan pekan.'
-                      : 'Try resetting your search query or township filter.'}
-                  </p>
-                  <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
-                    {(searchQuery || selectedTownship !== 'all' || onlyBypass) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setSelectedTownship('all');
-                          setOnlyBypass(false);
-                        }}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                      >
-                        {isBm ? 'Set Semula Penapis' : 'Reset Filters'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openCategoryPage('ev')}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-500/30 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <Zap className="w-4 h-4" />
-                      <span>{isBm ? 'Lihat Halaman EV Charging' : 'Open EV Charging Page'}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                filteredParkingHubs.map((hub) => renderHubCard(hub, 'parking'))
-              )}
-            </div>
-
-            {/* Official Municipal Parking Policy & Scan2Pay */}
-            <div className="p-4 rounded-3xl bg-stone-950/85 border border-amber-500/30 shadow-xl space-y-4">
-              <div className="flex items-center gap-3 border-b border-white/10 pb-3">
-                <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                  <Clock className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-stone-100 uppercase tracking-tight">
-                    {isBm
-                      ? 'Polisi & Kadar Parkir Majlis (MDCH)'
-                      : 'Municipal Parking Policy & Rates (MDCH)'}
-                  </h4>
-                  <p className="text-[10px] text-stone-400 font-mono">
-                    Official Cameron Highlands Parking Regulations
-                  </p>
-                </div>
+            <div className="max-w-5xl mx-auto space-y-5">
+              {/* Mobile Quick Switcher between the 2 Dedicated Pages */}
+              <div className="flex sm:hidden items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openDedicatedPage('parking')}
+                  className={`flex-1 min-h-[44px] px-4 py-2 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                    activePage === 'parking'
+                      ? 'bg-emerald-500 text-stone-950 border-emerald-400'
+                      : 'bg-stone-900 text-stone-300 border-white/10'
+                  }`}
+                >
+                  <Car className="w-4 h-4 shrink-0" />
+                  <span>Parking</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openDedicatedPage('ev')}
+                  className={`flex-1 min-h-[44px] px-4 py-2 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                    activePage === 'ev'
+                      ? 'bg-amber-400 text-stone-950 border-amber-300'
+                      : 'bg-stone-900 text-stone-300 border-white/10'
+                  }`}
+                >
+                  <Zap className="w-4 h-4 shrink-0" />
+                  <span>EV Charging</span>
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[10px] font-bold text-stone-400 block uppercase tracking-wider">
-                        {isBm ? 'Waktu Operasi' : 'Operating Hours'}
-                      </span>
-                      <span className="text-xs text-stone-200 font-medium">
-                        {isBm
-                          ? 'Isnin hingga Ahad (termasuk cuti umum)'
-                          : 'Monday to Sunday (including public holidays)'}
-                      </span>
-                      <span className="text-xs font-black text-amber-400 block">
-                        8:00 AM – 6:00 PM
-                      </span>
+              {/* Compact MDCH Scan2Pay Quick Strip on Parking Page */}
+              {activePage === 'parking' && (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-stone-950/90 border border-cyan-500/25 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                    <div className="text-xs text-stone-200 leading-snug">
+                      <span className="font-bold text-white">MDCH Parking:</span>{' '}
+                      <span className="tabular-nums">RM 0.60/hr · 8:00 AM – 6:00 PM</span>
                     </div>
                   </div>
-
-                  <div className="flex items-start gap-2.5">
-                    <Car className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[10px] font-bold text-stone-400 block uppercase tracking-wider">
-                        {isBm ? 'Kadar Sejam Standard' : 'Standard Hourly Rate'}
-                      </span>
-                      <span className="text-sm font-black text-white tabular-nums">
-                        RM 0.60 <span className="text-[10px] text-stone-400">/ hour</span>
-                      </span>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowScan2PayModal(true)}
+                    className="min-h-[40px] px-4 py-2 rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-stone-950 font-black text-xs shadow-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span>Scan2Pay QR</span>
+                  </button>
                 </div>
+              )}
 
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-4 p-2.5 rounded-xl bg-stone-900 border border-white/5">
-                    <div>
-                      <span className="text-[9px] font-bold text-stone-400 uppercase block">
-                        {isBm ? 'Pas Harian' : 'Daily Pass'}
-                      </span>
-                      <span className="text-xs font-black text-white tabular-nums">RM 6.00</span>
+              {/* Search & Township Filter (shown when live records exist) */}
+              {activeList.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-stone-950 border border-white/10 space-y-3">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={
+                          activePage === 'parking'
+                            ? isBm
+                              ? 'Cari lokasi parkir atau pekan...'
+                              : 'Search parking hub or township...'
+                            : isBm
+                              ? 'Cari stesen pengecas EV atau pekan...'
+                              : 'Search EV charging station or township...'
+                        }
+                        className="w-full min-h-[42px] pl-9 pr-8 py-2 rounded-xl bg-stone-900 border border-white/15 text-xs text-stone-100 placeholder-stone-400 outline-none focus:border-emerald-400 transition-all"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                    <div className="h-6 w-px bg-white/10" />
-                    <div className="text-right">
-                      <span className="text-[9px] font-bold text-stone-400 uppercase block">
-                        {isBm ? 'Pas Bulanan' : 'Monthly Pass'}
-                      </span>
-                      <span className="text-xs font-black text-white tabular-nums">RM 80.00</span>
+
+                    <div className="w-full sm:w-48">
+                      <select
+                        value={selectedTownship}
+                        onChange={(e) => setSelectedTownship(e.target.value)}
+                        className="w-full min-h-[42px] py-2 px-3 rounded-xl bg-stone-900 border border-white/15 text-xs font-semibold text-stone-200 outline-none cursor-pointer"
+                      >
+                        <option value="all">
+                          {isBm ? 'Semua Pekan' : 'All Townships'}
+                        </option>
+                        <option value="Brinchang">Brinchang</option>
+                        <option value="Tanah Rata">Tanah Rata</option>
+                        <option value="Kea Farm">Kea Farm</option>
+                        <option value="Kampung Raja">Kampung Raja</option>
+                        <option value="Tringkap">Tringkap</option>
+                        <option value="Ringlet">Ringlet</option>
+                      </select>
                     </div>
                   </div>
 
-                  <div className="flex items-start gap-2.5">
-                    <Zap className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                    <div className="flex-1 min-w-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] font-bold text-stone-400 block uppercase tracking-wider">
-                          {isBm ? 'Kaedah Pembayaran' : 'Payment Methods'}
-                        </span>
-                        <p className="text-[11px] text-stone-300 leading-snug">
-                          {isBm ? (
-                            <>
-                              Bayaran digital melalui{' '}
-                              <span className="text-cyan-400 font-bold">Aplikasi PahangGo</span> atau
-                              kupon gores fizikal.
-                            </>
-                          ) : (
-                            <>
-                              Processed digitally via{' '}
-                              <span className="text-cyan-400 font-bold">PahangGo App</span> or
-                              physical scratch coupons from local vendors.
-                            </>
-                          )}
-                        </p>
-                      </div>
+                  {activePage === 'parking' && (
+                    <div className="flex items-center gap-2 pt-1 border-t border-white/5">
+                      <button
+                        type="button"
+                        onClick={() => setOnlyBypass(false)}
+                        className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                          !onlyBypass
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-stone-900 text-stone-300 hover:text-white border border-white/10'
+                        }`}
+                      >
+                        {isBm ? 'Semua Parkir' : 'All Parking'} ({parkingHubs.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOnlyBypass(true)}
+                        className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          onlyBypass
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-stone-900 text-stone-300 hover:text-white border border-white/10'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>{isBm ? 'Zon Pintas Tempatan' : 'Local Bypass Zones'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Live Records Grid OR Honest Empty State */}
+              {activeList.length === 0 ? (
+                <div className="p-8 sm:p-10 text-center rounded-3xl bg-stone-950/90 border border-white/10 space-y-4">
+                  <div
+                    className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border ${
+                      activePage === 'parking'
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                        : 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                    }`}
+                  >
+                    {activePage === 'parking' ? (
+                      <Car className="w-7 h-7" />
+                    ) : (
+                      <Zap className="w-7 h-7" />
+                    )}
+                  </div>
+
+                  <div className="max-w-md mx-auto space-y-1.5">
+                    <h3 className="text-base sm:text-lg font-heading font-extrabold text-white">
+                      {activePage === 'parking'
+                        ? isBm
+                          ? 'Tiada rekod parkir langsung ditemui'
+                          : 'No live parking records available'
+                        : isBm
+                          ? 'Tiada stesen pengecas EV langsung ditemui'
+                          : 'No live EV charging stations available'}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
+                      {activePage === 'parking'
+                        ? isBm
+                          ? 'Tiada data tempat letak kereta langsung yang aktif buat masa ini. Lokasi parkir baharu akan dipaparkan secara automatik apabila diterbitkan.'
+                          : 'There are currently no live parking complexes or bay availability records published. Verified live records will appear here automatically once added.'
+                        : isBm
+                          ? 'Tiada data stesen pengecas EV langsung yang aktif buat masa ini. Stesen EV baharu akan dipaparkan secara automatik apabila diterbitkan.'
+                          : 'There are currently no live EV charging station records published. Verified station telemetry will appear here automatically once added.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActivePage('overview')}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>{isBm ? 'Kembali ke Pilihan' : 'Back to Finder'}</span>
+                    </button>
+                    {activePage === 'parking' && (
                       <button
                         type="button"
                         onClick={() => setShowScan2PayModal(true)}
-                        className="min-h-[44px] px-4 py-2 rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-stone-950 font-black text-xs shadow-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                       >
-                        <QrCode className="w-4 h-4 shrink-0" />
-                        <span>Scan2Pay</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-rose-950/30 border border-rose-500/30 flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-                <div>
-                  <span className="text-[10px] font-black text-rose-300 uppercase tracking-widest block mb-0.5">
-                    {isBm ? 'Penguatkuasaan & Kompaun' : 'Enforcement & Penalties'}
-                  </span>
-                  <p className="text-[11px] text-rose-200/80 leading-relaxed">
-                    {isBm
-                      ? 'Gagal mempamerkan kupon sah atau sesi digital aktif boleh dikenakan kompaun majlis antara RM 30.00 – RM 300.00.'
-                      : 'Failing to display valid coupons or maintain an active digital session results in municipal compounds ranging between RM 30.00 – RM 300.00.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================================================================
-          DEDICATED FULL-PAGE VIEW 2: EV CHARGING
-         =================================================================== */}
-      {activePage === 'ev' && (
-        <div className="fixed inset-0 z-[130] bg-slate-950 w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden">
-          <FullPageModalBackdrop modalId="parking" />
-          <header className="relative z-30 shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => setActivePage('overview')}
-                aria-label={isBm ? 'Kembali' : 'Back'}
-                className="min-h-[44px] min-w-[44px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <span className="p-2 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
-                <Zap className="w-5 h-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="no-mobile-clamp text-base sm:text-lg font-heading font-extrabold text-white leading-tight truncate">
-                  {isBm ? 'Stesen Pengecas EV' : 'EV Charging'}
-                </h2>
-                <p className="text-[11px] text-amber-300 font-mono tabular-nums truncate">
-                  {evHubs.length} {isBm ? 'stesen langsung' : 'live stations'}
-                  {realEvPorts > 0 ? ` · ${realEvPorts} free ports` : ''}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => openCategoryPage('parking')}
-                className="min-h-[40px] px-3 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Car className="w-3.5 h-3.5" />
-                <span>Parking</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close"
-                className="min-h-[44px] min-w-[44px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </header>
-
-          <div
-            className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6 space-y-5 touch-pan-y"
-            style={{ WebkitOverflowScrolling: 'touch' }}
-          >
-            {renderFilterControls(false)}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredEvHubs.length === 0 ? (
-                <div className="col-span-full p-8 text-center rounded-3xl bg-stone-950/90 border border-white/10 space-y-3">
-                  <Zap className="w-9 h-9 text-amber-400/70 mx-auto" />
-                  <h3 className="text-sm sm:text-base font-heading font-bold text-stone-100">
-                    {evHubs.length === 0
-                      ? isBm
-                        ? 'Tiada rekod stesen pengecas EV langsung tersedia buat masa ini'
-                        : 'No live EV charging stations available'
-                      : isBm
-                      ? 'Tiada stesen EV sepadan dengan penapis anda'
-                      : 'No EV stations match your filter'}
-                  </h3>
-                  <p className="text-xs text-stone-400 max-w-md mx-auto leading-relaxed">
-                    {evHubs.length === 0
-                      ? isBm
-                        ? 'Halaman ini hanya memaparkan stesen pengecas EV langsung yang diterbitkan secara dinamik tanpa data palsu.'
-                        : 'This page displays only real, dynamically published EV charging station records and charger availability.'
-                      : isBm
-                      ? 'Cuba tetapkan semula carian atau pilihan pekan.'
-                      : 'Try resetting your search query or township filter.'}
-                  </p>
-                  <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
-                    {(searchQuery || selectedTownship !== 'all') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setSelectedTownship('all');
-                        }}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black cursor-pointer"
-                      >
-                        {isBm ? 'Set Semula Penapis' : 'Reset Filters'}
+                        <QrCode className="w-4 h-4" />
+                        <span>Scan2Pay MDCH</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => openCategoryPage('parking')}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-300 border border-emerald-500/30 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <Car className="w-4 h-4" />
-                      <span>{isBm ? 'Lihat Halaman Parking' : 'Open Parking Page'}</span>
-                    </button>
                   </div>
                 </div>
+              ) : filteredList.length === 0 ? (
+                <div className="p-8 text-center rounded-3xl bg-stone-950 border border-white/10 space-y-3">
+                  <p className="text-sm font-bold text-stone-300">
+                    {activePage === 'parking'
+                      ? isBm
+                        ? 'Tiada lokasi parkir sepadan dengan penapis anda.'
+                        : 'No parking records match your search or township filter.'
+                      : isBm
+                        ? 'Tiada stesen EV sepadan dengan penapis anda.'
+                        : 'No EV charging stations match your search or township filter.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedTownship('all');
+                      setOnlyBypass(false);
+                    }}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isBm ? 'Set Semula Penapis' : 'Reset Filters'}</span>
+                  </button>
+                </div>
               ) : (
-                filteredEvHubs.map((hub) => renderHubCard(hub, 'ev'))
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {filteredList.map((hub) =>
+                    renderHubCard(
+                      hub,
+                      activePage === 'parking' ? 'parking' : 'ev'
+                    )
+                  )}
+                </div>
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Full-View Modal: MDCH Scan2Pay QR Parkir */}
       {showScan2PayModal &&
@@ -1123,8 +1089,8 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
             scan2PayFallbackStage === 0 && adminCustomQr
               ? safeSrc(adminCustomQr, bundledScan2PayPoster)
               : scan2PayFallbackStage <= 1
-              ? bundledScan2PayPoster
-              : '/assets/aistudio/scan3_9bb65ab1.jpeg';
+                ? bundledScan2PayPoster
+                : '/assets/aistudio/scan3_9bb65ab1.jpeg';
 
           return (
             <div
@@ -1175,7 +1141,9 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                     referrerPolicy="no-referrer"
                     onError={() => {
                       if (scan2PayFallbackStage < 2) {
-                        setScan2PayFallbackStage((prev) => (prev === 0 ? 1 : 2));
+                        setScan2PayFallbackStage((prev) =>
+                          prev === 0 ? 1 : 2
+                        );
                       }
                     }}
                     className="w-auto h-auto max-w-full max-h-[calc(100dvh-10rem)] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"

@@ -97,28 +97,12 @@
   ],
   "rewrites": [
     {
-      "source": "/api/ai/:action",
-      "destination": "/api/ai?action=:action"
-    },
-    {
-      "source": "/api/parse-receipt",
-      "destination": "/api/ai?action=parse-receipt"
-    },
-    {
-      "source": "/api/generate-invoice",
-      "destination": "/api/invoice?mode=generate"
-    },
-    {
       "source": "/api/invoice/:bookingRef",
       "destination": "/api/invoice?bookingRef=:bookingRef"
     },
     {
-      "source": "/api/trails/notify",
-      "destination": "/api/sos?channel=trails"
-    },
-    {
-      "source": "/api/notifications/broadcast",
-      "destination": "/api/sos?channel=broadcast"
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
     },
     {
       "source": "/((?!api/).*)",

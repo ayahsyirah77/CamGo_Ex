@@ -18,22 +18,15 @@ console.log('[Firebase] Single source of truth initialized for project:', fireba
 
 export const auth = getAuth(app);
 
-// Auto-detect long-polling (Fetch streaming / WebChannel first, auto-fallback only when a proxy blocks streaming)
-// + IndexedDB offline persistence with resilient single-tab / memory cache fallbacks
+// Force long-polling + enable IndexedDB offline persistence so Quick Pings & check-ins queue offline and sync cleanly
 const firestoreSettings = {
-  experimentalAutoDetectLongPolling: true,
+  experimentalForceLongPolling: true,
   ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 };
 
-const singleTabFirestoreSettings = {
-  experimentalAutoDetectLongPolling: true,
-  ignoreUndefinedProperties: true,
-  localCache: persistentLocalCache(),
-};
-
 const fallbackFirestoreSettings = {
-  experimentalAutoDetectLongPolling: true,
+  experimentalForceLongPolling: true,
   ignoreUndefinedProperties: true,
 };
 
@@ -46,31 +39,17 @@ export const db = (() => {
   } catch (e) {
     try {
       return dbId
-        ? initializeFirestore(app, singleTabFirestoreSettings, dbId)
-        : initializeFirestore(app, singleTabFirestoreSettings);
-    } catch (singleTabErr) {
-      try {
-        return dbId
-          ? initializeFirestore(app, fallbackFirestoreSettings, dbId)
-          : initializeFirestore(app, fallbackFirestoreSettings);
-      } catch (innerErr) {
-        console.warn('[Firebase] initializeFirestore already called, falling back to getFirestore:', innerErr || singleTabErr || e);
-        return dbId ? getFirestore(app, dbId) : getFirestore(app);
-      }
+        ? initializeFirestore(app, fallbackFirestoreSettings, dbId)
+        : initializeFirestore(app, fallbackFirestoreSettings);
+    } catch (innerErr) {
+      console.warn('[Firebase] initializeFirestore already called, falling back to getFirestore:', innerErr || e);
+      return dbId ? getFirestore(app, dbId) : getFirestore(app);
     }
   }
 })();
 
 async function testFirestoreConnection() {
   if (typeof window === 'undefined' || !db) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    const onOnline = () => {
-      window.removeEventListener('online', onOnline);
-      void testFirestoreConnection();
-    };
-    window.addEventListener('online', onOnline, { once: true });
-    return;
-  }
   try {
     await getDocFromServer(doc(db, 'places', '_connection_probe'));
   } catch (error) {

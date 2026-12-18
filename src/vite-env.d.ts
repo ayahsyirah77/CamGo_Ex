@@ -1,3 +1,3 @@
-﻿/// <reference types="vite/client" />
-/// <reference path="../node_modules/vite-plugin-pwa/client.d.ts" />
-/// <reference path="../node_modules/vite-plugin-pwa/react.d.ts" />
+/// <reference types="vite/client" />
+/// <reference types="vite-plugin-pwa/client" />
+/// <reference types="vite-plugin-pwa/react" />
