@@ -77,8 +77,6 @@ import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ForeignerMedicalChargesModal } from './components/ForeignerMedicalChargesModal';
 import { LocalLingoModal } from './components/LocalLingoModal';
 import { MenuTranslatorModal } from './components/MenuTranslatorModal';
-import { FloraScannerModal } from './components/FloraScannerModal';
-import { attachFloraSyncListeners } from './lib/floraStorage';
 import { BusScheduleModal } from './components/BusScheduleModal';
 import { TaxiFareCalculator } from './components/TaxiFareCalculator';
 import { VendorBookingAlertModal } from './components/VendorBookingAlertModal';
@@ -342,8 +340,6 @@ export default function App() {
   const [isForeignerMedicalOpen, setIsForeignerMedicalOpen] = useState(false);
   const [isLocalLingoOpen, setIsLocalLingoOpen] = useState(false);
   const [isTranslatorOpen, setIsTranslatorOpen] = useState(false);
-  const [isFloraScannerOpen, setIsFloraScannerOpen] = useState(false);
-  const [floraSyncedCount, setFloraSyncedCount] = useState<number | null>(null);
   const [isBusScheduleOpen, setIsBusScheduleOpen] = useState(false);
   const [isTaxiCalculatorOpen, setIsTaxiCalculatorOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<MainCategory>('food');
@@ -389,7 +385,7 @@ export default function App() {
       document.body.style.paddingRight = '';
       return;
     }
-    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isFloraScannerOpen || isForeignerMedicalOpen || isLocalLingoOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
+    const isAnyModalOpen = showSplash || activeCapsuleModal || isDirectoriesModalOpen || isPortalsModalOpen || isMapModalOpen || isMasjidModalOpen || isTrailEngineOpen || isFindMyPartyOpen || isAccommodationModalOpen || isUserDashboardOpen || isAdminOpen || isAdminLoginOpen || isVendorPortalOpen || isVendorAlertsModalOpen || isGalleryOpen || isTranslatorOpen || isForeignerMedicalOpen || isLocalLingoOpen || isBusScheduleOpen || isTaxiCalculatorOpen || isFarmMatrixOpen;
     if (isAnyModalOpen) {
       const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.body.style.overflow = 'hidden';
@@ -402,7 +398,7 @@ export default function App() {
       document.body.style.overflow = '';
       document.body.style.paddingRight = '';
     };
-  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isFloraScannerOpen, isForeignerMedicalOpen, isLocalLingoOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
+  }, [trailTrackParams?.sessionId, invoiceRouteParams?.bookingRef, showSplash, activeCapsuleModal, isDirectoriesModalOpen, isPortalsModalOpen, isMapModalOpen, isMasjidModalOpen, isTrailEngineOpen, isFindMyPartyOpen, isAccommodationModalOpen, isUserDashboardOpen, isAdminOpen, isAdminLoginOpen, isVendorPortalOpen, isVendorAlertsModalOpen, isGalleryOpen, isTranslatorOpen, isForeignerMedicalOpen, isLocalLingoOpen, isBusScheduleOpen, isTaxiCalculatorOpen, isFarmMatrixOpen]);
 
   // Sync PWA manifests & clean URLs for Vendor (/vendor), Highland Trails (/trails), Find My Party (/party), and main app (/)
   useEffect(() => {
@@ -748,16 +744,6 @@ export default function App() {
     const handleOpenTranslator = () => setIsTranslatorOpen(true);
     window.addEventListener('open-menu-translator', handleOpenTranslator);
 
-    const handleOpenFloraScanner = () => setIsFloraScannerOpen(true);
-    window.addEventListener('open-flora-scanner', handleOpenFloraScanner);
-
-    const detachFloraSync = attachFloraSyncListeners((count) => {
-      if (count > 0) {
-        setFloraSyncedCount(count);
-        window.setTimeout(() => setFloraSyncedCount(null), 5000);
-      }
-    });
-
     const handleOpenBusSchedule = () => setIsBusScheduleOpen(true);
     window.addEventListener('open-bus-schedule', handleOpenBusSchedule);
     window.addEventListener('open-bus-schedules', handleOpenBusSchedule);
@@ -857,8 +843,6 @@ export default function App() {
       window.removeEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
       window.removeEventListener('open-local-lingo', handleOpenLocalLingo);
       window.removeEventListener('open-menu-translator', handleOpenTranslator);
-      window.removeEventListener('open-flora-scanner', handleOpenFloraScanner);
-      detachFloraSync();
       window.removeEventListener('open-bus-schedule', handleOpenBusSchedule);
       window.removeEventListener('open-bus-schedules', handleOpenBusSchedule);
       window.removeEventListener('open-taxi-calculator', handleOpenTaxiCalculator);
@@ -1011,10 +995,6 @@ export default function App() {
       setIsTranslatorOpen(false);
       return true;
     }
-    if (isFloraScannerOpen) {
-      setIsFloraScannerOpen(false);
-      return true;
-    }
     if (isForeignerMedicalOpen) {
       setIsForeignerMedicalOpen(false);
       return true;
@@ -1069,7 +1049,6 @@ export default function App() {
     isFarmMatrixOpen,
     isParkingEvOpen,
     isTranslatorOpen,
-    isFloraScannerOpen,
     isForeignerMedicalOpen,
     isLocalLingoOpen,
     isBusScheduleOpen,
@@ -1092,8 +1071,6 @@ export default function App() {
       ? 'Highland Classifieds'
       : isTranslatorOpen
       ? 'Menu & Signboard Translator'
-      : isFloraScannerOpen
-      ? 'CamGo AI Flora Scanner'
       : isTrailEngineOpen
       ? 'Highland Trails'
       : isFindMyPartyOpen
@@ -1140,7 +1117,6 @@ export default function App() {
     isDirectoriesModalOpen,
     isClassifiedsModalOpen,
     isTranslatorOpen,
-    isFloraScannerOpen,
     isTrailEngineOpen,
     isFindMyPartyOpen,
     isChatOpen,
@@ -2011,7 +1987,7 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, Flora, CamGo AI, SOS */}
+      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, CamGo AI, SOS */}
       <MobileStickyFooter
         language={language}
         activeModal={
@@ -2021,8 +1997,6 @@ export default function App() {
             ? 'chat'
             : isTranslatorOpen
             ? 'translator'
-            : isFloraScannerOpen
-            ? 'flora'
             : isAiOpen
             ? 'ai'
             : null
@@ -2036,7 +2010,6 @@ export default function App() {
           setIsDirectoriesModalOpen(false);
           setIsPortalsModalOpen(false);
           setIsTranslatorOpen(false);
-          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -2045,7 +2018,6 @@ export default function App() {
           setIsAiOpen(false);
           setIsTrailEngineOpen(false);
           setIsTranslatorOpen(false);
-          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsDirectoriesModalOpen(true);
         }}
@@ -2054,7 +2026,6 @@ export default function App() {
           setIsAiOpen(false);
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
-          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsChatOpen(true);
         }}
@@ -2063,25 +2034,14 @@ export default function App() {
           setIsChatOpen(false);
           setIsAiOpen(false);
           setIsDirectoriesModalOpen(false);
-          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsTranslatorOpen(true);
-        }}
-        onOpenFloraScanner={() => {
-          setIsTrailEngineOpen(false);
-          setIsChatOpen(false);
-          setIsAiOpen(false);
-          setIsDirectoriesModalOpen(false);
-          setIsTranslatorOpen(false);
-          setIsClassifiedsModalOpen(false);
-          setIsFloraScannerOpen(true);
         }}
         onOpenAi={() => {
           setIsTrailEngineOpen(false);
           setIsChatOpen(false);
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
-          setIsFloraScannerOpen(false);
           setIsClassifiedsModalOpen(false);
           setIsAiOpen(true);
         }}
@@ -2202,22 +2162,6 @@ export default function App() {
         onClose={() => setIsTranslatorOpen(false)}
         language={language}
       />
-
-      <FloraScannerModal
-        isOpen={isFloraScannerOpen}
-        onClose={() => setIsFloraScannerOpen(false)}
-        language={language}
-      />
-
-      {floraSyncedCount && !isFloraScannerOpen && (
-        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-2xl border border-emerald-300/40 flex items-center gap-2 whitespace-nowrap">
-          <span>
-            {language === 'bm'
-              ? `${floraSyncedCount} imbasan flora berjaya diselaraskan`
-              : `Synced ${floraSyncedCount} queued flora scan(s)`}
-          </span>
-        </div>
-      )}
 
       <BusScheduleModal
         isOpen={isBusScheduleOpen}

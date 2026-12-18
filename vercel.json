@@ -97,10 +97,6 @@
   ],
   "rewrites": [
     {
-      "source": "/api/flora-scan/",
-      "destination": "/api/flora-scan"
-    },
-    {
       "source": "/api/ai/:action",
       "destination": "/api/ai?action=:action"
     },
