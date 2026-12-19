@@ -33,11 +33,16 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
 
-  const categories = ['all', 'Agricultural', 'Nature', 'Food & Culture', 'Agritourism', 'Architecture', 'Attractions', 'Scenic Escapes', 'Under the Sun', 'Shopping'];
+  const categories = ['all', 'Agricultural', 'Nature', 'Food & Culture', 'Agritourism', 'Culture & Landmark', 'Attractions', 'Scenic Escapes', 'Under the Sun', 'Markets & Souvenirs'];
 
   const filteredItems = items.filter((item) => {
     if (filter === 'all') return true;
-    return item.category.toLowerCase() === filter.toLowerCase();
+    const itemCat = item.category.toLowerCase();
+    const activeFilter = filter.toLowerCase();
+    if (itemCat === activeFilter) return true;
+    if (activeFilter === 'culture & landmark' && itemCat === 'architecture') return true;
+    if (activeFilter === 'markets & souvenirs' && itemCat === 'shopping') return true;
+    return false;
   });
 
   const activeItem = selectedIndex !== null ? filteredItems[selectedIndex] : null;

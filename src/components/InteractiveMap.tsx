@@ -3185,7 +3185,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           {
             maxZoom: 18,
             opacity: 0.65,
-            attribution: '&copy; TomTom Smart Traffic',
+            attribution: '',
             zIndex: 400,
           }
         );
@@ -3226,7 +3226,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       });
 
       const sourceBadge = isLiveVerified
-        ? 'TomTom Live + Predictive'
+        ? 'Live Traffic + Predictive'
         : 'Historical-Predictive Fallback';
       const confidencePct = Math.round((segment.confidence || 0.85) * 100);
 
@@ -6944,12 +6944,25 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           {!activeRoute && (
             <button
               type="button"
-              onClick={() => setIsMapSearchOpen(true)}
-              className="hidden md:flex w-10 h-10 rounded-xl border bg-[#0b1913]/82 hover:bg-[#11261d] border-white/15 text-stone-100 backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.35)] items-center justify-center transition-all active:scale-95 cursor-pointer"
-              title={language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Search'}
+              onClick={() => setIsMapSearchOpen((prev) => !prev)}
+              className={`hidden md:flex w-10 h-10 rounded-xl border backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.35)] items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                isMapSearchOpen
+                  ? 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/70 text-white'
+                  : 'bg-[#0b1913]/82 hover:bg-[#11261d] border-white/15 text-stone-100'
+              }`}
+              title={
+                isMapSearchOpen
+                  ? language === 'bm'
+                    ? 'Tutup Carian Laluan'
+                    : 'Close Route Search'
+                  : language === 'bm'
+                    ? 'Mula Navigasi Laluan'
+                    : 'Start Route Search'
+              }
               aria-label="Start Route Search"
+              aria-expanded={isMapSearchOpen}
             >
-              <Navigation2 className="w-4 h-4 text-emerald-400" />
+              <Navigation2 className={`w-4 h-4 ${isMapSearchOpen ? 'text-white' : 'text-emerald-400'}`} />
             </button>
           )}
         </div>
@@ -8498,11 +8511,24 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 {/* Start Route Navigation Primary CTA */}
                 <button
                   type="button"
-                  onClick={() => setIsMapSearchOpen(true)}
-                  className="pointer-events-auto w-full py-2 px-4 rounded-xl bg-[#13a86b]/95 hover:bg-[#10b981] backdrop-blur-md text-[#031f14] font-extrabold text-[13px] flex items-center justify-center gap-2 shadow-xl transition-colors active:scale-[0.99] cursor-pointer"
+                  onClick={() => setIsMapSearchOpen((prev) => !prev)}
+                  aria-expanded={isMapSearchOpen}
+                  className={`pointer-events-auto w-full py-2 px-4 rounded-xl backdrop-blur-md font-extrabold text-[13px] flex items-center justify-center gap-2 shadow-xl transition-colors active:scale-[0.99] cursor-pointer ${
+                    isMapSearchOpen
+                      ? 'bg-stone-800/95 hover:bg-stone-700 text-emerald-300 border border-emerald-400/40'
+                      : 'bg-[#13a86b]/95 hover:bg-[#10b981] text-[#031f14]'
+                  }`}
                 >
                   <Route className="w-4 h-4 shrink-0" />
-                  <span>{language === 'bm' ? 'Mula Navigasi Laluan' : 'Start Route Navigation'}</span>
+                  <span>
+                    {isMapSearchOpen
+                      ? language === 'bm'
+                        ? 'Tutup Carian Laluan'
+                        : 'Close Route Search'
+                      : language === 'bm'
+                        ? 'Mula Navigasi Laluan'
+                        : 'Start Route Navigation'}
+                  </span>
                 </button>
               </div>
             );

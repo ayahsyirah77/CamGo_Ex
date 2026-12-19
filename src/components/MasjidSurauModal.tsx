@@ -47,13 +47,13 @@ interface LivePrayerApiPayload {
 }
 
 // Cameron Highlands officially falls under JAKIM Zone PHG06 (Cameron Highlands, Genting Highlands, Bukit Fraser)
-const PHG06_FALLBACK_24H = {
-  subuh: '05:50',
-  syuruk: '06:56',
-  zohor: '13:02',
-  asar: '16:23',
-  maghrib: '19:03',
-  isyak: '20:11',
+const EMPTY_PRAYER_TIMES = {
+  subuh: '',
+  syuruk: '',
+  zohor: '',
+  asar: '',
+  maghrib: '',
+  isyak: '',
 };
 
 const to12HourDisplay = (time24: string) => {
@@ -108,24 +108,25 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
   const { currentPrayerTimes, nextPrayerKey, nextPrayerCountdown } = useMemo(() => {
     const townKey = selectedTownFilter !== 'all' ? selectedTownFilter : 'Tanah Rata';
     const hub = townshipHubs[townKey];
-    const sourceTimes = livePrayerData?.prayerTimes || hub?.prayerTimes || PHG06_FALLBACK_24H;
+    const sourceTimes = livePrayerData?.prayerTimes || hub?.prayerTimes || EMPTY_PRAYER_TIMES;
 
     const rawList = [
-      { key: 'subuh', nameEn: 'Subuh', nameBm: 'Subuh', time24: sourceTimes.subuh || PHG06_FALLBACK_24H.subuh, icon: '🌅' },
-      { key: 'syuruk', nameEn: 'Syuruk', nameBm: 'Syuruk', time24: sourceTimes.syuruk || PHG06_FALLBACK_24H.syuruk, icon: '☀️' },
-      { key: 'zohor', nameEn: 'Zohor', nameBm: 'Zohor', time24: sourceTimes.zohor || PHG06_FALLBACK_24H.zohor, icon: '☀️' },
-      { key: 'asar', nameEn: 'Asar', nameBm: 'Asar', time24: sourceTimes.asar || PHG06_FALLBACK_24H.asar, icon: '🌤️' },
-      { key: 'maghrib', nameEn: 'Maghrib', nameBm: 'Maghrib', time24: sourceTimes.maghrib || PHG06_FALLBACK_24H.maghrib, icon: '🌇' },
-      { key: 'isyak', nameEn: 'Isyak', nameBm: 'Isyak', time24: sourceTimes.isyak || PHG06_FALLBACK_24H.isyak, icon: '🌙' },
+      { key: 'subuh', nameEn: 'Subuh', nameBm: 'Subuh', time24: sourceTimes.subuh || '', icon: '🌅' },
+      { key: 'syuruk', nameEn: 'Syuruk', nameBm: 'Syuruk', time24: sourceTimes.syuruk || '', icon: '☀️' },
+      { key: 'zohor', nameEn: 'Zohor', nameBm: 'Zohor', time24: sourceTimes.zohor || '', icon: '☀️' },
+      { key: 'asar', nameEn: 'Asar', nameBm: 'Asar', time24: sourceTimes.asar || '', icon: '🌤️' },
+      { key: 'maghrib', nameEn: 'Maghrib', nameBm: 'Maghrib', time24: sourceTimes.maghrib || '', icon: '🌇' },
+      { key: 'isyak', nameEn: 'Isyak', nameBm: 'Isyak', time24: sourceTimes.isyak || '', icon: '🌙' },
     ];
 
     // Compute upcoming prayer in Malaysia Standard Time (Asia/Kuala_Lumpur)
     const nowKl = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' }));
     const nowMins = nowKl.getHours() * 60 + nowKl.getMinutes();
 
-    let foundNextKey = 'subuh';
+    let foundNextKey = '';
     let minDiff = Number.MAX_SAFE_INTEGER;
     rawList.forEach((p) => {
+      if (!p.time24 || !p.time24.includes(':')) return;
       const [hh, mm] = String(p.time24).split(':').map(Number);
       if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
         let diff = hh * 60 + mm - nowMins;
@@ -140,7 +141,7 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
     const hrsLeft = Math.floor(minDiff / 60);
     const minsLeft = minDiff % 60;
     const countdownLabel =
-      minDiff < 24 * 60
+      foundNextKey && minDiff < 24 * 60
         ? hrsLeft > 0
           ? `${hrsLeft}h ${minsLeft}m`
           : `${minsLeft}m`
@@ -149,21 +150,21 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
     return {
       currentPrayerTimes: rawList.map((p) => ({
         ...p,
-        time: to12HourDisplay(p.time24),
+        time: p.time24 ? to12HourDisplay(p.time24) : '--:--',
       })),
       nextPrayerKey: foundNextKey,
       nextPrayerCountdown: countdownLabel,
     };
   }, [livePrayerData, townshipHubs, selectedTownFilter]);
 
-  // Filter only masjid_surau places
+  // Filter admin-configured Mosques & Prayer Halls (masjid_surau)
   const allMasjidPlaces = useMemo(() => {
     return (places || []).filter(
       (p) =>
+        p.category === 'masjid_surau' ||
         p.subCategory === 'masjid_surau' ||
         p.subCategory === 'jumaat_masjid' ||
-        p.subCategory === 'other_surau' ||
-        p.tags?.some((t) => t.toLowerCase().includes('masjid') || t.toLowerCase().includes('surau'))
+        p.subCategory === 'other_surau'
     );
   }, [places]);
 
@@ -240,7 +241,9 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
                   {language === 'bm' ? 'Direktori Masjid & Surau' : 'Mosques & Prayer Halls'}
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/30 shrink-0">
-                  {allMasjidPlaces.length} Lokasi
+                  {language === 'bm'
+                    ? `${allMasjidPlaces.length} Lokasi`
+                    : `${allMasjidPlaces.length} ${allMasjidPlaces.length === 1 ? 'Location' : 'Locations'}`}
                 </span>
               </div>
               <p className="text-[11px] text-stone-400 leading-snug whitespace-normal break-words">
@@ -287,10 +290,12 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-stone-300 font-mono bg-stone-900/80 px-2 py-1 rounded-lg border border-white/5">
-                  <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{livePrayerData?.bearing ? `Kiblat: ${livePrayerData.bearing}` : 'Kiblat: 291° 56′ BL'}</span>
-                </div>
+                {livePrayerData?.bearing && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-stone-300 font-mono bg-stone-900/80 px-2 py-1 rounded-lg border border-white/5">
+                    <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>{`Kiblat: ${livePrayerData.bearing}`}</span>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => fetchLivePrayerTimes(true)}
@@ -402,28 +407,36 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
           {/* Mosque & Surau Cards Grid */}
           {filteredPlaces.length === 0 ? (
             <div className="p-8 text-center rounded-2xl bg-stone-800/40 border border-stone-800">
-              <p className="text-stone-400 text-sm">
-                {language === 'bm'
-                  ? 'Tiada masjid atau surau dijumpai dengan carian tersebut.'
-                  : 'No mosques or suraus match your search.'}
+              <p className="text-stone-300 text-sm font-medium">
+                {allMasjidPlaces.length === 0
+                  ? language === 'bm'
+                    ? 'Tiada rekod masjid atau surau dikonfigurasikan oleh admin buat masa ini.'
+                    : 'No mosques or prayer halls have been configured by the admin yet.'
+                  : language === 'bm'
+                    ? 'Tiada masjid atau surau dijumpai dengan carian tersebut.'
+                    : 'No mosques or prayer halls match your search.'}
               </p>
-              <button
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedTownFilter('all');
-                  setOnlyJumaat(false);
-                }}
-                className="mt-3 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-              >
-                {language === 'bm' ? 'Set Semula Carian' : 'Reset Filters'}
-              </button>
+              {allMasjidPlaces.length > 0 && (
+                <button
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedTownFilter('all');
+                    setOnlyJumaat(false);
+                  }}
+                  className="mt-3 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  {language === 'bm' ? 'Set Semula Carian' : 'Reset Filters'}
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredPlaces.map((place) => {
                 const isJumaat =
+                  place.subCategory === 'jumaat_masjid' ||
                   place.tags?.some((t) => t.toLowerCase().includes('jumaat')) ||
-                  place.description.toLowerCase().includes('jumaat');
+                  place.description.toLowerCase().includes('jumaat') ||
+                  place.description.toLowerCase().includes('friday');
                 const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${place.coordinates.lat},${place.coordinates.lng}`;
 
                 return (
@@ -565,14 +578,16 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
             </div>
           )}
 
-          {/* Highland Musafir Tips */}
+          {/* Admin-driven directory notice */}
           <div className="p-3.5 rounded-2xl bg-stone-800/40 border border-stone-700/60 text-stone-400 text-[11px] space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-stone-200">
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Panduan Ibadah Musafir di Cameron Highlands</span>
+              <span>{language === 'bm' ? 'Sumber Data Direktori' : 'Directory Data Source'}</span>
             </div>
             <p className="leading-relaxed">
-              Air paip di tanah tinggi bersuhu sejuk (14°C - 18°C). Kebanyakan masjid utama seperti Masjid Daerah Tanah Rata menyediakan ruang wuduk yang selesa. Pelancong yang bermusafir melebihi 2 marhalah (81km) dibolehkan Solat Jamak & Qasar mengikut panduan syarak.
+              {language === 'bm'
+                ? 'Semua senarai masjid dan surau di atas diurus terus oleh admin CamGo. Waktu solat dipaparkan daripada suapan langsung JAKIM PHG06 apabila tersedia.'
+                : 'All mosque and prayer hall listings above are managed directly by the CamGo admin. Prayer times are loaded live from JAKIM PHG06 when available.'}
             </p>
           </div>
         </div>

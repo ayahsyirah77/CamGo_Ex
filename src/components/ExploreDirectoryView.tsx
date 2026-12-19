@@ -244,7 +244,7 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
   },
   {
     id: 'masjid_surau',
-    title: 'Masjid & Surau',
+    title: 'Mosques & Prayer Halls',
     titleBm: 'Masjid & Surau',
     mainCategories: ['masjid_surau'],
     icon: <Landmark className="w-4 h-4" />,
@@ -252,9 +252,9 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
     accentText: 'text-emerald-400',
     subFilters: [
       { id: 'all', label: 'All', labelBm: 'Semua', matcher: () => true },
-      exactSub('masjid_surau', 'Masjid & Surau', 'Masjid & Surau'),
-      exactSub('jumaat_masjid', 'Masjid (Jumaat)', 'Masjid (Jumaat)'),
-      exactSub('other_surau', 'Surau', 'Surau'),
+      exactSub('masjid_surau', 'Mosques & Prayer Halls', 'Masjid & Surau'),
+      exactSub('jumaat_masjid', 'Mosque (Friday Prayer)', 'Masjid (Jumaat)'),
+      exactSub('other_surau', 'Prayer Hall (Surau)', 'Surau'),
     ],
   },
   {
@@ -505,9 +505,22 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
     );
   }, [places, searchQuery]);
 
+  const matchesExploreCategory = (p: Place, def: ExploreCategoryDef) => {
+    if (def.mainCategories.includes(p.category)) return true;
+    if (
+      def.id === 'masjid_surau' &&
+      (p.subCategory === 'masjid_surau' ||
+        p.subCategory === 'jumaat_masjid' ||
+        p.subCategory === 'other_surau')
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const activeCategoryPlacesBase = useMemo(() => {
     return searchFilteredPlaces.filter((p) => {
-      if (!activeCategoryDef.mainCategories.includes(p.category)) return false;
+      if (!matchesExploreCategory(p, activeCategoryDef)) return false;
       if (categoryTownshipFilter !== 'All' && p.township !== categoryTownshipFilter) return false;
       return true;
     });
@@ -520,7 +533,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
 
   const townshipCategoryPlacesBase = useMemo(() => {
     return places.filter(
-      (p) => p.township === selectedTownship && townshipCategoryDef.mainCategories.includes(p.category)
+      (p) => p.township === selectedTownship && matchesExploreCategory(p, townshipCategoryDef)
     );
   }, [places, selectedTownship, townshipCategoryDef]);
 

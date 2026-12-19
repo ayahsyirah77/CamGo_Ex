@@ -26,11 +26,9 @@ import {
   Moon,
   Mountain,
   Navigation,
-  Pin,
   Plus,
   Receipt,
   RotateCcw,
-  Route,
   Save,
   Search,
   Share2,
@@ -60,9 +58,7 @@ import {
 } from '../types';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { camgoHazardsService } from '../services/camgoHazardsService';
-import { evaluateSpatialTemporalNetwork } from '../services/cameronTrafficModel';
 import {
-  CorridorId,
   DashboardWidgetId,
   HIGHLAND_ZONE_SOUTH_TO_NORTH,
   HighlandZone,
@@ -180,45 +176,10 @@ const PACKING_CORE_ITEMS: {
   },
 ];
 
-const CORRIDOR_META: Record<
-  CorridorId,
-  {
-    code: CorridorId;
-    titleEn: string;
-    titleBm: string;
-    routeLabel: string;
-  }
-> = {
-  FT59: {
-    code: 'FT59',
-    titleEn: 'FT59 Tapah – Ringlet – Tanah Rata',
-    titleBm: 'FT59 Tapah – Ringlet – Tanah Rata',
-    routeLabel: 'FT59 Tapah',
-  },
-  FT185: {
-    code: 'FT185',
-    titleEn: 'FT185 Simpang Pulai & Lojing – Gua Musang',
-    titleBm: 'FT185 Simpang Pulai & Lojing – Gua Musang',
-    routeLabel: 'FT185 Simpang Pulai / Lojing',
-  },
-  FT102: {
-    code: 'FT102',
-    titleEn: 'FT102 Sungai Koyan – Ringlet – Bertam Valley',
-    titleBm: 'FT102 Sungai Koyan – Ringlet – Lembah Bertam',
-    routeLabel: 'FT102 Sungai Koyan',
-  },
-};
-
 const WIDGET_META: Record<
   DashboardWidgetId,
   { titleEn: string; titleBm: string; subtitleEn: string; subtitleBm: string }
 > = {
-  highwayWatch: {
-    titleEn: 'Pinned Highway Watch',
-    titleBm: 'Pantauan Lebuh Raya Tersemat',
-    subtitleEn: 'Live JKR & community corridor readiness',
-    subtitleBm: 'Status langsung JKR & komuniti laluan utama',
-  },
   goOutAdvisor: {
     titleEn: 'Best Time to Go Out & Crowd Meter',
     titleBm: 'Masa Terbaik Keluar & Meter Sesak',
@@ -387,7 +348,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [activeWidgetOverlay, setActiveWidgetOverlay] = useState<DashboardWidgetId | null>(null);
   const [draftOrder, setDraftOrder] = useState<DashboardWidgetId[]>(dashState.widgetOrder);
   const [draftHidden, setDraftHidden] = useState<DashboardWidgetId[]>(dashState.hiddenWidgets);
-  const [draftCorridors, setDraftCorridors] = useState<CorridorId[]>(dashState.pinnedCorridors);
   const [isSavingLayout, setIsSavingLayout] = useState(false);
   const [layoutToast, setLayoutToast] = useState<string>('');
 
@@ -397,9 +357,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     } else {
       setDraftOrder(dashState.widgetOrder);
       setDraftHidden(dashState.hiddenWidgets);
-      setDraftCorridors(dashState.pinnedCorridors);
     }
-  }, [dashState.widgetOrder, dashState.hiddenWidgets, dashState.pinnedCorridors, isCustomizing]);
+  }, [dashState.widgetOrder, dashState.hiddenWidgets, isCustomizing]);
 
   // Live MYT Clock + Existing CamGo Hazards Subscription (zero extra external API calls)
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
@@ -566,100 +525,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       humidity,
     };
   }, [weatherList]);
-
-  // Derived Network & Corridor Watch Status
-  const trafficNetwork = useMemo(
-    () =>
-      evaluateSpatialTemporalNetwork({
-        targetDate: nowDate,
-        hazards: camgoHazards,
-      }),
-    [camgoHazards, nowDate]
-  );
-
-  const corridorCardsData = useMemo(() => {
-    const activeCorridors = isCustomizing ? draftCorridors : dashState.pinnedCorridors;
-    const orderedIds: CorridorId[] = [
-      ...activeCorridors,
-      ...(['FT59', 'FT185', 'FT102'] as CorridorId[]).filter((c) => !activeCorridors.includes(c)),
-    ];
-
-    return orderedIds.map((id) => {
-      const isPinned = activeCorridors.includes(id);
-      const matchingHazards = camgoHazards.filter((h) => {
-        if (!h || h.status === 'cleared' || h.active === false) return false;
-        const blob = `${h.corridor || ''} ${h.corridorDetail || ''} ${h.title || ''} ${h.location || ''}`.toUpperCase();
-        if (id === 'FT59') return blob.includes('FT59') || blob.includes('TAPAH');
-        if (id === 'FT185')
-          return blob.includes('FT185') || blob.includes('SIMPANG PULAI') || blob.includes('LOJING');
-        return blob.includes('FT102') || blob.includes('SUNGAI KOYAN') || blob.includes('KOYAN');
-      });
-
-      const matchingLegacyTraffic = trafficAlerts.find((t) => {
-        const loc = (t.location || '').toUpperCase();
-        if (id === 'FT59') return loc.includes('TAPAH') || loc.includes('RINGLET');
-        if (id === 'FT185') return loc.includes('SIMPANG PULAI') || loc.includes('LOJING');
-        return loc.includes('SUNGAI KOYAN') || loc.includes('KOYAN');
-      });
-
-      const matchingLegacyHazard = hazards.find((h) => {
-        const loc = `${h.location || ''} ${h.title || ''}`.toUpperCase();
-        if (id === 'FT59') return loc.includes('TAPAH') || loc.includes('FT59');
-        if (id === 'FT185') return loc.includes('SIMPANG PULAI') || loc.includes('LOJING') || loc.includes('FT185');
-        return loc.includes('KOYAN') || loc.includes('FT102');
-      });
-
-      let status: 'open' | 'diversion' | 'caution' | 'closed' = 'open';
-      for (const h of matchingHazards) {
-        const cs = h.corridorStatus || h.laneState;
-        if (cs === 'closed' || h.type === 'road_closure' || h.type === 'closure') {
-          status = 'closed';
-          break;
-        }
-        if (cs === 'diversion') {
-          status = 'diversion';
-        } else if (status === 'open' && (cs === 'caution' || cs === 'monitored' || cs === 'single_lane' || h.severity === 'moderate' || h.severity === 'high')) {
-          status = 'caution';
-        }
-      }
-      if (status === 'open' && matchingLegacyTraffic?.status === 'closed') status = 'closed';
-      if (status === 'open' && (matchingLegacyTraffic?.status === 'heavy' || matchingLegacyTraffic?.status === 'congested')) {
-        status = 'caution';
-      }
-
-      const primaryHazard = matchingHazards[0];
-      const summaryEn = primaryHazard
-        ? primaryHazard.summaryEn || primaryHazard.description || primaryHazard.titleEn || primaryHazard.title
-        : matchingLegacyHazard?.description ||
-          matchingLegacyTraffic?.description ||
-          'Normal hillside traffic flow; no active roadblocks reported.';
-      const summaryBm = primaryHazard
-        ? primaryHazard.summaryBm || primaryHazard.descriptionBm || primaryHazard.titleBm || primaryHazard.title
-        : matchingLegacyHazard?.descriptionBm ||
-          matchingLegacyTraffic?.messageBm ||
-          matchingLegacyTraffic?.advisoryBm ||
-          matchingLegacyTraffic?.statusBm ||
-          'Aliran trafik biasa; tiada sekatan jalan aktif dilaporkan.';
-
-      const feeder = trafficNetwork.feeders.find((f) =>
-        id === 'FT59'
-          ? f.id === 'tapah_ft59'
-          : id === 'FT185'
-          ? f.id === 'simpang_pulai_ft185'
-          : f.id === 'sungai_koyan_ft102'
-      );
-
-      return {
-        ...CORRIDOR_META[id],
-        isPinned,
-        status,
-        summaryEn,
-        summaryBm,
-        sourceName: primaryHazard?.sourceName || primaryHazard?.source || 'CamGo Live',
-        climbLagMins: feeder?.climbLagMins || 50,
-      };
-    });
-  }, [camgoHazards, trafficAlerts, hazards, trafficNetwork.feeders, isCustomizing, draftCorridors]);
 
   // Derived 4-Hour Go-Out & Crowd Meter Forecast (Now, +1h, +2h, +3h MYT)
   const goOutTimeline = useMemo(() => {
@@ -837,19 +702,13 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     );
   };
 
-  const toggleDraftCorridor = (corridor: CorridorId) => {
-    setDraftCorridors((prev) =>
-      prev.includes(corridor) ? prev.filter((c) => c !== corridor) : [...prev, corridor]
-    );
-  };
-
   const handleSaveLayout = async () => {
     setIsSavingLayout(true);
     try {
       await saveLayoutNow({
         widgetOrder: draftOrder,
         hiddenWidgets: draftHidden,
-        pinnedCorridors: draftCorridors,
+        pinnedCorridors: dashState.pinnedCorridors,
       });
       setIsCustomizing(false);
       setLayoutToast(
@@ -1007,68 +866,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     (id) => isCustomizing || !activeHiddenSet.has(id)
   );
 
-  // Render helper for each of the 5 Customizable Dashboard Widgets
+  // Render helper for each of the Customizable Dashboard Widgets
   const renderWidgetBody = (widgetId: DashboardWidgetId) => {
-    if (widgetId === 'highwayWatch') {
-      return (
-        <div className="space-y-2.5">
-          {corridorCardsData.map((c) => {
-            const statusStyle =
-              c.status === 'closed'
-                ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
-                : c.status === 'diversion'
-                ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
-                : c.status === 'caution'
-                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
-            const statusLabel =
-              c.status === 'closed'
-                ? isBm
-                  ? 'Ditutup'
-                  : 'Closed'
-                : c.status === 'diversion'
-                ? isBm
-                  ? 'Lencongan'
-                  : 'Diversion'
-                : c.status === 'caution'
-                ? isBm
-                  ? 'Waspada'
-                  : 'Caution'
-                : isBm
-                ? 'Dibuka'
-                : 'Open';
-
-            return (
-              <div
-                key={c.code}
-                className={`rounded-2xl p-3 border transition-colors ${innerTileClass} ${
-                  c.isPinned ? 'ring-1 ring-emerald-500/30' : 'opacity-80'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {c.isPinned && <Pin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                    <span className="text-xs font-extrabold text-white">{c.titleEn}</span>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-extrabold uppercase tracking-wider shrink-0 ${statusStyle}`}
-                  >
-                    {statusLabel}
-                  </span>
-                </div>
-                <p className={`text-xs leading-relaxed ${mutedTextClass}`}>
-                  {isBm ? c.summaryBm : c.summaryEn}
-                </p>
-                <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-stone-500 tabular-nums">
-                  <span>{c.sourceName}</span>
-                  <span>~{c.climbLagMins}m climb wave</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
 
     if (widgetId === 'goOutAdvisor') {
       const toneBadge =
@@ -1450,43 +1249,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   };
 
   const renderWidgetIcon = (widgetId: DashboardWidgetId) => {
-    if (widgetId === 'highwayWatch') return <Route className="w-5 h-5 text-emerald-400" />;
     if (widgetId === 'goOutAdvisor') return <Clock className="w-5 h-5 text-amber-400" />;
     if (widgetId === 'passport') return <Award className="w-5 h-5 text-amber-300" />;
     return <Backpack className="w-5 h-5 text-sky-400" />;
   };
 
   const getWidgetCapsuleBadge = (widgetId: DashboardWidgetId): { label: string; badgeClass: string } => {
-    if (widgetId === 'highwayWatch') {
-      const pinned = corridorCardsData.filter((c) => c.isPinned);
-      const list = pinned.length > 0 ? pinned : corridorCardsData;
-      const closedCount = list.filter((c) => c.status === 'closed').length;
-      const watchCount = list.filter((c) => c.status === 'diversion' || c.status === 'caution').length;
-      if (closedCount > 0) {
-        return {
-          label: isBm ? `${closedCount} Laluan Ditutup` : `${closedCount} Closed Alert`,
-          badgeClass: 'bg-rose-500/20 border-rose-500/40 text-rose-300',
-        };
-      }
-      if (watchCount > 0) {
-        const primary = list.find((c) => c.status === 'diversion' || c.status === 'caution') || list[0];
-        return {
-          label:
-            primary.status === 'diversion'
-              ? isBm
-                ? `${primary.code} Lencongan · ${watchCount} Amaran`
-                : `${primary.code} Diversion · ${watchCount} Watch`
-              : isBm
-              ? `${primary.code} Waspada · ${watchCount} Dipantau`
-              : `${primary.code} Caution · ${watchCount} Active`,
-          badgeClass: 'bg-amber-500/20 border-amber-500/40 text-amber-300',
-        };
-      }
-      return {
-        label: isBm ? `${list.length} Koridor Dibuka` : `${list.length} Pinned Open`,
-        badgeClass: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300',
-      };
-    }
 
     if (widgetId === 'goOutAdvisor') {
       const tone = goOutTimeline.current.tone;
@@ -1719,7 +1487,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             </div>
           </div>
 
-          {/* 3. Responsive Navigation Tabs (2-col grid on mobile, wrapped flex row on sm+) */}
+          {/* 3. Responsive Navigation Tabs (2-col grid on mobile, zero truncation) */}
           <nav
             aria-label={isBm ? 'Bahagian Papan Pemuka' : 'Dashboard Sections'}
             className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
@@ -1727,40 +1495,44 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+              className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                 activeTab === 'profile'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
               }`}
             >
               <User className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{isBm ? 'Profil & Foto' : 'Edit Profile & Photo'}</span>
+              <span className="whitespace-normal break-words leading-tight">
+                {isBm ? 'Profil & Foto' : 'Edit Profile & Photo'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+              className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                 activeTab === 'dashboard'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{isBm ? 'Hab Saya' : 'My Highland Hub'}</span>
+              <span className="whitespace-normal break-words leading-tight">
+                {isBm ? 'Hab Saya' : 'My Highland Hub'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('trip-journal')}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+              className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                 activeTab === 'trip-journal'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-emerald-200 hover:text-white`
               }`}
             >
               <Compass className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate tabular-nums">
+              <span className="whitespace-normal break-words leading-tight tabular-nums">
                 {isBm ? 'Jurnal Trip' : 'Trip Journal'} ({journalTrips.length})
               </span>
             </button>
@@ -1768,14 +1540,16 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('expenses')}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+              className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                 activeTab === 'expenses'
                   ? 'bg-amber-600 text-white border-amber-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
               }`}
             >
               <Receipt className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{isBm ? 'Perbelanjaan & OCR' : 'Expense Predictor'}</span>
+              <span className="whitespace-normal break-words leading-tight">
+                {isBm ? 'Perbelanjaan & OCR' : 'Expense Predictor'}
+              </span>
               {pendingOcrQueue.length > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 text-[10px] font-mono font-extrabold shrink-0">
                   {pendingOcrQueue.length}
@@ -1786,14 +1560,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('passport')}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+              className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                 activeTab === 'passport'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
               }`}
             >
               <Award className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate tabular-nums">
+              <span className="whitespace-normal break-words leading-tight tabular-nums">
                 {isBm ? 'Pasport & Pangkat' : 'Passport & Ranks'} ({passportCloudState.totalCollected})
               </span>
             </button>
@@ -1802,32 +1576,34 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('bookmarks')}
-                className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+                className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                   activeTab === 'bookmarks'
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                     : `${cardSurfaceClass} text-stone-300 hover:text-white`
                 }`}
               >
                 <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate tabular-nums">
+                <span className="whitespace-normal break-words leading-tight tabular-nums">
                   {isBm ? 'Simpanan' : 'Saved Places'} ({bookmarkedPlaces.length})
                 </span>
               </button>
             ) : (
               <div
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-medium flex items-center gap-1.5 opacity-60 min-w-0 cursor-not-allowed"
+                className="min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 opacity-60 min-w-0 text-left leading-tight cursor-not-allowed"
                 title="Visitor mode only"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="truncate">{isBm ? 'Simpanan' : 'Saved Places'}</span>
+                <span className="whitespace-normal break-words leading-tight">
+                  {isBm ? 'Simpanan' : 'Saved Places'}
+                </span>
               </div>
             )}
 
             <button
               type="button"
               onClick={() => setActiveTab('emergency-card')}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 min-w-0 cursor-pointer border transition-colors ${
-                !isLocalUser ? 'col-span-2 sm:col-span-1' : ''
+              className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center justify-start gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
+                !isLocalUser ? 'col-span-2 sm:col-span-1 justify-center sm:justify-start' : ''
               } ${
                 activeTab === 'emergency-card'
                   ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-red-400 shadow'
@@ -1835,21 +1611,25 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               }`}
             >
               <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-300" />
-              <span className="truncate">{isBm ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}</span>
+              <span className="whitespace-normal break-words leading-tight">
+                {isBm ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}
+              </span>
             </button>
 
             {isLocalUser && (
               <button
                 type="button"
                 onClick={() => setActiveTab('online-payment')}
-                className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+                className={`min-h-[44px] h-auto px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium flex items-center gap-1.5 min-w-0 text-left leading-tight cursor-pointer border transition-colors ${
                   activeTab === 'online-payment'
                     ? 'bg-cyan-600 text-white border-cyan-500 shadow'
                     : `${cardSurfaceClass} text-cyan-300 hover:text-white`
                 }`}
               >
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{isBm ? 'Portal Bayaran' : 'Payment Portals'}</span>
+                <span className="whitespace-normal break-words leading-tight">
+                  {isBm ? 'Portal Bayaran' : 'Payment Portals'}
+                </span>
               </button>
             )}
           </nav>
@@ -2162,8 +1942,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   </h3>
                   <p className={`text-xs ${mutedTextClass}`}>
                     {isBm
-                      ? 'Susun semula kad, semat lebuh raya & pantau cuaca luar talian.'
-                      : 'Reorder widgets, pin highways & track highland plans offline.'}
+                      ? 'Susun semula kad & pantau perancangan tanah tinggi luar talian.'
+                      : 'Reorder widgets & track highland plans offline.'}
                   </p>
                 </div>
 
@@ -2215,40 +1995,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 <div className="rounded-xl bg-emerald-950/80 border border-emerald-500/40 px-3.5 py-2 text-xs font-bold text-emerald-300 flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 shrink-0" />
                   <span>{layoutToast}</span>
-                </div>
-              )}
-
-              {/* Customize Mode: Pinned Corridor Chips */}
-              {isCustomizing && (
-                <div className={`rounded-2xl p-4 border ${cardSurfaceClass} space-y-2.5`}>
-                  <div className="text-xs font-bold text-white flex items-center gap-2">
-                    <Pin className="w-4 h-4 text-emerald-400" />
-                    <span>
-                      {isBm
-                        ? 'Semat Koridor Lebuh Raya Utama'
-                        : 'Pinned Corridor Chips (Highway Watch)'}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {(['FT59', 'FT185', 'FT102'] as CorridorId[]).map((cid) => {
-                      const active = draftCorridors.includes(cid);
-                      return (
-                        <button
-                          key={cid}
-                          type="button"
-                          onClick={() => toggleDraftCorridor(cid)}
-                          className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                              : 'bg-stone-950/70 border-white/10 text-stone-400 hover:text-white'
-                          }`}
-                        >
-                          <Pin className="w-3.5 h-3.5" />
-                          <span>{CORRIDOR_META[cid].routeLabel}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               )}
 

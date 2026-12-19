@@ -4,7 +4,6 @@ import { auth, db } from '../lib/firebase';
 import { AppThemeMode, applyThemeMode, getStoredThemeMode } from '../utils/themeMode';
 
 export type DashboardWidgetId =
-  | 'highwayWatch'
   | 'goOutAdvisor'
   | 'passport'
   | 'packing';
@@ -47,7 +46,6 @@ export interface UserDashboardState {
 }
 
 export const DEFAULT_WIDGET_ORDER: DashboardWidgetId[] = [
-  'highwayWatch',
   'goOutAdvisor',
   'passport',
   'packing',

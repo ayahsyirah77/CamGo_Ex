@@ -584,7 +584,7 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
     }
   ];
 
-  const categories = ['all', 'Plantation', 'Nature', 'Food', 'Agritourism', 'Architecture'];
+  const categories = ['all', 'Plantation', 'Nature', 'Food', 'Agritourism', 'Culture & Landmark'];
 
   const categoryTranslations: Record<string, string> = {
     all: language === 'bm' ? 'semua' : 'all',
@@ -592,12 +592,16 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
     Nature: language === 'bm' ? 'Alam Semulajadi' : 'Nature',
     Food: language === 'bm' ? 'Makanan' : 'Food',
     Agritourism: language === 'bm' ? 'Agropelancongan' : 'Agritourism',
-    Architecture: language === 'bm' ? 'Seni Bina' : 'Architecture',
+    'Culture & Landmark': language === 'bm' ? 'Budaya & Mercu Tanda' : 'Culture & Landmark',
   };
 
   const filteredItems = defaultItems.filter((item) => {
     if (filter === 'all') return true;
-    return item.category.toLowerCase() === filter.toLowerCase();
+    const itemCat = item.category.toLowerCase();
+    const activeFilter = filter.toLowerCase();
+    if (itemCat === activeFilter) return true;
+    if (activeFilter === 'culture & landmark' && itemCat === 'architecture') return true;
+    return false;
   });
 
   const activeItem = selectedIndex !== null ? filteredItems[selectedIndex] : null;

@@ -25,7 +25,7 @@ export const translations = {
     dir_local_services: 'Local Services & Amenities',
     dir_shopping: 'Shopping & Local Produce',
     dir_services_utilities: 'Services & Utilities',
-    dir_masjid_surau: 'Masjid & Surau',
+    dir_masjid_surau: 'Mosques & Prayer Halls',
     dir_place_of_worship: 'Place of Worship',
     dir_attraction: 'Travel & Highland Tourism',
     dir_business: 'Shopping & Local Produce',

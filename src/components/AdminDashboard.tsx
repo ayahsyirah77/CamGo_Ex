@@ -8102,7 +8102,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {p.category === 'place_of_worship'
                             ? 'Place of Worship'
                             : p.category === 'masjid_surau'
-                              ? 'Masjid & Surau'
+                              ? 'Mosques & Prayer Halls'
                               : p.category.replace(/_/g, ' ')}
                         </td>
                         <td className="text-emerald-400">{p.township}</td>
@@ -8516,7 +8516,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <option value="transport">Transport & Mobility Services</option>
                       <option value="local_services">Local Services, Amenities & Parking</option>
                       <option value="shopping">Shopping & Local Produce</option>
-                      <option value="masjid_surau">Masjid & Surau</option>
+                      <option value="masjid_surau">Mosques & Prayer Halls</option>
                       <option value="place_of_worship">Place of Worship</option>
                     </select>
                   </div>
@@ -9188,11 +9188,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <option value="Nature">Nature</option>
                       <option value="Food & Culture">Food & Culture</option>
                       <option value="Agritourism">Agritourism</option>
-                      <option value="Architecture">Architecture</option>
+                      <option value="Culture & Landmark">Culture & Landmark</option>
                       <option value="Attractions">Attractions</option>
                       <option value="Scenic Escapes">Scenic Escapes</option>
                       <option value="Under the Sun">Under the Sun</option>
-                      <option value="Shopping">Shopping</option>
+                      <option value="Markets & Souvenirs">Markets & Souvenirs</option>
                       <option value="Events">Events</option>
                       <option value="History">History</option>
                       <option value="Notice">Notice</option>

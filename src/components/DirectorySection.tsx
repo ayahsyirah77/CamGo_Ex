@@ -105,7 +105,7 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   tailor: 'Tailor',
   caretaker_babysitter: 'Caretaker / Babysitter',
   // Masjid & Surau
-  masjid_surau: 'Masjid & Surau',
+  masjid_surau: 'Mosques & Prayer Halls',
   jumaat_masjid: 'Masjid (Jumaat)',
   other_surau: 'Surau',
   // Place of Worship
@@ -340,9 +340,9 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'caretaker_babysitter', label: 'Caretaker / Babysitter', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
     ],
     masjid_surau: [
-       { key: 'masjid_surau', label: 'Masjid & Surau' },
-       { key: 'jumaat_masjid', label: 'Masjid (Jumaat)' },
-       { key: 'other_surau', label: 'Surau' },
+       { key: 'masjid_surau', label: language === 'bm' ? 'Masjid & Surau' : 'Mosques & Prayer Halls' },
+       { key: 'jumaat_masjid', label: language === 'bm' ? 'Masjid (Jumaat)' : 'Mosque (Friday Prayer)' },
+       { key: 'other_surau', label: language === 'bm' ? 'Surau' : 'Prayer Hall (Surau)' },
     ],
     place_of_worship: [
       { key: 'buddhist_taoist_temple', label: 'Buddhist & Taoist Temple' },
@@ -357,8 +357,15 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   subCategoryFilters.attraction = subCategoryFilters.travel_tourism;
   subCategoryFilters.business = subCategoryFilters.shopping;
 
-  const isCategoryMatch = (placeCat: string, selCat: string) => {
+  const isMasjidRecord = (p: Place) =>
+    p.category === 'masjid_surau' ||
+    p.subCategory === 'masjid_surau' ||
+    p.subCategory === 'jumaat_masjid' ||
+    p.subCategory === 'other_surau';
+
+  const isCategoryMatch = (placeCat: string, selCat: string, place?: Place) => {
     if (placeCat === selCat) return true;
+    if (selCat === 'masjid_surau' && place && isMasjidRecord(place)) return true;
     if ((selCat === 'travel_tourism' || selCat === 'attraction') && (placeCat === 'attraction' || placeCat === 'travel_tourism')) return true;
     if ((selCat === 'shopping' || selCat === 'business') && (placeCat === 'business' || placeCat === 'shopping')) return true;
     return false;
@@ -384,7 +391,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   const discoveredSubs: { key: SubCategory; label: string; icon?: React.ReactNode }[] = [];
 
   for (const p of dedupedPlaces) {
-    if (isCategoryMatch(p.category, currentCategory) && p.subCategory) {
+    if (isCategoryMatch(p.category, currentCategory, p) && p.subCategory) {
       if (!knownSubKeys.has(p.subCategory)) {
         knownSubKeys.add(p.subCategory);
         discoveredSubs.push({
@@ -401,8 +408,14 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
     // Completely remove motorbike and scooter rentals from general directory listings
     if (p.category === 'transport' && p.subCategory === 'car_bike_rentals') return false;
 
-    if (!isCategoryMatch(p.category, currentCategory)) return false;
-    if (currentSubCategory && p.subCategory !== currentSubCategory) return false;
+    if (!isCategoryMatch(p.category, currentCategory, p)) return false;
+    if (currentSubCategory) {
+      if (currentCategory === 'masjid_surau' && currentSubCategory === 'masjid_surau') {
+        if (!isMasjidRecord(p)) return false;
+      } else if (p.subCategory !== currentSubCategory) {
+        return false;
+      }
+    }
     if (selectedTown !== 'all' && p.township !== selectedTown) return false;
 
     if (searchQuery.trim() !== '') {
@@ -499,7 +512,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           {mainCategories.map((cat) => {
             const isActive = isCategoryMatch(currentCategory, cat.key);
             const catPlaceCount = places.filter((p) =>
-              isCategoryMatch(p.category, cat.key) && !(p.category === 'transport' && p.subCategory === 'car_bike_rentals')
+              isCategoryMatch(p.category, cat.key, p) && !(p.category === 'transport' && p.subCategory === 'car_bike_rentals')
             ).length;
             return (
               <button

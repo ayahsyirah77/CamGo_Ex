@@ -502,7 +502,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 {language === 'bm' ? 'Peta Interaktif & Navigasi' : 'Interactive Maps & Live Satellite'}
               </h3>
               <p className="text-[11px] text-stone-300">
-                {language === 'bm' ? 'Terokai 9 pekan & denai secara langsung' : 'Explore 9 townships, live TomTom flow & trails'}
+                {language === 'bm' ? 'Terokai 9 pekan & denai secara langsung' : 'Explore 9 townships, live traffic flow & trails'}
               </p>
             </div>
 
@@ -932,10 +932,12 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                     {mapCard.title === 'Plan Your Highland Escape' || !mapCard.title ? 'Highland Map' : mapCard.title}
                   </h3>
                   <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
-                    {mapCard.subtitle ||
+                    {(mapCard.subtitle
+                      ? mapCard.subtitle.replace(/\bTomTom\s*/gi, '').replace(/\s{2,}/g, ' ').trim()
+                      : '') ||
                       (language === 'bm'
-                        ? 'Navigasi satelit tanah tinggi, aliran trafik TomTom & profil altitud 9 pekan.'
-                        : 'Interactive satellite navigation, live TomTom traffic flow, hazard pins & 9 township elevation hubs.')}
+                        ? 'Navigasi satelit tanah tinggi, aliran trafik langsung & profil altitud 9 pekan.'
+                        : 'Interactive satellite navigation, live traffic flow, hazard pins & 9 township elevation hubs.')}
                   </p>
                 </div>
               </div>
