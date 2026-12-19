@@ -19,11 +19,17 @@ export const updateStoredSyncTimestamp = (): string => {
 
 interface SyncStatusIndicatorProps {
   compact?: boolean;
+  inline?: boolean;
+  isBm?: boolean;
+  cloudSyncStatus?: 'guest' | 'local' | 'synced' | 'syncing' | 'offline_queued';
   className?: string;
 }
 
 export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
   compact = false,
+  inline = false,
+  isBm = false,
+  cloudSyncStatus,
   className = '',
 }) => {
   const [lastSyncIso, setLastSyncIso] = useState<string | null>(getStoredSyncTimestamp());
@@ -57,10 +63,10 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Update relative time every minute
+    // Refresh relative time periodically
     const timer = setInterval(() => {
       setLastSyncIso(getStoredSyncTimestamp());
-    }, 60000);
+    }, inline ? 30000 : 60000);
 
     return () => {
       window.removeEventListener('camgo-sync-updated', handleSyncUpdate);
@@ -68,7 +74,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
       window.removeEventListener('offline', handleOffline);
       clearInterval(timer);
     };
-  }, []);
+  }, [inline]);
 
   // Helper to format human-readable relative time
   const getRelativeTimeText = (isoString: string | null): string => {
@@ -94,6 +100,22 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
     return `${diffDays} days ago`;
   };
 
+  const getShortRelativeTimeText = (isoString: string | null): string => {
+    if (!isoString) return isBm ? 'belum disegerak' : 'never';
+    const date = new Date(isoString);
+    if (isNaN(date.getTime())) return isBm ? 'tidak diketahui' : 'unknown';
+
+    const diffSecs = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+    if (diffSecs < 5) return isBm ? 'baru sahaja' : 'just now';
+    if (diffSecs < 60) return `${diffSecs}s ago`;
+    const diffMins = Math.floor(diffSecs / 60);
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    return `${diffDays}d ago`;
+  };
+
   const isStale = (): boolean => {
     if (!lastSyncIso) return true;
     const date = new Date(lastSyncIso);
@@ -112,7 +134,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
       await new Promise((resolve) => setTimeout(resolve, 800));
       const newTime = updateStoredSyncTimestamp();
       setLastSyncIso(newTime);
-      setSyncSuccessMessage('Sync complete!');
+      setSyncSuccessMessage(isBm ? 'Segerak selesai!' : 'Sync complete!');
       setTimeout(() => setSyncSuccessMessage(null), 3000);
     } catch (err) {
       console.warn('Manual sync failed:', err);
@@ -123,23 +145,86 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
 
   const stale = isStale();
   const relativeText = getRelativeTimeText(lastSyncIso);
+  const shortRelativeText = getShortRelativeTimeText(lastSyncIso);
 
   // Status Indicator Visual Color
   // Green dot: Recent & Online
   // Amber dot: Stale (>24h) or Offline mode
-  // Red dot: Offline with Stale data
   let statusDotColor = 'bg-emerald-500 shadow-emerald-500/50 animate-pulse';
+  let statusDotStaticColor = 'bg-emerald-400';
   let statusBadgeText = 'Cloud Synced';
   let badgeBg = 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300';
 
-  if (!isOnline) {
+  if (!isOnline || cloudSyncStatus === 'offline_queued') {
     statusDotColor = 'bg-amber-500 shadow-amber-500/50';
+    statusDotStaticColor = 'bg-amber-400';
     statusBadgeText = 'Offline Cache';
     badgeBg = 'bg-amber-500/10 border-amber-500/30 text-amber-300';
   } else if (stale) {
     statusDotColor = 'bg-amber-400 shadow-amber-400/50';
+    statusDotStaticColor = 'bg-amber-400';
     statusBadgeText = 'Stale Cache (>24h)';
     badgeBg = 'bg-amber-500/15 border-amber-500/40 text-amber-200';
+  }
+
+  if (inline) {
+    const activeSyncing = isSyncing || cloudSyncStatus === 'syncing';
+    const stateLabel = activeSyncing
+      ? isBm
+        ? 'Menyegerak...'
+        : 'Syncing...'
+      : !isOnline
+      ? isBm
+        ? `Luar talian · ${shortRelativeText}`
+        : `Offline · ${shortRelativeText}`
+      : cloudSyncStatus === 'offline_queued'
+      ? isBm
+        ? `Simpanan tempatan · ${shortRelativeText}`
+        : `Local cache · ${shortRelativeText}`
+      : stale
+      ? isBm
+        ? `Cache lama · ${shortRelativeText}`
+        : `Stale · ${shortRelativeText}`
+      : isBm
+      ? `Disegerak · ${shortRelativeText}`
+      : `Synced · ${shortRelativeText}`;
+
+    return (
+      <div
+        className={`flex items-center justify-between gap-2 min-w-0 ${className}`}
+      >
+        <div className="flex items-center gap-2 min-w-0 text-[11px] sm:text-xs">
+          <span
+            aria-hidden="true"
+            className={`w-2 h-2 rounded-full shrink-0 ${statusDotStaticColor}`}
+          />
+          <span className="text-stone-200 font-medium truncate tabular-nums">
+            {syncSuccessMessage || stateLabel}
+          </span>
+          <span className="hidden sm:inline text-stone-500 shrink-0" aria-hidden="true">
+            ·
+          </span>
+          <span
+            className={`hidden sm:inline font-medium shrink-0 ${
+              isOnline ? 'text-emerald-400' : 'text-amber-400'
+            }`}
+          >
+            {isOnline ? (isBm ? 'Dalam talian' : 'Online') : isBm ? 'Luar talian' : 'Offline'}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleTriggerSync}
+          disabled={activeSyncing}
+          title={isBm ? 'Segerak data & peta luar talian' : 'Sync offline directories & maps with server'}
+          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-stone-800/90 hover:bg-emerald-600/25 border border-white/10 hover:border-emerald-500/40 text-[11px] font-semibold text-stone-200 hover:text-emerald-200 inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3 h-3 shrink-0 ${activeSyncing ? 'animate-spin text-emerald-400' : ''}`} />
+          <span>{activeSyncing ? (isBm ? 'Segerak...' : 'Syncing') : isBm ? 'Segerak' : 'Sync'}</span>
+        </button>
+      </div>
+    );
   }
 
   if (compact) {

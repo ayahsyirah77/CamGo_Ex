@@ -1550,73 +1550,41 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         ref={dashboardContainerRef}
         className="min-h-full w-full flex flex-col items-center justify-start p-3 sm:p-6 pb-20"
       >
-        <div className="w-full max-w-6xl space-y-4 sm:space-y-5 pb-10 relative shrink-0">
-          {/* Unified Header (Desktop & Mobile) with Dark / Night Mode Toggle */}
+        <div className="w-full max-w-6xl space-y-3 sm:space-y-5 pb-10 relative shrink-0">
+          {/* 1. Slim Header Bar (max ~52px height on mobile) */}
           <header
-            className={`no-mobile-clamp flex flex-wrap items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl glass-panel border ${
+            className={`no-mobile-clamp h-[52px] sm:h-auto flex items-center justify-between gap-2 px-3 sm:px-4 sm:py-3 rounded-2xl glass-panel border ${
               isNight ? 'border-amber-500/25' : 'border-emerald-500/30'
             }`}
           >
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <div className="flex items-baseline font-black tracking-tight leading-none shrink-0">
-                <span className="text-xl sm:text-2xl font-heading font-extrabold text-white">
+                <span className="text-lg sm:text-2xl font-heading font-extrabold text-white">
                   Cam
                 </span>
-                <span className="text-xl sm:text-2xl font-heading font-extrabold text-emerald-400">
+                <span className="text-lg sm:text-2xl font-heading font-extrabold text-emerald-400">
                   Go
                 </span>
               </div>
-              <div className="h-5 w-px bg-white/15 shrink-0" />
+              <div className="h-4 sm:h-5 w-px bg-white/15 shrink-0" />
               <div className="min-w-0">
-                <h2 className="no-mobile-clamp font-heading font-extrabold text-white text-sm sm:text-base leading-tight">
-                  {isBm ? 'Hab Penjelajah & Profil' : 'Traveler Profile & Highland Hub'}
+                <h2 className="no-mobile-clamp font-heading font-extrabold text-white text-sm sm:text-base leading-tight truncate">
+                  {isBm ? 'Hab Saya' : 'My Hub'}
                 </h2>
-                <p className={`text-[11px] leading-tight ${mutedTextClass}`}>
+                <p className={`hidden sm:block text-[11px] leading-tight truncate ${mutedTextClass}`}>
                   {isNight
                     ? isBm
-                      ? 'Mod Malam (Silau Rendah)'
-                      : 'Night Mode (Low-Glare)'
+                      ? 'Hab Penjelajah & Profil · Mod Malam (Silau Rendah)'
+                      : 'Traveler Profile & Highland Hub · Night Mode (Low-Glare)'
                     : isBm
-                    ? 'Mod Gelap (Standard)'
-                    : 'Dark Mode (Obsidian Glass)'}
+                    ? 'Hab Penjelajah & Profil · Mod Gelap (Standard)'
+                    : 'Traveler Profile & Highland Hub · Dark Mode (Obsidian Glass)'}
                 </p>
               </div>
             </div>
 
-            {/* Right Controls: Dark / Night Mode Switch + Sign Out + Close */}
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Dark Mode vs Night Mode Segmented Toggle */}
-              <div
-                role="group"
-                aria-label={isBm ? 'Tukar Mod Gelap / Malam' : 'Switch Dark or Night Mode'}
-                className="flex items-center p-1 rounded-xl bg-stone-950/90 border border-white/10"
-              >
-                <button
-                  type="button"
-                  onClick={() => setThemeMode('dark')}
-                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                    themeMode === 'dark'
-                      ? 'bg-emerald-600 text-white shadow'
-                      : 'text-stone-400 hover:text-white'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>{isBm ? 'Gelap' : 'Dark'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setThemeMode('night')}
-                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                    themeMode === 'night'
-                      ? 'bg-amber-600 text-white shadow'
-                      : 'text-stone-400 hover:text-amber-200'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>{isBm ? 'Malam' : 'Night'}</span>
-                </button>
-              </div>
-
+            {/* Right Controls: Sign Out icon + Close X */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {currentUser && (
                 <button
                   type="button"
@@ -1624,10 +1592,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     firebaseService.signOut();
                     onClose();
                   }}
-                  className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-rose-950/60 text-stone-300 hover:text-rose-300 border border-white/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                  title="Sign Out"
+                  aria-label={isBm ? 'Keluar' : 'Sign Out'}
+                  title={isBm ? 'Keluar' : 'Sign Out'}
+                  className="h-9 w-9 sm:h-10 sm:w-auto sm:px-3 rounded-xl bg-stone-800/90 hover:bg-rose-950/60 text-stone-300 hover:text-rose-300 border border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                  <LogOut className="w-4 h-4 text-rose-400 shrink-0" />
                   <span className="hidden sm:inline">{isBm ? 'Keluar' : 'Sign Out'}</span>
                 </button>
               )}
@@ -1636,166 +1605,162 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close Dashboard"
-                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="h-9 w-9 sm:h-10 sm:w-10 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
           </header>
 
-          {/* Lively Traveler Hero Card + Live Telemetry Pills */}
+          {/* 2. Merged Profile Summary + Stats + Inline Sync Status Hero Card */}
           <div
-            className={`no-mobile-clamp rounded-3xl p-4 sm:p-5 border shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+            className={`no-mobile-clamp rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 border shadow-xl ${
               isNight
                 ? 'bg-gradient-to-br from-[#0a0f18] via-[#070a10] to-[#120d06] border-amber-500/25'
                 : 'bg-gradient-to-br from-emerald-950/45 via-stone-900/95 to-stone-900 border-emerald-500/25'
             }`}
           >
-            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-emerald-400 shadow-lg shrink-0 aspect-square bg-emerald-950/80 flex items-center justify-center">
-                {safeSrc(currentUser?.photoURL) ? (
-                  <img
-                    src={safeSrc(currentUser?.photoURL)}
-                    alt={currentUser?.displayName || 'Traveler'}
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                ) : (
-                  <span className="text-xl font-black text-emerald-300 uppercase">
-                    {currentUser?.displayName ? currentUser.displayName.charAt(0) : 'C'}
-                  </span>
-                )}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+              {/* Top row: Avatar, Name, Email & Compact Badges */}
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-emerald-400 shadow-lg shrink-0 aspect-square bg-emerald-950/80 flex items-center justify-center">
+                  {safeSrc(currentUser?.photoURL) ? (
+                    <img
+                      src={safeSrc(currentUser?.photoURL)}
+                      alt={currentUser?.displayName || 'Traveler'}
+                      className="w-full h-full object-cover rounded-full"
+                    />
+                  ) : (
+                    <span className="text-xl sm:text-2xl font-black text-emerald-300 uppercase">
+                      {currentUser?.displayName ? currentUser.displayName.charAt(0) : 'C'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-extrabold text-white leading-tight truncate">
+                      {currentUser?.displayName || (isBm ? 'Tetamu CamGo' : 'CamGo Guest')}
+                    </h3>
+                  </div>
+
+                  <p className={`text-xs font-mono truncate ${mutedTextClass}`}>
+                    {currentUser?.email || 'guest@camgo.my'}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-extrabold leading-tight">
+                      {isBm ? liveExplorerRank.titleBm : liveExplorerRank.titleEn}
+                    </span>
+                    {currentUser?.role === 'admin' && (
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-mono font-bold leading-tight">
+                        ADMIN
+                      </span>
+                    )}
+                    {isGuest && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAuth && onOpenAuth()}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-800/90 hover:bg-emerald-600/30 border border-white/10 text-emerald-300 text-[10px] font-semibold cursor-pointer transition-colors"
+                      >
+                        <LogIn className="w-3 h-3" />
+                        <span>{isBm ? 'Log masuk' : 'Sign in'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="no-mobile-clamp text-base sm:text-xl font-heading font-extrabold text-white leading-tight">
-                    {currentUser?.displayName || (isBm ? 'Tetamu CamGo' : 'CamGo Guest')}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-extrabold">
-                    {isBm ? liveExplorerRank.titleBm : liveExplorerRank.titleEn}
-                  </span>
-                  {currentUser?.role === 'admin' && (
-                    <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-mono font-bold">
-                      ADMIN
-                    </span>
-                  )}
+              {/* Middle row: 3 Compact Inline Stat Tiles */}
+              <div className="grid grid-cols-3 gap-2 shrink-0">
+                <div className={`rounded-xl px-2 sm:px-3 py-2 border ${innerTileClass} text-center min-w-0`}>
+                  <div className="text-[9.5px] sm:text-[10px] font-mono uppercase text-stone-400 truncate">
+                    {highlandWeather.township}
+                  </div>
+                  <div className="text-sm sm:text-base font-heading font-extrabold text-sky-300 tabular-nums leading-tight mt-0.5">
+                    {highlandWeather.temp}°C
+                  </div>
                 </div>
-
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ${mutedTextClass}`}>
-                  <span className="font-mono">{currentUser?.email || 'guest@camgo.my'}</span>
-                  {isGuest ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenAuth && onOpenAuth()}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-800/90 hover:bg-emerald-600/30 border border-white/10 text-emerald-300 text-[11px] font-semibold cursor-pointer transition-colors"
-                    >
-                      <LogIn className="w-3 h-3" />
-                      <span>
-                        {isBm
-                          ? 'Log masuk untuk segerak merentas peranti'
-                          : 'Sign in to sync across devices'}
-                      </span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-mono text-emerald-300">
-                      {syncStatus === 'syncing'
-                        ? isBm
-                          ? 'Menyegerak...'
-                          : 'Syncing...'
-                        : syncStatus === 'offline_queued'
-                        ? isBm
-                          ? 'Simpanan luar talian aktif'
-                          : 'Offline local cache active'
-                        : isBm
-                        ? 'Disegerak ke awan'
-                        : 'Cloud synced'}
-                    </span>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('passport')}
+                  className={`rounded-xl px-2 sm:px-3 py-2 border ${innerTileClass} text-center cursor-pointer hover:border-amber-400/50 transition-colors min-w-0`}
+                >
+                  <div className="text-[9.5px] sm:text-[10px] font-mono uppercase text-stone-400 truncate">
+                    {isBm ? 'Cop' : 'Stamps'}
+                  </div>
+                  <div className="text-sm sm:text-base font-heading font-extrabold text-amber-300 tabular-nums leading-tight mt-0.5">
+                    {passportCloudState.totalCollected}/{PASSPORT_STAMP_CATALOG.length}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('trip-journal')}
+                  className={`rounded-xl px-2 sm:px-3 py-2 border ${innerTileClass} text-center cursor-pointer hover:border-emerald-400/50 transition-colors min-w-0`}
+                >
+                  <div className="text-[9.5px] sm:text-[10px] font-mono uppercase text-stone-400 truncate">
+                    {isBm ? 'Trip' : 'Trips'}
+                  </div>
+                  <div className="text-sm sm:text-base font-heading font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5">
+                    {journalTrips.length}
+                  </div>
+                </button>
               </div>
             </div>
 
-            {/* Live Highland Stat Pills */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 shrink-0">
-              <div className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center`}>
-                <div className="text-[10px] font-mono uppercase text-stone-400">
-                  {highlandWeather.township}
-                </div>
-                <div className="text-sm sm:text-base font-heading font-extrabold text-sky-300 tabular-nums">
-                  {highlandWeather.temp}°C
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('passport')}
-                className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center cursor-pointer hover:border-amber-400/50 transition-colors`}
-              >
-                <div className="text-[10px] font-mono uppercase text-stone-400">
-                  {isBm ? 'Cop' : 'Stamps'}
-                </div>
-                <div className="text-sm sm:text-base font-heading font-extrabold text-amber-300 tabular-nums">
-                  {passportCloudState.totalCollected}/{PASSPORT_STAMP_CATALOG.length}
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('trip-journal')}
-                className={`rounded-2xl px-3 py-2 border ${innerTileClass} text-center cursor-pointer hover:border-emerald-400/50 transition-colors`}
-              >
-                <div className="text-[10px] font-mono uppercase text-stone-400">
-                  {isBm ? 'Trip' : 'Trips'}
-                </div>
-                <div className="text-sm sm:text-base font-heading font-extrabold text-emerald-300 tabular-nums">
-                  {journalTrips.length}
-                </div>
-              </button>
+            {/* Bottom row: Compact Inline Sync Status + Sync Button */}
+            <div className="border-t border-white/10 pt-2.5 mt-3">
+              <SyncStatusIndicator
+                inline
+                isBm={isBm}
+                cloudSyncStatus={syncStatus}
+                className="w-full"
+              />
             </div>
           </div>
 
-          <SyncStatusIndicator className="w-full" />
-
-          {/* Unified Navigation Tabs (Edit Profile & Photo first, immediately preceding My Highland Hub) */}
+          {/* 3. Responsive Navigation Tabs (2-col grid on mobile, wrapped flex row on sm+) */}
           <nav
             aria-label={isBm ? 'Bahagian Papan Pemuka' : 'Dashboard Sections'}
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
+            className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
           >
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              className={`order-1 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                 activeTab === 'profile'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
               }`}
             >
-              <User className="w-4 h-4 shrink-0" />
-              <span>{isBm ? 'Profil & Foto' : 'Edit Profile & Photo'}</span>
+              <User className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{isBm ? 'Profil & Foto' : 'Edit Profile & Photo'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className={`order-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                 activeTab === 'dashboard'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-stone-300 hover:text-white`
               }`}
             >
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span>{isBm ? 'Hab Saya' : 'My Highland Hub'}</span>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{isBm ? 'Hab Saya' : 'My Highland Hub'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('trip-journal')}
-              className={`order-3 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                 activeTab === 'trip-journal'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-emerald-200 hover:text-white`
               }`}
             >
-              <Compass className="w-4 h-4 shrink-0" />
-              <span>
+              <Compass className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate tabular-nums">
                 {isBm ? 'Jurnal Trip' : 'Trip Journal'} ({journalTrips.length})
               </span>
             </button>
@@ -1803,16 +1768,16 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('expenses')}
-              className={`order-4 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                 activeTab === 'expenses'
                   ? 'bg-amber-600 text-white border-amber-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
               }`}
             >
-              <Receipt className="w-4 h-4 shrink-0" />
-              <span>{isBm ? 'Perbelanjaan & OCR' : 'Expense Predictor'}</span>
+              <Receipt className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{isBm ? 'Perbelanjaan & OCR' : 'Expense Predictor'}</span>
               {pendingOcrQueue.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 text-[10px] font-mono font-extrabold">
+                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 text-[10px] font-mono font-extrabold shrink-0">
                   {pendingOcrQueue.length}
                 </span>
               )}
@@ -1821,14 +1786,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('passport')}
-              className={`order-5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                 activeTab === 'passport'
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                   : `${cardSurfaceClass} text-amber-200 hover:text-white`
               }`}
             >
-              <Award className="w-4 h-4 shrink-0" />
-              <span>
+              <Award className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate tabular-nums">
                 {isBm ? 'Pasport & Pangkat' : 'Passport & Ranks'} ({passportCloudState.totalCollected})
               </span>
             </button>
@@ -1837,189 +1802,198 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('bookmarks')}
-                className={`order-6 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                   activeTab === 'bookmarks'
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                     : `${cardSurfaceClass} text-stone-300 hover:text-white`
                 }`}
               >
-                <Bookmark className="w-4 h-4 shrink-0" />
-                <span>
+                <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate tabular-nums">
                   {isBm ? 'Simpanan' : 'Saved Places'} ({bookmarkedPlaces.length})
                 </span>
               </button>
             ) : (
               <div
-                className="order-6 min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-bold flex items-center gap-1.5 opacity-60 whitespace-nowrap shrink-0 cursor-not-allowed"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-stone-950/60 text-stone-500 border border-white/5 text-xs font-medium flex items-center gap-1.5 opacity-60 min-w-0 cursor-not-allowed"
                 title="Visitor mode only"
               >
-                <Lock className="w-3.5 h-3.5 text-amber-500" />
-                <span>{isBm ? 'Simpanan' : 'Saved Places'}</span>
+                <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate">{isBm ? 'Simpanan' : 'Saved Places'}</span>
               </div>
             )}
 
             <button
               type="button"
               onClick={() => setActiveTab('emergency-card')}
-              className={`order-7 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 min-w-0 cursor-pointer border transition-colors ${
+                !isLocalUser ? 'col-span-2 sm:col-span-1' : ''
+              } ${
                 activeTab === 'emergency-card'
-                  ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-red-500 shadow'
-                  : `${cardSurfaceClass} text-rose-300 hover:text-white`
+                  ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-red-400 shadow'
+                  : 'bg-rose-950/40 hover:bg-rose-900/50 text-rose-200 hover:text-white border-rose-500/35 hover:border-rose-400/60'
               }`}
             >
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>{isBm ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}</span>
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-300" />
+              <span className="truncate">{isBm ? 'Kad Kecemasan (ICE)' : 'Emergency Card (ICE)'}</span>
             </button>
 
             {isLocalUser && (
               <button
                 type="button"
                 onClick={() => setActiveTab('online-payment')}
-                className={`order-9 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 min-w-0 cursor-pointer border transition-colors ${
                   activeTab === 'online-payment'
                     ? 'bg-cyan-600 text-white border-cyan-500 shadow'
                     : `${cardSurfaceClass} text-cyan-300 hover:text-white`
                 }`}
               >
-                <CreditCard className="w-4 h-4 shrink-0" />
-                <span>{isBm ? 'Portal Bayaran' : 'Payment Portals'}</span>
+                <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{isBm ? 'Portal Bayaran' : 'Payment Portals'}</span>
               </button>
             )}
           </nav>
 
-          {/* TAB 1: EDIT PROFILE & PHOTO (Renders first, immediately preceding My Highland Hub) */}
+          {/* 4. TAB 1: COMPACT "Profile Photo, Address & Theme" FORM */}
           {activeTab === 'profile' && (
             <form
               onSubmit={handleSaveProfile}
-              className={`rounded-3xl p-4 sm:p-6 border space-y-5 shadow-xl ${cardSurfaceClass}`}
+              className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 shadow-xl ${cardSurfaceClass}`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-                <div>
-                  <h4 className="no-mobile-clamp text-base font-heading font-extrabold text-white flex items-center gap-2">
-                    <User className="w-4 h-4 text-emerald-400" />
-                    <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
-                  </h4>
-                  <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
-                    {isBm
-                      ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
-                      : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
-                  </p>
-                </div>
+              <div className="border-b border-white/10 pb-3">
+                <h4 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white flex items-center gap-2">
+                  <User className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
+                </h4>
+                <p className={`hidden sm:block text-xs mt-0.5 ${mutedTextClass}`}>
+                  {isBm
+                    ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
+                    : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
+                </p>
               </div>
 
-              {/* Theme Mode Selection Inside Profile */}
-              <div className={`rounded-2xl p-4 border ${innerTileClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
-                <div>
-                  <div className="text-xs font-bold text-white">
-                    {isBm ? 'Tema Paparan CamGo' : 'Display Appearance'}
+              {/* Single-Line Compact Display Appearance Toggle */}
+              <div className={`rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 border ${innerTileClass} flex items-center justify-between gap-3`}>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">
+                    {isBm ? 'Tema Paparan' : 'Display Appearance'}
                   </div>
-                  <div className={`text-[11px] ${mutedTextClass}`}>
+                  <div className={`hidden sm:block text-[11px] truncate ${mutedTextClass}`}>
                     {isBm
                       ? 'Mod Gelap standard atau Mod Malam mesra mata untuk pemanduan malam.'
-                      : 'Switch between crisp Dark Mode and ultra-low-glare Night Mode for mountain night driving.'}
+                      : 'Switch between crisp Dark Mode and ultra-low-glare Night Mode.'}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label={isBm ? 'Tukar Mod Gelap / Malam' : 'Switch Dark or Night Mode'}
+                  className="flex items-center p-1 rounded-xl bg-stone-950/90 border border-white/10 shrink-0"
+                >
                   <button
                     type="button"
                     onClick={() => setThemeMode('dark')}
-                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                       themeMode === 'dark'
-                        ? 'bg-emerald-600 border-emerald-400 text-white'
-                        : 'bg-stone-900 border-white/10 text-stone-300'
+                        ? 'bg-emerald-600 text-white shadow'
+                        : 'text-stone-400 hover:text-white'
                     }`}
                   >
-                    <Sun className="w-4 h-4" />
-                    <span>{isBm ? 'Mod Gelap' : 'Dark Mode'}</span>
+                    <Sun className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isBm ? 'Gelap' : 'Dark'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setThemeMode('night')}
-                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                       themeMode === 'night'
-                        ? 'bg-amber-600 border-amber-400 text-white'
-                        : 'bg-stone-900 border-white/10 text-stone-300'
+                        ? 'bg-amber-600 text-white shadow'
+                        : 'text-stone-400 hover:text-amber-200'
                     }`}
                   >
-                    <Moon className="w-4 h-4" />
-                    <span>{isBm ? 'Mod Malam' : 'Night Mode'}</span>
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isBm ? 'Malam' : 'Night'}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {/* Avatar Upload */}
-                <div className={`flex flex-col items-center justify-start space-y-4 p-4 rounded-2xl border ${innerTileClass}`}>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                    }}
-                    onDrop={async (e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) await processFile(file);
-                    }}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`relative w-32 h-32 rounded-full overflow-hidden border-2 flex items-center justify-center cursor-pointer transition-all ${
-                      isDragging
-                        ? 'border-emerald-400 ring-4 ring-emerald-500/30 scale-105'
-                        : 'border-emerald-500/60 hover:border-emerald-400'
-                    }`}
-                  >
-                    {safeSrc(editPhotoUrl) ? (
-                      <img
-                        src={safeSrc(editPhotoUrl)}
-                        alt="Avatar Preview"
-                        className="w-full h-full object-cover rounded-full"
-                      />
-                    ) : (
-                      <User className="w-12 h-12 text-stone-500" />
-                    )}
-                    <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 flex flex-col items-center justify-center transition-opacity text-white text-[11px] font-bold gap-1">
-                      <Upload className="w-4 h-4 text-emerald-400" />
-                      <span>Upload</span>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+                {/* Avatar Upload: Inline horizontal row on mobile, stacked column on sm+ */}
+                <div className={`p-3.5 sm:p-4 rounded-2xl border ${innerTileClass} flex flex-col gap-2`}>
+                  <div className="flex items-center gap-4 sm:flex-col sm:items-center sm:justify-start sm:gap-3.5">
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                      }}
+                      onDrop={async (e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file) await processFile(file);
+                      }}
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`relative w-16 h-16 sm:w-28 sm:h-28 rounded-full overflow-hidden border-2 flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                        isDragging
+                          ? 'border-emerald-400 ring-4 ring-emerald-500/30 scale-105'
+                          : 'border-emerald-500/60 hover:border-emerald-400'
+                      }`}
+                    >
+                      {safeSrc(editPhotoUrl) ? (
+                        <img
+                          src={safeSrc(editPhotoUrl)}
+                          alt="Avatar Preview"
+                          className="w-full h-full object-cover rounded-full"
+                        />
+                      ) : (
+                        <User className="w-7 h-7 sm:w-11 sm:h-11 text-stone-500" />
+                      )}
+                      <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 flex flex-col items-center justify-center transition-opacity text-white text-[10px] font-bold gap-0.5">
+                        <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="hidden sm:inline">Upload</span>
+                      </div>
+                    </div>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleProfileImageUpload}
+                      className="hidden"
+                    />
+
+                    <div className="flex flex-col flex-1 min-w-0 sm:w-full gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{isBm ? 'Pilih Foto' : 'Choose Photo'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetAvatar}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{isBm ? 'Pulih Foto Asal' : 'Reset Default'}</span>
+                      </button>
                     </div>
                   </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleProfileImageUpload}
-                    className="hidden"
-                  />
-                  <div className="flex flex-col w-full gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4" />
-                      <span>{isBm ? 'Pilih Foto' : 'Choose Photo'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleResetAvatar}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{isBm ? 'Pulih Foto Asal' : 'Reset Default'}</span>
-                    </button>
-                  </div>
+
                   {uploadMeta && (
-                    <span className="text-[10px] font-mono text-emerald-300 text-center">
+                    <span className="text-[10px] font-mono text-emerald-300 text-left sm:text-center">
                       {uploadMeta}
                     </span>
                   )}
                 </div>
 
-                {/* Account Form Fields */}
-                <div className="md:col-span-2 space-y-4 text-xs">
+                {/* Account Form Fields (single-column mobile, 2-col sm+) */}
+                <div className="md:col-span-2 space-y-3 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-stone-300 font-bold block mb-1">Display Name</label>
@@ -2028,7 +2002,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         required
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
                     <div>
@@ -2037,19 +2011,16 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         type="text"
                         value={editFullName}
                         onChange={(e) => setEditFullName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-stone-300 font-bold block mb-1">Email</label>
                       <input
                         type="email"
                         value={editEmail}
                         onChange={(e) => setEditEmail(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
                     <div>
@@ -2059,18 +2030,18 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         value={editContact}
                         onChange={(e) => setEditContact(e.target.value)}
                         placeholder="e.g. 012-345 6789"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
 
-                  {/* Visitor vs Local Resident Toggle */}
-                  <div className={`rounded-2xl p-3.5 border ${innerTileClass} flex items-center justify-between gap-3`}>
-                    <div>
-                      <div className="font-bold text-white">
+                  {/* Compact Visitor vs Local Resident Toggle */}
+                  <div className={`rounded-xl px-3 py-2.5 border ${innerTileClass} flex items-center justify-between gap-3`}>
+                    <div className="min-w-0">
+                      <div className="font-bold text-white text-xs truncate">
                         {isBm ? 'Status Pengguna' : 'Account Residence Mode'}
                       </div>
-                      <div className={`text-[11px] ${mutedTextClass}`}>
+                      <div className={`text-[11px] truncate ${mutedTextClass}`}>
                         {editIsLocal
                           ? 'Local Resident (Cameron Highlands)'
                           : 'Visitor / Highland Traveler'}
@@ -2079,7 +2050,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditIsLocal((v) => !v)}
-                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer border ${
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer border transition-colors ${
                         editIsLocal
                           ? 'bg-cyan-600 border-cyan-400 text-white'
                           : 'bg-emerald-600 border-emerald-400 text-white'
@@ -2090,52 +2061,69 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   </div>
 
                   {editIsLocal ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        value={editStreet}
-                        onChange={(e) => setEditStreet(e.target.value)}
-                        placeholder="Street Address"
-                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      />
-                      <select
-                        value={editTown}
-                        onChange={(e) => setEditTown(e.target.value as Township)}
-                        className="px-3 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      >
-                        {(['Tanah Rata', 'Brinchang', 'Ringlet', 'Kea Farm', 'Tringkap', 'Kampung Raja', 'Habu', 'Bertam Valley', 'Kuala Terla', 'Blue Valley'] as Township[]).map(
-                          (t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          )
-                        )}
-                      </select>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-stone-300 font-bold block mb-1">Street Address</label>
+                        <input
+                          type="text"
+                          value={editStreet}
+                          onChange={(e) => setEditStreet(e.target.value)}
+                          placeholder="Street Address"
+                          className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-stone-300 font-bold block mb-1">Township</label>
+                        <select
+                          value={editTown}
+                          onChange={(e) => setEditTown(e.target.value as Township)}
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        >
+                          {(['Tanah Rata', 'Brinchang', 'Ringlet', 'Kea Farm', 'Tringkap', 'Kampung Raja', 'Habu', 'Bertam Valley', 'Kuala Terla', 'Blue Valley'] as Township[]).map(
+                            (t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input
-                        type="text"
-                        value={editDistrict}
-                        onChange={(e) => setEditDistrict(e.target.value)}
-                        placeholder="Home District (e.g. Petaling, Ipoh)"
-                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      />
-                      <input
-                        type="text"
-                        value={editState}
-                        onChange={(e) => setEditState(e.target.value)}
-                        placeholder="Home State (e.g. Selangor, Perak)"
-                        className="px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none"
-                      />
+                      <div>
+                        <label className="text-stone-300 font-bold block mb-1">Home District</label>
+                        <input
+                          type="text"
+                          value={editDistrict}
+                          onChange={(e) => setEditDistrict(e.target.value)}
+                          placeholder="e.g. Petaling, Ipoh"
+                          className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-stone-300 font-bold block mb-1">State</label>
+                        <input
+                          type="text"
+                          value={editState}
+                          onChange={(e) => setEditState(e.target.value)}
+                          placeholder="e.g. Selangor, Perak"
+                          className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-800/90 border border-white/10 text-white outline-none focus:border-emerald-500"
+                        />
+                      </div>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {/* Full-width mobile sticky save action bar */}
+                  <div
+                    className={`sticky bottom-0 z-10 -mx-4 px-4 sm:static sm:mx-0 sm:px-0 pt-3 pb-3 sm:pb-0 border-t border-white/10 sm:border-t-0 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none rounded-b-2xl flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3 ${
+                      isNight ? 'bg-[#070a10]/90' : 'bg-stone-900/90'
+                    }`}
+                  >
                     <button
                       type="submit"
                       disabled={isSavingProfile}
-                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg"
+                      className="w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-colors"
                     >
                       {isSavingProfile ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -2146,14 +2134,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     </button>
 
                     {profileSuccessMessage && (
-                      <div className="flex items-center gap-1.5 text-emerald-300 text-xs font-bold">
-                        <CheckCircle className="w-4 h-4" />
+                      <div className="flex items-center justify-center sm:justify-start gap-1.5 text-emerald-300 text-xs font-bold">
+                        <CheckCircle className="w-4 h-4 shrink-0" />
                         <span>{profileSuccessMessage}</span>
                       </div>
                     )}
                     {profileErrorMessage && (
-                      <div className="flex items-center gap-1.5 text-rose-300 text-xs font-bold">
-                        <AlertCircle className="w-4 h-4" />
+                      <div className="flex items-center justify-center sm:justify-start gap-1.5 text-rose-300 text-xs font-bold">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>{profileErrorMessage}</span>
                       </div>
                     )}
