@@ -2,9 +2,11 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { compressBackgroundImageFile } from '../utils/imageCompression';
 import { audioService } from './audioService';
+import splashHillsImg from '../assets/splash-hills.jpg';
+import splashAmbienceAudio from '../assets/splash-highland-ambience.mp3';
 
-export const DEFAULT_SPLASH_BG_URL = '/assets/aistudio/explore_c7c5621e.jpg';
-export const DEFAULT_SPLASH_AUDIO_URL = '/assets/splash-highland-ambience.mp3';
+export const DEFAULT_SPLASH_BG_URL = splashHillsImg;
+export const DEFAULT_SPLASH_AUDIO_URL = splashAmbienceAudio;
 export const SPLASH_CONFIG_STORAGE_KEY = 'camgo_splash_config_v1';
 export const SPLASH_USER_AUDIO_PREF_KEY = 'camgo_ambient_audio_pref_v1';
 export const SPLASH_CONFIG_EVENT = 'camgo-splash-config-updated';

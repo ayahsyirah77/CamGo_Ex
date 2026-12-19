@@ -13,9 +13,10 @@ import {
   subscribeSplashConfig,
 } from '../services/splashService';
 import { audioService } from '../services/audioService';
+import splashGardenImg from '../assets/splash-garden.jpg';
 
 /** Exact photorealistic highland garden & misty valley artwork attached by the user */
-const EXACT_SPLASH_IMAGE_URL = '/assets/aistudio/Gemini_Generated_Image_3211e4d3ae2756ec_1d1284e9.jpeg';
+const EXACT_SPLASH_IMAGE_URL = splashGardenImg;
 
 let hasPlayedSplashDropIn = false;
 
@@ -42,7 +43,15 @@ const MonarchButterfly: React.FC<{ className?: string; flapDurationMs?: number }
         <stop offset="100%" stopColor="#9A3412" />
       </radialGradient>
     </defs>
-    <g className="butterfly-wing-left" style={{ animationDuration: `${flapDurationMs}ms` }}>
+    <g
+      className="splash-butterfly-flutter"
+      style={{
+        transformBox: 'fill-box',
+        transformOrigin: 'right center',
+        animation: `butterflyFlutter ${(flapDurationMs / 1000).toFixed(2)}s ease-in-out infinite alternate`,
+        WebkitAnimation: `butterflyFlutter ${(flapDurationMs / 1000).toFixed(2)}s ease-in-out infinite alternate`,
+      }}
+    >
       <path
         d="M46 37 C38 14, 15 4, 5 16 C1 23, 8 36, 20 40 C12 45, 11 59, 22 63 C31 66, 42 54, 46 41 Z"
         fill="url(#camgoMonarchWing)"
@@ -56,7 +65,15 @@ const MonarchButterfly: React.FC<{ className?: string; flapDurationMs?: number }
       <circle cx="17" cy="56" r="1.2" fill="#FFFBEB" />
       <circle cx="24" cy="60" r="1.2" fill="#FFFBEB" />
     </g>
-    <g className="butterfly-wing-right" style={{ animationDuration: `${flapDurationMs}ms` }}>
+    <g
+      className="splash-butterfly-flutter"
+      style={{
+        transformBox: 'fill-box',
+        transformOrigin: 'left center',
+        animation: `butterflyFlutter ${(flapDurationMs / 1000).toFixed(2)}s ease-in-out infinite alternate`,
+        WebkitAnimation: `butterflyFlutter ${(flapDurationMs / 1000).toFixed(2)}s ease-in-out infinite alternate`,
+      }}
+    >
       <path
         d="M50 37 C58 14, 81 4, 91 16 C95 23, 88 36, 76 40 C84 45, 85 59, 74 63 C65 66, 54 54, 50 41 Z"
         fill="url(#camgoMonarchWing)"
@@ -250,11 +267,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           alt="Cameron Highlands misty tea hills"
           referrerPolicy="no-referrer"
           onError={(e) => {
-            if (e.currentTarget.src !== window.location.origin + DEFAULT_SPLASH_BG_URL) {
+            const fallbackHref = new URL(DEFAULT_SPLASH_BG_URL, window.location.href).href;
+            if (e.currentTarget.src !== fallbackHref) {
               e.currentTarget.src = DEFAULT_SPLASH_BG_URL;
             }
           }}
           className="w-full h-full object-cover object-center opacity-38 photo-hills-drift"
+          style={{
+            animation: 'photoHillsDrift 20s ease-in-out infinite',
+            WebkitAnimation: 'photoHillsDrift 20s ease-in-out infinite',
+            willChange: 'transform',
+          }}
         />
 
         {/* Deep emerald atmospheric gradient matching the exact reference image */}
@@ -264,11 +287,21 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         {/* Soft Drifting Valley Mist Wisps */}
         <div
           aria-hidden="true"
-          className="splash-mist-a absolute top-[32%] -left-[16%] w-[132%] h-[24%] rounded-full bg-gradient-to-r from-transparent via-emerald-100/14 to-transparent blur-3xl"
+          className="splash-mist-drift absolute top-[32%] -left-[16%] w-[132%] h-[24%] rounded-full bg-gradient-to-r from-transparent via-emerald-100/14 to-transparent blur-3xl"
+          style={{
+            animation: 'mistDrift 24s ease-in-out infinite',
+            WebkitAnimation: 'mistDrift 24s ease-in-out infinite',
+            willChange: 'transform, opacity',
+          }}
         />
         <div
           aria-hidden="true"
-          className="splash-mist-b absolute top-[46%] -left-[16%] w-[132%] h-[22%] rounded-full bg-gradient-to-r from-transparent via-teal-100/12 to-transparent blur-3xl"
+          className="splash-mist-drift absolute top-[46%] -left-[16%] w-[132%] h-[22%] rounded-full bg-gradient-to-r from-transparent via-teal-100/12 to-transparent blur-3xl"
+          style={{
+            animation: 'mistDrift 29s ease-in-out -10s infinite reverse',
+            WebkitAnimation: 'mistDrift 29s ease-in-out -10s infinite reverse',
+            willChange: 'transform, opacity',
+          }}
         />
 
         {/* Subtle Topographic Contour Lines (Top Right — Matching Reference Image) */}
@@ -326,40 +359,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               : 'linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%)',
           }}
         >
-          {/* SVG Alpha Masks locked 1:1 to exact pixel percentages of the attached JPEG */}
-          <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
-            <defs>
-              <linearGradient id="camgoGardenTopFade" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="black" />
-                <stop offset="60.4%" stopColor="black" />
-                <stop offset="64.0%" stopColor="white" />
-                <stop offset="88.8%" stopColor="white" />
-                <stop offset="91.2%" stopColor="black" />
-                <stop offset="100%" stopColor="black" />
-              </linearGradient>
-              <linearGradient id="camgoCornFade" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="black" />
-                <stop offset="53.8%" stopColor="black" />
-                <stop offset="56.5%" stopColor="white" />
-                <stop offset="89.0%" stopColor="white" />
-                <stop offset="91.2%" stopColor="black" />
-                <stop offset="100%" stopColor="black" />
-              </linearGradient>
-              <linearGradient id="camgoLeftEdgeFade" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="white" />
-                <stop offset="40%" stopColor="white" />
-                <stop offset="51%" stopColor="black" />
-                <stop offset="100%" stopColor="black" />
-              </linearGradient>
-              <linearGradient id="camgoRightCornEdgeFade" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="black" />
-                <stop offset="50%" stopColor="black" />
-                <stop offset="60%" stopColor="white" />
-                <stop offset="100%" stopColor="white" />
-              </linearGradient>
-            </defs>
-          </svg>
-
           {/* LAYER 2A: Full Clean Photorealistic Garden (y = 60.5% to 89.8% — zero baked UI text!) */}
           <img
             src={EXACT_SPLASH_IMAGE_URL}
@@ -372,6 +371,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
                 'linear-gradient(to bottom, transparent 0%, transparent 60.4%, black 64.5%, black 91.8%, transparent 94.8%)',
               maskImage:
                 'linear-gradient(to bottom, transparent 0%, transparent 60.4%, black 64.5%, black 91.8%, transparent 94.8%)',
+              transformOrigin: 'bottom center',
+              animation: 'photoGardenBreath 9.5s ease-in-out infinite',
+              WebkitAnimation: 'photoGardenBreath 9.5s ease-in-out infinite',
+              willChange: 'transform',
             }}
           />
 
@@ -379,13 +382,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           <img
             src={EXACT_SPLASH_IMAGE_URL}
             alt=""
-            className="absolute inset-0 w-full h-full object-cover object-bottom photo-fern-sway opacity-95"
+            className="absolute inset-0 w-full h-full object-cover object-bottom splash-sway-left opacity-95"
             style={{
               clipPath: 'polygon(0% 62.5%, 48% 64.5%, 49% 89.8%, 0% 89.8%)',
               WebkitMaskImage:
                 'radial-gradient(ellipse 52% 29% at 22% 79%, black 52%, transparent 92%)',
               maskImage:
                 'radial-gradient(ellipse 52% 29% at 22% 79%, black 52%, transparent 92%)',
+              transformOrigin: '18% 92%',
+              animation: 'swayLeft 6.2s cubic-bezier(0.37, 0, 0.63, 1) infinite',
+              WebkitAnimation: 'swayLeft 6.2s cubic-bezier(0.37, 0, 0.63, 1) infinite',
+              willChange: 'transform',
             }}
           />
 
@@ -393,7 +400,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           <img
             src={EXACT_SPLASH_IMAGE_URL}
             alt=""
-            className="absolute inset-0 w-full h-full object-cover object-bottom photo-corn-sway"
+            className="absolute inset-0 w-full h-full object-cover object-bottom splash-sway-right"
             style={{
               clipPath:
                 'polygon(73.8% 54.4%, 100% 54.4%, 100% 94.2%, 76.5% 94.2%, 76.5% 89.8%, 55% 89.8%, 55% 60.8%, 73.8% 60.8%)',
@@ -401,6 +408,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
                 'linear-gradient(to bottom, transparent 0%, transparent 54.2%, black 57.5%, black 91.5%, transparent 94.5%)',
               maskImage:
                 'linear-gradient(to bottom, transparent 0%, transparent 54.2%, black 57.5%, black 91.5%, transparent 94.5%)',
+              transformOrigin: '82% 92%',
+              animation: 'swayRight 7.1s cubic-bezier(0.37, 0, 0.63, 1) infinite',
+              WebkitAnimation: 'swayRight 7.1s cubic-bezier(0.37, 0, 0.63, 1) infinite',
+              willChange: 'transform',
             }}
           />
 
@@ -408,14 +419,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           {GARDEN_SPARKLES.map((sp, i) => (
             <span
               key={i}
-              className="garden-sparkle absolute rounded-full bg-amber-100"
+              className="splash-sparkle-twinkle absolute rounded-full bg-amber-100"
               style={{
                 left: sp.left,
                 top: sp.top,
                 width: `${sp.size}px`,
                 height: `${sp.size}px`,
-                animationDelay: sp.delay,
-                animationDuration: sp.dur,
+                animation: `sparkleTwinkle ${sp.dur} ease-in-out ${sp.delay} infinite`,
+                WebkitAnimation: `sparkleTwinkle ${sp.dur} ease-in-out ${sp.delay} infinite`,
+                willChange: 'transform, opacity',
                 boxShadow: '0 0 8px 1px rgba(254, 240, 138, 0.85)',
               }}
             />
@@ -438,8 +450,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               width: `${mote.size}px`,
               height: `${mote.size}px`,
               backgroundColor: mote.color,
-              animationDelay: mote.delay,
-              animationDuration: mote.dur,
+              animation: `splashMoteFloat ${mote.dur} ease-in-out ${mote.delay} infinite`,
+              WebkitAnimation: `splashMoteFloat ${mote.dur} ease-in-out ${mote.delay} infinite`,
+              willChange: 'transform, opacity',
               boxShadow: `0 0 10px ${mote.color}`,
             }}
           />
@@ -453,16 +466,30 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           isPreviewMode ? 'scale-[0.55]' : ''
         }`}
       >
-        <div className="absolute left-[44%] top-[62%] butterfly-flight-hero">
+        <div
+          className="absolute left-[44%] top-[62%] splash-butterfly-drift"
+          style={{
+            animation: 'butterflyDrift 11.5s cubic-bezier(0.37, 0, 0.63, 1) infinite',
+            WebkitAnimation: 'butterflyDrift 11.5s cubic-bezier(0.37, 0, 0.63, 1) infinite',
+            willChange: 'transform, opacity',
+          }}
+        >
           <MonarchButterfly
             className="w-10 h-8 sm:w-12 sm:h-9 drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
-            flapDurationMs={230}
+            flapDurationMs={350}
           />
         </div>
-        <div className="absolute left-[36%] bottom-[26%] butterfly-flight-garden" style={{ animationDelay: '-2.8s' }}>
+        <div
+          className="absolute left-[36%] bottom-[26%] butterfly-flight-garden"
+          style={{
+            animation: 'butterflyFlightGarden 9.2s ease-in-out -2.8s infinite',
+            WebkitAnimation: 'butterflyFlightGarden 9.2s ease-in-out -2.8s infinite',
+            willChange: 'transform, opacity',
+          }}
+        >
           <MonarchButterfly
             className="w-8 h-6.5 sm:w-9 sm:h-7.5 drop-shadow-[0_5px_10px_rgba(0,0,0,0.6)]"
-            flapDurationMs={270}
+            flapDurationMs={290}
           />
         </div>
       </div>
@@ -559,6 +586,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               <div
                 aria-hidden="true"
                 className="splash-cta-glow absolute -inset-1 rounded-2xl bg-gradient-to-r from-emerald-400/55 via-teal-300/45 to-emerald-500/55 blur-lg pointer-events-none"
+                style={{
+                  animation: 'splashCtaGlow 3.2s ease-in-out infinite',
+                  WebkitAnimation: 'splashCtaGlow 3.2s ease-in-out infinite',
+                }}
               />
               <button
                 type="button"
