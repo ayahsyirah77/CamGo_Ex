@@ -1277,6 +1277,11 @@ export default function App() {
       <ArScannerPage
         language={language}
         userId={currentUser?.uid || null}
+        isAdmin={
+          currentUser?.role === 'admin' ||
+          currentUser?.email === 'ayahsyirah77@gmail.com' ||
+          currentUser?.email === 'asuypower7984@gmail.com'
+        }
         onClose={() => {
           setIsArScannerOpen(false);
           if (typeof window !== 'undefined' && window.history?.pushState) {

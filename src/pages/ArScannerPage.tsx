@@ -4,6 +4,7 @@ import {
   Award,
   Camera,
   CheckCircle2,
+  FlaskConical,
   HelpCircle,
   Loader2,
   RefreshCw,
@@ -13,20 +14,36 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { AR_STAMP_TARGETS, ArStampTarget } from '../config/arTargets';
-import { loadArStampTargets } from '../services/arTargetsService';
+import {
+  ADMIN_TEST_AR_TARGETS,
+  AR_STAMP_TARGETS,
+  ArStampTarget,
+} from '../config/arTargets';
+import {
+  loadArStampTargets,
+  readCachedArStampTargets,
+} from '../services/arTargetsService';
 import { claimArStamp, ClaimArStampResult } from '../services/passportService';
 import { Language } from '../types';
 
 const AFRAME_CDN_URL = 'https://aframe.io/releases/1.5.0/aframe.min.js';
 const MINDAR_CDN_URL =
   'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js';
+const MINDAR_TARGET_FILE = '/ar/camgo-targets.mind';
+const STARTUP_TIMEOUT_MS = 12000;
 
-type CameraState = 'initializing' | 'scanning' | 'found' | 'error';
+type CameraState = 'initializing' | 'ready' | 'scanning' | 'found' | 'error';
+type StartupPhase = 'requesting_camera' | 'loading_engine' | 'ready';
+
+interface WindowWithAr extends Window {
+  AFRAME?: unknown;
+  MINDAR?: { IMAGE?: unknown };
+}
 
 interface ArScannerPageProps {
   language?: Language | 'ms';
   userId?: string | null;
+  isAdmin?: boolean;
   onClose: () => void;
   onOpenPassport: () => void;
   onOpenSignIn: () => void;
@@ -34,24 +51,111 @@ interface ArScannerPageProps {
 
 interface MatchedResult {
   target: ArStampTarget;
-  claimState: 'idle' | 'claiming' | 'claimed' | 'already' | 'guest' | 'error';
+  claimState: 'idle' | 'test_mode' | 'claiming' | 'claimed' | 'already' | 'guest' | 'error';
   claimResult?: ClaimArStampResult;
   errorMessage?: string;
 }
 
-function loadExternalScript(src: string, id: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const existing = document.getElementById(id) as HTMLScriptElement | null;
+function withTimeout<T>(promise: Promise<T>, ms: number, errorMsg: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(errorMsg));
+    }, ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function isLibraryReady(globalCheck: () => boolean): boolean {
+  try {
+    return globalCheck();
+  } catch {
+    return false;
+  }
+}
+
+function findExistingScript(id: string, srcSubstring: string): HTMLScriptElement | null {
+  const byId = document.getElementById(id) as HTMLScriptElement | null;
+  if (byId) return byId;
+  const scripts = document.querySelectorAll('script[src]');
+  for (let i = 0; i < scripts.length; i += 1) {
+    const el = scripts[i] as HTMLScriptElement;
+    if (el.src && el.src.includes(srcSubstring)) {
+      return el;
+    }
+  }
+  return null;
+}
+
+function loadExternalScript(
+  src: string,
+  id: string,
+  srcSubstring: string,
+  globalCheck: () => boolean,
+  timeoutMs = STARTUP_TIMEOUT_MS
+): Promise<void> {
+  // Fast path: global already loaded in memory
+  if (isLibraryReady(globalCheck)) {
+    return Promise.resolve();
+  }
+
+  const loadPromise = new Promise<void>((resolve, reject) => {
+    const existing = findExistingScript(id, srcSubstring);
+    let settled = false;
+    let pollTimer: number | null = null;
+
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (err) reject(err);
+      else resolve();
+    };
+
     if (existing) {
-      if (existing.getAttribute('data-loaded') === 'true') {
-        resolve();
+      if (existing.getAttribute('data-loaded') === 'true' || isLibraryReady(globalCheck)) {
+        finish();
         return;
       }
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), {
-        once: true,
-      });
-      return;
+      if (existing.getAttribute('data-error') === 'true') {
+        existing.remove();
+      } else {
+        existing.addEventListener(
+          'load',
+          () => {
+            existing.setAttribute('data-loaded', 'true');
+            finish();
+          },
+          { once: true }
+        );
+        existing.addEventListener(
+          'error',
+          () => {
+            existing.setAttribute('data-error', 'true');
+            finish(new Error(`Failed to load ${src}`));
+          },
+          { once: true }
+        );
+        // Poll briefly in case load event already fired before listener attached
+        pollTimer = window.setInterval(() => {
+          if (isLibraryReady(globalCheck)) {
+            existing.setAttribute('data-loaded', 'true');
+            finish();
+          }
+        }, 120);
+        return;
+      }
     }
 
     const script = document.createElement('script');
@@ -63,19 +167,57 @@ function loadExternalScript(src: string, id: string): Promise<void> {
       'load',
       () => {
         script.setAttribute('data-loaded', 'true');
-        resolve();
+        finish();
       },
       { once: true }
     );
     script.addEventListener(
       'error',
       () => {
-        reject(new Error(`Could not load AR library: ${src}`));
+        script.setAttribute('data-error', 'true');
+        finish(new Error(`Could not load AR library: ${src}`));
       },
       { once: true }
     );
     document.head.appendChild(script);
   });
+
+  return withTimeout(
+    loadPromise,
+    timeoutMs,
+    `Timed out while loading AR engine script (${srcSubstring}).`
+  );
+}
+
+async function precheckMindTargetFile(): Promise<{ ok: boolean; reason?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(MINDAR_TARGET_FILE, {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (res.status === 405) {
+      // Static server disallows HEAD — let MindAR fetch it directly
+      return { ok: true };
+    }
+    if (!res.ok) {
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      return { ok: false, reason: 'SPA fallback HTML returned instead of .mind binary' };
+    }
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: true }; // Don't block on slow HEAD probe
+    }
+    return { ok: true };
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 function stopAllMediaTracks(container: HTMLElement | null): void {
@@ -119,7 +261,7 @@ function buildStarterBadgeEntity(target: ArStampTarget): HTMLElement {
     );
   }
 
-  const accent = target.labelColor || '#10b981';
+  const accent = target.accentColor || target.labelColor || (target.isTestMode ? '#f59e0b' : '#10b981');
 
   const disc = document.createElement('a-cylinder');
   disc.setAttribute('radius', '0.32');
@@ -133,7 +275,7 @@ function buildStarterBadgeEntity(target: ArStampTarget): HTMLElement {
   const ring = document.createElement('a-torus');
   ring.setAttribute('radius', '0.35');
   ring.setAttribute('radius-tubular', '0.032');
-  ring.setAttribute('color', '#f59e0b');
+  ring.setAttribute('color', target.isTestMode ? '#ffffff' : '#f59e0b');
   ring.setAttribute('metalness', '0.85');
   ring.setAttribute('roughness', '0.2');
   group.appendChild(ring);
@@ -152,6 +294,7 @@ function buildStarterBadgeEntity(target: ArStampTarget): HTMLElement {
 export const ArScannerPage: React.FC<ArScannerPageProps> = ({
   language = 'en',
   userId,
+  isAdmin = false,
   onClose,
   onOpenPassport,
   onOpenSignIn,
@@ -162,74 +305,112 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
   const inFlightClaimsRef = useRef<Set<string>>(new Set());
   const sessionClaimedRef = useRef<Set<string>>(new Set());
 
-  const [targets, setTargets] = useState<ArStampTarget[]>(AR_STAMP_TARGETS);
-  const [targetsReady, setTargetsReady] = useState<boolean>(false);
+  const [targets, setTargets] = useState<ArStampTarget[]>(
+    () => readCachedArStampTargets() || AR_STAMP_TARGETS
+  );
+  const [adminTestMode, setAdminTestMode] = useState<boolean>(false);
+  const [startupPhase, setStartupPhase] = useState<StartupPhase>('requesting_camera');
   const [cameraState, setCameraState] = useState<CameraState>('initializing');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [matched, setMatched] = useState<MatchedResult | null>(null);
   const [showHelp, setShowHelp] = useState<boolean>(false);
   const [retryNonce, setRetryNonce] = useState<number>(0);
 
-  // Hydrate live Firestore targets while starting immediately with default AR_STAMP_TARGETS
+  // Refs prevent Firestore hydration or Test-Mode toggles from tearing down the live camera scene
+  const targetsRef = useRef<ArStampTarget[]>(targets);
+  const adminTestModeRef = useRef<boolean>(adminTestMode);
+  const isBmRef = useRef<boolean>(isBm);
+
+  useEffect(() => {
+    targetsRef.current = targets;
+  }, [targets]);
+
+  useEffect(() => {
+    adminTestModeRef.current = adminTestMode;
+  }, [adminTestMode]);
+
+  useEffect(() => {
+    isBmRef.current = isBm;
+  }, [isBm]);
+
+  // Hydrate live Firestore targets in parallel without blocking camera startup
   useEffect(() => {
     let mounted = true;
     loadArStampTargets()
       .then((liveTargets) => {
         if (mounted && liveTargets.length > 0) {
           setTargets(liveTargets);
+          targetsRef.current = liveTargets;
         }
       })
       .catch(() => {
-        // Fallback to AR_STAMP_TARGETS already loaded
-      })
-      .finally(() => {
-        if (mounted) setTargetsReady(true);
+        // Keep cached/default targets silently
       });
     return () => {
       mounted = false;
     };
   }, []);
 
-  const handleTargetClaim = useCallback(
-    async (target: ArStampTarget) => {
+  const handleTargetDetected = useCallback(
+    async (detectedIndex: number, fallbackTarget: ArStampTarget) => {
+      // In Admin Test Mode, prefer dedicated test target definitions for this index
+      const liveMatch = targetsRef.current.find((t) => t.targetIndex === detectedIndex);
+      const testMatch = ADMIN_TEST_AR_TARGETS.find((t) => t.targetIndex === detectedIndex);
+
+      const activeTarget = adminTestModeRef.current
+        ? (liveMatch?.isTestMode ? liveMatch : testMatch || { ...fallbackTarget, isTestMode: true, starsReward: 0 })
+        : (liveMatch || fallbackTarget);
+
+      // STRICT TEST-MODE GUARD: Never call claimArStamp(), never write to users/{uid},
+      // and never touch Directory ratings or Passport & Ranks when test mode is active.
+      if (activeTarget.isTestMode === true || adminTestModeRef.current) {
+        setMatched({ target: activeTarget, claimState: 'test_mode' });
+        return;
+      }
+
       if (!userId) {
-        setMatched({ target, claimState: 'guest' });
+        setMatched({ target: activeTarget, claimState: 'guest' });
         return;
       }
 
       if (
-        inFlightClaimsRef.current.has(target.stampId) ||
-        sessionClaimedRef.current.has(target.stampId)
+        inFlightClaimsRef.current.has(activeTarget.stampId) ||
+        sessionClaimedRef.current.has(activeTarget.stampId)
       ) {
         return;
       }
 
-      inFlightClaimsRef.current.add(target.stampId);
-      setMatched({ target, claimState: 'claiming' });
+      inFlightClaimsRef.current.add(activeTarget.stampId);
+      setMatched({ target: activeTarget, claimState: 'claiming' });
 
       try {
         const result = await claimArStamp(
           userId,
-          target.stampId,
-          target.starsReward,
-          target.placeName
+          activeTarget.stampId,
+          activeTarget.starsReward,
+          activeTarget.placeName
         );
-        sessionClaimedRef.current.add(target.stampId);
+        sessionClaimedRef.current.add(activeTarget.stampId);
         setMatched({
-          target,
+          target: activeTarget,
           claimState: result.alreadyCollected ? 'already' : 'claimed',
           claimResult: result,
         });
         window.dispatchEvent(new CustomEvent('camgo-passport-updated'));
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to save stamp right now.';
-        setMatched({ target, claimState: 'error', errorMessage: msg });
+        setMatched({ target: activeTarget, claimState: 'error', errorMessage: msg });
       } finally {
-        inFlightClaimsRef.current.delete(target.stampId);
+        inFlightClaimsRef.current.delete(activeTarget.stampId);
       }
     },
     [userId]
   );
+
+  const handleTargetDetectedRef = useRef(handleTargetDetected);
+  useEffect(() => {
+    handleTargetDetectedRef.current = handleTargetDetected;
+  }, [handleTargetDetected]);
 
   // Keep html, body, #root, a-scene, and WebGL canvas transparent while /ar-scanner is mounted
   useEffect(() => {
@@ -284,87 +465,141 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     };
   }, []);
 
-  // Initialize A-Frame + MindAR dynamically on mount and clean up thoroughly on unmount
+  // Initialize A-Frame + MindAR with explicit startup status states, 12s timeout, and clean teardown
   useEffect(() => {
-    if (!targetsReady) return;
     let cancelled = false;
-    const styleTimers: number[] = [];
+    let arReadySettled = false;
+    const timers: number[] = [];
     const host = sceneHostRef.current;
     if (!host) return;
 
     const cleanupScene = () => {
-      const existingScene = host.querySelector('a-scene');
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.length = 0;
+
+      const existingScene = host.querySelector('a-scene') as
+        | (HTMLElement & {
+            pause?: () => void;
+            systems?: Record<string, { stop?: () => void }>;
+          })
+        | null;
       if (existingScene) {
         try {
-          const mindarSys = (existingScene as HTMLElement & {
-            systems?: Record<string, { stop?: () => void }>;
-          }).systems?.['mindar-image-system'];
+          const mindarSys = existingScene.systems?.['mindar-image-system'];
           if (mindarSys && typeof mindarSys.stop === 'function') {
             mindarSys.stop();
           }
         } catch {
-          // Ignore teardown errors
+          // Ignore MindAR stop errors
+        }
+        try {
+          if (typeof existingScene.pause === 'function') {
+            existingScene.pause();
+          }
+        } catch {
+          // Ignore A-Frame pause errors
         }
       }
+
       stopAllMediaTracks(host);
       host.innerHTML = '';
-      // Remove any stray MindAR overlays appended directly to body
       document.querySelectorAll('.mindar-ui-overlay').forEach((el) => el.remove());
     };
 
+    const failStartup = (message: string) => {
+      if (cancelled) return;
+      arReadySettled = true;
+      cleanupScene();
+      setCameraState('error');
+      setCameraError(message);
+    };
+
     const bootScanner = async () => {
+      setStartupPhase('requesting_camera');
       setCameraState('initializing');
       setCameraError(null);
       setMatched(null);
 
-      // Verify HTTPS/localhost & MediaDevices support before initializing MindAR
+      // Step 1: Verify HTTPS / MediaDevices support
       if (
         typeof navigator === 'undefined' ||
         !navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== 'function'
       ) {
-        if (!cancelled) {
-          setCameraState('error');
-          setCameraError(
-            isBm
-              ? 'Kamera tidak tersedia. Pastikan laman dibuka melalui HTTPS di pelayar mudah alih moden.'
-              : 'Camera access is unavailable. Please open CamGo over HTTPS in a modern mobile browser.'
-          );
-        }
+        failStartup(
+          isBmRef.current
+            ? 'Kamera tidak tersedia. Pastikan laman dibuka melalui HTTPS di pelayar mudah alih moden.'
+            : 'Camera access is unavailable. Please open CamGo over HTTPS in a modern mobile browser.'
+        );
         return;
       }
 
-      // Probe camera permission explicitly for friendly fallback error messages
+      // Step 2: Explicit camera permission probe (12s timeout) + non-blocking target file check
       try {
-        const probeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-          audio: false,
-        });
+        const [probeStream, targetCheck] = await Promise.all([
+          withTimeout(
+            navigator.mediaDevices.getUserMedia({
+              video: { facingMode: 'environment' },
+              audio: false,
+            }),
+            STARTUP_TIMEOUT_MS,
+            isBmRef.current
+              ? 'Permintaan kamera tamat masa. Sila semak kebenaran kamera dan cuba lagi.'
+              : 'Camera request timed out. Please check camera permissions and tap Retry Camera.'
+          ),
+          precheckMindTargetFile(),
+        ]);
+
         probeStream.getTracks().forEach((track) => track.stop());
+
+        if (cancelled) return;
+
+        if (!targetCheck.ok) {
+          failStartup(
+            isBmRef.current
+              ? `Fail penanda AR (/ar/camgo-targets.mind) belum ditemui (${targetCheck.reason || '404'}). Muat turun kad penanda daripada Panel Admin → AR Targets, kompilasikan dengan MindAR Compiler, dan letakkan di public/ar/camgo-targets.mind.`
+              : `AR target file (/ar/camgo-targets.mind) was not found (${targetCheck.reason || '404'}). Download marker cards from Admin Panel → AR Targets, compile them with the MindAR Compiler, and place the file at public/ar/camgo-targets.mind.`
+          );
+          return;
+        }
       } catch (permErr) {
         if (!cancelled) {
           const message =
             permErr instanceof Error ? permErr.message : 'Camera permission denied.';
-          setCameraState('error');
-          setCameraError(
-            isBm
-              ? `Akses kamera ditolak atau tidak ditemui (${message}). Sila benarkan kebenaran kamera dan cuba lagi.`
-              : `Camera permission was denied or unavailable (${message}). Please allow camera access and tap Retry.`
+          failStartup(
+            isBmRef.current
+              ? `Akses kamera ditolak atau tidak tersedia (${message}). Sila benarkan kebenaran kamera dan tekan Cuba Semula.`
+              : `Camera permission was denied or unavailable (${message}). Please allow camera access and tap Retry Camera.`
           );
         }
         return;
       }
 
+      // Step 3: Load A-Frame + MindAR CDN scripts (skips duplicate injection)
+      setStartupPhase('loading_engine');
       try {
-        await loadExternalScript(AFRAME_CDN_URL, 'camgo-aframe-cdn');
-        await loadExternalScript(MINDAR_CDN_URL, 'camgo-mindar-cdn');
+        const win = window as WindowWithAr;
+        await loadExternalScript(
+          AFRAME_CDN_URL,
+          'camgo-aframe-cdn',
+          'aframe',
+          () => Boolean(win.AFRAME),
+          STARTUP_TIMEOUT_MS
+        );
+        if (cancelled) return;
+        await loadExternalScript(
+          MINDAR_CDN_URL,
+          'camgo-mindar-cdn',
+          'mindar-image-aframe',
+          () => Boolean(win.MINDAR?.IMAGE || win.AFRAME),
+          STARTUP_TIMEOUT_MS
+        );
       } catch (libErr) {
         if (!cancelled) {
-          setCameraState('error');
-          setCameraError(
+          failStartup(
             libErr instanceof Error
               ? libErr.message
-              : isBm
+              : isBmRef.current
                 ? 'Gagal memuatkan enjin WebAR.'
                 : 'Failed to load WebAR engine libraries.'
           );
@@ -376,10 +611,22 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       host.innerHTML = '';
 
+      // Combine live target indices with test target indices (0, 1, 2) so Admin Test Mode works instantly
+      const sceneTargetsMap = new Map<number, ArStampTarget>();
+      targetsRef.current.forEach((t) => sceneTargetsMap.set(t.targetIndex, t));
+      ADMIN_TEST_AR_TARGETS.forEach((testTarget) => {
+        if (!sceneTargetsMap.has(testTarget.targetIndex)) {
+          sceneTargetsMap.set(testTarget.targetIndex, testTarget);
+        }
+      });
+      const sceneTargets = Array.from(sceneTargetsMap.values()).sort(
+        (a, b) => a.targetIndex - b.targetIndex
+      );
+
       const scene = document.createElement('a-scene');
       scene.setAttribute(
         'mindar-image',
-        'imageTargetSrc: /ar/camgo-targets.mind; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;'
+        `imageTargetSrc: ${MINDAR_TARGET_FILE}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;`
       );
       scene.setAttribute('color-space', 'sRGB');
       scene.setAttribute('renderer', 'alpha: true; colorManagement: true; physicallyCorrectLights');
@@ -395,10 +642,10 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       scene.style.backgroundColor = 'transparent';
 
       const assets = document.createElement('a-assets');
-      assets.setAttribute('timeout', '10000');
+      assets.setAttribute('timeout', '8000');
 
       const videoElements = new Map<number, HTMLVideoElement>();
-      targets.forEach((target) => {
+      sceneTargets.forEach((target) => {
         if (target.assetType === 'video' && target.assetUrl.trim()) {
           const vid = document.createElement('video');
           vid.id = `ar-vid-${target.targetIndex}`;
@@ -423,7 +670,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       camera.setAttribute('look-controls', 'enabled: false');
       scene.appendChild(camera);
 
-      // Soft ambient + directional lighting for GLB models & starter 3D badges
       const ambientLight = document.createElement('a-light');
       ambientLight.setAttribute('type', 'ambient');
       ambientLight.setAttribute('intensity', '1.15');
@@ -435,7 +681,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       dirLight.setAttribute('position', '1 2 2');
       scene.appendChild(dirLight);
 
-      targets.forEach((target) => {
+      sceneTargets.forEach((target) => {
         const entity = document.createElement('a-entity');
         entity.setAttribute('mindar-image-target', `targetIndex: ${target.targetIndex}`);
 
@@ -500,7 +746,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
               // Ignore autoplay block if browser requires gesture
             });
           }
-          void handleTargetClaim(target);
+          void handleTargetDetectedRef.current(target.targetIndex, target);
         });
 
         entity.addEventListener('targetLost', () => {
@@ -530,6 +776,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           v.setAttribute('muted', 'true');
           v.muted = true;
           if (!v.id.startsWith('ar-vid-')) {
+            v.classList.add('object-cover');
             v.style.position = 'fixed';
             v.style.inset = '0';
             v.style.top = '0';
@@ -567,6 +814,18 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         }
       };
 
+      // Safety watchdog: never let MindAR hang silently past STARTUP_TIMEOUT_MS
+      const arReadyWatchdog = window.setTimeout(() => {
+        if (!cancelled && !arReadySettled) {
+          failStartup(
+            isBmRef.current
+              ? 'Enjin AR mengambil masa terlalu lama untuk bermula (12s). Pastikan /ar/camgo-targets.mind sah dan tekan Cuba Semula Kamera.'
+              : 'The AR engine took too long to initialize (12s timeout). Ensure /ar/camgo-targets.mind is valid and tap Retry Camera.'
+          );
+        }
+      }, STARTUP_TIMEOUT_MS);
+      timers.push(arReadyWatchdog);
+
       scene.addEventListener('loaded', () => {
         if (cancelled) return;
         enforceTransparentCameraFeed();
@@ -574,17 +833,26 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       scene.addEventListener('arReady', () => {
         if (cancelled) return;
+        arReadySettled = true;
+        window.clearTimeout(arReadyWatchdog);
         enforceTransparentCameraFeed();
-        setCameraState('scanning');
+        setStartupPhase('ready');
+        setCameraState('ready');
+        timers.push(
+          window.setTimeout(() => {
+            if (!cancelled) {
+              setCameraState((prev) => (prev === 'ready' ? 'scanning' : prev));
+            }
+          }, 450)
+        );
       });
 
       scene.addEventListener('arError', (evt: Event) => {
         if (cancelled) return;
         const customEvt = evt as CustomEvent<{ error?: string }>;
         const detailErr = customEvt?.detail?.error || 'Target file or camera stream failed.';
-        setCameraState('error');
-        setCameraError(
-          isBm
+        failStartup(
+          isBmRef.current
             ? `Ralat pengimbas AR (${detailErr}). Pastikan fail /ar/camgo-targets.mind wujud dan kebenaran kamera dibenarkan.`
             : `AR scanner error (${detailErr}). Ensure /ar/camgo-targets.mind is present and camera access is enabled.`
         );
@@ -592,8 +860,8 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       host.appendChild(scene);
       enforceTransparentCameraFeed();
-      [300, 800, 1500].forEach((delayMs) => {
-        styleTimers.push(window.setTimeout(enforceTransparentCameraFeed, delayMs));
+      [250, 700, 1400].forEach((delayMs) => {
+        timers.push(window.setTimeout(enforceTransparentCameraFeed, delayMs));
       });
     };
 
@@ -601,10 +869,9 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
     return () => {
       cancelled = true;
-      styleTimers.forEach((id) => window.clearTimeout(id));
       cleanupScene();
     };
-  }, [targetsReady, targets, retryNonce, isBm, handleTargetClaim]);
+  }, [retryNonce]);
 
   const handleRetryCamera = () => {
     setRetryNonce((prev) => prev + 1);
@@ -615,15 +882,36 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     setCameraState((prev) => (prev === 'error' ? 'error' : 'scanning'));
   };
 
+  const handleToggleAdminTestMode = () => {
+    setAdminTestMode((prev) => !prev);
+    setMatched(null);
+  };
+
+  const startupStatusLabel =
+    startupPhase === 'requesting_camera'
+      ? isBm
+        ? 'Meminta akses kamera...'
+        : 'Requesting camera...'
+      : startupPhase === 'loading_engine'
+        ? isBm
+          ? 'Memuatkan enjin AR...'
+          : 'Loading AR engine...'
+        : isBm
+          ? 'Sedia'
+          : 'Ready';
+
   const matchedPlaceLabel = matched
     ? isBm
       ? matched.target.placeNameMs || matched.target.placeName
       : matched.target.placeName
     : '';
 
+  const isTestMatch = matched?.claimState === 'test_mode' || Boolean(matched?.target.isTestMode);
+  const displayedTargets = adminTestMode ? ADMIN_TEST_AR_TARGETS : targets;
+
   return (
     <div className="fixed inset-0 z-[150] bg-transparent text-white overflow-hidden select-none">
-      {/* Live A-Frame / MindAR Stage (transparent so camera feed shows behind 3D objects) */}
+      {/* Live A-Frame / MindAR Stage (transparent so live camera feed shows behind 3D objects) */}
       <div
         ref={sceneHostRef}
         className="fixed inset-0 w-full h-full overflow-hidden bg-transparent z-[1]"
@@ -641,16 +929,28 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </button>
 
         <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-zinc-950/75 border border-white/15 backdrop-blur-md min-w-0">
-          <ScanLine className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="text-sm font-bold tracking-tight truncate">
-            {isBm ? 'Pengimbas AR' : 'AR Scanner'}
+          {adminTestMode ? (
+            <FlaskConical className="w-4 h-4 text-amber-400 shrink-0" />
+          ) : (
+            <ScanLine className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span className="text-xs sm:text-sm font-bold tracking-tight truncate">
+            {adminTestMode
+              ? isBm
+                ? 'AR · Mod Ujian'
+                : 'AR · Test Mode'
+              : isBm
+                ? 'Pengimbas AR'
+                : 'AR Scanner'}
           </span>
           <span
             className={`w-2.5 h-2.5 rounded-full shrink-0 ${
               cameraState === 'found'
                 ? 'bg-amber-400 shadow-[0_0_10px_#fbbf24]'
-                : cameraState === 'scanning'
-                  ? 'bg-emerald-400 animate-pulse shadow-[0_0_10px_#34d399]'
+                : cameraState === 'scanning' || cameraState === 'ready'
+                  ? adminTestMode
+                    ? 'bg-amber-400 animate-pulse shadow-[0_0_10px_#fbbf24]'
+                    : 'bg-emerald-400 animate-pulse shadow-[0_0_10px_#34d399]'
                   : cameraState === 'error'
                     ? 'bg-rose-500'
                     : 'bg-sky-400 animate-pulse'
@@ -659,19 +959,54 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowHelp((prev) => !prev)}
-          className="h-10 w-10 rounded-full bg-zinc-950/75 hover:bg-zinc-900 border border-white/15 backdrop-blur-md flex items-center justify-center text-stone-200 cursor-pointer transition-colors shrink-0"
-          aria-label={isBm ? 'Bantuan AR' : 'AR Help'}
-        >
-          <HelpCircle className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleToggleAdminTestMode}
+              className={`h-10 px-2.5 rounded-full border backdrop-blur-md flex items-center gap-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
+                adminTestMode
+                  ? 'bg-amber-500 text-zinc-950 border-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.45)]'
+                  : 'bg-zinc-950/75 hover:bg-zinc-900 text-amber-300 border-amber-500/35'
+              }`}
+              title={
+                isBm
+                  ? 'Mod Ujian Admin (Tiada simpanan Pasport)'
+                  : 'Admin Test Mode (No Passport saves)'
+              }
+            >
+              <FlaskConical className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">
+                {isBm ? 'Mod Ujian' : 'Test Mode'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowHelp((prev) => !prev)}
+            className="h-10 w-10 rounded-full bg-zinc-950/75 hover:bg-zinc-900 border border-white/15 backdrop-blur-md flex items-center justify-center text-stone-200 cursor-pointer transition-colors shrink-0"
+            aria-label={isBm ? 'Bantuan AR' : 'AR Help'}
+          >
+            <HelpCircle className="w-5 h-5" />
+          </button>
+        </div>
       </header>
+
+      {/* Persistent Admin Test Mode Strip */}
+      {adminTestMode && !matched && (
+        <div className="relative z-30 mx-3 px-3.5 py-2 rounded-xl bg-amber-950/90 border border-amber-400/50 backdrop-blur-md text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-2 text-center shadow-lg">
+          <FlaskConical className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span>
+            {isBm
+              ? 'Mod Ujian Admin Aktif — Imbasan tidak akan mengubah Pasport & Pangkat atau Direktori.'
+              : 'Admin Test Mode Active — Scans will never modify Passport & Ranks or the Directory.'}
+          </span>
+        </div>
+      )}
 
       {/* Info / Help Drawer */}
       {showHelp && (
-        <div className="relative z-40 mx-3 mt-1 p-4 rounded-2xl bg-[#07120e]/95 border border-emerald-500/30 backdrop-blur-xl shadow-2xl space-y-2.5 text-xs text-stone-200">
+        <div className="relative z-40 mx-3 mt-1.5 p-4 rounded-2xl bg-[#07120e]/95 border border-emerald-500/30 backdrop-blur-xl shadow-2xl space-y-2.5 text-xs text-stone-200">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold text-emerald-300">
               <Sparkles className="w-4 h-4" />
@@ -688,17 +1023,23 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           </div>
           <p className="text-stone-300 leading-relaxed">
             {isBm
-              ? 'Letakkan fail penanda MindAR yang dikompilasi di public/ar/camgo-targets.mind. Aset pilihan 3D (.glb), imej (.png), atau video (.mp4) boleh diletakkan dalam public/ar/ seperti public/ar/strawberry.glb.'
-              : 'Place your compiled MindAR image target file at public/ar/camgo-targets.mind. Optional 3D models (.glb), badges (.png), or video loops (.mp4) belong in public/ar/ (for example, public/ar/strawberry.glb).'}
+              ? 'Muat turun kad penanda dari Panel Admin → AR Targets, kompilasikan dalam urutan indeks (#0, #1, #2) menggunakan MindAR Compiler, dan letakkan di public/ar/camgo-targets.mind.'
+              : 'Download marker cards from Admin Panel → AR Targets, compile them in exact index order (#0, #1, #2) using the MindAR Compiler, and save the file at public/ar/camgo-targets.mind.'}
           </p>
           <div className="pt-1 border-t border-white/10 text-[11px] text-emerald-200/90 space-y-1">
             <p className="font-semibold">
-              {isBm ? `Sasaran aktif (${targets.length}):` : `Active targets (${targets.length}):`}
+              {adminTestMode
+                ? isBm
+                  ? `Penanda Ujian Admin (${displayedTargets.length}):`
+                  : `Admin Test Markers (${displayedTargets.length}):`
+                : isBm
+                  ? `Sasaran aktif (${displayedTargets.length}):`
+                  : `Active targets (${displayedTargets.length}):`}
             </p>
             <ul className="space-y-0.5 text-stone-300 font-mono text-[10px]">
-              {targets.map((t) => (
+              {displayedTargets.map((t) => (
                 <li key={`${t.targetIndex}-${t.stampId}`} className="truncate">
-                  #{t.targetIndex} · {t.stampId} ({t.assetType}) → +{t.starsReward}★
+                  #{t.targetIndex} · {t.stampId} ({t.isTestMode ? 'TEST — 0★' : `${t.assetType} → +${t.starsReward}★`})
                 </li>
               ))}
             </ul>
@@ -706,18 +1047,51 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Initializing Overlay */}
-      {cameraState === 'initializing' && (
+      {/* Initializing / Ready Overlay with Explicit Phase */}
+      {(cameraState === 'initializing' || cameraState === 'ready') && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center">
-          <div className="p-6 rounded-3xl bg-[#07120e]/85 border border-emerald-500/25 backdrop-blur-xl shadow-2xl flex flex-col items-center gap-3 max-w-xs">
-            <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
-            <p className="text-sm font-bold text-white">
-              {isBm ? 'Memulakan Kamera WebAR...' : 'Starting WebAR Camera...'}
-            </p>
+          <div className="p-6 rounded-3xl bg-[#07120e]/88 border border-emerald-500/30 backdrop-blur-xl shadow-2xl flex flex-col items-center gap-3 max-w-xs w-full">
+            {cameraState === 'ready' ? (
+              <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+            ) : (
+              <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
+            )}
+            <p className="text-sm font-bold text-white">{startupStatusLabel}</p>
+            <div className="flex items-center gap-1.5 w-full max-w-[180px]">
+              <span
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  startupPhase === 'requesting_camera' ||
+                  startupPhase === 'loading_engine' ||
+                  startupPhase === 'ready'
+                    ? 'bg-emerald-400'
+                    : 'bg-white/15'
+                }`}
+              />
+              <span
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  startupPhase === 'loading_engine' || startupPhase === 'ready'
+                    ? 'bg-emerald-400'
+                    : 'bg-white/15'
+                }`}
+              />
+              <span
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  startupPhase === 'ready' ? 'bg-emerald-400' : 'bg-white/15'
+                }`}
+              />
+            </div>
             <p className="text-xs text-stone-400 leading-relaxed">
-              {isBm
-                ? 'Sila benarkan akses kamera apabila diminta untuk mengimbas cop pasport highland.'
-                : 'Allow camera access when prompted to scan Cameron Highlands AR stamps.'}
+              {startupPhase === 'requesting_camera'
+                ? isBm
+                  ? 'Sila benarkan akses kamera apabila diminta.'
+                  : 'Please allow camera access when prompted.'
+                : startupPhase === 'loading_engine'
+                  ? isBm
+                    ? 'Menyediakan pengesanan imej 3D WebAR...'
+                    : 'Preparing 3D WebAR image tracking...'
+                  : isBm
+                    ? 'Kamera sedia untuk mengimbas.'
+                    : 'Camera is ready to scan.'}
             </p>
           </div>
         </div>
@@ -725,7 +1099,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       {/* Error Fallback Card with Retry Camera */}
       {cameraState === 'error' && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center px-5 bg-zinc-950/90">
+        <div className="absolute inset-0 z-20 flex items-center justify-center px-5 bg-zinc-950/92">
           <div className="w-full max-w-sm rounded-3xl bg-[#0a1914] border border-rose-500/35 p-6 text-center shadow-2xl space-y-4">
             <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
               <Camera className="w-7 h-7" />
@@ -762,58 +1136,114 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Center Emerald Scanning Reticle (Hidden when target found or error) */}
+      {/* Center Scanning Reticle */}
       {cameraState === 'scanning' && !matched && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center px-6">
           <div className="relative w-60 h-60 sm:w-64 sm:h-64">
-            <span className="absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 border-emerald-400 rounded-tl-2xl shadow-[0_0_16px_rgba(52,211,153,0.45)]" />
-            <span className="absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 border-emerald-400 rounded-tr-2xl shadow-[0_0_16px_rgba(52,211,153,0.45)]" />
-            <span className="absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 border-emerald-400 rounded-bl-2xl shadow-[0_0_16px_rgba(52,211,153,0.45)]" />
-            <span className="absolute bottom-0 right-0 w-9 h-9 border-b-4 border-r-4 border-emerald-400 rounded-br-2xl shadow-[0_0_16px_rgba(52,211,153,0.45)]" />
-            <div className="absolute inset-x-3 top-1/2 h-0.5 bg-gradient-to-r from-transparent via-emerald-400/90 to-transparent animate-pulse" />
+            <span
+              className={`absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 rounded-tl-2xl ${
+                adminTestMode
+                  ? 'border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+                  : 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]'
+              }`}
+            />
+            <span
+              className={`absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 rounded-tr-2xl ${
+                adminTestMode
+                  ? 'border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+                  : 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]'
+              }`}
+            />
+            <span
+              className={`absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 rounded-bl-2xl ${
+                adminTestMode
+                  ? 'border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+                  : 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]'
+              }`}
+            />
+            <span
+              className={`absolute bottom-0 right-0 w-9 h-9 border-b-4 border-r-4 rounded-br-2xl ${
+                adminTestMode
+                  ? 'border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+                  : 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]'
+              }`}
+            />
+            <div
+              className={`absolute inset-x-3 top-1/2 h-0.5 bg-gradient-to-r from-transparent to-transparent animate-pulse ${
+                adminTestMode ? 'via-amber-400/90' : 'via-emerald-400/90'
+              }`}
+            />
           </div>
-          <p className="mt-5 px-4 py-2 rounded-full bg-zinc-950/75 border border-emerald-500/30 backdrop-blur-md text-xs font-medium text-emerald-100 text-center">
-            {isBm
-              ? 'Halakan kamera ke penanda QR / poster CamGo'
-              : 'Point your camera at a CamGo AR marker poster'}
+          <p
+            className={`mt-5 px-4 py-2 rounded-full bg-zinc-950/75 border backdrop-blur-md text-xs font-medium text-center ${
+              adminTestMode
+                ? 'border-amber-500/40 text-amber-100'
+                : 'border-emerald-500/30 text-emerald-100'
+            }`}
+          >
+            {adminTestMode
+              ? isBm
+                ? 'Halakan kamera ke Kad Penanda Ujian (#0, #1, #2)'
+                : 'Point your camera at a Test Marker Card (#0, #1, #2)'
+              : isBm
+                ? 'Halakan kamera ke penanda QR / poster CamGo'
+                : 'Point your camera at a CamGo AR marker poster'}
           </p>
         </div>
       )}
 
-      {/* Celebration Toast when Target Found */}
+      {/* Top Celebration / Test-Mode Banner when Target Found */}
       {matched && (
         <div className="pointer-events-none absolute top-20 inset-x-3 z-30 flex justify-center">
-          <div className="max-w-sm w-full px-4 py-3 rounded-2xl bg-[#071812]/95 border border-emerald-400/45 shadow-[0_12px_40px_rgba(16,185,129,0.28)] backdrop-blur-xl flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5" />
+          {isTestMatch ? (
+            <div className="max-w-sm w-full px-4 py-3 rounded-2xl bg-[#1c1404]/95 border border-amber-400/60 shadow-[0_12px_40px_rgba(245,158,11,0.3)] backdrop-blur-xl flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/25 border border-amber-400/50 text-amber-300 flex items-center justify-center shrink-0">
+                <FlaskConical className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs sm:text-sm font-extrabold text-amber-100 leading-snug">
+                  {isBm
+                    ? `Mod Ujian — Penanda Dikesan (${matchedPlaceLabel}). Tiada bintang Pasport & Pangkat disimpan.`
+                    : `Test Mode — Marker Detected (${matchedPlaceLabel}). No Passport & Ranks stars saved.`}
+                </p>
+                <p className="text-[11px] text-amber-300/90 mt-0.5 font-mono">
+                  #{matched.target.targetIndex} · {matched.target.stampId}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm font-extrabold text-white leading-snug">
-                {isBm
-                  ? `Tahniah! Anda telah melawat ${matchedPlaceLabel}`
-                  : `Congratulations! You have visited ${matchedPlaceLabel}`}
-              </p>
-              <p className="text-[11px] text-emerald-300 mt-0.5">
-                {matched.claimState === 'claiming'
-                  ? isBm
-                    ? 'Menyimpan cop ke Pasport & Pangkat...'
-                    : 'Saving stamp to Passport & Ranks...'
-                  : matched.claimState === 'claimed'
+          ) : (
+            <div className="max-w-sm w-full px-4 py-3 rounded-2xl bg-[#071812]/95 border border-emerald-400/45 shadow-[0_12px_40px_rgba(16,185,129,0.28)] backdrop-blur-xl flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs sm:text-sm font-extrabold text-white leading-snug">
+                  {isBm
+                    ? `Tahniah! Anda telah melawat ${matchedPlaceLabel}`
+                    : `Congratulations! You have visited ${matchedPlaceLabel}`}
+                </p>
+                <p className="text-[11px] text-emerald-300 mt-0.5">
+                  {matched.claimState === 'claiming'
                     ? isBm
-                      ? `+${matched.target.starsReward} Bintang ditambah ke Pasport & Pangkat`
-                      : `+${matched.target.starsReward} Star added to Passport & Ranks`
-                    : matched.claimState === 'already'
+                      ? 'Menyimpan cop ke Pasport & Pangkat...'
+                      : 'Saving stamp to Passport & Ranks...'
+                    : matched.claimState === 'claimed'
                       ? isBm
-                        ? 'Telah dikumpul sebelum ini'
-                        : 'Already collected'
-                      : matched.claimState === 'guest'
+                        ? `+${matched.target.starsReward} Bintang ditambah ke Pasport & Pangkat`
+                        : `+${matched.target.starsReward} Star added to Passport & Ranks`
+                      : matched.claimState === 'already'
                         ? isBm
-                          ? 'Log masuk untuk simpan bintang ini ke Pasport & Pangkat'
-                          : 'Sign in to save this star to your Passport & Ranks'
-                        : matched.errorMessage || (isBm ? 'Ralat menyimpan cop.' : 'Failed to save stamp.')}
-              </p>
+                          ? 'Telah dikumpul sebelum ini'
+                          : 'Already collected'
+                        : matched.claimState === 'guest'
+                          ? isBm
+                            ? 'Log masuk untuk simpan bintang ini ke Pasport & Pangkat'
+                            : 'Sign in to save this star to your Passport & Ranks'
+                          : matched.errorMessage || (isBm ? 'Ralat menyimpan cop.' : 'Failed to save stamp.')}
+                </p>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -822,8 +1252,16 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         <div className="absolute inset-x-0 bottom-0 z-30 p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="max-w-md mx-auto rounded-3xl bg-[#07120e]/95 border border-white/15 backdrop-blur-xl shadow-2xl p-4 space-y-3.5">
             <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
-                {matched.claimState === 'claimed' || matched.claimState === 'already' ? (
+              <div
+                className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${
+                  isTestMatch
+                    ? 'bg-amber-500/20 border-amber-400/45 text-amber-300'
+                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                }`}
+              >
+                {isTestMatch ? (
+                  <FlaskConical className="w-6 h-6" />
+                ) : matched.claimState === 'claimed' || matched.claimState === 'already' ? (
                   <CheckCircle2 className="w-6 h-6" />
                 ) : matched.claimState === 'guest' ? (
                   <UserCheck className="w-6 h-6 text-amber-300" />
@@ -832,23 +1270,50 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                  {isBm ? 'Cop AR Dikesan' : 'AR Stamp Discovered'}
+                <p
+                  className={`text-[11px] font-semibold uppercase tracking-wider ${
+                    isTestMatch ? 'text-amber-400' : 'text-emerald-400'
+                  }`}
+                >
+                  {isTestMatch
+                    ? isBm
+                      ? 'Mod Ujian — Tiada Simpanan'
+                      : 'Test Mode — No Save'
+                    : isBm
+                      ? 'Cop AR Dikesan'
+                      : 'AR Stamp Discovered'}
                 </p>
                 <h3 className="text-base font-extrabold text-white leading-snug break-words">
                   {matchedPlaceLabel}
                 </h3>
-                {matched.claimResult && (
-                  <p className="text-xs text-amber-300 mt-0.5 font-medium">
-                    {isBm ? 'Jumlah Bintang' : 'Total Stars'}: {matched.claimResult.newStarsTotal} ★ ·{' '}
-                    {matched.claimResult.newRank}
+                {isTestMatch ? (
+                  <p className="text-xs text-amber-200/85 mt-0.5">
+                    {isBm
+                      ? 'Penjejakan 3D berjaya. Tiada perubahan pada Pasport atau Direktori.'
+                      : '3D tracking verified. Zero changes written to Passport or Directory.'}
                   </p>
+                ) : (
+                  matched.claimResult && (
+                    <p className="text-xs text-amber-300 mt-0.5 font-medium">
+                      {isBm ? 'Jumlah Bintang' : 'Total Stars'}: {matched.claimResult.newStarsTotal} ★ ·{' '}
+                      {matched.claimResult.newRank}
+                    </p>
+                  )
                 )}
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              {matched.claimState === 'guest' ? (
+              {isTestMatch ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{isBm ? 'Selesai Ujian' : 'Exit Test'}</span>
+                </button>
+              ) : matched.claimState === 'guest' ? (
                 <button
                   type="button"
                   onClick={onOpenSignIn}

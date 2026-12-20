@@ -46,8 +46,14 @@ export function sanitizeArStampTarget(raw: unknown, fallbackIndex = 0): ArStampT
   const targetIndex =
     Number.isFinite(rawIndex) && rawIndex >= 0 ? Math.floor(rawIndex) : fallbackIndex;
 
+  const isTestMode = Boolean(item.isTestMode);
+
   const rawStars = Number(item.starsReward);
-  const starsReward = Number.isFinite(rawStars) ? Math.max(0, Math.round(rawStars)) : 1;
+  const starsReward = isTestMode
+    ? 0
+    : Number.isFinite(rawStars)
+      ? Math.max(0, Math.min(5, Math.round(rawStars)))
+      : 1;
 
   const rawType = typeof item.assetType === 'string' ? item.assetType.trim() : 'default_badge';
   const assetType: ArAssetType = VALID_ASSET_TYPES.has(rawType as ArAssetType)
@@ -56,6 +62,9 @@ export function sanitizeArStampTarget(raw: unknown, fallbackIndex = 0): ArStampT
 
   const rawUrl = typeof item.assetUrl === 'string' ? item.assetUrl.trim() : '';
   const assetUrl = isSafeAssetUrl(rawUrl) ? rawUrl : '';
+
+  const rawImageUrl = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
+  const imageUrl = rawImageUrl && isSafeAssetUrl(rawImageUrl) ? rawImageUrl : undefined;
 
   const scale =
     typeof item.scale === 'string' && item.scale.trim()
@@ -68,9 +77,21 @@ export function sanitizeArStampTarget(raw: unknown, fallbackIndex = 0): ArStampT
     typeof item.position === 'string' && item.position.trim() ? item.position.trim() : '0 0 0.1';
 
   const rotateAnimation = Boolean(item.rotateAnimation);
-  const labelColor =
-    typeof item.labelColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.labelColor.trim())
-      ? item.labelColor.trim()
+
+  const rawAccent =
+    typeof item.accentColor === 'string' && item.accentColor.trim()
+      ? item.accentColor.trim()
+      : typeof item.labelColor === 'string' && item.labelColor.trim()
+        ? item.labelColor.trim()
+        : '';
+  const hexColor = /^#[0-9a-fA-F]{3,8}$/.test(rawAccent) ? rawAccent : undefined;
+
+  const subtitle =
+    typeof item.subtitle === 'string' && item.subtitle.trim() ? item.subtitle.trim() : undefined;
+
+  const badgeLabel =
+    typeof item.badgeLabel === 'string' && item.badgeLabel.trim()
+      ? item.badgeLabel.trim()
       : undefined;
 
   const sanitized: ArStampTarget = {
@@ -84,10 +105,21 @@ export function sanitizeArStampTarget(raw: unknown, fallbackIndex = 0): ArStampT
     scale,
     position,
     rotateAnimation,
+    isTestMode,
   };
 
-  if (labelColor) {
-    sanitized.labelColor = labelColor;
+  if (hexColor) {
+    sanitized.labelColor = hexColor;
+    sanitized.accentColor = hexColor;
+  }
+  if (subtitle) {
+    sanitized.subtitle = subtitle;
+  }
+  if (badgeLabel) {
+    sanitized.badgeLabel = badgeLabel;
+  }
+  if (imageUrl) {
+    sanitized.imageUrl = imageUrl;
   }
 
   return sanitized;
@@ -105,7 +137,7 @@ export function sanitizeArStampTargets(rawList: unknown): ArStampTarget[] {
   return list.sort((a, b) => a.targetIndex - b.targetIndex);
 }
 
-function readCachedTargets(): ArStampTarget[] | null {
+export function readCachedArStampTargets(): ArStampTarget[] | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(AR_TARGETS_CACHE_KEY);
@@ -163,6 +195,8 @@ function hydrateTargetsFromDirectory(
   });
 
   return targets.map((target) => {
+    // Never overwrite safe admin test markers with Directory data
+    if (target.isTestMode) return target;
     const match = byId.get(target.stampId);
     if (!match) return target;
     return {
@@ -193,7 +227,7 @@ export async function loadArStampTargets(): Promise<ArStampTarget[]> {
   }
 
   if (!baseTargets) {
-    baseTargets = readCachedTargets();
+    baseTargets = readCachedArStampTargets();
   }
   if (!baseTargets || baseTargets.length === 0) {
     baseTargets = AR_STAMP_TARGETS.map((t) => ({ ...t }));
