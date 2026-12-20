@@ -317,39 +317,168 @@ function stopAllMediaTracks(container: HTMLElement | null): void {
 function buildStarterBadgeEntity(target: ArStampTarget): HTMLElement {
   const group = document.createElement('a-entity');
   group.setAttribute('position', target.position || '0 0 0.12');
+  group.setAttribute('scale', target.scale || '0.85 0.85 0.85');
   if (target.rotateAnimation !== false) {
     group.setAttribute(
       'animation',
-      'property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear'
+      'property: rotation; to: 0 360 0; loop: true; dur: 9000; easing: linear'
     );
   }
 
-  const accent = target.accentColor || target.labelColor || (target.isTestMode ? '#f59e0b' : '#10b981');
+  // Vertical bounce rig (keeps outer spin and inner character parts independent)
+  const bounceRig = document.createElement('a-entity');
+  bounceRig.setAttribute(
+    'animation',
+    'property: position; from: 0 -0.03 0; to: 0 0.05 0; dir: alternate; loop: true; dur: 1400; easing: easeInOutSine'
+  );
+  group.appendChild(bounceRig);
 
-  const disc = document.createElement('a-cylinder');
-  disc.setAttribute('radius', '0.32');
-  disc.setAttribute('height', '0.06');
-  disc.setAttribute('rotation', '90 0 0');
-  disc.setAttribute('color', accent);
-  disc.setAttribute('metalness', '0.65');
-  disc.setAttribute('roughness', '0.25');
-  group.appendChild(disc);
+  // Body (rounded red strawberry shape: inverted cone + smooth top dome)
+  const lowerBody = document.createElement('a-cone');
+  lowerBody.setAttribute('radius-bottom', '0.06');
+  lowerBody.setAttribute('radius-top', '0.24');
+  lowerBody.setAttribute('height', '0.36');
+  lowerBody.setAttribute('position', '0 0.04 0');
+  lowerBody.setAttribute('color', '#e11d48');
+  lowerBody.setAttribute('roughness', '0.35');
+  bounceRig.appendChild(lowerBody);
 
-  const ring = document.createElement('a-torus');
-  ring.setAttribute('radius', '0.35');
-  ring.setAttribute('radius-tubular', '0.032');
-  ring.setAttribute('color', target.isTestMode ? '#ffffff' : '#f59e0b');
-  ring.setAttribute('metalness', '0.85');
-  ring.setAttribute('roughness', '0.2');
-  group.appendChild(ring);
+  const upperBody = document.createElement('a-sphere');
+  upperBody.setAttribute('radius', '0.24');
+  upperBody.setAttribute('scale', '1 0.65 1');
+  upperBody.setAttribute('position', '0 0.21 0');
+  upperBody.setAttribute('color', '#e11d48');
+  upperBody.setAttribute('roughness', '0.35');
+  bounceRig.appendChild(upperBody);
 
-  const innerGem = document.createElement('a-octahedron');
-  innerGem.setAttribute('radius', '0.13');
-  innerGem.setAttribute('position', '0 0 0.08');
-  innerGem.setAttribute('color', '#fbbf24');
-  innerGem.setAttribute('metalness', '0.75');
-  innerGem.setAttribute('roughness', '0.2');
-  group.appendChild(innerGem);
+  // Seeds (small yellow dots around the front)
+  const seedPositions = [
+    '-0.10 0.14 0.19',
+    '0.10 0.14 0.19',
+    '0 0.03 0.19',
+    '-0.09 -0.04 0.15',
+    '0.09 -0.04 0.15',
+    '-0.16 0.09 0.13',
+    '0.16 0.09 0.13',
+  ];
+  seedPositions.forEach((p) => {
+    const seed = document.createElement('a-sphere');
+    seed.setAttribute('radius', '0.014');
+    seed.setAttribute('position', p);
+    seed.setAttribute('color', '#fde047');
+    bounceRig.appendChild(seed);
+  });
+
+  // Green leafy crown & stem
+  const stem = document.createElement('a-cylinder');
+  stem.setAttribute('radius', '0.022');
+  stem.setAttribute('height', '0.11');
+  stem.setAttribute('position', '0 0.40 0');
+  stem.setAttribute('color', '#15803d');
+  bounceRig.appendChild(stem);
+
+  [0, 72, 144, 216, 288].forEach((angle) => {
+    const leaf = document.createElement('a-cone');
+    leaf.setAttribute('radius-bottom', '0.06');
+    leaf.setAttribute('radius-top', '0.005');
+    leaf.setAttribute('height', '0.16');
+    const rad = (angle * Math.PI) / 180;
+    leaf.setAttribute('position', `${Math.sin(rad) * 0.11} 0.35 ${Math.cos(rad) * 0.11}`);
+    leaf.setAttribute('rotation', `${Math.cos(rad) * 70} 0 ${-Math.sin(rad) * 70}`);
+    leaf.setAttribute('color', '#22c55e');
+    bounceRig.appendChild(leaf);
+  });
+
+  // Face: eyes, glossy highlights, blush cheeks, and smile
+  [-0.08, 0.08].forEach((x) => {
+    const eye = document.createElement('a-sphere');
+    eye.setAttribute('radius', '0.032');
+    eye.setAttribute('position', `${x} 0.19 0.22`);
+    eye.setAttribute('color', '#111827');
+    bounceRig.appendChild(eye);
+
+    const shine = document.createElement('a-sphere');
+    shine.setAttribute('radius', '0.01');
+    shine.setAttribute('position', `${x + 0.01} 0.202 0.246`);
+    shine.setAttribute('color', '#ffffff');
+    bounceRig.appendChild(shine);
+
+    const cheek = document.createElement('a-sphere');
+    cheek.setAttribute('radius', '0.028');
+    cheek.setAttribute('scale', '1.2 0.65 0.5');
+    cheek.setAttribute('position', `${x * 1.45} 0.13 0.205`);
+    cheek.setAttribute('color', '#fda4af');
+    bounceRig.appendChild(cheek);
+  });
+
+  const smile = document.createElement('a-torus');
+  smile.setAttribute('radius', '0.045');
+  smile.setAttribute('radius-tubular', '0.008');
+  smile.setAttribute('arc', '180');
+  smile.setAttribute('rotation', '0 0 180');
+  smile.setAttribute('position', '0 0.135 0.225');
+  smile.setAttribute('color', '#111827');
+  bounceRig.appendChild(smile);
+
+  // Arms: right arm waves back and forth from shoulder pivot; left arm stays steady
+  [-1, 1].forEach((side) => {
+    const shoulder = document.createElement('a-entity');
+    shoulder.setAttribute('position', `${side * 0.21} 0.12 0`);
+
+    if (side === 1) {
+      shoulder.setAttribute(
+        'animation',
+        'property: rotation; from: 0 0 -15; to: 0 0 42; dir: alternate; loop: true; dur: 520; easing: easeInOutSine'
+      );
+    } else {
+      shoulder.setAttribute('rotation', '0 0 -22');
+    }
+
+    const arm = document.createElement('a-cylinder');
+    arm.setAttribute('radius', '0.024');
+    arm.setAttribute('height', '0.16');
+    arm.setAttribute('position', `${side * 0.07} 0.04 0`);
+    arm.setAttribute('rotation', `0 0 ${side * -65}`);
+    arm.setAttribute('color', '#fb7185');
+    shoulder.appendChild(arm);
+
+    const hand = document.createElement('a-sphere');
+    hand.setAttribute('radius', '0.032');
+    hand.setAttribute('position', `${side * 0.14} 0.08 0`);
+    hand.setAttribute('color', '#ffffff');
+    shoulder.appendChild(hand);
+
+    bounceRig.appendChild(shoulder);
+  });
+
+  // Legs & tiny shoes with subtle alternating forward/back kicks pivoted at the hip
+  [
+    { x: -0.08, fromX: -18, toX: 18 },
+    { x: 0.08, fromX: 18, toX: -18 },
+  ].forEach(({ x, fromX, toX }) => {
+    const hip = document.createElement('a-entity');
+    hip.setAttribute('position', `${x} -0.14 0`);
+    hip.setAttribute(
+      'animation',
+      `property: rotation; from: ${fromX} 0 0; to: ${toX} 0 0; dir: alternate; loop: true; dur: 520; easing: easeInOutSine`
+    );
+
+    const leg = document.createElement('a-cylinder');
+    leg.setAttribute('radius', '0.028');
+    leg.setAttribute('height', '0.14');
+    leg.setAttribute('position', '0 -0.07 0');
+    leg.setAttribute('color', '#fb7185');
+    hip.appendChild(leg);
+
+    const shoe = document.createElement('a-sphere');
+    shoe.setAttribute('radius', '0.042');
+    shoe.setAttribute('scale', '1 0.65 1.35');
+    shoe.setAttribute('position', '0 -0.14 0.025');
+    shoe.setAttribute('color', '#1e293b');
+    hip.appendChild(shoe);
+
+    bounceRig.appendChild(hip);
+  });
 
   return group;
 }
