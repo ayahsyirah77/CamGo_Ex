@@ -220,6 +220,41 @@ async function precheckMindTargetFile(): Promise<{ ok: boolean; reason?: string 
   }
 }
 
+function extractPathExtension(url: string): string {
+  const clean = url.trim().split('#')[0].split('?')[0].toLowerCase();
+  const lastDot = clean.lastIndexOf('.');
+  return lastDot >= 0 ? clean.slice(lastDot) : '';
+}
+
+function isValidGlbUrl(url: string): boolean {
+  const ext = extractPathExtension(url);
+  return ext === '.glb' || ext === '.gltf';
+}
+
+function isValidVideoUrl(url: string): boolean {
+  const ext = extractPathExtension(url);
+  return ext === '.mp4' || ext === '.webm';
+}
+
+function isValidImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/')) return true;
+  const ext = extractPathExtension(trimmed);
+  if (ext === '.mp4' || ext === '.webm' || ext === '.glb' || ext === '.gltf') {
+    return false;
+  }
+  return (
+    ext === '.png' ||
+    ext === '.jpg' ||
+    ext === '.jpeg' ||
+    ext === '.webp' ||
+    ext === '.gif' ||
+    ext === '.svg' ||
+    /^https?:\/\//i.test(trimmed)
+  );
+}
+
 function stopAllMediaTracks(container: HTMLElement | null): void {
   const videos = new Set<HTMLVideoElement>();
   if (container) {
@@ -628,8 +663,8 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         'mindar-image',
         `imageTargetSrc: ${MINDAR_TARGET_FILE}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;`
       );
-      scene.setAttribute('color-space', 'sRGB');
-      scene.setAttribute('renderer', 'alpha: true; colorManagement: true; physicallyCorrectLights');
+      scene.setAttribute('renderer', 'antialias: true; alpha: true; colorManagement: true;');
+      scene.setAttribute('background', 'transparent: true');
       scene.setAttribute('vr-mode-ui', 'enabled: false');
       scene.setAttribute('device-orientation-permission-ui', 'enabled: false');
       scene.setAttribute('embedded', '');
@@ -646,7 +681,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       const videoElements = new Map<number, HTMLVideoElement>();
       sceneTargets.forEach((target) => {
-        if (target.assetType === 'video' && target.assetUrl.trim()) {
+        if (target.assetType === 'video' && isValidVideoUrl(target.assetUrl)) {
           const vid = document.createElement('video');
           vid.id = `ar-vid-${target.targetIndex}`;
           vid.src = target.assetUrl.trim();
@@ -690,9 +725,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         const scale = target.scale || defaultScale;
         const cleanUrl = target.assetUrl.trim();
 
-        if (!cleanUrl || target.assetType === 'default_badge') {
-          entity.appendChild(buildStarterBadgeEntity(target));
-        } else if (target.assetType === 'glb') {
+        if (target.assetType === 'glb' && isValidGlbUrl(cleanUrl)) {
           const model = document.createElement('a-gltf-model');
           model.setAttribute('src', cleanUrl);
           model.setAttribute('position', pos);
@@ -710,7 +743,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
             }
           });
           entity.appendChild(model);
-        } else if (target.assetType === 'image') {
+        } else if (target.assetType === 'image' && isValidImageUrl(cleanUrl)) {
           const img = document.createElement('a-image');
           img.setAttribute('src', cleanUrl);
           img.setAttribute('position', pos);
@@ -723,8 +756,14 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
               'property: rotation; to: 0 360 0; loop: true; dur: 9000; easing: linear'
             );
           }
+          img.addEventListener('materialtextureerror', () => {
+            if (img.parentNode === entity) {
+              entity.removeChild(img);
+              entity.appendChild(buildStarterBadgeEntity(target));
+            }
+          });
           entity.appendChild(img);
-        } else if (target.assetType === 'video') {
+        } else if (target.assetType === 'video' && isValidVideoUrl(cleanUrl)) {
           const videoEl = videoElements.get(target.targetIndex);
           if (videoEl) {
             const vidNode = document.createElement('a-video');
@@ -735,6 +774,8 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           } else {
             entity.appendChild(buildStarterBadgeEntity(target));
           }
+        } else {
+          entity.appendChild(buildStarterBadgeEntity(target));
         }
 
         entity.addEventListener('targetFound', () => {
