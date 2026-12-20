@@ -40,6 +40,20 @@ interface WindowWithAr extends Window {
   MINDAR?: { IMAGE?: unknown };
 }
 
+type MindArSceneElement = HTMLElement & {
+  hasLoaded?: boolean;
+  pause?: () => void;
+  renderer?: { setClearColor?: (color: number, alpha: number) => void };
+  systems?: Record<
+    string,
+    {
+      stop?: () => void;
+      controller?: unknown;
+      el?: { object3D?: unknown };
+    }
+  >;
+};
+
 function formatErrorDetail(err: unknown): string {
   if (err && typeof err === 'object') {
     const e = err as { name?: unknown; message?: unknown };
@@ -119,7 +133,6 @@ function loadExternalScript(
   globalCheck: () => boolean,
   timeoutMs = STARTUP_TIMEOUT_MS
 ): Promise<void> {
-  // Fast path: global already loaded in memory
   if (isLibraryReady(globalCheck)) {
     return Promise.resolve();
   }
@@ -164,7 +177,6 @@ function loadExternalScript(
           },
           { once: true }
         );
-        // Poll briefly in case load event already fired before listener attached
         pollTimer = window.setInterval(() => {
           if (isLibraryReady(globalCheck)) {
             existing.setAttribute('data-loaded', 'true');
@@ -216,7 +228,6 @@ async function precheckMindTargetFile(): Promise<{ ok: boolean; reason?: string 
       signal: controller.signal,
     });
     if (res.status === 405) {
-      // Static server disallows HEAD — let MindAR fetch it directly
       return { ok: true };
     }
     if (!res.ok) {
@@ -229,7 +240,7 @@ async function precheckMindTargetFile(): Promise<{ ok: boolean; reason?: string 
     return { ok: true };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      return { ok: true }; // Don't block on slow HEAD probe
+      return { ok: true };
     }
     return { ok: true };
   } finally {
@@ -368,7 +379,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
   const [showHelp, setShowHelp] = useState<boolean>(false);
   const [retryNonce, setRetryNonce] = useState<number>(0);
 
-  // Refs prevent Firestore hydration or Test-Mode toggles from tearing down the live camera scene
   const targetsRef = useRef<ArStampTarget[]>(targets);
   const adminTestModeRef = useRef<boolean>(adminTestMode);
   const isBmRef = useRef<boolean>(isBm);
@@ -385,7 +395,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     isBmRef.current = isBm;
   }, [isBm]);
 
-  // Hydrate live Firestore targets in parallel without blocking camera startup
   useEffect(() => {
     let mounted = true;
     loadArStampTargets()
@@ -405,7 +414,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
   const handleTargetDetected = useCallback(
     async (detectedIndex: number, fallbackTarget: ArStampTarget) => {
-      // In Admin Test Mode, prefer dedicated test target definitions for this index
       const liveMatch = targetsRef.current.find((t) => t.targetIndex === detectedIndex);
       const testMatch = ADMIN_TEST_AR_TARGETS.find((t) => t.targetIndex === detectedIndex);
 
@@ -413,8 +421,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         ? (liveMatch?.isTestMode ? liveMatch : testMatch || { ...fallbackTarget, isTestMode: true, starsReward: 0 })
         : (liveMatch || fallbackTarget);
 
-      // STRICT TEST-MODE GUARD: Never call claimArStamp(), never write to users/{uid},
-      // and never touch Directory ratings or Passport & Ranks when test mode is active.
       if (activeTarget.isTestMode === true || adminTestModeRef.current) {
         setMatched({ target: activeTarget, claimState: 'test_mode' });
         return;
@@ -464,7 +470,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     handleTargetDetectedRef.current = handleTargetDetected;
   }, [handleTargetDetected]);
 
-  // Keep html, body, #root, a-scene, and WebGL canvas transparent while /ar-scanner is mounted
   useEffect(() => {
     const htmlEl = document.documentElement;
     const bodyEl = document.body;
@@ -517,46 +522,72 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     };
   }, []);
 
-  // Initialize A-Frame + MindAR with pre-flight checks, iOS Safari compatibility, 30s timeout, and clean teardown
   useEffect(() => {
     let cancelled = false;
+    let disposed = false;
     let arReadySettled = false;
     const timers: number[] = [];
     const intervals: number[] = [];
     let videoObserver: MutationObserver | null = null;
+    let activeScene: MindArSceneElement | null = null;
+    let onSceneLoaded: (() => void) | null = null;
+    let onSceneArReady: (() => void) | null = null;
+    let onSceneArError: ((evt: Event) => void) | null = null;
+    let onWindowResizeCapture: ((evt: Event) => void) | null = null;
+
     const host = sceneHostRef.current;
     if (!host) return;
 
     const cleanupScene = () => {
+      disposed = true;
+
       if (videoObserver) {
         videoObserver.disconnect();
         videoObserver = null;
       }
+
+      if (onWindowResizeCapture) {
+        window.removeEventListener('resize', onWindowResizeCapture, true);
+        onWindowResizeCapture = null;
+      }
+
       timers.forEach((id) => window.clearTimeout(id));
       timers.length = 0;
       intervals.forEach((id) => window.clearInterval(id));
       intervals.length = 0;
 
-      const existingScene = host.querySelector('a-scene') as
-        | (HTMLElement & {
-            pause?: () => void;
-            systems?: Record<string, { stop?: () => void }>;
-          })
-        | null;
-      if (existingScene) {
-        try {
-          existingScene.systems?.['mindar-image-system']?.stop?.();
-        } catch {
-          // Ignore MindAR stop errors
+      const targetScene =
+        activeScene || (host.querySelector('a-scene') as MindArSceneElement | null);
+
+      if (targetScene) {
+        if (onSceneLoaded) targetScene.removeEventListener('loaded', onSceneLoaded);
+        if (onSceneArReady) targetScene.removeEventListener('arReady', onSceneArReady);
+        if (onSceneArError) targetScene.removeEventListener('arError', onSceneArError);
+
+        const mindSystem = targetScene.systems?.['mindar-image-system'];
+        if (mindSystem && typeof mindSystem.stop === 'function') {
+          try {
+            if (mindSystem.controller || targetScene.hasLoaded) {
+              mindSystem.stop();
+            }
+          } catch {
+            // Ignore MindAR teardown errors during unmount/retry
+          }
         }
+
         try {
-          if (typeof existingScene.pause === 'function') {
-            existingScene.pause();
+          if (typeof targetScene.pause === 'function') {
+            targetScene.pause();
           }
         } catch {
           // Ignore A-Frame pause errors
         }
       }
+
+      onSceneLoaded = null;
+      onSceneArReady = null;
+      onSceneArError = null;
+      activeScene = null;
 
       stopAllMediaTracks(host);
       host.innerHTML = '';
@@ -573,12 +604,12 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     };
 
     const bootScanner = async () => {
+      disposed = false;
       setStartupStage('checking-mind');
       setCameraState('initializing');
       setCameraError(null);
       setMatched(null);
 
-      // Step 1: Verify HTTPS / MediaDevices support
       if (
         typeof navigator === 'undefined' ||
         !navigator.mediaDevices ||
@@ -590,7 +621,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         return;
       }
 
-      // Step 2: Quick .mind target pre-flight check (surfaces real missing file errors fast)
       const targetCheck = await precheckMindTargetFile();
       if (cancelled) return;
       if (!targetCheck.ok) {
@@ -600,7 +630,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         return;
       }
 
-     // Step 3: Quick camera pre-flight check with ideal environment facingMode
       try {
         const probeStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
@@ -618,7 +647,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       if (cancelled) return;
       setStartupStage('camera-ok');
 
-      // Step 4: Load A-Frame + MindAR CDN scripts (prevents duplicate injection & verifies real MindAR registration)
       try {
         const win = window as WindowWithAr;
         await loadExternalScript(
@@ -648,7 +676,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       host.innerHTML = '';
 
-      // Combine live target indices with test target indices (0, 1, 2) so Admin Test Mode works instantly
       const sceneTargetsMap = new Map<number, ArStampTarget>();
       targetsRef.current.forEach((t) => sceneTargetsMap.set(t.targetIndex, t));
       ADMIN_TEST_AR_TARGETS.forEach((testTarget) => {
@@ -660,7 +687,9 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         (a, b) => a.targetIndex - b.targetIndex
       );
 
-      const scene = document.createElement('a-scene');
+      const scene = document.createElement('a-scene') as MindArSceneElement;
+      activeScene = scene;
+
       scene.setAttribute(
         'mindar-image',
         `imageTargetSrc: ${MINDAR_TARGET_FILE}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;`
@@ -669,7 +698,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       scene.setAttribute('background', 'transparent: true');
       scene.setAttribute('vr-mode-ui', 'enabled: false');
       scene.setAttribute('device-orientation-permission-ui', 'enabled: false');
-      scene.setAttribute('embedded', '');
       scene.style.width = '100%';
       scene.style.height = '100%';
       scene.style.position = 'fixed';
@@ -781,19 +809,17 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         }
 
         entity.addEventListener('targetFound', () => {
-          if (cancelled) return;
+          if (cancelled || disposed) return;
           setCameraState('found');
           const vid = videoElements.get(target.targetIndex);
           if (vid) {
-            vid.play().catch(() => {
-              // Ignore autoplay block if browser requires gesture
-            });
+            vid.play().catch(() => {});
           }
           void handleTargetDetectedRef.current(target.targetIndex, target);
         });
 
         entity.addEventListener('targetLost', () => {
-          if (cancelled) return;
+          if (cancelled || disposed) return;
           const vid = videoElements.get(target.targetIndex);
           if (vid) {
             vid.pause();
@@ -808,7 +834,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       let videoWatchInterval: number | null = null;
 
       const markScannerReady = () => {
-        if (cancelled || arReadySettled) return;
+        if (cancelled || disposed || arReadySettled) return;
         arReadySettled = true;
         if (arReadyWatchdog !== null) {
           window.clearTimeout(arReadyWatchdog);
@@ -822,14 +848,16 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         setCameraState('ready');
         timers.push(
           window.setTimeout(() => {
-            if (!cancelled) {
+            if (!cancelled && !disposed) {
               setCameraState((prev) => (prev === 'ready' ? 'scanning' : prev));
             }
           }, 400)
         );
       };
 
-      const enforceTransparentCameraFeed = () => {
+      function enforceTransparentCameraFeed() {
+        if (cancelled || disposed) return;
+
         const allVideos = new Set<HTMLVideoElement>();
         host.querySelectorAll('video').forEach((v) => allVideos.add(v));
         document.querySelectorAll('video').forEach((v) => {
@@ -860,7 +888,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
             v.style.display = 'block';
             v.style.backgroundColor = 'transparent';
             v.style.pointerEvents = 'none';
-            // Ensure iOS Safari starts playing the MindAR camera feed immediately
             if (v.paused && v.srcObject) {
               v.play().catch(() => {});
             }
@@ -881,11 +908,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           canvas.style.backgroundColor = 'transparent';
         }
 
-        const renderer = (
-          scene as HTMLElement & {
-            renderer?: { setClearColor?: (color: number, alpha: number) => void };
-          }
-        ).renderer;
+        const renderer = scene.renderer;
         if (renderer && typeof renderer.setClearColor === 'function') {
           renderer.setClearColor(0x000000, 0);
         }
@@ -893,30 +916,45 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         if (foundActiveCameraFrame) {
           markScannerReady();
         }
+      }
+
+      onWindowResizeCapture = () => {
+        if (cancelled || disposed || !arReadySettled) return;
+        const sys = activeScene?.systems?.['mindar-image-system'];
+        if (!sys || !sys.controller) {
+          timers.push(
+            window.setTimeout(() => {
+              if (!cancelled && !disposed) {
+                enforceTransparentCameraFeed();
+              }
+            }, 100)
+          );
+        }
       };
+      window.addEventListener('resize', onWindowResizeCapture, true);
 
-      // Attach both arReady and arError listeners BEFORE appending <a-scene> / starting MindAR
-      scene.addEventListener('loaded', () => {
-        if (cancelled) return;
-        enforceTransparentCameraFeed();
-      });
-
-      scene.addEventListener('arReady', () => {
-        if (cancelled) return;
-        enforceTransparentCameraFeed();
-        markScannerReady();
-      });
-
-      scene.addEventListener('arError', (evt: Event) => {
-        if (cancelled) return;
+      onSceneLoaded = () => {
+        if (!cancelled && !disposed) enforceTransparentCameraFeed();
+      };
+      onSceneArReady = () => {
+        if (!cancelled && !disposed) {
+          enforceTransparentCameraFeed();
+          markScannerReady();
+        }
+      };
+      onSceneArError = (evt: Event) => {
+        if (cancelled || disposed) return;
         const customEvt = evt as CustomEvent<{ error?: string }>;
         const detailErr = customEvt?.detail?.error || 'Target file or camera stream failed.';
         failStartup(`MindARError: ${detailErr}`);
-      });
+      };
 
-      // 30s safety watchdog (cleared on arReady OR as soon as any <video> has readyState >= 2 && videoWidth > 0)
+      scene.addEventListener('loaded', onSceneLoaded);
+      scene.addEventListener('arReady', onSceneArReady);
+      scene.addEventListener('arError', onSceneArError);
+
       arReadyWatchdog = window.setTimeout(() => {
-        if (!cancelled && !arReadySettled) {
+        if (!cancelled && !disposed && !arReadySettled) {
           failStartup(
             isBmRef.current
               ? `TimeoutError: Enjin AR belum menghantar bingkai kamera selepas 30s (peringkat: mounting-scene). Pastikan ${MINDAR_TARGET_FILE} sah dan kebenaran kamera dibenarkan.`
@@ -926,9 +964,8 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       }, STARTUP_TIMEOUT_MS);
       timers.push(arReadyWatchdog);
 
-      // Watch for MindAR injecting its <video> element (critical for iOS Safari inline autoplay)
       videoObserver = new MutationObserver(() => {
-        if (!cancelled) {
+        if (!cancelled && !disposed) {
           enforceTransparentCameraFeed();
         }
       });
@@ -938,10 +975,10 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       host.appendChild(scene);
       enforceTransparentCameraFeed();
 
-      // Poll video readiness & iOS playback until ready or unmounted
       videoWatchInterval = window.setInterval(() => {
-        if (cancelled) return;
-        enforceTransparentCameraFeed();
+        if (!cancelled && !disposed) {
+          enforceTransparentCameraFeed();
+        }
       }, 250);
       intervals.push(videoWatchInterval);
 
@@ -1004,13 +1041,11 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
   return (
     <div className="fixed inset-0 z-[150] bg-transparent text-white overflow-hidden select-none">
-      {/* Live A-Frame / MindAR Stage (transparent so live camera feed shows behind 3D objects) */}
       <div
         ref={sceneHostRef}
         className="fixed inset-0 w-full h-full overflow-hidden bg-transparent z-[1]"
       />
 
-      {/* Fullscreen Top Bar (Hides Mobile Footer automatically on /ar-scanner) */}
       <header className="relative z-30 flex items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 bg-gradient-to-b from-zinc-950/90 via-zinc-950/55 to-transparent">
         <button
           type="button"
@@ -1085,7 +1120,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       </header>
 
-      {/* Persistent Admin Test Mode Strip */}
       {adminTestMode && !matched && (
         <div className="relative z-30 mx-3 px-3.5 py-2 rounded-xl bg-amber-950/90 border border-amber-400/50 backdrop-blur-md text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-2 text-center shadow-lg">
           <FlaskConical className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -1097,7 +1131,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Info / Help Drawer */}
       {showHelp && (
         <div className="relative z-40 mx-3 mt-1.5 p-4 rounded-2xl bg-[#07120e]/95 border border-emerald-500/30 backdrop-blur-xl shadow-2xl space-y-2.5 text-xs text-stone-200">
           <div className="flex items-center justify-between gap-2">
@@ -1140,7 +1173,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Initializing / Ready Overlay with Live Startup Stage */}
       {(cameraState === 'initializing' || cameraState === 'ready') && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center">
           <div className="p-6 rounded-3xl bg-[#07120e]/88 border border-emerald-500/30 backdrop-blur-xl shadow-2xl flex flex-col items-center gap-3 max-w-xs w-full">
@@ -1207,7 +1239,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Error Fallback Card with Exact Error & Stage */}
       {cameraState === 'error' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center px-5 bg-zinc-950/92">
           <div className="w-full max-w-sm rounded-3xl bg-[#0a1914] border border-rose-500/35 p-6 text-center shadow-2xl space-y-4">
@@ -1249,7 +1280,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Center Scanning Reticle */}
       {cameraState === 'scanning' && !matched && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center px-6">
           <div className="relative w-60 h-60 sm:w-64 sm:h-64">
@@ -1305,7 +1335,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Top Celebration / Test-Mode Banner when Target Found */}
       {matched && (
         <div className="pointer-events-none absolute top-20 inset-x-3 z-30 flex justify-center">
           {isTestMatch ? (
@@ -1360,7 +1389,6 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Slide-Up Bottom Action Sheet on Match */}
       {matched && (
         <div className="absolute inset-x-0 bottom-0 z-30 p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="max-w-md mx-auto rounded-3xl bg-[#07120e]/95 border border-white/15 backdrop-blur-xl shadow-2xl p-4 space-y-3.5">
