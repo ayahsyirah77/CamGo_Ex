@@ -21,88 +21,8 @@ export interface DirectoryItem {
 
 export const CAMGO_MASJID_SURAU_DIRECTORY: DirectoryItem[] = [];
 
-export const CAMGO_ATTRACTIONS_DIRECTORY: DirectoryItem[] = [
-  {
-    id: 'cameron-flora-park',
-    name: 'Cameron Flora Park',
-    nameBm: 'Taman Bunga Cameron Flora Park',
-    township: 'Kea Farm',
-    category: 'attraction',
-    description: 'Fairytale floral paradise with tiered pink floral staircases, indoor glass garden pavilions, picnic platforms, and tea garden.',
-    descriptionBm: 'Taman bunga berteres dengan tangga bunga merah jambu memukau, astaka kaca, sudut berkelah dan kafe teh.',
-    location: 'Lot 191, Kea Farm, 39100 Brinchang, Pahang',
-    contact: '+60 19-338 2999',
-    operatingHours: '09:00 AM - 07:00 PM daily',
-    highlights: ['Ticket RM 50 Adult / RM 25 Child (bookable on CamGo Tickets tab)', 'Pink Staircase photos', 'Indoor Floral Conservatory'],
-    tags: ['flora park', 'kea farm', 'taman bunga', 'photo spot', 'ticket', 'tiket']
-  },
-  {
-    id: 'boh-sungei-palas',
-    name: 'BOH Sungei Palas Tea Centre',
-    nameBm: 'Pusat Teh BOH Sungei Palas',
-    township: 'Brinchang',
-    category: 'attraction',
-    description: 'Iconic cantilevered tea café jutting out over rolling emerald tea hills. Factory tours, fresh scones, tea tasting, and visitor surau.',
-    descriptionBm: 'Kafe anjung tinjau ikonik tergantung di atas lembah bukit teh hijau. Lawatan kilang teh, skon panas, dan surau disediakan.',
-    location: 'Sungei Palas Tea Estate, Brinchang',
-    contact: '+60 5-496 2096',
-    operatingHours: '08:30 AM - 04:30 PM (Closed Mondays)',
-    highlights: ['Free admission to factory & viewing deck', 'Surau on site', 'Narrow access road: drive cautiously or take 4x4'],
-    tags: ['boh tea', 'sungei palas', 'ladang teh', 'scones', 'brinchang', 'surau']
-  },
-  {
-    id: 'mossy-forest',
-    name: 'Mossy Forest Nature Reserve (Gunung Brinchang)',
-    nameBm: 'Hutan Lumut Mossy Forest',
-    township: 'Brinchang',
-    category: 'attraction',
-    description: 'Ancient high-altitude cloud forest at 2,032m elevation carpeted in lush mosses, orchids, and pitcher plants. Features a 200m elevated boardwalk.',
-    descriptionBm: 'Hutan awan purba di puncak 2,032m diselaputi lumut tebal, periuk kera dan orkid liar. Dilengkapi titian kayu 200m.',
-    location: 'Gunung Brinchang summit road',
-    operatingHours: '09:00 AM - 04:00 PM daily (subject to weather)',
-    highlights: ['Forestry permit required (Jabatan Perhutanan Negeri Pahang)', 'Strictly 4x4 access recommended', '4x4 Tour + Permit package RM 75 on CamGo'],
-    tags: ['mossy forest', 'hutan lumut', 'gunung brinchang', 'permit', '4x4', 'nature']
-  },
-  {
-    id: 'sheep-sanctuary',
-    name: 'The Sheep Sanctuary',
-    nameBm: 'The Sheep Sanctuary Kea Farm',
-    township: 'Kea Farm',
-    category: 'attraction',
-    description: 'Petting farm where visitors can hand-feed gentle imported fluffy sheep and alpaca-style animals with mountain vegetable valley views.',
-    descriptionBm: 'Ladang mesra keluarga di mana pelawat boleh memberi makan biri-biri gebu import dengan latar belakang lembah Kea Farm.',
-    location: 'Next to Kea Farm market, Brinchang',
-    operatingHours: '09:00 AM - 05:30 PM daily',
-    highlights: ['Ticket RM 15 Adult / RM 10 Child (includes food box)', 'Family and kids favorite', 'Located directly at Kea Farm'],
-    tags: ['sheep sanctuary', 'kea farm', 'biri-biri', 'haiwan', 'kanak-kanak', 'ticket']
-  },
-  {
-    id: 'lavender-garden',
-    name: 'Cameron Lavender Garden',
-    nameBm: 'Taman Lavender Cameron (Tringkap)',
-    township: 'Tringkap',
-    category: 'attraction',
-    description: 'Vibrant landscaped floral hills featuring lavender varieties, camellias, Japanese gardens, strawberry soft-serve ice cream, and souvenir shops.',
-    descriptionBm: 'Taman bunga berteres menampilkan pelbagai lavender ungu, taman Jepun, ais krim strawberi dan kedai cenderamata.',
-    location: 'Main Road Tringkap, 39600 Cameron Highlands',
-    operatingHours: '09:00 AM - 06:00 PM daily',
-    highlights: ['Ticket RM 20 Adult / RM 10 Child', 'Lavender soft serve ice cream', 'Direct highway access on FT59'],
-    tags: ['lavender garden', 'tringkap', 'bunga lavender', 'ais krim', 'ticket']
-  },
-  {
-    id: 'big-red-strawberry',
-    name: 'Big Red Strawberry Farm (Cactus Valley)',
-    nameBm: 'Big Red Strawberry Farm Brinchang',
-    township: 'Brinchang',
-    category: 'attraction',
-    description: 'Massive greenhouse farm nestled against Brinchang hills. Free admission, hydroponic strawberry rows, fresh waffles, and indoor surau.',
-    descriptionBm: 'Ladang rumah hijau bertingkat di lereng bukit Brinchang. Masuk percuma, pokok strawberi hidroponik, wafel panas, dan surau disediakan.',
-    location: 'Brinchang town, near Cactus Valley',
-    operatingHours: '08:30 AM - 06:00 PM daily',
-    highlights: ['Free admission', 'Covered greenhouse (good for rainy days)', 'Surau available on site', 'Fresh strawberry desserts'],
-    tags: ['big red strawberry', 'brinchang', 'percuma', 'free entry', 'strawberry waffles', 'surau']
-  }
-];
+/** Admin-managed attractions live in Firestore `places` — no hardcoded mock entries. */
+export const CAMGO_ATTRACTIONS_DIRECTORY: DirectoryItem[] = [];
 
 export const CAMGO_EMERGENCY_DIRECTORY: DirectoryItem[] = [
   {
@@ -347,30 +267,18 @@ Safety Tip: You can also activate the red **"SOS Emergency Dispatch"** beacon on
     return { found: true, category: 'emergency', response, contextText };
   }
 
-  // 4. ATTRACTIONS & SIGHTSEEING
+  // 4. ATTRACTIONS & SIGHTSEEING (Admin-managed directory only — no fabricated entries)
   if (
     q.includes('attraction') ||
     q.includes('tempat menarik') ||
     q.includes('lawat') ||
-    q.includes('visit') ||
-    q.includes('flora park') ||
-    q.includes('sheep') ||
-    q.includes('boh') ||
-    q.includes('teh') ||
-    q.includes('tea') ||
-    q.includes('lavender')
+    q.includes('visit')
   ) {
-    const contextText = CAMGO_ATTRACTIONS_DIRECTORY.map(
-      (a) => `${a.name} (${a.township}): ${a.description}. Hours: ${a.operatingHours}. Highlights: ${a.highlights?.join(', ')}`
-    ).join('\n');
-    return { found: true, category: 'attractions', response: '', contextText };
+    return { found: false, category: 'attractions', response: '', contextText: '' };
   }
 
-  // 5. FOOD, DINING, NASI LEMAK, SAMBAL STRAWBERRY, STEAMBOAT, CAFES
+  // 5. FOOD & DINING (Admin-managed directory only — no fabricated entries)
   if (
-    q.includes('nasi lemak') ||
-    q.includes('sambal strawberry') ||
-    q.includes('strawberry sambal') ||
     q.includes('makan') ||
     q.includes('food') ||
     q.includes('dining') ||
@@ -378,13 +286,7 @@ Safety Tip: You can also activate the red **"SOS Emergency Dispatch"** beacon on
     q.includes('steamboat') ||
     q.includes('restoran')
   ) {
-    let response = '';
-    if (language === 'bm') {
-      response = `Pandunci Makanan & Destinasi Best di Cameron Highlands (Termasuk Nasi Lemak Sambal Strawberi & Steamboat):\n• **Nasi Lemak Sambal Strawberi & Kafe Highlands**: Boleh didapati di kafe-kafe warisan Tanah Rata dan restoran agrotourism tempatan seperti Raju's Hill Strawberry Farm dan kafe Agro MARDI yang menyajikan sambal tumis pedas manis beraroma buah strawberi segar.\n• **Steamboat Arang & Tom Yam**: Water Crest Valley (Tringkap) dan Highland Steamboat Cheese & Grill (Tanah Rata).\n• **Scones & Teh Panas**: BOH Sungei Palas Tea Centre dan Cameron Valley Tea House.\nSila semak direktori makanan CamGo untuk senarai lengkap restoran halal dan kafe istimewa!`;
-    } else {
-      response = `Cameron Highlands Dining & Local Delicacies Guide (Including Strawberry Sambal Nasi Lemak & Steamboat):\n• **Nasi Lemak with Strawberry Sambal & Highlands Cafes**: Served at specialty heritage cafes in Tanah Rata and farm-to-table spots like Raju's Hill Strawberry Farm and MARDI Agro Park cafe featuring signature sweet-spicy chili sambal infused with fresh local highland strawberries.\n• **Charcoal Steamboat & Tom Yam**: Water Crest Valley (Tringkap) and Highland Steamboat Cheese & Grill (Tanah Rata).\n• **Fresh Scones & Afternoon Tea**: BOH Sungei Palas Tea Centre and Cameron Valley Tea House.\nExplore our Food & Dining directory tab for complete halal and specialty restaurant recommendations!`;
-    }
-    return { found: true, category: 'food', response, contextText: response };
+    return { found: false, category: 'food', response: '', contextText: '' };
   }
 
   return { found: false, category: 'general', response: '', contextText: '' };

@@ -41,6 +41,43 @@ import {
 import { hasPriceValue, parseRateValue } from '../utils/priceRange';
 import { isAllowedAdminEmail, getFirebaseAuthHeaders } from '../utils/adminAuth';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
+import { computeWeightedRatingStats, rankDirectoryPlaces, RankedDirectoryPlace } from '../utils/directoryRatings';
+
+const LEGACY_MOCK_PLACE_IDS = new Set([
+  'boh-sungei-palas',
+  'flora-park-kea-farm',
+  'mossy-forest-brinchang',
+  'highland-discovery-tours',
+  'cameron-valley-tea-habu-1',
+  'habu-valley-tea-terrace',
+  'brinchang-charcoal-steamboat',
+  'lord-baeden-powell-cafe',
+  'golden-hills-night-market-food',
+  'cameron-highlands-resort',
+  'smokehouse-hotel-chalets',
+  'golden-hills-homestay-apt',
+  'cameron-highlands-car-rental',
+  'petronas-ringlet-ev',
+  'mdch-multistorey-parking-brinchang',
+  'kea-farm-parking-agro-bazaar',
+  'gentari-ev-tanah-rata',
+  'mdch-tanah-rata-parking',
+  'shell-recharge-ringlet',
+  'tnb-electron-kampung-raja',
+  'kalsom-hospital-tanah-rata',
+  'maybank-tanah-rata-atm',
+  'mdch-public-toilet-tanah-rata',
+  'brinchang-municipal-restroom-multistorey',
+  'kea-farm-market-restroom',
+  'cameron-flora-park-parking',
+  'kea-farm-vegetable-market',
+  'cameron-souvenir-handicraft-hub',
+  'cameron-pro-plumbing-electrical',
+  'cameron-lpg-cooking-gas-delivery',
+  'sam-poh-temple-brinchang',
+  'sri-subramaniyar-swamy-temple-tanah-rata',
+  'our-lady-mount-carmel-church-tanah-rata',
+]);
 
 export interface UserProfile {
   uid: string;
@@ -489,18 +526,25 @@ class FirebaseStorageService {
     }
   }
 
+  private directoryReviewsByPlace = new Map<string, PlaceReview[]>();
+
+  private applyCompiledRatingToPlace(place: Place): Place {
+    const reviews = this.getPlaceReviews(place.id, place);
+    const stats = computeWeightedRatingStats(reviews);
+    return {
+      ...place,
+      rating: stats.reviewsCount > 0 ? Number(stats.averageRating.toFixed(1)) : 0,
+      reviewsCount: stats.reviewsCount,
+      reviews: reviews.length > 0 ? reviews : undefined,
+    };
+  }
+
   private mergePlacesWithInitial(cloudPlaces: Place[]): Place[] {
     const deletedIds = this.getDeletedPlaceIds();
     const map = new Map<string, Place>();
-    INITIAL_PLACES.forEach((p) => {
-      if (!deletedIds.has(p.id)) {
-        map.set(p.id, p);
-      }
-    });
     cloudPlaces.forEach((p) => {
       if (p && p.id && !deletedIds.has(p.id)) {
-        const existing = map.get(p.id);
-        map.set(p.id, existing ? { ...existing, ...p } : p);
+        map.set(p.id, this.applyCompiledRatingToPlace(p));
       }
     });
     return Array.from(map.values());
@@ -510,10 +554,17 @@ class FirebaseStorageService {
     this.initUser();
     this.initFirebaseAuthListener();
     
-    // Initialize caches from localStorage for fast startup
+    // Initialize caches from localStorage for fast startup (purge legacy hardcoded mock entries if not admin-updated)
     const savedPlaces = localStorage.getItem(STORAGE_KEYS.PLACES);
     if (savedPlaces) {
-      try { this.places = JSON.parse(savedPlaces); } catch {}
+      try {
+        const parsed = JSON.parse(savedPlaces);
+        if (Array.isArray(parsed)) {
+          this.places = parsed
+            .filter((p: Place) => p && p.id && (!LEGACY_MOCK_PLACE_IDS.has(p.id) || p.updatedByAdmin))
+            .map((p: Place) => this.applyCompiledRatingToPlace(p));
+        }
+      } catch {}
     }
 
     // Purge any legacy mock lounge posts immediately on startup
@@ -598,11 +649,39 @@ class FirebaseStorageService {
     if (!db) return;
 
     try {
-      // 1. Places (merges Firestore updates over base directory so admin edits never wipe base places)
-      getDocs(collection(db, 'places'))
-        .then((snap) => {
-          const cloudPlaces = snap.docs.map((d) => ({ ...(d.data() as Place), id: (d.data() as Place)?.id || d.id }));
-          const merged = cloudPlaces.length > 0 ? this.mergePlacesWithInitial(cloudPlaces) : this.mergePlacesWithInitial([]);
+      // 1. Places (Admin-managed Firestore collection is the single source of truth — zero mock entries)
+      Promise.all([
+        getDocs(collection(db, 'places')),
+        getDocs(collection(db, 'directory_reviews')).catch(() => null),
+      ])
+        .then(([placesSnap, reviewsSnap]) => {
+          if (reviewsSnap) {
+            const grouped = new Map<string, PlaceReview[]>();
+            reviewsSnap.docs.forEach((d) => {
+              const data = d.data() as PlaceReview & { createdAt?: string };
+              const placeId = String(data?.placeId || '').trim();
+              const ratingNum = Number(data?.rating);
+              if (!placeId || !Number.isFinite(ratingNum) || ratingNum < 1 || ratingNum > 5) return;
+              const rev: PlaceReview = {
+                id: String(data.id || d.id),
+                placeId,
+                authorName: String(data.authorName || 'Highland Visitor'),
+                rating: ratingNum,
+                comment: String(data.comment || ''),
+                timestamp: String(data.timestamp || data.createdAt || ''),
+              };
+              const list = grouped.get(placeId) || [];
+              list.push(rev);
+              grouped.set(placeId, list);
+            });
+            this.directoryReviewsByPlace = grouped;
+          }
+
+          const cloudPlaces = placesSnap.docs.map((d) => ({
+            ...(d.data() as Place),
+            id: (d.data() as Place)?.id || d.id,
+          }));
+          const merged = this.mergePlacesWithInitial(cloudPlaces);
           this.places = merged;
           this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(merged));
           if (typeof window !== 'undefined') {
@@ -1733,8 +1812,7 @@ class FirebaseStorageService {
   }
 
   public getPlaces(): Place[] {
-
-    let places: Place[] = this.places.length > 0 ? this.places : INITIAL_PLACES;
+    let places: Place[] = this.places.map((p) => this.applyCompiledRatingToPlace(p));
 
     if (this.places.length === 0 && typeof window !== 'undefined') {
       const saved = localStorage.getItem(STORAGE_KEYS.PLACES);
@@ -1743,8 +1821,10 @@ class FirebaseStorageService {
         try {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            places = parsed;
-            this.places = parsed;
+            places = parsed
+              .filter((p: Place) => p && p.id && (!LEGACY_MOCK_PLACE_IDS.has(p.id) || p.updatedByAdmin))
+              .map((p: Place) => this.applyCompiledRatingToPlace(p));
+            this.places = places;
           }
         } catch {}
       }
@@ -1855,7 +1935,9 @@ class FirebaseStorageService {
 
   public getPlaceReviews(placeId: string, existingPlace?: Place): PlaceReview[] {
     const byId = new Map<string, PlaceReview>();
+    const cloudReviews = placeId ? this.directoryReviewsByPlace.get(placeId) || [] : [];
     const combined = [
+      ...cloudReviews,
       ...(placeId ? this.readStoredReviewsForId(placeId) : []),
       ...(existingPlace?.reviews || []),
     ];
@@ -1867,15 +1949,22 @@ class FirebaseStorageService {
     return Array.from(byId.values());
   }
 
+  public getRankedPlaces(): RankedDirectoryPlace[] {
+    const places = this.getPlaces();
+    return rankDirectoryPlaces(places, (p) => this.getPlaceReviews(p.id, p));
+  }
+
   private getBasePlacesRaw(): Place[] {
-    let rawPlaces: Place[] = this.places.length > 0 ? this.places : INITIAL_PLACES;
+    let rawPlaces: Place[] = this.places;
     if (this.places.length === 0 && typeof window !== 'undefined') {
       const saved = localStorage.getItem(STORAGE_KEYS.PLACES);
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            rawPlaces = parsed;
+            rawPlaces = parsed.filter(
+              (p: Place) => p && p.id && (!LEGACY_MOCK_PLACE_IDS.has(p.id) || p.updatedByAdmin)
+            );
           }
         } catch {}
       }
@@ -1966,6 +2055,27 @@ class FirebaseStorageService {
       this.setLocalStorageItem(`camgo_reviews_${placeId}`, JSON.stringify(updatedReviews));
     }
 
+    this.directoryReviewsByPlace.set(placeId, updatedReviews);
+
+    // Persist user-submitted review to Firestore `directory_reviews` for cross-device ranking & AI compilation
+    if (db) {
+      try {
+        const cleanRating = Math.max(1, Math.min(5, Math.round(Number(review.rating) || 0)));
+        const reviewId = String(review.id || `rev_${Date.now()}`).replace(/[^a-zA-Z0-9_\-\.]/g, '_');
+        await setDoc(doc(db, 'directory_reviews', reviewId), {
+          id: reviewId,
+          placeId: String(placeId).trim(),
+          authorName: String(review.authorName || 'Highland Visitor').slice(0, 100),
+          rating: cleanRating,
+          comment: String(review.comment || '').slice(0, 1000),
+          timestamp: String(review.timestamp || new Date().toLocaleDateString()).slice(0, 64),
+          createdAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.warn('[DirectoryReviews] Cloud review save warning:', err);
+      }
+    }
+
     if (matchedPlace) {
       const updatedPlace: Place = {
         ...matchedPlace,
@@ -1974,7 +2084,12 @@ class FirebaseStorageService {
         rating: avgRating,
         updatedAt: new Date().toISOString(),
       };
-      await this.savePlace(updatedPlace, false);
+      this.places = this.places.map((p) => (p.id === placeId ? updatedPlace : p));
+      if (typeof window !== 'undefined') {
+        this.setLocalStorageItem(STORAGE_KEYS.PLACES, JSON.stringify(this.places));
+      }
+      // Best-effort sync to places doc (only succeeds for admin accounts; directory_reviews holds public reviews)
+      this.savePlace(updatedPlace, false).catch(() => {});
     }
 
     // Refresh accommodation listings so Verified Stays cards reflect the new live rating immediately

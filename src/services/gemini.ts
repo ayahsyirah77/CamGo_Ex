@@ -1,5 +1,8 @@
-import { Place, ItineraryPlan } from '../types';
+import { Place, PlaceReview, ItineraryPlan } from '../types';
 import { searchCamgoWebsite } from '../data/websiteDirectory';
+import { buildRankedDirectoryPayload, rankDirectoryPlaces } from '../utils/directoryRatings';
+import { rankPlacesByBayesianScore } from './ratingsService';
+import { formatRankedPlacesForCamgoAi } from '../utils/camgoAiContext';
 
 export interface TrafficAnalysisResult {
   condition: 'smooth' | 'moderate' | 'heavy';
@@ -243,10 +246,35 @@ class GeminiHighlandService {
     options?: {
       enableWebSearch?: boolean;
       activeTool?: 'all' | 'directory' | 'web';
+      directoryPlaces?: Place[];
+      reviewsResolver?: (place: Place) => PlaceReview[];
     }
   ): Promise<AiChatResult> {
     const enableWebSearch = options?.enableWebSearch ?? true;
     const activeTool = options?.activeTool ?? 'all';
+    const directoryPlaces = Array.isArray(options?.directoryPlaces) ? options.directoryPlaces : [];
+    const rankedDirectory = buildRankedDirectoryPayload(
+      directoryPlaces,
+      options?.reviewsResolver,
+      40
+    );
+    const bayesianRanked = rankPlacesByBayesianScore(
+      rankedDirectory.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        category: entry.category,
+        township: entry.township,
+        averageRating: entry.averageRating,
+        ratingCount: entry.reviewsCount,
+      })),
+      { minVotes: 10 }
+    );
+    const camgoAiContextBlock = formatRankedPlacesForCamgoAi(bayesianRanked, {
+      limit: 10,
+      lang: language,
+      lowVolumeThreshold: 3,
+    });
+    const messageWithRankingContext = `${camgoAiContextBlock}\n\nUser Question: ${question}`;
     let serverErrorDetail: string | undefined;
 
     try {
@@ -254,11 +282,12 @@ class GeminiHighlandService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: question,
+          message: messageWithRankingContext,
           language,
           history: history.slice(-6),
           enableWebSearch,
           activeTool,
+          rankedDirectory,
         }),
       });
 
@@ -289,7 +318,116 @@ class GeminiHighlandService {
       console.warn('[GeminiService] Server /api/chat error:', err);
     }
 
-    // Knowledge Engine Fallback when a local directory answer matches
+    // Deterministic ranked directory fallback using verified admin-created places & real reviews
+    const q = question.toLowerCase();
+    const isRecommendationQuery =
+      /\b(best|top|recommend|suggest|where|visit|eat|food|cafe|restaurant|stay|hotel|homestay|attraction|farm|place|places|rating|ratings|review|reviews|highest|popular|listed|new|directory|masjid|surau|mosque|prayer|terbaik|cadang|cadangan|makan|lawat|tempat|penginapan|ulasan|penarafan)\b/i.test(
+        q
+      );
+
+    if (isRecommendationQuery) {
+      const ranked = rankDirectoryPlaces(directoryPlaces, options?.reviewsResolver);
+      if (ranked.length === 0) {
+        return {
+          text:
+            language === 'bm'
+              ? 'Buat masa ini tiada tempat yang telah ditambah oleh pentadbir dalam Direktori CamGo lagi. Sila semak semula selepas entri baharu ditambah.'
+              : 'There are currently no admin-added places in the CamGo Directory yet. Please check back once verified listings are published.',
+          source: 'directory_ranker',
+          webSearchUsed: false,
+          toolsUsed: ['firebase_directory'],
+          error: serverErrorDetail,
+        };
+      }
+
+      const categoryFilter = (() => {
+        if (/\b(masjid|surau|mosque|prayer|solat)\b/i.test(q)) {
+          return (p: Place) =>
+            p.category === 'masjid_surau' ||
+            p.subCategory === 'masjid_surau' ||
+            p.subCategory === 'jumaat_masjid' ||
+            p.subCategory === 'other_surau' ||
+            /\b(masjid|surau|mosque|musolla)\b/i.test(`${p.name} ${p.description}`);
+        }
+        if (/\b(eat|food|cafe|restaurant|dining|makan|kafe|restoran)\b/i.test(q)) {
+          return (p: Place) =>
+            p.category === 'food' ||
+            /\b(food|dining|cafe|restaurant|bakery|steamboat|tea|eat|makan|kafe|restoran|fb_)\b/i.test(
+              `${p.subCategory} ${p.name} ${p.description}`
+            );
+        }
+        if (/\b(stay|hotel|homestay|resort|chalet|penginapan)\b/i.test(q)) {
+          return (p: Place) =>
+            p.category === 'accommodation' ||
+            /\b(hotel|homestay|resort|chalet|stay|villa|inn|apartment|guesthouse|camping)\b/i.test(
+              `${p.subCategory} ${p.name}`
+            );
+        }
+        if (/\b(farm|strawberry|tea|garden|visit|attraction|lawat|tarikan)\b/i.test(q)) {
+          return (p: Place) =>
+            p.category === 'attraction' ||
+            p.category === 'travel_tourism' ||
+            p.subCategory === 'agrotourism_farms' ||
+            p.subCategory === 'agritourism_plantations' ||
+            p.subCategory === 'attractions_sightseeing' ||
+            p.subCategory === 'outdoor_adventure' ||
+            p.subCategory === 'floral_sanctuary' ||
+            p.subCategory === 'culture_history';
+        }
+        return null;
+      })();
+
+      const matching = categoryFilter ? ranked.filter((item) => categoryFilter(item.place)) : ranked;
+      const listToUse = matching.slice(0, 8);
+
+      if (listToUse.length === 0) {
+        return {
+          text:
+            language === 'bm'
+              ? 'Tiada tempat yang sepadan ditemui dalam Direktori CamGo buat masa ini.'
+              : 'No matching admin-listed places were found in the CamGo Directory for that request yet.',
+          source: 'directory_ranker',
+          webSearchUsed: false,
+          toolsUsed: ['firebase_directory'],
+          error: serverErrorDetail,
+        };
+      }
+
+      const lines = listToUse.map(({ place, stats }, idx) => {
+        const highlight =
+          stats.highlights.length > 0
+            ? stats.highlights[0]
+            : stats.reviewsCount === 0
+              ? language === 'bm'
+                ? 'Baru disenaraikan — belum ada ulasan pengguna yang disahkan lagi.'
+                : 'Newly listed in the CamGo Directory — no verified user reviews submitted yet.'
+              : `${place.township || 'Cameron Highlands'} · ${place.subCategory || place.category}.`;
+
+        if (stats.reviewsCount === 0) {
+          return `${idx + 1}. **${place.name}** — Newly Listed (0 reviews)\n   - *Highlight:* ${highlight}`;
+        }
+
+        const confidenceNote =
+          stats.confidenceLabel === 'Low Review Count' ? ' · Low Review Count' : '';
+        const reviewWord = stats.reviewsCount === 1 ? 'review' : 'reviews';
+        return `${idx + 1}. **${place.name}** — ⭐ ${stats.averageRating.toFixed(1)}/5 (${stats.reviewsCount} ${reviewWord}${confidenceNote})\n   - *Highlight:* ${highlight}`;
+      });
+
+      const intro =
+        language === 'bm'
+          ? 'Berikut ialah cadangan teratas daripada Direktori CamGo (disusun mengikut Skor Berwajaran: purata bintang, jumlah ulasan & ulasan terkini):'
+          : 'Here are the top matching places from the CamGo Directory (ranked by Weighted Score factoring average rating, review volume, and recency):';
+
+      return {
+        text: `${intro}\n\n${lines.join('\n\n')}`,
+        source: 'directory_ranker',
+        webSearchUsed: false,
+        toolsUsed: ['firebase_directory'],
+        error: serverErrorDetail,
+      };
+    }
+
+    // Knowledge Engine Fallback when a local directory answer matches (emergency hotlines, tickets)
     const siteSearch = searchCamgoWebsite(question, language);
     if (siteSearch.found && siteSearch.response) {
       return {

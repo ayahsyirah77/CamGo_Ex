@@ -1,0 +1,183 @@
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { AR_STAMP_TARGETS, ArAssetType, ArStampTarget } from '../config/arTargets';
+
+const AR_CONFIG_COLLECTION = 'appConfig';
+const AR_CONFIG_DOC_ID = 'arStampTargets';
+const AR_TARGETS_CACHE_KEY = 'camgo_ar_stamp_targets_v1';
+
+const VALID_ASSET_TYPES: ReadonlySet<ArAssetType> = new Set([
+  'glb',
+  'image',
+  'video',
+  'default_badge',
+]);
+
+function isSafeAssetUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeArStampTarget(raw: unknown, fallbackIndex = 0): ArStampTarget | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+
+  const stampId = typeof item.stampId === 'string' ? item.stampId.trim() : '';
+  const placeName = typeof item.placeName === 'string' ? item.placeName.trim() : '';
+  if (!stampId || !placeName) return null;
+
+  const placeNameMsRaw = typeof item.placeNameMs === 'string' ? item.placeNameMs.trim() : '';
+  const placeNameMs = placeNameMsRaw || placeName;
+
+  const rawIndex = Number(item.targetIndex);
+  const targetIndex =
+    Number.isFinite(rawIndex) && rawIndex >= 0 ? Math.floor(rawIndex) : fallbackIndex;
+
+  const rawStars = Number(item.starsReward);
+  const starsReward = Number.isFinite(rawStars) ? Math.max(0, Math.round(rawStars)) : 1;
+
+  const rawType = typeof item.assetType === 'string' ? item.assetType.trim() : 'default_badge';
+  const assetType: ArAssetType = VALID_ASSET_TYPES.has(rawType as ArAssetType)
+    ? (rawType as ArAssetType)
+    : 'default_badge';
+
+  const rawUrl = typeof item.assetUrl === 'string' ? item.assetUrl.trim() : '';
+  const assetUrl = isSafeAssetUrl(rawUrl) ? rawUrl : '';
+
+  const scale =
+    typeof item.scale === 'string' && item.scale.trim()
+      ? item.scale.trim()
+      : assetType === 'glb'
+        ? '0.5 0.5 0.5'
+        : '1 1 1';
+
+  const position =
+    typeof item.position === 'string' && item.position.trim() ? item.position.trim() : '0 0 0.1';
+
+  const rotateAnimation = Boolean(item.rotateAnimation);
+  const labelColor =
+    typeof item.labelColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.labelColor.trim())
+      ? item.labelColor.trim()
+      : undefined;
+
+  const sanitized: ArStampTarget = {
+    targetIndex,
+    stampId,
+    placeName,
+    placeNameMs,
+    starsReward,
+    assetType,
+    assetUrl,
+    scale,
+    position,
+    rotateAnimation,
+  };
+
+  if (labelColor) {
+    sanitized.labelColor = labelColor;
+  }
+
+  return sanitized;
+}
+
+export function sanitizeArStampTargets(rawList: unknown): ArStampTarget[] {
+  if (!Array.isArray(rawList)) return [];
+  const list: ArStampTarget[] = [];
+  rawList.forEach((entry, idx) => {
+    const clean = sanitizeArStampTarget(entry, idx);
+    if (clean) {
+      list.push(clean);
+    }
+  });
+  return list.sort((a, b) => a.targetIndex - b.targetIndex);
+}
+
+function readCachedTargets(): ArStampTarget[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(AR_TARGETS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    const cleaned = sanitizeArStampTargets(parsed);
+    return cleaned.length > 0 ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedTargets(targets: ArStampTarget[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AR_TARGETS_CACHE_KEY, JSON.stringify(targets));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function loadArStampTargets(): Promise<ArStampTarget[]> {
+  try {
+    if (db) {
+      const ref = doc(db, AR_CONFIG_COLLECTION, AR_CONFIG_DOC_ID);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const data = snap.data() as { targets?: unknown };
+        const cleaned = sanitizeArStampTargets(data?.targets);
+        if (cleaned.length > 0) {
+          writeCachedTargets(cleaned);
+          return cleaned;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[ArTargetsService] Failed to load live targets from Firestore:', err);
+  }
+
+  const cached = readCachedTargets();
+  if (cached && cached.length > 0) {
+    return cached;
+  }
+
+  return AR_STAMP_TARGETS.map((t) => ({ ...t }));
+}
+
+export async function saveArStampTargets(
+  targets: ArStampTarget[],
+  adminUid?: string
+): Promise<ArStampTarget[]> {
+  const sanitized = sanitizeArStampTargets(targets);
+  if (sanitized.length === 0) {
+    throw new Error('At least one valid AR stamp target with a stampId and placeName is required.');
+  }
+
+  const payload: {
+    targets: ArStampTarget[];
+    updatedAt: ReturnType<typeof serverTimestamp>;
+    updatedBy?: string;
+  } = {
+    targets: sanitized,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (adminUid && adminUid.trim()) {
+    payload.updatedBy = adminUid.trim();
+  }
+
+  const ref = doc(db, AR_CONFIG_COLLECTION, AR_CONFIG_DOC_ID);
+  await setDoc(ref, payload);
+  writeCachedTargets(sanitized);
+  return sanitized;
+}
+
+export async function resetArStampTargetsToDefault(adminUid?: string): Promise<ArStampTarget[]> {
+  return saveArStampTargets(
+    AR_STAMP_TARGETS.map((t) => ({ ...t })),
+    adminUid
+  );
+}

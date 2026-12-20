@@ -77,6 +77,7 @@ import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
 import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
 import { AdminSplashAudioManager } from './AdminSplashAudioManager';
 import { AdminLocalLingoManager } from './AdminLocalLingoManager';
+import { ArTargetsAdminPanel } from './ArTargetsAdminPanel';
 import {
   FullPageModalBackdrop,
   useResolvedModalAnimation,
@@ -3498,7 +3499,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'lingo'
     | 'classifieds'
     | 'payments'
-    | 'tickets';
+    | 'tickets'
+    | 'ar_targets';
 
   const [activeAdminSection, setActiveAdminSection] = useState<AdminSectionId>('overview');
   const [isSectionFullPage, setIsSectionFullPage] = useState<boolean>(false);
@@ -3566,6 +3568,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           iconClass: 'text-emerald-400',
           onClick: () => openAdminSection('splash'),
           isActive: activeAdminSection === 'splash',
+        },
+        {
+          id: 'ar_targets',
+          label: 'WebAR Stamp Targets',
+          subtitle: 'Live MindAR markers, 3D models & star rewards',
+          icon: Camera,
+          iconClass: 'text-emerald-400',
+          onClick: () => openAdminSection('ar_targets'),
+          isActive: activeAdminSection === 'ar_targets',
         },
         {
           id: 'payments',
@@ -4870,6 +4881,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeAdminSection === 'splash' && (
             <div className="space-y-6">
               <AdminSplashAudioManager language={language} onActivityLog={addActivity} />
+            </div>
+          )}
+
+          {activeAdminSection === 'ar_targets' && isAdmin && (
+            <div className="space-y-6">
+              <ArTargetsAdminPanel adminUid={currentUser?.uid} lang={language} />
             </div>
           )}
 

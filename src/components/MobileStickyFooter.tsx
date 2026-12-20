@@ -1,175 +1,154 @@
 // MobileStickyFooter.tsx
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import {
-  Home,
-  MessageSquare,
-  ScanText,
-  Sparkles,
-  ShieldAlert,
-} from 'lucide-react';
+import { Award, Compass, FolderKanban, ScanLine, Sparkles } from 'lucide-react';
 import { Language } from '../types';
+
+export type MobileFooterTab = 'explore' | 'directory' | 'ar-scanner' | 'ai' | 'passport';
 
 interface MobileStickyFooterProps {
   onGoHome: () => void;
-  onOpenDirectories?: () => void;
-  onOpenChat: () => void;
-  onOpenTranslator: () => void;
-  onOpenClassifieds?: () => void;
+  onOpenDirectories: () => void;
+  onOpenArScanner: () => void;
   onOpenAi: () => void;
-  onOpenSos: () => void;
+  onOpenPassport: () => void;
   activeModal?: string | null;
-  hasNewChat?: boolean;
   language?: Language;
+  isHidden?: boolean;
 }
 
 export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
   onGoHome,
-  onOpenChat,
-  onOpenTranslator,
-  onOpenClassifieds: _onOpenClassifieds,
+  onOpenDirectories,
+  onOpenArScanner,
   onOpenAi,
-  onOpenSos,
+  onOpenPassport,
   activeModal,
-  hasNewChat = true,
   language = 'en',
+  isHidden = false,
 }) => {
   const prefersReducedMotion = useReducedMotion();
-  const [sosActive, setSosActive] = useState(false);
 
-  useEffect(() => {
-    if (activeModal) {
-      setSosActive(false);
-    }
-  }, [activeModal]);
+  if (isHidden || activeModal === 'ar-scanner') {
+    return null;
+  }
 
-  const activeKey = sosActive ? 'sos' : activeModal || 'home';
   const isBm = language === 'bm';
+  const activeKey: MobileFooterTab =
+    activeModal === 'directories' || activeModal === 'directory'
+      ? 'directory'
+      : activeModal === 'ai'
+        ? 'ai'
+        : activeModal === 'passport'
+          ? 'passport'
+          : activeModal === 'ar-scanner'
+            ? 'ar-scanner'
+            : 'explore';
 
   return (
     <motion.nav
-      aria-label="Mobile Bottom Navigation"
+      aria-label={isBm ? 'Navigasi Bawah Mudah Alih' : 'Mobile Bottom Navigation'}
       initial={prefersReducedMotion ? false : { y: 64, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-      className="fixed bottom-0 left-0 right-0 z-40 block sm:hidden h-16 bg-[#07120e]/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pb-safe overflow-hidden"
+      className="fixed bottom-0 left-0 right-0 z-40 block md:hidden bg-zinc-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pt-1 pb-[env(safe-area-inset-bottom)] overflow-visible"
     >
-      <div className="grid grid-cols-5 items-center h-full max-w-lg mx-auto">
-        {/* 1. Home */}
+      <div className="flex items-end justify-between h-16 max-w-lg mx-auto overflow-visible">
+        {/* 1. Explore (/) */}
         <button
           type="button"
-          onClick={() => {
-            setSosActive(false);
-            onGoHome();
-          }}
-          aria-label="Home"
-          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'home' ? 'text-emerald-400' : 'text-stone-400 hover:text-stone-200'
+          onClick={onGoHome}
+          aria-label={isBm ? 'Teroka' : 'Explore'}
+          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'explore' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
           }`}
         >
-          {activeKey === 'home' && (
+          {activeKey === 'explore' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <Home className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'home' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
-            {isBm ? 'Utama' : 'Home'}
+          <Compass className="w-[18px] h-[18px] shrink-0" strokeWidth={activeKey === 'explore' ? 2.3 : 1.8} />
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+            {isBm ? 'Teroka' : 'Explore'}
           </span>
         </button>
 
-        {/* 2. Community Chat */}
+        {/* 2. Directory (/directory) */}
         <button
           type="button"
-          onClick={() => {
-            setSosActive(false);
-            onOpenChat();
-          }}
-          aria-label="Community Chat"
-          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'chat' ? 'text-emerald-400' : 'text-stone-300 hover:text-white'
+          onClick={onOpenDirectories}
+          aria-label={isBm ? 'Direktori' : 'Directory'}
+          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'directory' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
           }`}
         >
-          {activeKey === 'chat' && (
+          {activeKey === 'directory' && (
             <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <div className="relative shrink-0">
-            <MessageSquare className="w-[17px] h-[17px]" strokeWidth={activeKey === 'chat' ? 2.3 : 1.8} />
-            {hasNewChat && (
-              <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-400 border border-stone-950 animate-pulse" />
-            )}
-          </div>
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
-            {isBm ? 'Sembang' : 'Chat'}
+          <FolderKanban
+            className="w-[18px] h-[18px] shrink-0"
+            strokeWidth={activeKey === 'directory' ? 2.3 : 1.8}
+          />
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+            {isBm ? 'Direktori' : 'Directory'}
           </span>
         </button>
 
-        {/* 3. Translator (Menu & Signboard Translator) */}
+        {/* 3. Centered Raised Floating AR Scan Button (/ar-scanner) */}
         <button
           type="button"
-          onClick={() => {
-            setSosActive(false);
-            onOpenTranslator();
-          }}
-          aria-label="Menu and Signboard Translator"
-          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'translator' ? 'text-teal-400' : 'text-stone-300 hover:text-teal-300'
+          onClick={onOpenArScanner}
+          aria-label={isBm ? 'Imbas AR' : 'AR Scan'}
+          className={`min-w-0 flex-1 flex flex-col items-center justify-end gap-1 pb-1.5 cursor-pointer select-none active:scale-95 transition-all overflow-visible ${
+            activeKey === 'ar-scanner' ? 'text-emerald-300' : 'text-stone-200'
           }`}
         >
-          {activeKey === 'translator' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-teal-400" />
-          )}
-          <ScanText className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'translator' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
-            Translator
+          <span
+            className={`-mt-6 h-14 w-14 rounded-full border-4 border-zinc-950 flex items-center justify-center transition-all shrink-0 ${
+              activeKey === 'ar-scanner'
+                ? 'bg-emerald-400 text-zinc-950 shadow-lg shadow-emerald-400/40'
+                : 'bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/30 hover:bg-emerald-400'
+            }`}
+          >
+            <ScanLine className="w-6 h-6" strokeWidth={2.4} />
+          </span>
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+            {isBm ? 'Imbas AR' : 'AR Scan'}
           </span>
         </button>
 
-        {/* 4. CamGo AI */}
+        {/* 4. CamGo AI (/ai) */}
         <button
           type="button"
-          onClick={() => {
-            setSosActive(false);
-            onOpenAi();
-          }}
+          onClick={onOpenAi}
           aria-label="CamGo AI"
-          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'ai' ? 'text-sky-400' : 'text-stone-400 hover:text-sky-300'
+          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'ai' ? 'text-emerald-300' : 'text-stone-400 hover:text-emerald-200'
           }`}
         >
           {activeKey === 'ai' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-sky-400" />
+            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <Sparkles className="w-[17px] h-[17px] shrink-0" strokeWidth={activeKey === 'ai' ? 2.3 : 1.8} />
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-bold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
+          <Sparkles className="w-[18px] h-[18px] shrink-0" strokeWidth={activeKey === 'ai' ? 2.3 : 1.8} />
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
             CamGo AI
           </span>
         </button>
 
-        {/* 5. SOS */}
+        {/* 5. Passport (/passport) */}
         <button
           type="button"
-          onClick={() => {
-            setSosActive(true);
-            onOpenSos();
-            setTimeout(() => setSosActive(false), 1800);
-          }}
-          aria-label="Emergency SOS"
-          className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'sos'
-              ? 'text-rose-300 bg-rose-500/15'
-              : 'text-rose-400 hover:text-rose-300'
+          onClick={onOpenPassport}
+          aria-label={isBm ? 'Pasport' : 'Passport'}
+          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'passport' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
           }`}
         >
-          {activeKey === 'sos' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-rose-500" />
+          {activeKey === 'passport' && (
+            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
           )}
-          <div className="relative shrink-0">
-            <ShieldAlert className="w-[17px] h-[17px]" strokeWidth={2.2} />
-            {activeKey !== 'sos' && (
-              <span className="absolute -top-0.5 -right-1 w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-            )}
-          </div>
-          <span className="no-mobile-clamp text-[9px] min-[375px]:text-[9.5px] font-extrabold leading-none tracking-tight whitespace-nowrap truncate max-w-full">
-            SOS
+          <Award className="w-[18px] h-[18px] shrink-0" strokeWidth={activeKey === 'passport' ? 2.3 : 1.8} />
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+            {isBm ? 'Pasport' : 'Passport'}
           </span>
         </button>
       </div>

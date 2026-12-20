@@ -1139,3 +1139,12 @@ img.leaflet-marker-shadow {
   animation: sparkleTwinkle 3.4s ease-in-out infinite;
   will-change: transform, opacity;
 }
+
+/* PC View (>= 640px): Disable tea-hills breathing camera drift */
+@media (min-width: 640px) {
+  .splash-hills-pc-static {
+    animation: none !important;
+    -webkit-animation: none !important;
+    transform: none !important;
+  }
+}

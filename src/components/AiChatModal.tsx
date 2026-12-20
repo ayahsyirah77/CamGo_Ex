@@ -40,15 +40,43 @@ interface Message {
   diagnosticError?: string;
 }
 
+function renderSafeFormattedText(text: string): React.ReactNode {
+  const tokens = text.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g);
+  return tokens.map((token, idx) => {
+    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-white">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      return (
+        <em key={idx} className="italic text-emerald-200/90">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
+    return <React.Fragment key={idx}>{token}</React.Fragment>;
+  });
+}
+
 export const AiChatModal: React.FC<AiChatModalProps> = ({ isOpen, onClose, language }) => {
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const defaultGreeting: Message = {
     sender: 'ai',
-    text: `Hey there! I'm CamGo AI, your local buddy and guide for all things Cameron Highlands.
+    text:
+      language === 'bm'
+        ? `Hai! Saya **Camgo AI**, pembantu cadangan pintar untuk Direktori CamGo Cameron Highlands.
 
-Whether you're trying to find nearby prayer times, grab tickets to places like Flora Park or the Mossy Forest, need emergency numbers, or want to check the latest weather and road conditions before heading out—I've got you covered.
+Saya menyusun dan menganalisis penarafan serta ulasan sebenar pengguna (menggunakan purata bintang, jumlah ulasan & ulasan terkini) untuk mengesyorkan tempat terbaik dari tertinggi ke terendah.
 
-What's on your mind for the trip?`,
+Apakah tempat, makanan, masjid/surau, cuaca atau info jalan yang anda cari hari ini?`
+        : `Hey there! I'm **Camgo AI**, your intelligent recommendation guide for the CamGo Directory in Cameron Highlands.
+
+I analyze verified user ratings and reviews—factoring in average stars, review volume, and recency—to rank the best places from highest to lowest without bias, and I can check live weather, road alerts, and emergency contacts too.
+
+What would you like to discover today?`,
     time: 'Just now',
     toolsUsed: ['firebase_directory', 'search_the_web'],
   };
@@ -97,18 +125,18 @@ What's on your mind for the trip?`,
   const suggestedPrompts =
     language === 'bm'
       ? [
+          { text: 'Tempat terbaik untuk dilawati?', type: 'dir', icon: Database },
+          { text: 'Kafe & tempat makan penarafan tertinggi?', type: 'dir', icon: Database },
+          { text: 'Masjid & Surau dalam direktori?', type: 'dir', icon: Database },
           { text: 'Ramalan cuaca terkini Cameron Highlands?', type: 'web', icon: CloudSun },
           { text: 'Berita tempatan & status cerun/jalan JKR?', type: 'web', icon: Newspaper },
-          { text: 'Masjid & Surau berdekatan?', type: 'dir', icon: Database },
-          { text: 'Harga tiket Flora Park & Sheep Sanctuary?', type: 'dir', icon: Database },
-          { text: 'Laluan Simpang Pulai vs Tapah hari ini?', type: 'all', icon: Globe },
         ]
       : [
-          { text: 'Today\'s live weather forecast in Tanah Rata?', type: 'web', icon: CloudSun },
+          { text: 'Best-rated places to visit?', type: 'dir', icon: Database },
+          { text: 'Top-rated food & cafe spots?', type: 'dir', icon: Database },
+          { text: 'Masjids & Surau in the directory?', type: 'dir', icon: Database },
+          { text: "Today's live weather forecast in Tanah Rata?", type: 'web', icon: CloudSun },
           { text: 'Latest Cameron Highlands news & road alerts?', type: 'web', icon: Newspaper },
-          { text: 'Nearby Masjids & Surau prayer facilities?', type: 'dir', icon: Database },
-          { text: 'Ticket prices for Flora Park & Sheep Sanctuary?', type: 'dir', icon: Database },
-          { text: 'Is Simpang Pulai or Tapah route better today?', type: 'all', icon: Globe },
         ];
 
   useEffect(() => {
@@ -137,9 +165,12 @@ What's on your mind for the trip?`,
 
     try {
       const willUseWeb = forceWeb ?? (enableWebSearch && activeTool !== 'directory');
+      const directoryPlaces = firebaseService.getPlaces();
       const chatResult = await geminiService.askHighlandsAi(text, language, [...messages, userMsg], {
         enableWebSearch: willUseWeb,
         activeTool: forceWeb ? 'web' : activeTool,
+        directoryPlaces,
+        reviewsResolver: (place) => firebaseService.getPlaceReviews(place.id, place),
       });
 
       const aiTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -261,7 +292,7 @@ What's on your mind for the trip?`,
                     : 'bg-stone-900 border border-white/10 text-stone-200 rounded-tl-none'
                 }`}
               >
-                {m.text}
+                {m.sender === 'ai' ? renderSafeFormattedText(m.text) : m.text}
 
                 {/* AI Grounding / Tool Badges */}
                 {m.sender === 'ai' && (

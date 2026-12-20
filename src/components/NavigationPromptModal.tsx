@@ -204,7 +204,15 @@ export const NavigationPromptModal: React.FC<NavigationPromptModalProps> = ({
                     {targetPlace.township} • {targetPlace.elevation || 'Cameron Highlands'}
                   </span>
                 </span>
-                <span className="text-amber-400 font-bold shrink-0">★ {targetPlace.rating || 4.8}</span>
+                {targetPlace.reviewsCount > 0 && targetPlace.rating > 0 ? (
+                  <span className="text-amber-400 font-bold shrink-0 tabular-nums">
+                    ★ {targetPlace.rating.toFixed(1)}
+                  </span>
+                ) : (
+                  <span className="text-stone-400 font-medium shrink-0">
+                    {language === 'bm' ? 'Baharu' : 'New'}
+                  </span>
+                )}
               </div>
 
               {routeMetrics && (

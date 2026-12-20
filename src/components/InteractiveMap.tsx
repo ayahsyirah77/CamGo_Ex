@@ -1880,8 +1880,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       operatingHours: { from: '00:00', to: '23:59', isOpen: true, isOpen24Hours: true },
       imageUrl: DEFAULT_PLACE_IMAGE,
       coordinates: { lat: res.lat, lng: res.lon },
-      rating: 4.8,
-      reviewsCount: 1,
+      rating: 0,
+      reviewsCount: 0,
       elevation: '1,500m',
       tags: ['Search Pin'],
     };
@@ -5652,7 +5652,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             ${place.name}
           </h4>
           <div style="display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: #d6d3d1; margin-bottom: 6px;">
-            <span style="color: #facc15; font-weight: 700;">★ ${place.rating || 4.8} <span style="color: #78716c; font-weight: 400;">(${place.reviewsCount || 10})</span></span>
+            <span style="color: ${place.reviewsCount > 0 && place.rating > 0 ? '#facc15' : '#a8a29e'}; font-weight: 700;">${place.reviewsCount > 0 && place.rating > 0 ? `★ ${place.rating.toFixed(1)} <span style="color: #78716c; font-weight: 400;">(${place.reviewsCount})</span>` : (language === 'bm' ? 'Baharu · Belum ada penilaian' : 'New / No ratings yet')}</span>
             <span style="color: #34d399; font-weight: 700;">${place.elevation || '1,500m'}</span>
           </div>
           <p style="font-size: 11px; color: #a8a29e; margin: 0 0 10px 0; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
@@ -7353,8 +7353,16 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                               {language === 'bm' ? selectedPlace.nameBm || selectedPlace.name : selectedPlace.name}
                             </h3>
                             <div className="flex items-center gap-2 text-[11px] sm:text-xs text-stone-400 mt-0.5">
-                              <span className="text-amber-400 font-bold">★ {selectedPlace.rating}</span>
-                              <span>({selectedPlace.reviewsCount || 0} reviews)</span>
+                              {selectedPlace.reviewsCount > 0 && selectedPlace.rating > 0 ? (
+                                <>
+                                  <span className="text-amber-400 font-bold tabular-nums">★ {selectedPlace.rating.toFixed(1)}</span>
+                                  <span>({selectedPlace.reviewsCount} reviews)</span>
+                                </>
+                              ) : (
+                                <span className="text-stone-400 font-medium">
+                                  {language === 'bm' ? 'Baharu · Belum ada penilaian' : 'Newly Listed · No ratings yet'}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -7661,10 +7669,18 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                                 {language === 'bm' ? selectedPlace.nameBm || selectedPlace.name : selectedPlace.name}
                               </h3>
                               <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-stone-400 mt-0.5">
-                                <span className="text-amber-400 font-bold shrink-0">★ {selectedPlace.rating}</span>
-                                <span>
-                                  ({selectedPlace.reviewsCount || 0} {language === 'bm' ? 'ulasan' : 'reviews'})
-                                </span>
+                                {selectedPlace.reviewsCount > 0 && selectedPlace.rating > 0 ? (
+                                  <>
+                                    <span className="text-amber-400 font-bold shrink-0 tabular-nums">★ {selectedPlace.rating.toFixed(1)}</span>
+                                    <span>
+                                      ({selectedPlace.reviewsCount} {language === 'bm' ? 'ulasan' : 'reviews'})
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-stone-400 font-medium">
+                                    {language === 'bm' ? 'Baharu · Belum ada penilaian' : 'Newly Listed · No ratings yet'}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>

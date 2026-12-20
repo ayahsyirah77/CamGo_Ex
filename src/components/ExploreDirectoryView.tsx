@@ -40,6 +40,8 @@ import { firebaseService } from '../services/firebase';
 import { getSubCategoryLabel } from './DirectorySection';
 import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
+import { PlaceRatingWidget } from './PlaceRatingWidget';
+import { usePlaceRatingSync } from '../hooks/usePlaceRatingSync';
 import {
   isCurrentlyOpen,
   formatTimeTo12Hour,
@@ -345,6 +347,8 @@ interface ExploreDirectoryViewProps {
   onOpenMotorbike?: () => void;
   onOpenFarmMatrix?: () => void;
   initialState?: ExploreInitialState;
+  userId?: string | null;
+  onOpenSignIn?: () => void;
 }
 
 const getPlaceFallbackImage = (cat: MainCategory): string => {
@@ -369,6 +373,8 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   onOpenMotorbike,
   onOpenFarmMatrix: _onOpenFarmMatrix,
   initialState,
+  userId,
+  onOpenSignIn,
 }) => {
   const isBm = language === 'bm';
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
@@ -390,6 +396,12 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   const [reviewCommentInput, setReviewCommentInput] = useState<string>('');
   const [detailReviews, setDetailReviews] = useState<PlaceReview[]>([]);
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
+
+  const { userRating, handleRatingSaved } = usePlaceRatingSync({
+    placeId: activeDetailPlace?.id || null,
+    userId: userId || null,
+    places,
+  });
 
   useEffect(() => {
     if (!activeDetailPlace) {
@@ -1916,6 +1928,17 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                   ))}
                 </div>
               )}
+
+              {/* Verified User Star Rating (Firestore /places/{placeId}/ratings/{uid}) */}
+              <PlaceRatingWidget
+                placeId={activeDetailPlace.id}
+                userId={userId || null}
+                initialStars={userRating?.stars ?? 0}
+                initialComment={userRating?.comment ?? ''}
+                lang={language}
+                onSaved={handleRatingSaved}
+                onSignInClick={onOpenSignIn}
+              />
 
               {/* Visitor Reviews & Rating Section */}
               <form

@@ -144,6 +144,30 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   const activeConfig = previewConfig ?? liveConfig;
   const activeHillsBgUrl = resolveSplashBgUrl(activeConfig);
 
+  // Detect PC/desktop view (>= 640px); keep mobile preview frame in mobile mode
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (isPreviewMode || typeof window === 'undefined') return false;
+    return window.matchMedia('(min-width: 640px)').matches;
+  });
+
+  useEffect(() => {
+    if (isPreviewMode || typeof window === 'undefined') {
+      setIsDesktop(false);
+      return;
+    }
+    const mq = window.matchMedia('(min-width: 640px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, [isPreviewMode]);
+
+  const showMobileGarden = isPreviewMode || !isDesktop;
+
   // Sync Firestore app_settings/splash_config when not in preview override mode
   useEffect(() => {
     if (isPreviewMode) {
@@ -272,37 +296,47 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               e.currentTarget.src = DEFAULT_SPLASH_BG_URL;
             }
           }}
-          className="w-full h-full object-cover object-center opacity-38 photo-hills-drift"
-          style={{
-            animation: 'photoHillsDrift 20s ease-in-out infinite',
-            WebkitAnimation: 'photoHillsDrift 20s ease-in-out infinite',
-            willChange: 'transform',
-          }}
+          className={`w-full h-full object-cover object-center opacity-38 ${
+            showMobileGarden ? 'photo-hills-drift' : 'splash-hills-pc-static'
+          }`}
+          style={
+            showMobileGarden
+              ? {
+                  animation: 'photoHillsDrift 20s ease-in-out infinite',
+                  WebkitAnimation: 'photoHillsDrift 20s ease-in-out infinite',
+                  willChange: 'transform',
+                }
+              : undefined
+          }
         />
 
         {/* Deep emerald atmospheric gradient matching the exact reference image */}
         <div className="absolute inset-0 bg-gradient-to-b from-[#182721]/92 via-[#0f221a]/72 to-[#030806]/96" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_54%,rgba(22,163,74,0.16)_0%,transparent_60%)]" />
 
-        {/* Soft Drifting Valley Mist Wisps */}
-        <div
-          aria-hidden="true"
-          className="splash-mist-drift absolute top-[32%] -left-[16%] w-[132%] h-[24%] rounded-full bg-gradient-to-r from-transparent via-emerald-100/14 to-transparent blur-3xl"
-          style={{
-            animation: 'mistDrift 24s ease-in-out infinite',
-            WebkitAnimation: 'mistDrift 24s ease-in-out infinite',
-            willChange: 'transform, opacity',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="splash-mist-drift absolute top-[46%] -left-[16%] w-[132%] h-[22%] rounded-full bg-gradient-to-r from-transparent via-teal-100/12 to-transparent blur-3xl"
-          style={{
-            animation: 'mistDrift 29s ease-in-out -10s infinite reverse',
-            WebkitAnimation: 'mistDrift 29s ease-in-out -10s infinite reverse',
-            willChange: 'transform, opacity',
-          }}
-        />
+        {/* Soft Drifting Valley Mist Wisps (Mobile Only — Removed on PC View) */}
+        {showMobileGarden && (
+          <>
+            <div
+              aria-hidden="true"
+              className="splash-mist-drift sm:hidden absolute top-[32%] -left-[16%] w-[132%] h-[24%] rounded-full bg-gradient-to-r from-transparent via-emerald-100/14 to-transparent blur-3xl"
+              style={{
+                animation: 'mistDrift 24s ease-in-out infinite',
+                WebkitAnimation: 'mistDrift 24s ease-in-out infinite',
+                willChange: 'transform, opacity',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="splash-mist-drift sm:hidden absolute top-[46%] -left-[16%] w-[132%] h-[22%] rounded-full bg-gradient-to-r from-transparent via-teal-100/12 to-transparent blur-3xl"
+              style={{
+                animation: 'mistDrift 29s ease-in-out -10s infinite reverse',
+                WebkitAnimation: 'mistDrift 29s ease-in-out -10s infinite reverse',
+                willChange: 'transform, opacity',
+              }}
+            />
+          </>
+        )}
 
         {/* Subtle Topographic Contour Lines (Top Right — Matching Reference Image) */}
         <svg
@@ -323,10 +357,13 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         </svg>
       </div>
 
-      {/* 2. EXACT ATTACHED BOTANICAL IMAGE — Multi-Layer Animated Swaying Stage (Zero Baked-In Text!) */}
+      {/* 2. EXACT ATTACHED BOTANICAL IMAGE — Mobile Only (Removed on PC View) */}
+      {showMobileGarden && (
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-[5] overflow-hidden flex items-end justify-center"
+        className={`pointer-events-none absolute inset-0 z-[5] overflow-hidden flex items-end justify-center ${
+          isPreviewMode ? '' : 'sm:hidden'
+        }`}
       >
         {/* Side ambient extension blur on wide desktop viewports so the portrait art blends seamlessly edge-to-edge */}
         {!isPreviewMode && (
@@ -437,9 +474,16 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           <div className="absolute inset-x-0 bottom-0 h-[11.5%] bg-gradient-to-t from-[#030706] via-[#040a08]/92 to-transparent" />
         </div>
       </div>
+      )}
 
-      {/* 3. Soft Floating Morning Dew / Pollen Motes */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+      {/* 3. Soft Floating Morning Dew / Pollen Motes (Mobile Only — Removed on PC View) */}
+      {showMobileGarden && (
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 z-[8] overflow-hidden ${
+          isPreviewMode ? '' : 'sm:hidden'
+        }`}
+      >
         {AMBIENT_MOTES.map((mote, i) => (
           <span
             key={i}
@@ -458,12 +502,14 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           />
         ))}
       </div>
+      )}
 
-      {/* 4. Subtle Live Fluttering Monarch Butterflies Gliding Up From the Exact Garden */}
+      {/* 4. Subtle Live Fluttering Monarch Butterflies (Mobile Only — Removed on PC View) */}
+      {showMobileGarden && (
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-0 z-[14] overflow-hidden ${
-          isPreviewMode ? 'scale-[0.55]' : ''
+          isPreviewMode ? 'scale-[0.55]' : 'sm:hidden'
         }`}
       >
         <div
@@ -493,6 +539,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           />
         </div>
       </div>
+      )}
 
       {/* 5. Crisp Real Interactive Center UI (Matched 1:1 to Attached Image Proportions) */}
       <div

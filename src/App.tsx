@@ -58,6 +58,7 @@ import { VerifiedInvoiceView } from './components/VerifiedInvoiceView';
 import { EmergencySosWidget } from './components/EmergencySosWidget';
 import { VoiceLanguageManager } from './components/VoiceLanguageManager';
 import { MobileStickyFooter } from './components/MobileStickyFooter';
+import { ArScannerPage } from './pages/ArScannerPage';
 import { CommunityTicker } from './components/CommunityTicker';
 import { CommunityReportModal } from './components/CommunityReportModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -112,6 +113,7 @@ import {
   Briefcase,
   Hospital,
   ChevronRight,
+  ScanLine,
 } from 'lucide-react';
 
 function checkIsVendorRoute(): boolean {
@@ -215,6 +217,31 @@ function checkIsMapRoute(): boolean {
   );
 }
 
+function checkIsArScannerRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  return pathname.startsWith('/ar-scanner') || hash === '#ar-scanner';
+}
+
+function checkIsDirectoryRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.toLowerCase();
+  return pathname.startsWith('/directory');
+}
+
+function checkIsAiRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.toLowerCase();
+  return pathname === '/ai' || pathname.startsWith('/ai/');
+}
+
+function checkIsPassportRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.toLowerCase();
+  return pathname.startsWith('/passport');
+}
+
 function getInitialTrailTrackParams(): { sessionId: string; token: string | null } | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
@@ -294,7 +321,7 @@ export default function App() {
   const [isChatOpen, setIsChatOpen] = useState<boolean>(checkIsStandaloneChat);
   const [chatInitialDmUserId, setChatInitialDmUserId] = useState<string | null>(null);
   const [chatInitialChannelId, setChatInitialChannelId] = useState<string | null>(null);
-  const [isDirectoriesModalOpen, setIsDirectoriesModalOpen] = useState(false);
+  const [isDirectoriesModalOpen, setIsDirectoriesModalOpen] = useState<boolean>(checkIsDirectoryRoute);
   const [isPortalsModalOpen, setIsPortalsModalOpen] = useState(false);
   const [exploreInitialState, setExploreInitialState] = useState<ExploreInitialState>({ mode: 'main' });
   const [isClassifiedsModalOpen, setIsClassifiedsModalOpen] = useState(false);
@@ -302,6 +329,7 @@ export default function App() {
   const [isMapModalOpen, setIsMapModalOpen] = useState<boolean>(checkIsMapRoute);
   const [isMasjidModalOpen, setIsMasjidModalOpen] = useState(false);
   const [isTrailEngineOpen, setIsTrailEngineOpen] = useState<boolean>(checkIsTrailsRoute);
+  const [isArScannerOpen, setIsArScannerOpen] = useState<boolean>(checkIsArScannerRoute);
   const [trailTrackParams, setTrailTrackParams] = useState<{
     sessionId: string;
     token: string | null;
@@ -344,8 +372,8 @@ export default function App() {
   const [isTaxiCalculatorOpen, setIsTaxiCalculatorOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<MainCategory>('food');
   const [selectedSubCategory, setSelectedSubCategory] = useState<SubCategory | undefined>(undefined);
-  const [showSplash, setShowSplash] = useState<boolean>(true);
-  const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
+  const [showSplash, setShowSplash] = useState<boolean>(() => !checkIsArScannerRoute());
+  const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(() => checkIsArScannerRoute());
   const [journalToast, setJournalToast] = useState<{
     title: string;
     subtitle: string;
@@ -436,6 +464,10 @@ export default function App() {
       if (
         !invoiceRouteParams?.bookingRef &&
         !pathname.startsWith('/invoice') &&
+        !isArScannerOpen &&
+        !isDirectoriesModalOpen &&
+        !isAiOpen &&
+        !(isUserDashboardOpen && userDashboardInitialTab === 'passport') &&
         window.history?.replaceState &&
         (pathname.startsWith('/vendor') || pathname.startsWith('/trails') || pathname.startsWith('/party'))
       ) {
@@ -455,7 +487,17 @@ export default function App() {
             ? 'CamGo'
             : 'CamGo';
     }
-  }, [isVendorPortalOpen, isTrailEngineOpen, isFindMyPartyOpen]);
+  }, [
+    isVendorPortalOpen,
+    isTrailEngineOpen,
+    isFindMyPartyOpen,
+    isArScannerOpen,
+    isDirectoriesModalOpen,
+    isAiOpen,
+    isUserDashboardOpen,
+    userDashboardInitialTab,
+    invoiceRouteParams?.bookingRef,
+  ]);
 
   // Strict RBAC guard: Standard travelers ('user') cannot access Vendor Dashboard under any circumstances
   const handleOpenVendorPortal = useCallback(() => {
@@ -798,6 +840,18 @@ export default function App() {
       if (checkIsMapRoute()) {
         setIsMapModalOpen(true);
       }
+
+      setIsArScannerOpen(checkIsArScannerRoute());
+      if (checkIsDirectoryRoute()) {
+        setIsDirectoriesModalOpen(true);
+      }
+      if (checkIsAiRoute()) {
+        setIsAiOpen(true);
+      }
+      if (checkIsPassportRoute()) {
+        setUserDashboardInitialTab('passport');
+        setIsUserDashboardOpen(true);
+      }
     };
     window.addEventListener('popstate', handleLocationChange);
     window.addEventListener('hashchange', handleLocationChange);
@@ -824,6 +878,22 @@ export default function App() {
 
     if (checkIsMapRoute()) {
       setIsMapModalOpen(true);
+    }
+
+    if (checkIsArScannerRoute()) {
+      setIsArScannerOpen(true);
+      setShowSplash(false);
+      setHasEnteredApp(true);
+    }
+    if (checkIsDirectoryRoute()) {
+      setIsDirectoriesModalOpen(true);
+    }
+    if (checkIsAiRoute()) {
+      setIsAiOpen(true);
+    }
+    if (checkIsPassportRoute()) {
+      setUserDashboardInitialTab('passport');
+      setIsUserDashboardOpen(true);
     }
 
     return () => {
@@ -1212,7 +1282,7 @@ export default function App() {
           <div className="fixed inset-0 bg-[#081410]/90 sm:bg-[#081410]/85 sm:backdrop-blur-[1px] pointer-events-none z-0" />
         </>
       )}
-      <div className="relative z-10 flex flex-col min-h-screen pb-24 sm:pb-14">
+      <div className="relative z-10 flex flex-col min-h-screen pb-24 md:pb-6">
       {/* 1. Entry Splash Screen (Locked until Click to Enter) */}
       {showSplash && (
         <SplashScreen
@@ -1687,6 +1757,35 @@ export default function App() {
               </div>
               <ChevronRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
+
+            {/* Row 5: AR Highland Scanner */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsArScannerOpen(true);
+                if (typeof window !== 'undefined' && window.history?.pushState) {
+                  window.history.pushState({}, document.title, '/ar-scanner');
+                }
+              }}
+              className="group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-emerald-500/25 hover:border-emerald-400/50 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 sm:col-span-2"
+            >
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                  <ScanLine className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="no-mobile-clamp text-sm sm:text-base font-bold text-white group-hover:text-emerald-200 transition-colors whitespace-normal break-words leading-snug">
+                    {language === 'bm' ? 'Pengimbas AR Tanah Tinggi' : 'AR Highland Scanner'}
+                  </h3>
+                  <p className="no-mobile-clamp text-xs text-stone-400 whitespace-normal break-words leading-relaxed mt-0.5">
+                    {language === 'bm'
+                      ? 'Imbas penanda QR/poster untuk kumpul cop & bintang Pasport'
+                      : 'Scan landmark markers to collect Passport stamps & stars'}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+            </button>
           </div>
         </section>
       </main>
@@ -1860,8 +1959,8 @@ export default function App() {
               elevation: '1,540 m',
               tags: [ticket.mainCategory, ticket.subCategory].filter(Boolean) as string[],
               priceRange: ticket.freeAdmission ? 'FREE' : String(ticket.adultPrice || ''),
-              rating: 4.8,
-              reviewsCount: 1,
+              rating: 0,
+              reviewsCount: 0,
               imageUrl: ticket.imageUrl || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80',
               isFree: Boolean(ticket.freeAdmission),
             };
@@ -1987,19 +2086,20 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Home, Chat, Translator, CamGo AI, SOS */}
+      {/* Bottom Sticky Footer for Mobile: Explore, Directory, AR Scan (floating), CamGo AI, Passport */}
       <MobileStickyFooter
         language={language}
+        isHidden={isArScannerOpen}
         activeModal={
-          isDirectoriesModalOpen
-            ? 'directories'
-            : isChatOpen
-            ? 'chat'
-            : isTranslatorOpen
-            ? 'translator'
-            : isAiOpen
-            ? 'ai'
-            : null
+          isArScannerOpen
+            ? 'ar-scanner'
+            : isDirectoriesModalOpen || isPortalsModalOpen
+              ? 'directory'
+              : isAiOpen
+                ? 'ai'
+                : isUserDashboardOpen && userDashboardInitialTab === 'passport'
+                  ? 'passport'
+                  : null
         }
         onGoHome={() => {
           setIsMapModalOpen(false);
@@ -2011,6 +2111,11 @@ export default function App() {
           setIsPortalsModalOpen(false);
           setIsTranslatorOpen(false);
           setIsClassifiedsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsArScannerOpen(false);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/');
+          }
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onOpenDirectories={() => {
@@ -2019,23 +2124,26 @@ export default function App() {
           setIsTrailEngineOpen(false);
           setIsTranslatorOpen(false);
           setIsClassifiedsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsArScannerOpen(false);
           setIsDirectoriesModalOpen(true);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/directory');
+          }
         }}
-        onOpenChat={() => {
-          setIsTrailEngineOpen(false);
-          setIsAiOpen(false);
-          setIsDirectoriesModalOpen(false);
-          setIsTranslatorOpen(false);
-          setIsClassifiedsModalOpen(false);
-          setIsChatOpen(true);
-        }}
-        onOpenTranslator={() => {
-          setIsTrailEngineOpen(false);
+        onOpenArScanner={() => {
           setIsChatOpen(false);
           setIsAiOpen(false);
-          setIsDirectoriesModalOpen(false);
+          setIsTrailEngineOpen(false);
+          setIsTranslatorOpen(false);
           setIsClassifiedsModalOpen(false);
-          setIsTranslatorOpen(true);
+          setIsDirectoriesModalOpen(false);
+          setIsPortalsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsArScannerOpen(true);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/ar-scanner');
+          }
         }}
         onOpenAi={() => {
           setIsTrailEngineOpen(false);
@@ -2043,12 +2151,55 @@ export default function App() {
           setIsDirectoriesModalOpen(false);
           setIsTranslatorOpen(false);
           setIsClassifiedsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsArScannerOpen(false);
           setIsAiOpen(true);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/ai');
+          }
         }}
-        onOpenSos={() => {
-          window.dispatchEvent(new CustomEvent('open-emergency-sos'));
+        onOpenPassport={() => {
+          setIsTrailEngineOpen(false);
+          setIsChatOpen(false);
+          setIsDirectoriesModalOpen(false);
+          setIsPortalsModalOpen(false);
+          setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
+          setIsAiOpen(false);
+          setIsArScannerOpen(false);
+          setUserDashboardInitialTab('passport');
+          setIsUserDashboardOpen(true);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/passport');
+          }
         }}
       />
+
+      {/* Fullscreen WebAR Stamp Scanner (/ar-scanner) */}
+      {isArScannerOpen && (
+        <ArScannerPage
+          language={language}
+          userId={currentUser?.uid || null}
+          onClose={() => {
+            setIsArScannerOpen(false);
+            if (typeof window !== 'undefined' && window.history?.pushState) {
+              window.history.pushState({}, document.title, '/');
+            }
+          }}
+          onOpenPassport={() => {
+            setIsArScannerOpen(false);
+            setUserDashboardInitialTab('passport');
+            setIsUserDashboardOpen(true);
+            if (typeof window !== 'undefined' && window.history?.pushState) {
+              window.history.pushState({}, document.title, '/passport');
+            }
+          }}
+          onOpenSignIn={() => {
+            setIsArScannerOpen(false);
+            setIsAuthOpen(true);
+          }}
+        />
+      )}
       {/* Highland Events / Photo Gallery Full-Page View */}
       <HighlandGalleryFullPage
         isOpen={isGalleryOpen}
@@ -2076,6 +2227,12 @@ export default function App() {
         }}
         places={places}
         language={language}
+        userId={currentUser?.uid || null}
+        onOpenSignIn={() => {
+          setIsDirectoriesModalOpen(false);
+          setIsPortalsModalOpen(false);
+          setIsAuthOpen(true);
+        }}
         displayName={currentUser?.displayName || currentUser?.fullName || undefined}
         bookmarkedIds={currentUser?.bookmarks || []}
         onToggleBookmark={(placeId) => {

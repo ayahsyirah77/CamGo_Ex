@@ -27,9 +27,9 @@ import {
   SubCategory,
   Township,
   SubscriptionTier,
+  Place,
 } from '../types';
 import { firebaseService, UserProfile } from '../services/firebase';
-import { INITIAL_PLACES } from '../data/initialData';
 import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import { pruneVendorForSector } from '../utils/sectorIsolation';
 
@@ -61,7 +61,7 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
   // Step 2: Claim or Register Listing
   const [listingMode, setListingMode] = useState<'claim' | 'register'>('register');
   const [claimSearchQuery, setClaimSearchQuery] = useState('');
-  const [selectedClaimPlace, setSelectedClaimPlace] = useState<typeof INITIAL_PLACES[0] | null>(null);
+  const [selectedClaimPlace, setSelectedClaimPlace] = useState<Place | null>(null);
 
   const [businessName, setBusinessName] = useState('');
   const [ssmNumber, setSsmNumber] = useState('');
@@ -84,15 +84,16 @@ export const VendorOnboardingModal: React.FC<VendorOnboardingModalProps> = ({
 
   if (!isOpen) return null;
 
+  const availableClaimPlaces = firebaseService.getPlaces();
   const filteredClaimPlaces = claimSearchQuery.trim()
-    ? INITIAL_PLACES.filter(
+    ? availableClaimPlaces.filter(
         (p) =>
           p.name.toLowerCase().includes(claimSearchQuery.toLowerCase()) ||
           p.township.toLowerCase().includes(claimSearchQuery.toLowerCase())
       )
-    : INITIAL_PLACES.slice(0, 4);
+    : availableClaimPlaces.slice(0, 4);
 
-  const handleSelectClaim = (place: typeof INITIAL_PLACES[0]) => {
+  const handleSelectClaim = (place: Place) => {
     setSelectedClaimPlace(place);
     setBusinessName(place.name);
     setCategory(place.category);

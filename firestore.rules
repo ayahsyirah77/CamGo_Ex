@@ -21,9 +21,37 @@ service cloud.firestore {
     }
 
     function isValidUserPayload() {
-      return request.resource.data.keys().size() <= 25
+      return request.resource.data.keys().size() <= 30
         && (!('preferences' in request.resource.data)
             || request.resource.data.preferences is map);
+    }
+
+    function expectedRank(stars) {
+      return stars >= 15 ? 'Highland Legend'
+           : stars >= 8 ? 'Mist Explorer'
+           : stars >= 3 ? 'Trail Seeker'
+           : 'Newcomer';
+    }
+
+    function isValidStampClaimUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let oldStamps = ('visitedStamps' in resource.data && resource.data.visitedStamps is list)
+        ? resource.data.visitedStamps
+        : [];
+      let newStamps = request.resource.data.visitedStamps;
+      let oldStars = ('passportStars' in resource.data && resource.data.passportStars is number)
+        ? resource.data.passportStars
+        : 0;
+      let newStars = request.resource.data.passportStars;
+      return changed.hasOnly(['visitedStamps', 'passportStars', 'passportRank', 'lastStampAt'])
+        && newStamps is list
+        && newStamps.hasAll(oldStamps)
+        && newStamps.size() == oldStamps.size() + 1
+        && newStars is number
+        && newStars >= oldStars
+        && newStars <= oldStars + 5
+        && request.resource.data.passportRank == expectedRank(newStars)
+        && request.resource.data.lastStampAt == request.time;
     }
 
     function isValidGuestSubmission() {
@@ -182,27 +210,33 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // 1. User Profile & Customizable Dashboard Preferences (Strict Anti-Privilege-Escalation)
+    // 1. User Profile, Passport Stamps & Customizable Dashboard Preferences (Strict Anti-Privilege-Escalation)
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow create: if (
         isOwner(userId)
         && isValidUserPayload()
-        && (!('role' in request.resource.data) || request.resource.data.role in ['user', 'vendor'])
+        && (!('role' in request.resource.data) || request.resource.data.role == 'user')
+        && (!('passportStars' in request.resource.data) || request.resource.data.passportStars == 0)
+        && (!('visitedStamps' in request.resource.data) || (request.resource.data.visitedStamps is list && request.resource.data.visitedStamps.size() == 0))
         && (!('isBlocked' in request.resource.data) || request.resource.data.isBlocked == false)
       ) || isAdmin();
-      allow update: if (
-        isOwner(userId)
-        && isValidUserPayload()
-        && (!('role' in request.resource.data) || (
-          request.resource.data.role != 'admin' &&
-          ('role' in resource.data ? request.resource.data.role == resource.data.role : request.resource.data.role in ['user', 'vendor'])
-        ))
-        && (!('isBlocked' in request.resource.data) || (
-          'isBlocked' in resource.data ? request.resource.data.isBlocked == resource.data.isBlocked : request.resource.data.isBlocked == false
-        ))
-      ) || isAdmin();
-      allow delete: if isOwner(userId) || isAdmin();
+      allow update: if isAdmin() || (
+        isOwner(userId) && (
+          isValidStampClaimUpdate() || (
+            isValidUserPayload()
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['visitedStamps', 'passportStars', 'passportRank', 'lastStampAt'])
+            && (!('role' in request.resource.data) || (
+              request.resource.data.role != 'admin' &&
+              ('role' in resource.data ? request.resource.data.role == resource.data.role : request.resource.data.role == 'user')
+            ))
+            && (!('isBlocked' in request.resource.data) || (
+              'isBlocked' in resource.data ? request.resource.data.isBlocked == resource.data.isBlocked : request.resource.data.isBlocked == false
+            ))
+          )
+        )
+      );
+      allow delete: if isAdmin();
 
       match /fcmTokens/{tokenId} {
         allow read, delete: if isOwner(userId) || isAdmin();
@@ -329,6 +363,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 5B. Live WebAR Stamp Targets Config (Public Read, Admin-Only Write)
+    match /appConfig/arStampTargets {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.targets is list
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // 6. Road Hazards (Public Read/Report/Vote, Admin Delete)
     match /camgo_hazards/{hazardId} {
       allow read: if true;
@@ -358,8 +401,33 @@ service cloud.firestore {
     }
     match /places/{placeId} {
       allow read: if true;
-      allow write: if isAdmin();
-      match /{allSubpaths=**} { allow read: if true; allow write: if isAdmin(); }
+      allow create, update, delete: if isAdmin();
+
+      match /ratings/{ratingUid} {
+        allow read: if true;
+        allow create, update: if isOwner(ratingUid)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.stars is int
+          && request.resource.data.stars >= 1
+          && request.resource.data.stars <= 5
+          && (!('comment' in request.resource.data) || (request.resource.data.comment is string && request.resource.data.comment.size() <= 500))
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isOwner(ratingUid) || isAdmin();
+      }
+    }
+    match /directory_reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isValidId(reviewId)
+        && request.resource.data.keys().hasAll(['id', 'placeId', 'authorName', 'rating', 'comment', 'timestamp', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['id', 'placeId', 'authorName', 'rating', 'comment', 'timestamp', 'createdAt'])
+        && request.resource.data.id == reviewId
+        && request.resource.data.placeId is string && request.resource.data.placeId.size() > 0 && request.resource.data.placeId.size() <= 160
+        && request.resource.data.authorName is string && request.resource.data.authorName.size() <= 100
+        && request.resource.data.rating is number && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.comment is string && request.resource.data.comment.size() <= 1000
+        && request.resource.data.timestamp is string && request.resource.data.timestamp.size() <= 64
+        && request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 64;
+      allow update, delete: if isAdmin();
     }
     match /gallery/{galleryId} {
       allow read: if true;
