@@ -24,7 +24,8 @@ export function calculateRank(stars: number): PassportRankTitle {
 export async function claimArStamp(
   uid: string,
   stampId: string,
-  starsReward: number
+  starsReward: number,
+  placeName?: string
 ): Promise<ClaimArStampResult> {
   const cleanUid = uid.trim();
   const cleanStampId = stampId.trim();
@@ -38,6 +39,8 @@ export async function claimArStamp(
   const safeReward = Number.isFinite(starsReward)
     ? Math.max(0, Math.min(5, Math.round(starsReward)))
     : 0;
+  const cleanPlaceName =
+    typeof placeName === 'string' && placeName.trim() ? placeName.trim().slice(0, 160) : '';
 
   const userRef = doc(db, 'users', cleanUid);
 
@@ -68,16 +71,18 @@ export async function claimArStamp(
     const newStarsTotal = existingStars + safeReward;
     const newRank = calculateRank(newStarsTotal);
 
-    tx.set(
-      userRef,
-      {
-        visitedStamps: updatedStamps,
-        passportStars: newStarsTotal,
-        passportRank: newRank,
-        lastStampAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    const updatePayload: Record<string, unknown> = {
+      visitedStamps: updatedStamps,
+      passportStars: newStarsTotal,
+      passportRank: newRank,
+      lastStampAt: serverTimestamp(),
+    };
+
+    if (cleanPlaceName) {
+      updatePayload.lastStampPlaceName = cleanPlaceName;
+    }
+
+    tx.set(userRef, updatePayload, { merge: true });
 
     return {
       alreadyCollected: false,

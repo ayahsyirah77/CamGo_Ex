@@ -43,7 +43,7 @@ service cloud.firestore {
         ? resource.data.passportStars
         : 0;
       let newStars = request.resource.data.passportStars;
-      return changed.hasOnly(['visitedStamps', 'passportStars', 'passportRank', 'lastStampAt'])
+      return changed.hasOnly(['visitedStamps', 'passportStars', 'passportRank', 'lastStampAt', 'lastStampPlaceName'])
         && newStamps is list
         && newStamps.hasAll(oldStamps)
         && newStamps.size() == oldStamps.size() + 1
@@ -51,7 +51,8 @@ service cloud.firestore {
         && newStars >= oldStars
         && newStars <= oldStars + 5
         && request.resource.data.passportRank == expectedRank(newStars)
-        && request.resource.data.lastStampAt == request.time;
+        && request.resource.data.lastStampAt == request.time
+        && (!('lastStampPlaceName' in request.resource.data) || (request.resource.data.lastStampPlaceName is string && request.resource.data.lastStampPlaceName.size() <= 160));
     }
 
     function isValidGuestSubmission() {

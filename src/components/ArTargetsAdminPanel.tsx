@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import { ArAssetType, ArStampTarget } from '../config/arTargets';
 import {
+  DirectoryPlaceOption,
   loadArStampTargets,
+  loadDirectoryPlacesForAr,
   resetArStampTargetsToDefault,
   saveArStampTargets,
 } from '../services/arTargetsService';
@@ -33,6 +35,7 @@ export const ArTargetsAdminPanel: React.FC<ArTargetsAdminPanelProps> = ({ adminU
   const isMs = lang === 'ms' || lang === 'bm';
 
   const [targets, setTargets] = useState<ArStampTarget[]>([]);
+  const [directoryPlaces, setDirectoryPlaces] = useState<DirectoryPlaceOption[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [resetting, setResetting] = useState<boolean>(false);
@@ -45,10 +48,11 @@ export const ArTargetsAdminPanel: React.FC<ArTargetsAdminPanelProps> = ({ adminU
   useEffect(() => {
     let active = true;
     setLoading(true);
-    loadArStampTargets()
-      .then((loaded) => {
+    Promise.all([loadArStampTargets(), loadDirectoryPlacesForAr()])
+      .then(([loaded, placesList]) => {
         if (active) {
           setTargets([...loaded].sort((a, b) => a.targetIndex - b.targetIndex));
+          setDirectoryPlaces(placesList);
         }
       })
       .catch((err) => {
@@ -66,6 +70,25 @@ export const ArTargetsAdminPanel: React.FC<ArTargetsAdminPanelProps> = ({ adminU
       active = false;
     };
   }, []);
+
+  const handleSelectDirectoryPlace = (idx: number, selectedId: string) => {
+    const matched = directoryPlaces.find((p) => p.id === selectedId);
+    setTargets((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        if (!matched) {
+          return { ...item, stampId: selectedId };
+        }
+        return {
+          ...item,
+          stampId: matched.id,
+          placeName: matched.name,
+          placeNameMs: matched.nameMs || matched.name,
+        };
+      })
+    );
+    setStatusMessage(null);
+  };
 
   const updateField = <K extends keyof ArStampTarget>(
     idx: number,
@@ -292,14 +315,29 @@ export const ArTargetsAdminPanel: React.FC<ArTargetsAdminPanelProps> = ({ adminU
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-stone-400 font-medium">Stamp ID</span>
-                  <input
-                    type="text"
+                  <span className="text-stone-400 font-medium">
+                    {isMs ? 'Tempat Direktori (Stamp ID)' : 'Directory Place (Stamp ID)'}
+                  </span>
+                  <select
                     value={target.stampId}
-                    onChange={(e) => updateField(idx, 'stampId', e.target.value)}
-                    placeholder="tanah_rata_hub"
+                    onChange={(e) => handleSelectDirectoryPlace(idx, e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-500"
-                  />
+                  >
+                    <option value="">
+                      {isMs ? '— Pilih tempat direktori —' : '— Select directory place —'}
+                    </option>
+                    {target.stampId &&
+                      !directoryPlaces.some((p) => p.id === target.stampId) && (
+                        <option value={target.stampId}>
+                          {target.stampId} ({isMs ? 'ID tersuai' : 'unmatched ID'})
+                        </option>
+                      )}
+                    {directoryPlaces.map((place) => (
+                      <option key={place.id} value={place.id}>
+                        {place.name} ({place.id})
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label className="space-y-1">

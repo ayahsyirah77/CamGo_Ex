@@ -208,7 +208,12 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       setMatched({ target, claimState: 'claiming' });
 
       try {
-        const result = await claimArStamp(userId, target.stampId, target.starsReward);
+        const result = await claimArStamp(
+          userId,
+          target.stampId,
+          target.starsReward,
+          target.placeName
+        );
         sessionClaimedRef.current.add(target.stampId);
         setMatched({
           target,
@@ -226,10 +231,64 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     [userId]
   );
 
+  // Keep html, body, #root, a-scene, and WebGL canvas transparent while /ar-scanner is mounted
+  useEffect(() => {
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    htmlEl.classList.add('ar-scanner-active');
+    bodyEl.classList.add('ar-scanner-active');
+
+    const styleEl = document.createElement('style');
+    styleEl.id = 'camgo-ar-transparent-style';
+    styleEl.textContent = `
+      html.ar-scanner-active,
+      body.ar-scanner-active,
+      body.ar-scanner-active #root {
+        background: transparent !important;
+        background-color: transparent !important;
+      }
+      body.ar-scanner-active video:not([id^="ar-vid-"]) {
+        position: fixed !important;
+        inset: 0 !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100vw !important;
+        height: 100dvh !important;
+        min-height: 100vh !important;
+        object-fit: cover !important;
+        z-index: 0 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        display: block !important;
+        background: transparent !important;
+        pointer-events: none !important;
+      }
+      body.ar-scanner-active a-scene,
+      body.ar-scanner-active canvas.a-canvas {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100dvh !important;
+        min-height: 100vh !important;
+        z-index: 1 !important;
+        background: transparent !important;
+        background-color: transparent !important;
+      }
+    `;
+    document.head.appendChild(styleEl);
+
+    return () => {
+      htmlEl.classList.remove('ar-scanner-active');
+      bodyEl.classList.remove('ar-scanner-active');
+      styleEl.remove();
+    };
+  }, []);
+
   // Initialize A-Frame + MindAR dynamically on mount and clean up thoroughly on unmount
   useEffect(() => {
     if (!targetsReady) return;
     let cancelled = false;
+    const styleTimers: number[] = [];
     const host = sceneHostRef.current;
     if (!host) return;
 
@@ -323,14 +382,17 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         'imageTargetSrc: /ar/camgo-targets.mind; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;'
       );
       scene.setAttribute('color-space', 'sRGB');
-      scene.setAttribute('renderer', 'colorManagement: true, physicallyCorrectLights');
+      scene.setAttribute('renderer', 'alpha: true; colorManagement: true; physicallyCorrectLights');
       scene.setAttribute('vr-mode-ui', 'enabled: false');
       scene.setAttribute('device-orientation-permission-ui', 'enabled: false');
       scene.setAttribute('embedded', '');
       scene.style.width = '100%';
       scene.style.height = '100%';
-      scene.style.position = 'absolute';
+      scene.style.position = 'fixed';
       scene.style.inset = '0';
+      scene.style.zIndex = '1';
+      scene.style.background = 'transparent';
+      scene.style.backgroundColor = 'transparent';
 
       const assets = document.createElement('a-assets');
       assets.setAttribute('timeout', '10000');
@@ -453,24 +515,66 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         scene.appendChild(entity);
       });
 
-      const enforceIosVideoAttrs = () => {
-        host.querySelectorAll('video').forEach((v) => {
+      const enforceTransparentCameraFeed = () => {
+        const allVideos = new Set<HTMLVideoElement>();
+        host.querySelectorAll('video').forEach((v) => allVideos.add(v));
+        document.querySelectorAll('video').forEach((v) => {
+          if (!v.id.startsWith('ar-vid-')) {
+            allVideos.add(v);
+          }
+        });
+
+        allVideos.forEach((v) => {
           v.setAttribute('playsinline', 'true');
           v.setAttribute('webkit-playsinline', 'true');
           v.setAttribute('muted', 'true');
           v.muted = true;
+          if (!v.id.startsWith('ar-vid-')) {
+            v.style.position = 'fixed';
+            v.style.inset = '0';
+            v.style.top = '0';
+            v.style.left = '0';
+            v.style.width = '100vw';
+            v.style.height = '100dvh';
+            v.style.objectFit = 'cover';
+            v.style.zIndex = '0';
+            v.style.opacity = '1';
+            v.style.visibility = 'visible';
+            v.style.display = 'block';
+            v.style.backgroundColor = 'transparent';
+            v.style.pointerEvents = 'none';
+          }
         });
-        document.querySelectorAll('body > video').forEach((v) => {
-          v.setAttribute('playsinline', 'true');
-          v.setAttribute('webkit-playsinline', 'true');
-          v.setAttribute('muted', 'true');
-          (v as HTMLVideoElement).muted = true;
-        });
+
+        const canvas = scene.querySelector('canvas.a-canvas') as HTMLCanvasElement | null;
+        if (canvas) {
+          canvas.style.position = 'fixed';
+          canvas.style.inset = '0';
+          canvas.style.width = '100vw';
+          canvas.style.height = '100dvh';
+          canvas.style.zIndex = '1';
+          canvas.style.background = 'transparent';
+          canvas.style.backgroundColor = 'transparent';
+        }
+
+        const renderer = (
+          scene as HTMLElement & {
+            renderer?: { setClearColor?: (color: number, alpha: number) => void };
+          }
+        ).renderer;
+        if (renderer && typeof renderer.setClearColor === 'function') {
+          renderer.setClearColor(0x000000, 0);
+        }
       };
+
+      scene.addEventListener('loaded', () => {
+        if (cancelled) return;
+        enforceTransparentCameraFeed();
+      });
 
       scene.addEventListener('arReady', () => {
         if (cancelled) return;
-        enforceIosVideoAttrs();
+        enforceTransparentCameraFeed();
         setCameraState('scanning');
       });
 
@@ -487,13 +591,17 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       });
 
       host.appendChild(scene);
-      window.setTimeout(enforceIosVideoAttrs, 800);
+      enforceTransparentCameraFeed();
+      [300, 800, 1500].forEach((delayMs) => {
+        styleTimers.push(window.setTimeout(enforceTransparentCameraFeed, delayMs));
+      });
     };
 
     void bootScanner();
 
     return () => {
       cancelled = true;
+      styleTimers.forEach((id) => window.clearTimeout(id));
       cleanupScene();
     };
   }, [targetsReady, targets, retryNonce, isBm, handleTargetClaim]);
@@ -514,11 +622,11 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     : '';
 
   return (
-    <div className="fixed inset-0 z-[150] bg-zinc-950 text-white overflow-hidden select-none">
-      {/* Live A-Frame / MindAR Stage */}
+    <div className="fixed inset-0 z-[150] bg-transparent text-white overflow-hidden select-none">
+      {/* Live A-Frame / MindAR Stage (transparent so camera feed shows behind 3D objects) */}
       <div
         ref={sceneHostRef}
-        className="absolute inset-0 w-full h-full overflow-hidden bg-zinc-950"
+        className="fixed inset-0 w-full h-full overflow-hidden bg-transparent z-[1]"
       />
 
       {/* Fullscreen Top Bar (Hides Mobile Footer automatically on /ar-scanner) */}

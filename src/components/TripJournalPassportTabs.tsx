@@ -1,4 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { AR_STAMP_TARGETS } from '../config/arTargets';
+import { calculateRank } from '../services/passportService';
 import {
   Award,
   Camera,
@@ -2754,6 +2758,7 @@ export const PassportRanksTabView: React.FC<
 > = ({
   uid,
   language,
+  places = [],
   passportState,
   onRefreshState,
   onOpenRecapOrLatest,
@@ -2764,6 +2769,84 @@ export const PassportRanksTabView: React.FC<
   const [zoneFilter, setZoneFilter] = useState<string>('All');
   const [bucketFilter, setBucketFilter] = useState<'All' | StampCategoryBucket>('All');
   const [stampToast, setStampToast] = useState<string>('');
+  const [arVisitedStamps, setArVisitedStamps] = useState<string[]>([]);
+  const [arStarsTotal, setArStarsTotal] = useState<number>(0);
+  const [arRankTitle, setArRankTitle] = useState<string>('Newcomer');
+
+  useEffect(() => {
+    let active = true;
+    const loadArPassport = async () => {
+      if (!uid || !db) {
+        if (active) {
+          setArVisitedStamps([]);
+          setArStarsTotal(0);
+          setArRankTitle('Newcomer');
+        }
+        return;
+      }
+      try {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (!active || !snap.exists()) return;
+        const data = snap.data() as Record<string, unknown>;
+        const rawStamps = Array.isArray(data.visitedStamps)
+          ? data.visitedStamps.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+          : [];
+        const rawStars = Number(data.passportStars);
+        const safeStars = Number.isFinite(rawStars) && rawStars >= 0 ? Math.floor(rawStars) : 0;
+        const rawRank =
+          typeof data.passportRank === 'string' && data.passportRank.trim()
+            ? data.passportRank.trim()
+            : calculateRank(safeStars);
+        setArVisitedStamps(rawStamps);
+        setArStarsTotal(safeStars);
+        setArRankTitle(rawRank);
+      } catch (err) {
+        console.warn('[PassportRanksTabView] Could not load AR stamps from Firestore:', err);
+      }
+    };
+
+    void loadArPassport();
+    const onPassportUpdated = () => {
+      void loadArPassport();
+    };
+    window.addEventListener('camgo-passport-updated', onPassportUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('camgo-passport-updated', onPassportUpdated);
+    };
+  }, [uid]);
+
+  const resolvedArStamps = useMemo(() => {
+    const placeMap = new Map<string, Place>();
+    places.forEach((p) => {
+      if (p?.id) placeMap.set(p.id, p);
+    });
+    const configMap = new Map(AR_STAMP_TARGETS.map((t) => [t.stampId, t]));
+
+    return arVisitedStamps.map((stampId) => {
+      const dirPlace = placeMap.get(stampId);
+      if (dirPlace) {
+        return {
+          stampId,
+          displayName: isBm ? dirPlace.nameBm || dirPlace.name : dirPlace.name,
+          sourceLabel: dirPlace.township || (isBm ? 'Direktori CamGo' : 'CamGo Directory'),
+        };
+      }
+      const fallbackCfg = configMap.get(stampId);
+      if (fallbackCfg) {
+        return {
+          stampId,
+          displayName: isBm ? fallbackCfg.placeNameMs || fallbackCfg.placeName : fallbackCfg.placeName,
+          sourceLabel: isBm ? 'Sasaran AR' : 'AR Target',
+        };
+      }
+      return {
+        stampId,
+        displayName: stampId,
+        sourceLabel: isBm ? 'Cop AR' : 'AR Stamp',
+      };
+    });
+  }, [arVisitedStamps, places, isBm]);
 
   const stamps = useMemo(() => getPassportStampsWithStatus(passportState), [passportState]);
   const rank = useMemo(
@@ -2960,6 +3043,43 @@ export const PassportRanksTabView: React.FC<
         <div className="rounded-2xl bg-emerald-950/85 border border-emerald-400/50 px-4 py-3 text-xs font-bold text-emerald-200 flex items-center gap-2">
           <Award className="w-4 h-4 text-amber-300 shrink-0" />
           <span>{stampToast}</span>
+        </div>
+      )}
+
+      {resolvedArStamps.length > 0 && (
+        <div className={`rounded-3xl p-4 sm:p-5 border space-y-3 ${cardSurfaceClass}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>
+                  {isBm ? 'Cop AR Yang Dikumpul (Disahkan Direktori)' : 'Collected AR Stamps (Directory Verified)'}
+                </span>
+              </h4>
+              <p className="text-[11px] text-emerald-300 mt-0.5">
+                {arStarsTotal} ★ · {arRankTitle}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-mono text-[11px] font-bold">
+              {resolvedArStamps.length} {isBm ? 'cop' : resolvedArStamps.length === 1 ? 'stamp' : 'stamps'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {resolvedArStamps.map((st) => (
+              <div
+                key={st.stampId}
+                className="rounded-2xl p-3 bg-emerald-950/45 border border-emerald-400/40 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">{st.displayName}</div>
+                  <div className="text-[10px] text-emerald-300 font-mono truncate">
+                    {st.sourceLabel} · {st.stampId}
+                  </div>
+                </div>
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

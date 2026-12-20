@@ -1,49 +1,57 @@
 // MobileStickyFooter.tsx
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Award, Compass, FolderKanban, ScanLine, Sparkles } from 'lucide-react';
+import { FolderKanban, ScanLine, ScanText, ShieldAlert, Sparkles } from 'lucide-react';
 import { Language } from '../types';
 
-export type MobileFooterTab = 'explore' | 'directory' | 'ar-scanner' | 'ai' | 'passport';
+export type MobileFooterTab = 'directory' | 'translator' | 'ar-scanner' | 'ai' | 'sos';
 
 interface MobileStickyFooterProps {
-  onGoHome: () => void;
   onOpenDirectories: () => void;
+  onOpenTranslator: () => void;
   onOpenArScanner: () => void;
   onOpenAi: () => void;
-  onOpenPassport: () => void;
+  onOpenSos: () => void;
   activeModal?: string | null;
   language?: Language;
   isHidden?: boolean;
 }
 
 export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
-  onGoHome,
   onOpenDirectories,
+  onOpenTranslator,
   onOpenArScanner,
   onOpenAi,
-  onOpenPassport,
+  onOpenSos,
   activeModal,
   language = 'en',
   isHidden = false,
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const [sosActive, setSosActive] = useState(false);
+
+  useEffect(() => {
+    if (activeModal) {
+      setSosActive(false);
+    }
+  }, [activeModal]);
 
   if (isHidden || activeModal === 'ar-scanner') {
     return null;
   }
 
   const isBm = language === 'bm';
-  const activeKey: MobileFooterTab =
-    activeModal === 'directories' || activeModal === 'directory'
+  const activeKey: MobileFooterTab | null = sosActive
+    ? 'sos'
+    : activeModal === 'directories' || activeModal === 'directory'
       ? 'directory'
-      : activeModal === 'ai'
-        ? 'ai'
-        : activeModal === 'passport'
-          ? 'passport'
-          : activeModal === 'ar-scanner'
-            ? 'ar-scanner'
-            : 'explore';
+      : activeModal === 'translator'
+        ? 'translator'
+        : activeModal === 'ar-scanner'
+          ? 'ar-scanner'
+          : activeModal === 'ai'
+            ? 'ai'
+            : null;
 
   return (
     <motion.nav
@@ -54,28 +62,13 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
       className="fixed bottom-0 left-0 right-0 z-40 block md:hidden bg-zinc-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pt-1 pb-[env(safe-area-inset-bottom)] overflow-visible"
     >
       <div className="flex items-end justify-between h-16 max-w-lg mx-auto overflow-visible">
-        {/* 1. Explore (/) */}
+        {/* 1. Directory (/directory) */}
         <button
           type="button"
-          onClick={onGoHome}
-          aria-label={isBm ? 'Teroka' : 'Explore'}
-          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'explore' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
-          }`}
-        >
-          {activeKey === 'explore' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
-          )}
-          <Compass className="w-[18px] h-[18px] shrink-0" strokeWidth={activeKey === 'explore' ? 2.3 : 1.8} />
-          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
-            {isBm ? 'Teroka' : 'Explore'}
-          </span>
-        </button>
-
-        {/* 2. Directory (/directory) */}
-        <button
-          type="button"
-          onClick={onOpenDirectories}
+          onClick={() => {
+            setSosActive(false);
+            onOpenDirectories();
+          }}
           aria-label={isBm ? 'Direktori' : 'Directory'}
           className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'directory' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
@@ -93,10 +86,37 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           </span>
         </button>
 
+        {/* 2. Translator */}
+        <button
+          type="button"
+          onClick={() => {
+            setSosActive(false);
+            onOpenTranslator();
+          }}
+          aria-label={isBm ? 'Penterjemah' : 'Translator'}
+          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'translator' ? 'text-teal-300' : 'text-stone-400 hover:text-teal-200'
+          }`}
+        >
+          {activeKey === 'translator' && (
+            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-teal-400" />
+          )}
+          <ScanText
+            className="w-[18px] h-[18px] shrink-0"
+            strokeWidth={activeKey === 'translator' ? 2.3 : 1.8}
+          />
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+            {isBm ? 'Terjemah' : 'Translator'}
+          </span>
+        </button>
+
         {/* 3. Centered Raised Floating AR Scan Button (/ar-scanner) */}
         <button
           type="button"
-          onClick={onOpenArScanner}
+          onClick={() => {
+            setSosActive(false);
+            onOpenArScanner();
+          }}
           aria-label={isBm ? 'Imbas AR' : 'AR Scan'}
           className={`min-w-0 flex-1 flex flex-col items-center justify-end gap-1 pb-1.5 cursor-pointer select-none active:scale-95 transition-all overflow-visible ${
             activeKey === 'ar-scanner' ? 'text-emerald-300' : 'text-stone-200'
@@ -119,7 +139,10 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
         {/* 4. CamGo AI (/ai) */}
         <button
           type="button"
-          onClick={onOpenAi}
+          onClick={() => {
+            setSosActive(false);
+            onOpenAi();
+          }}
           aria-label="CamGo AI"
           className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
             activeKey === 'ai' ? 'text-emerald-300' : 'text-stone-400 hover:text-emerald-200'
@@ -134,21 +157,30 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           </span>
         </button>
 
-        {/* 5. Passport (/passport) */}
+        {/* 5. SOS */}
         <button
           type="button"
-          onClick={onOpenPassport}
-          aria-label={isBm ? 'Pasport' : 'Passport'}
+          onClick={() => {
+            setSosActive(true);
+            onOpenSos();
+            window.setTimeout(() => setSosActive(false), 1800);
+          }}
+          aria-label={isBm ? 'SOS Kecemasan' : 'Emergency SOS'}
           className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'passport' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
+            activeKey === 'sos' ? 'text-rose-300 bg-rose-500/15' : 'text-rose-400 hover:text-rose-300'
           }`}
         >
-          {activeKey === 'passport' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
+          {activeKey === 'sos' && (
+            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-rose-500" />
           )}
-          <Award className="w-[18px] h-[18px] shrink-0" strokeWidth={activeKey === 'passport' ? 2.3 : 1.8} />
-          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
-            {isBm ? 'Pasport' : 'Passport'}
+          <div className="relative shrink-0">
+            <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2.2} />
+            {activeKey !== 'sos' && (
+              <span className="absolute -top-0.5 -right-1 w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
+            )}
+          </div>
+          <span className="text-[10px] font-extrabold leading-none tracking-tight truncate max-w-full">
+            SOS
           </span>
         </button>
       </div>

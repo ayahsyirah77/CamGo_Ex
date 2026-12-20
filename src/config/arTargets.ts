@@ -2,9 +2,9 @@ export type ArAssetType = 'glb' | 'image' | 'video' | 'default_badge';
 
 export interface ArStampTarget {
   targetIndex: number;       // Matches index inside /ar/camgo-targets.mind
-  stampId: string;           // Unique ID saved to user's Passport & Ranks
-  placeName: string;         // English name
-  placeNameMs: string;       // Bahasa Malaysia name
+  stampId: string;           // Exact Firestore document ID in places/{placeId}
+  placeName: string;         // English name (auto-hydrated from Firestore places)
+  placeNameMs: string;       // Bahasa Malaysia name (auto-hydrated from Firestore places)
   starsReward: number;       // e.g., 1
   assetType: ArAssetType;    // "glb" | "image" | "video" | "default_badge"
   assetUrl: string;          // Local path (/ar/...) OR external HTTPS URL
@@ -17,13 +17,13 @@ export interface ArStampTarget {
 export const AR_STAMP_TARGETS: ArStampTarget[] = [
   {
     targetIndex: 0,
-    stampId: 'tanah_rata_hub',
-    placeName: 'Tanah Rata Town',
-    placeNameMs: 'Pekan Tanah Rata',
+    stampId: 'mossy_forest',
+    placeName: 'Mossy Forest',
+    placeNameMs: 'Hutan Berlumut',
     starsReward: 1,
-    assetType: 'glb',
-    assetUrl: '/ar/strawberry.glb',
-    scale: '0.45 0.45 0.45',
+    assetType: 'default_badge',
+    assetUrl: '',
+    scale: '0.5 0.5 0.5',
     position: '0 0 0.1',
     rotateAnimation: true,
   },
@@ -41,14 +41,14 @@ export const AR_STAMP_TARGETS: ArStampTarget[] = [
   },
   {
     targetIndex: 2,
-    stampId: 'mossy_forest',
-    placeName: 'Mossy Forest',
-    placeNameMs: 'Hutan Berlumut',
+    stampId: 'tanah_rata_hub',
+    placeName: 'Tanah Rata Town',
+    placeNameMs: 'Pekan Tanah Rata',
     starsReward: 1,
-    assetType: 'video',
-    assetUrl: '/ar/mossy-loop.mp4',
-    scale: '1.2 0.675 1',
-    position: '0 0 0.05',
-    rotateAnimation: false,
+    assetType: 'glb',
+    assetUrl: '/ar/strawberry.glb',
+    scale: '0.45 0.45 0.45',
+    position: '0 0 0.1',
+    rotateAnimation: true,
   },
 ];

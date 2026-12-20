@@ -1,6 +1,12 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AR_STAMP_TARGETS, ArAssetType, ArStampTarget } from '../config/arTargets';
+
+export interface DirectoryPlaceOption {
+  id: string;
+  name: string;
+  nameMs: string;
+}
 
 const AR_CONFIG_COLLECTION = 'appConfig';
 const AR_CONFIG_DOC_ID = 'arStampTargets';
@@ -121,7 +127,55 @@ function writeCachedTargets(targets: ArStampTarget[]): void {
   }
 }
 
+export async function loadDirectoryPlacesForAr(): Promise<DirectoryPlaceOption[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'places'));
+    const options: DirectoryPlaceOption[] = [];
+    snap.docs.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      const id = docSnap.id.trim();
+      const name = typeof data.name === 'string' ? data.name.trim() : '';
+      if (!id || !name) return;
+      const rawMs =
+        typeof data.nameMs === 'string' && data.nameMs.trim()
+          ? data.nameMs.trim()
+          : typeof data.nameBm === 'string' && data.nameBm.trim()
+            ? data.nameBm.trim()
+            : name;
+      options.push({ id, name, nameMs: rawMs });
+    });
+    return options.sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    console.warn('[ArTargetsService] Could not fetch Firestore places for AR sync:', err);
+    return [];
+  }
+}
+
+function hydrateTargetsFromDirectory(
+  targets: ArStampTarget[],
+  directoryPlaces: DirectoryPlaceOption[]
+): ArStampTarget[] {
+  if (directoryPlaces.length === 0) return targets;
+  const byId = new Map<string, DirectoryPlaceOption>();
+  directoryPlaces.forEach((place) => {
+    byId.set(place.id, place);
+  });
+
+  return targets.map((target) => {
+    const match = byId.get(target.stampId);
+    if (!match) return target;
+    return {
+      ...target,
+      placeName: match.name,
+      placeNameMs: match.nameMs || match.name,
+    };
+  });
+}
+
 export async function loadArStampTargets(): Promise<ArStampTarget[]> {
+  let baseTargets: ArStampTarget[] | null = null;
+
   try {
     if (db) {
       const ref = doc(db, AR_CONFIG_COLLECTION, AR_CONFIG_DOC_ID);
@@ -130,8 +184,7 @@ export async function loadArStampTargets(): Promise<ArStampTarget[]> {
         const data = snap.data() as { targets?: unknown };
         const cleaned = sanitizeArStampTargets(data?.targets);
         if (cleaned.length > 0) {
-          writeCachedTargets(cleaned);
-          return cleaned;
+          baseTargets = cleaned;
         }
       }
     }
@@ -139,12 +192,22 @@ export async function loadArStampTargets(): Promise<ArStampTarget[]> {
     console.warn('[ArTargetsService] Failed to load live targets from Firestore:', err);
   }
 
-  const cached = readCachedTargets();
-  if (cached && cached.length > 0) {
-    return cached;
+  if (!baseTargets) {
+    baseTargets = readCachedTargets();
+  }
+  if (!baseTargets || baseTargets.length === 0) {
+    baseTargets = AR_STAMP_TARGETS.map((t) => ({ ...t }));
   }
 
-  return AR_STAMP_TARGETS.map((t) => ({ ...t }));
+  // Cross-reference stampId against live Firestore `places` collection for exact names
+  const directoryPlaces = await loadDirectoryPlacesForAr();
+  const hydrated = hydrateTargetsFromDirectory(baseTargets, directoryPlaces);
+
+  if (hydrated.length > 0) {
+    writeCachedTargets(hydrated);
+  }
+
+  return hydrated;
 }
 
 export async function saveArStampTargets(

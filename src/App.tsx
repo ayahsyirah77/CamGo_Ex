@@ -1271,6 +1271,34 @@ export default function App() {
     );
   }
 
+  // Fullscreen WebAR Stamp Scanner (/ar-scanner): render directly with zero opaque background layers behind the camera feed
+  if (isArScannerOpen) {
+    return (
+      <ArScannerPage
+        language={language}
+        userId={currentUser?.uid || null}
+        onClose={() => {
+          setIsArScannerOpen(false);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/');
+          }
+        }}
+        onOpenPassport={() => {
+          setIsArScannerOpen(false);
+          setUserDashboardInitialTab('passport');
+          setIsUserDashboardOpen(true);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/passport');
+          }
+        }}
+        onOpenSignIn={() => {
+          setIsArScannerOpen(false);
+          setIsAuthOpen(true);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen text-stone-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white relative bg-[#081410] overflow-x-hidden">
       {mainBgUrl && (
@@ -2086,7 +2114,7 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Explore, Directory, AR Scan (floating), CamGo AI, Passport */}
+      {/* Bottom Sticky Footer for Mobile: Directory, Translator, AR Scan (floating), CamGo AI, SOS */}
       <MobileStickyFooter
         language={language}
         isHidden={isArScannerOpen}
@@ -2095,29 +2123,12 @@ export default function App() {
             ? 'ar-scanner'
             : isDirectoriesModalOpen || isPortalsModalOpen
               ? 'directory'
-              : isAiOpen
-                ? 'ai'
-                : isUserDashboardOpen && userDashboardInitialTab === 'passport'
-                  ? 'passport'
+              : isTranslatorOpen
+                ? 'translator'
+                : isAiOpen
+                  ? 'ai'
                   : null
         }
-        onGoHome={() => {
-          setIsMapModalOpen(false);
-          setIsItineraryOpen(false);
-          setIsChatOpen(false);
-          setIsAiOpen(false);
-          setIsTrailEngineOpen(false);
-          setIsDirectoriesModalOpen(false);
-          setIsPortalsModalOpen(false);
-          setIsTranslatorOpen(false);
-          setIsClassifiedsModalOpen(false);
-          setIsUserDashboardOpen(false);
-          setIsArScannerOpen(false);
-          if (typeof window !== 'undefined' && window.history?.pushState) {
-            window.history.pushState({}, document.title, '/');
-          }
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
         onOpenDirectories={() => {
           setIsChatOpen(false);
           setIsAiOpen(false);
@@ -2130,6 +2141,17 @@ export default function App() {
           if (typeof window !== 'undefined' && window.history?.pushState) {
             window.history.pushState({}, document.title, '/directory');
           }
+        }}
+        onOpenTranslator={() => {
+          setIsTrailEngineOpen(false);
+          setIsChatOpen(false);
+          setIsAiOpen(false);
+          setIsDirectoriesModalOpen(false);
+          setIsPortalsModalOpen(false);
+          setIsClassifiedsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsArScannerOpen(false);
+          setIsTranslatorOpen(true);
         }}
         onOpenArScanner={() => {
           setIsChatOpen(false);
@@ -2158,48 +2180,10 @@ export default function App() {
             window.history.pushState({}, document.title, '/ai');
           }
         }}
-        onOpenPassport={() => {
-          setIsTrailEngineOpen(false);
-          setIsChatOpen(false);
-          setIsDirectoriesModalOpen(false);
-          setIsPortalsModalOpen(false);
-          setIsTranslatorOpen(false);
-          setIsClassifiedsModalOpen(false);
-          setIsAiOpen(false);
-          setIsArScannerOpen(false);
-          setUserDashboardInitialTab('passport');
-          setIsUserDashboardOpen(true);
-          if (typeof window !== 'undefined' && window.history?.pushState) {
-            window.history.pushState({}, document.title, '/passport');
-          }
+        onOpenSos={() => {
+          window.dispatchEvent(new CustomEvent('open-emergency-sos'));
         }}
       />
-
-      {/* Fullscreen WebAR Stamp Scanner (/ar-scanner) */}
-      {isArScannerOpen && (
-        <ArScannerPage
-          language={language}
-          userId={currentUser?.uid || null}
-          onClose={() => {
-            setIsArScannerOpen(false);
-            if (typeof window !== 'undefined' && window.history?.pushState) {
-              window.history.pushState({}, document.title, '/');
-            }
-          }}
-          onOpenPassport={() => {
-            setIsArScannerOpen(false);
-            setUserDashboardInitialTab('passport');
-            setIsUserDashboardOpen(true);
-            if (typeof window !== 'undefined' && window.history?.pushState) {
-              window.history.pushState({}, document.title, '/passport');
-            }
-          }}
-          onOpenSignIn={() => {
-            setIsArScannerOpen(false);
-            setIsAuthOpen(true);
-          }}
-        />
-      )}
       {/* Highland Events / Photo Gallery Full-Page View */}
       <HighlandGalleryFullPage
         isOpen={isGalleryOpen}
