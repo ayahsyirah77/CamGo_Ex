@@ -1,125 +1,112 @@
 {
-"version": 2,
-"headers": [
-{
-  "source": "/",
+  "version": 2,
   "headers": [
     {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/index.html",
-  "headers": [
-    {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/sw.js",
-  "headers": [
-    {
-      "key": "Content-Type",
-      "value": "application/javascript; charset=utf-8"
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/sw-custom.js",
-  "headers": [
-    {
-      "key": "Content-Type",
-      "value": "application/javascript; charset=utf-8"
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/sw-sos-sync.js",
-  "headers": [
-    {
-      "key": "Content-Type",
-      "value": "application/javascript; charset=utf-8"
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/manifest.json",
-  "headers": [
-    {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/manifest-vendor.json",
-  "headers": [
-    {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/manifest-trails.json",
-  "headers": [
-    {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/manifest-party.json",
-  "headers": [
-    {
-      "key": "Cache-Control",
-      "value": "no-cache, no-store, must-revalidate"
-    }
-  ]
-},
-{
-  "source": "/ar/(.*).mind",
-  "headers": [
-    {
-      "key": "Content-Type",
-      "value": "application/octet-stream"
+      "source": "/sw-custom.js",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
-      "key": "Cache-Control",
-      "value": "public, max-age=3600"
+      "source": "/sw-sos-sync.js",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest-vendor.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest-trails.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest-party.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/invoice/:bookingRef",
+      "destination": "/api/invoice?bookingRef=:bookingRef"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
     }
   ]
-}
-],
-"rewrites": [
-{
-  "source": "/api/invoice/:bookingRef",
-  "destination": "/api/invoice?bookingRef=:bookingRef"
-},
-{
-  "source": "/api/(.*)",
-  "destination": "/api/$1"
-},
-{
-  "source": "/((?!api/|ar/|assets/).*)",
-  "destination": "/index.html"
-}
-]
 }

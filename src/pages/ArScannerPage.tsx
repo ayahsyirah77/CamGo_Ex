@@ -30,14 +30,31 @@ const AFRAME_CDN_URL = 'https://aframe.io/releases/1.5.0/aframe.min.js';
 const MINDAR_CDN_URL =
   'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js';
 const MINDAR_TARGET_FILE = '/ar/camgo-targets.mind';
-const STARTUP_TIMEOUT_MS = 12000;
+const STARTUP_TIMEOUT_MS = 30000;
 
 type CameraState = 'initializing' | 'ready' | 'scanning' | 'found' | 'error';
-type StartupPhase = 'requesting_camera' | 'loading_engine' | 'ready';
+type StartupStage = 'checking-mind' | 'camera-ok' | 'mounting-scene' | 'ar-ready' | 'ar-error';
 
 interface WindowWithAr extends Window {
-  AFRAME?: unknown;
+  AFRAME?: { systems?: Record<string, unknown> };
   MINDAR?: { IMAGE?: unknown };
+}
+
+function formatErrorDetail(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const e = err as { name?: unknown; message?: unknown };
+    const name = typeof e.name === 'string' && e.name.trim() ? e.name.trim() : 'Error';
+    const message =
+      typeof e.message === 'string' && e.message.trim() ? e.message.trim() : String(err);
+    return `${name}: ${message}`;
+  }
+  return String(err);
+}
+
+function hasMindArRegistered(win: WindowWithAr): boolean {
+  if (win.MINDAR?.IMAGE) return true;
+  const systems = win.AFRAME?.systems;
+  return Boolean(systems && 'mindar-image-system' in systems);
 }
 
 interface ArScannerPageProps {
@@ -344,7 +361,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     () => readCachedArStampTargets() || AR_STAMP_TARGETS
   );
   const [adminTestMode, setAdminTestMode] = useState<boolean>(false);
-  const [startupPhase, setStartupPhase] = useState<StartupPhase>('requesting_camera');
+  const [startupStage, setStartupStage] = useState<StartupStage>('checking-mind');
   const [cameraState, setCameraState] = useState<CameraState>('initializing');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [matched, setMatched] = useState<MatchedResult | null>(null);
@@ -500,17 +517,25 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     };
   }, []);
 
-  // Initialize A-Frame + MindAR with explicit startup status states, 12s timeout, and clean teardown
+  // Initialize A-Frame + MindAR with pre-flight checks, iOS Safari compatibility, 30s timeout, and clean teardown
   useEffect(() => {
     let cancelled = false;
     let arReadySettled = false;
     const timers: number[] = [];
+    const intervals: number[] = [];
+    let videoObserver: MutationObserver | null = null;
     const host = sceneHostRef.current;
     if (!host) return;
 
     const cleanupScene = () => {
+      if (videoObserver) {
+        videoObserver.disconnect();
+        videoObserver = null;
+      }
       timers.forEach((id) => window.clearTimeout(id));
       timers.length = 0;
+      intervals.forEach((id) => window.clearInterval(id));
+      intervals.length = 0;
 
       const existingScene = host.querySelector('a-scene') as
         | (HTMLElement & {
@@ -520,10 +545,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         | null;
       if (existingScene) {
         try {
-          const mindarSys = existingScene.systems?.['mindar-image-system'];
-          if (mindarSys && typeof mindarSys.stop === 'function') {
-            mindarSys.stop();
-          }
+          existingScene.systems?.['mindar-image-system']?.stop?.();
         } catch {
           // Ignore MindAR stop errors
         }
@@ -545,12 +567,13 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       if (cancelled) return;
       arReadySettled = true;
       cleanupScene();
+      setStartupStage('ar-error');
       setCameraState('error');
       setCameraError(message);
     };
 
     const bootScanner = async () => {
-      setStartupPhase('requesting_camera');
+      setStartupStage('checking-mind');
       setCameraState('initializing');
       setCameraError(null);
       setMatched(null);
@@ -562,56 +585,40 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         typeof navigator.mediaDevices.getUserMedia !== 'function'
       ) {
         failStartup(
-          isBmRef.current
-            ? 'Kamera tidak tersedia. Pastikan laman dibuka melalui HTTPS di pelayar mudah alih moden.'
-            : 'Camera access is unavailable. Please open CamGo over HTTPS in a modern mobile browser.'
+          'NotSupportedError: navigator.mediaDevices.getUserMedia is unavailable. Open CamGo over HTTPS in a modern browser.'
         );
         return;
       }
 
-      // Step 2: Explicit camera permission probe (12s timeout) + non-blocking target file check
+      // Step 2: Quick .mind target pre-flight check (surfaces real missing file errors fast)
+      const targetCheck = await precheckMindTargetFile();
+      if (cancelled) return;
+      if (!targetCheck.ok) {
+        failStartup(
+          `MindTargetMissingError: ${MINDAR_TARGET_FILE} could not be loaded (${targetCheck.reason || '404'}). Upload compiled targets to public/ar/camgo-targets.mind.`
+        );
+        return;
+      }
+
+     // Step 3: Quick camera pre-flight check with ideal environment facingMode
       try {
-        const [probeStream, targetCheck] = await Promise.all([
-          withTimeout(
-            navigator.mediaDevices.getUserMedia({
-              video: { facingMode: 'environment' },
-              audio: false,
-            }),
-            STARTUP_TIMEOUT_MS,
-            isBmRef.current
-              ? 'Permintaan kamera tamat masa. Sila semak kebenaran kamera dan cuba lagi.'
-              : 'Camera request timed out. Please check camera permissions and tap Retry Camera.'
-          ),
-          precheckMindTargetFile(),
-        ]);
-
+        const probeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
         probeStream.getTracks().forEach((track) => track.stop());
-
-        if (cancelled) return;
-
-        if (!targetCheck.ok) {
-          failStartup(
-            isBmRef.current
-              ? `Fail penanda AR (/ar/camgo-targets.mind) belum ditemui (${targetCheck.reason || '404'}). Muat turun kad penanda daripada Panel Admin → AR Targets, kompilasikan dengan MindAR Compiler, dan letakkan di public/ar/camgo-targets.mind.`
-              : `AR target file (/ar/camgo-targets.mind) was not found (${targetCheck.reason || '404'}). Download marker cards from Admin Panel → AR Targets, compile them with the MindAR Compiler, and place the file at public/ar/camgo-targets.mind.`
-          );
-          return;
-        }
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 300));
       } catch (permErr) {
         if (!cancelled) {
-          const message =
-            permErr instanceof Error ? permErr.message : 'Camera permission denied.';
-          failStartup(
-            isBmRef.current
-              ? `Akses kamera ditolak atau tidak tersedia (${message}). Sila benarkan kebenaran kamera dan tekan Cuba Semula.`
-              : `Camera permission was denied or unavailable (${message}). Please allow camera access and tap Retry Camera.`
-          );
+          failStartup(formatErrorDetail(permErr));
         }
         return;
       }
 
-      // Step 3: Load A-Frame + MindAR CDN scripts (skips duplicate injection)
-      setStartupPhase('loading_engine');
+      if (cancelled) return;
+      setStartupStage('camera-ok');
+
+      // Step 4: Load A-Frame + MindAR CDN scripts (prevents duplicate injection & verifies real MindAR registration)
       try {
         const win = window as WindowWithAr;
         await loadExternalScript(
@@ -626,23 +633,18 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           MINDAR_CDN_URL,
           'camgo-mindar-cdn',
           'mindar-image-aframe',
-          () => Boolean(win.MINDAR?.IMAGE || win.AFRAME),
+          () => hasMindArRegistered(win),
           STARTUP_TIMEOUT_MS
         );
       } catch (libErr) {
         if (!cancelled) {
-          failStartup(
-            libErr instanceof Error
-              ? libErr.message
-              : isBmRef.current
-                ? 'Gagal memuatkan enjin WebAR.'
-                : 'Failed to load WebAR engine libraries.'
-          );
+          failStartup(formatErrorDetail(libErr));
         }
         return;
       }
 
       if (cancelled || !sceneHostRef.current) return;
+      setStartupStage('mounting-scene');
 
       host.innerHTML = '';
 
@@ -802,6 +804,31 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         scene.appendChild(entity);
       });
 
+      let arReadyWatchdog: number | null = null;
+      let videoWatchInterval: number | null = null;
+
+      const markScannerReady = () => {
+        if (cancelled || arReadySettled) return;
+        arReadySettled = true;
+        if (arReadyWatchdog !== null) {
+          window.clearTimeout(arReadyWatchdog);
+          arReadyWatchdog = null;
+        }
+        if (videoWatchInterval !== null) {
+          window.clearInterval(videoWatchInterval);
+          videoWatchInterval = null;
+        }
+        setStartupStage('ar-ready');
+        setCameraState('ready');
+        timers.push(
+          window.setTimeout(() => {
+            if (!cancelled) {
+              setCameraState((prev) => (prev === 'ready' ? 'scanning' : prev));
+            }
+          }, 400)
+        );
+      };
+
       const enforceTransparentCameraFeed = () => {
         const allVideos = new Set<HTMLVideoElement>();
         host.querySelectorAll('video').forEach((v) => allVideos.add(v));
@@ -811,11 +838,13 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           }
         });
 
+        let foundActiveCameraFrame = false;
+
         allVideos.forEach((v) => {
-          v.setAttribute('playsinline', 'true');
-          v.setAttribute('webkit-playsinline', 'true');
-          v.setAttribute('muted', 'true');
+          v.setAttribute('playsinline', '');
+          v.setAttribute('webkit-playsinline', '');
           v.muted = true;
+          v.setAttribute('muted', '');
           if (!v.id.startsWith('ar-vid-')) {
             v.classList.add('object-cover');
             v.style.position = 'fixed';
@@ -831,6 +860,13 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
             v.style.display = 'block';
             v.style.backgroundColor = 'transparent';
             v.style.pointerEvents = 'none';
+            // Ensure iOS Safari starts playing the MindAR camera feed immediately
+            if (v.paused && v.srcObject) {
+              v.play().catch(() => {});
+            }
+            if (v.readyState >= 2 && v.videoWidth > 0) {
+              foundActiveCameraFrame = true;
+            }
           }
         });
 
@@ -853,20 +889,13 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         if (renderer && typeof renderer.setClearColor === 'function') {
           renderer.setClearColor(0x000000, 0);
         }
+
+        if (foundActiveCameraFrame) {
+          markScannerReady();
+        }
       };
 
-      // Safety watchdog: never let MindAR hang silently past STARTUP_TIMEOUT_MS
-      const arReadyWatchdog = window.setTimeout(() => {
-        if (!cancelled && !arReadySettled) {
-          failStartup(
-            isBmRef.current
-              ? 'Enjin AR mengambil masa terlalu lama untuk bermula (12s). Pastikan /ar/camgo-targets.mind sah dan tekan Cuba Semula Kamera.'
-              : 'The AR engine took too long to initialize (12s timeout). Ensure /ar/camgo-targets.mind is valid and tap Retry Camera.'
-          );
-        }
-      }, STARTUP_TIMEOUT_MS);
-      timers.push(arReadyWatchdog);
-
+      // Attach both arReady and arError listeners BEFORE appending <a-scene> / starting MindAR
       scene.addEventListener('loaded', () => {
         if (cancelled) return;
         enforceTransparentCameraFeed();
@@ -874,33 +903,48 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
       scene.addEventListener('arReady', () => {
         if (cancelled) return;
-        arReadySettled = true;
-        window.clearTimeout(arReadyWatchdog);
         enforceTransparentCameraFeed();
-        setStartupPhase('ready');
-        setCameraState('ready');
-        timers.push(
-          window.setTimeout(() => {
-            if (!cancelled) {
-              setCameraState((prev) => (prev === 'ready' ? 'scanning' : prev));
-            }
-          }, 450)
-        );
+        markScannerReady();
       });
 
       scene.addEventListener('arError', (evt: Event) => {
         if (cancelled) return;
         const customEvt = evt as CustomEvent<{ error?: string }>;
         const detailErr = customEvt?.detail?.error || 'Target file or camera stream failed.';
-        failStartup(
-          isBmRef.current
-            ? `Ralat pengimbas AR (${detailErr}). Pastikan fail /ar/camgo-targets.mind wujud dan kebenaran kamera dibenarkan.`
-            : `AR scanner error (${detailErr}). Ensure /ar/camgo-targets.mind is present and camera access is enabled.`
-        );
+        failStartup(`MindARError: ${detailErr}`);
       });
+
+      // 30s safety watchdog (cleared on arReady OR as soon as any <video> has readyState >= 2 && videoWidth > 0)
+      arReadyWatchdog = window.setTimeout(() => {
+        if (!cancelled && !arReadySettled) {
+          failStartup(
+            isBmRef.current
+              ? `TimeoutError: Enjin AR belum menghantar bingkai kamera selepas 30s (peringkat: mounting-scene). Pastikan ${MINDAR_TARGET_FILE} sah dan kebenaran kamera dibenarkan.`
+              : `TimeoutError: AR engine did not deliver camera frames after 30s (stage: mounting-scene). Verify ${MINDAR_TARGET_FILE} is valid and camera permission is allowed.`
+          );
+        }
+      }, STARTUP_TIMEOUT_MS);
+      timers.push(arReadyWatchdog);
+
+      // Watch for MindAR injecting its <video> element (critical for iOS Safari inline autoplay)
+      videoObserver = new MutationObserver(() => {
+        if (!cancelled) {
+          enforceTransparentCameraFeed();
+        }
+      });
+      videoObserver.observe(host, { childList: true, subtree: true });
+      videoObserver.observe(document.body, { childList: true });
 
       host.appendChild(scene);
       enforceTransparentCameraFeed();
+
+      // Poll video readiness & iOS playback until ready or unmounted
+      videoWatchInterval = window.setInterval(() => {
+        if (cancelled) return;
+        enforceTransparentCameraFeed();
+      }, 250);
+      intervals.push(videoWatchInterval);
+
       [250, 700, 1400].forEach((delayMs) => {
         timers.push(window.setTimeout(enforceTransparentCameraFeed, delayMs));
       });
@@ -929,17 +973,25 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
   };
 
   const startupStatusLabel =
-    startupPhase === 'requesting_camera'
+    startupStage === 'checking-mind'
       ? isBm
-        ? 'Meminta akses kamera...'
-        : 'Requesting camera...'
-      : startupPhase === 'loading_engine'
+        ? 'Menyemak fail penanda & kamera...'
+        : 'Checking marker file & camera...'
+      : startupStage === 'camera-ok'
         ? isBm
-          ? 'Memuatkan enjin AR...'
-          : 'Loading AR engine...'
-        : isBm
-          ? 'Sedia'
-          : 'Ready';
+          ? 'Kamera OK · Memuatkan enjin AR...'
+          : 'Camera OK · Loading AR engine...'
+        : startupStage === 'mounting-scene'
+          ? isBm
+            ? 'Memasang paparan WebAR...'
+            : 'Mounting WebAR scene...'
+          : startupStage === 'ar-error'
+            ? isBm
+              ? 'Ralat WebAR'
+              : 'AR Error'
+            : isBm
+              ? 'Sedia'
+              : 'Ready';
 
   const matchedPlaceLabel = matched
     ? isBm
@@ -1088,7 +1140,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         </div>
       )}
 
-      {/* Initializing / Ready Overlay with Explicit Phase */}
+      {/* Initializing / Ready Overlay with Live Startup Stage */}
       {(cameraState === 'initializing' || cameraState === 'ready') && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center">
           <div className="p-6 rounded-3xl bg-[#07120e]/88 border border-emerald-500/30 backdrop-blur-xl shadow-2xl flex flex-col items-center gap-3 max-w-xs w-full">
@@ -1098,58 +1150,78 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
               <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
             )}
             <p className="text-sm font-bold text-white">{startupStatusLabel}</p>
+            <span className="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/15 font-mono text-[10px] tracking-wide text-emerald-300">
+              {startupStage}
+            </span>
             <div className="flex items-center gap-1.5 w-full max-w-[180px]">
               <span
                 className={`h-1.5 flex-1 rounded-full transition-colors ${
-                  startupPhase === 'requesting_camera' ||
-                  startupPhase === 'loading_engine' ||
-                  startupPhase === 'ready'
+                  startupStage === 'checking-mind' ||
+                  startupStage === 'camera-ok' ||
+                  startupStage === 'mounting-scene' ||
+                  startupStage === 'ar-ready'
                     ? 'bg-emerald-400'
                     : 'bg-white/15'
                 }`}
               />
               <span
                 className={`h-1.5 flex-1 rounded-full transition-colors ${
-                  startupPhase === 'loading_engine' || startupPhase === 'ready'
+                  startupStage === 'camera-ok' ||
+                  startupStage === 'mounting-scene' ||
+                  startupStage === 'ar-ready'
                     ? 'bg-emerald-400'
                     : 'bg-white/15'
                 }`}
               />
               <span
                 className={`h-1.5 flex-1 rounded-full transition-colors ${
-                  startupPhase === 'ready' ? 'bg-emerald-400' : 'bg-white/15'
+                  startupStage === 'mounting-scene' || startupStage === 'ar-ready'
+                    ? 'bg-emerald-400'
+                    : 'bg-white/15'
+                }`}
+              />
+              <span
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  startupStage === 'ar-ready' ? 'bg-emerald-400' : 'bg-white/15'
                 }`}
               />
             </div>
             <p className="text-xs text-stone-400 leading-relaxed">
-              {startupPhase === 'requesting_camera'
+              {startupStage === 'checking-mind'
                 ? isBm
-                  ? 'Sila benarkan akses kamera apabila diminta.'
-                  : 'Please allow camera access when prompted.'
-                : startupPhase === 'loading_engine'
+                  ? 'Mengesahkan /ar/camgo-targets.mind dan kebenaran kamera.'
+                  : 'Verifying /ar/camgo-targets.mind and camera permission.'
+                : startupStage === 'camera-ok'
                   ? isBm
-                    ? 'Menyediakan pengesanan imej 3D WebAR...'
-                    : 'Preparing 3D WebAR image tracking...'
-                  : isBm
-                    ? 'Kamera sedia untuk mengimbas.'
-                    : 'Camera is ready to scan.'}
+                    ? 'Akses kamera berjaya. Memuatkan pustaka MindAR.'
+                    : 'Camera access verified. Loading MindAR engine.'
+                  : startupStage === 'mounting-scene'
+                    ? isBm
+                      ? 'Menyambungkan suapan kamera langsung ke enjin AR...'
+                      : 'Connecting live camera feed to AR tracker...'
+                    : isBm
+                      ? 'Kamera sedia untuk mengimbas.'
+                      : 'Camera is ready to scan.'}
             </p>
           </div>
         </div>
       )}
 
-      {/* Error Fallback Card with Retry Camera */}
+      {/* Error Fallback Card with Exact Error & Stage */}
       {cameraState === 'error' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center px-5 bg-zinc-950/92">
           <div className="w-full max-w-sm rounded-3xl bg-[#0a1914] border border-rose-500/35 p-6 text-center shadow-2xl space-y-4">
             <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
               <Camera className="w-7 h-7" />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 font-mono text-[10px] text-rose-300">
+                {startupStage}
+              </span>
               <h2 className="text-base font-extrabold text-white">
                 {isBm ? 'Kamera AR Tidak Tersedia' : 'AR Camera Unavailable'}
               </h2>
-              <p className="text-xs text-stone-300 leading-relaxed">
+              <p className="text-xs text-stone-300 leading-relaxed font-mono break-words bg-zinc-950/70 border border-white/10 rounded-xl p-2.5 text-left">
                 {cameraError ||
                   (isBm
                     ? 'Pastikan sambungan HTTPS digunakan dan kebenaran kamera diaktifkan.'
