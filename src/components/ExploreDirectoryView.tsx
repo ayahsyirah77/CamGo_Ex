@@ -242,6 +242,7 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
       exactSub('fuel_ev_charging', 'Fuel & EV Charging', 'Stesen Minyak & Pengecas EV'),
       exactSub('taxi_ehailing', 'Taxi & E-Hailing', 'Teksi & E-Hailing'),
       exactSub('auto_repair_roadside', 'Auto Repair & Roadside', 'Bengkel & Bantuan Jalan'),
+      exactSub('motor_shop_repair', 'Motor Shop & Motor Repair', 'Kedai & Bengkel Motosikal'),
       exactSub('tyre_shop', 'Tyre Shop', 'Kedai Tayar'),
       exactSub('car_battery_shop', 'Car Battery Shop', 'Kedai Bateri Kereta'),
       exactSub('car_bike_rentals', 'Car & Bike Rentals', 'Sewaan Kereta & Motosikal'),

@@ -43,6 +43,7 @@ export type SubCategory =
   | 'car_bike_rentals'
   | 'taxi_ehailing'
   | 'auto_repair_roadside'
+  | 'motor_shop_repair'
   | 'tyre_shop'
   | 'car_battery_shop'
   | 'fuel_ev_charging'

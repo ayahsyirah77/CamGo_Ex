@@ -69,6 +69,7 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   camping_glamping: 'Camping & Glamping',
   // Transport
   auto_repair_roadside: 'Auto Repair & Roadside',
+  motor_shop_repair: 'Motor Shop & Motor Repair',
   tyre_shop: 'Tyre Shop',
   car_battery_shop: 'Car Battery Shop',
   car_bike_rentals: 'Car & Bike Rentals',
@@ -303,6 +304,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'fuel_ev_charging', label: 'Fuel & EV Charging', icon: <Car className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'taxi_ehailing', label: 'Taxi & E-Hailing', icon: <Car className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'auto_repair_roadside', label: 'Auto Repair & Roadside', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'motor_shop_repair', label: 'Motor Shop & Motor Repair', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'tyre_shop', label: 'Tyre Shop', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'car_battery_shop', label: 'Car Battery Shop', icon: <BatteryCharging className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'car_bike_rentals', label: 'Car & Bike Rentals', icon: <Car className="w-3.5 h-3.5 inline mr-1" /> },

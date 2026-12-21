@@ -1914,6 +1914,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { key: 'fuel_ev_charging', label: 'Fuel & EV Charging' },
       { key: 'taxi_ehailing', label: 'Taxi & E-Hailing' },
       { key: 'auto_repair_roadside', label: 'Auto Repair & Roadside' },
+      { key: 'motor_shop_repair', label: 'Motor Shop & Motor Repair' },
       { key: 'tyre_shop', label: 'Tyre Shop' },
       { key: 'car_battery_shop', label: 'Car Battery Shop' },
       { key: 'car_bike_rentals', label: 'Car & Bike Rentals' },

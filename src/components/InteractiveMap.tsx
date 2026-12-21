@@ -5276,6 +5276,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         if (subCat === 'tyre_shop') return { pinColor: '#0284c7', iconKey: 'wheel', label: 'Tyre Shop' };
         if (subCat === 'car_battery_shop') return { pinColor: '#0284c7', iconKey: 'battery', label: 'Car Battery Shop' };
         if (subCat === 'auto_repair_roadside') return { pinColor: '#0284c7', iconKey: 'wrench', label: 'Auto Repair & Roadside' };
+        if (subCat === 'motor_shop_repair') return { pinColor: '#0284c7', iconKey: 'wrench', label: 'Motor Shop & Motor Repair' };
         return { pinColor: '#0369a1', iconKey: 'car', label: 'Transport' };
 
       case 'local_services':
@@ -5321,6 +5322,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       'clinic_hospital',
       'health_wellness',
       'auto_repair_roadside',
+      'motor_shop_repair',
       'tyre_shop',
       'car_battery_shop',
     ]);
