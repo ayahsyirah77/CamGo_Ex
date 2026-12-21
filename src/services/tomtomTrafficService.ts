@@ -226,13 +226,11 @@ export function evaluateHistoricalSegmentFlow(
       loadFactor = 0.90;
     }
   } else if (segment.roadClass === 'town_strip') {
-    // Tanah Rata, Golden Hills Night Market, Brinchang & Kea Farm spine
+    // Tanah Rata, Brinchang & Kea Farm (Tapak Bazar MDCH Pasar Malam) spine
     if (hour >= 18.0) {
-      // Kea Farm Agro Market closes around 5:30-6:00 PM; Golden Hills busy Fri/Sat Pasar Malam
+      // Kea Farm Pasar Malam (relocated from Golden Hills) stays busy Fri/Sat evenings
       if (segment.id.includes('kea')) {
-        loadFactor = 0.88;
-      } else if (segment.id.includes('golden-hills') && isPasarMalamNight) {
-        loadFactor = 0.62;
+        loadFactor = isPasarMalamNight ? 0.56 : 0.88;
       } else {
         loadFactor = 0.84;
       }

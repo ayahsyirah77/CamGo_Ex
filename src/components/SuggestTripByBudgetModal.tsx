@@ -199,7 +199,7 @@ export const SuggestTripByBudgetModal: React.FC<SuggestTripByBudgetModalProps> =
       { id: 'food-glory78', name: 'Glory 78 Charcoal Steamboat', township: 'Brinchang', price: 38, sub: 'Steamboat' },
       { id: 'food-lords-cafe', name: "The Lord's Café (Famous Scones)", township: 'Tanah Rata', price: 15, sub: 'Café' },
       { id: 'food-abang-strawberry', name: 'Abang Strawberry & Nasi Lemak Sambal Strawberi', township: 'Tanah Rata', price: 22, sub: 'Malaysian' },
-      { id: 'food-golden-hills', name: 'Pasar Malam Golden Hills Street Food', township: 'Brinchang', price: 18, sub: 'Night Market' },
+      { id: 'food-golden-hills', name: 'Tapak Bazar MDCH Kea Farm Street Food (Pasar Malam)', township: 'Kea Farm', price: 18, sub: 'Night Market' },
       { id: 'food-kumar-curry', name: 'Restoran Kumar Curry House', township: 'Tanah Rata', price: 16, sub: 'Kopitiam & Curry' },
       { id: 'food-watercress-valley', name: 'Water Cress Valley Restaurant', township: 'Tringkap', price: 32, sub: 'Steamboat' },
       { id: 'food-boh-cafe', name: 'BOH Sungei Palas Cliffside Café', township: 'Brinchang', price: 22, sub: 'Tea & Pastry' },

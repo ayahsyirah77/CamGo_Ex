@@ -287,8 +287,8 @@ const CORRIDOR_DEFAULTS: Record<
     label: 'Brinchang / Tanah Rata Spine',
     lat: 4.4825,
     lng: 101.3845,
-    altEn: 'Plan interior transit outside peak Golden Hills / Kea Farm hours.',
-    altMs: 'Rancang perjalanan di luar waktu puncak Pasar Malam Golden Hills / Kea Farm.',
+    altEn: 'Plan interior transit outside peak Kea Farm Pasar Malam hours.',
+    altMs: 'Rancang perjalanan di luar waktu puncak Pasar Malam Tapak Bazar MDCH Kea Farm.',
   },
 };
 

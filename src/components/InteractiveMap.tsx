@@ -172,6 +172,8 @@ function buildMarkerSvg(key: string, size = 16, color = '#ffffff'): string {
       return `<svg ${base}><path d="M12 2v4"/><path d="M8 6h8"/><path d="M5 10h14l1 11H4L5 10Z"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/></svg>`;
     case 'flame':
       return `<svg ${base}><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`;
+    case 'camera':
+      return `<svg ${base}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`;
     case 'briefcase':
       return `<svg ${base}><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>`;
     case 'flag':
@@ -488,7 +490,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: TrafficPolylineSegment[] = [
       [4.486, 101.387],
       [4.4905, 101.3892],
     ],
-    advisory: 'Golden Hills Pasar Malam & Brinchang town turn-off delays during peak hours.',
+    advisory: 'Golden Hills residential link & Brinchang town turn-off delays during peak hours. (Pasar Malam has moved to Tapak Bazar MDCH Kea Farm.)',
   },
   {
     id: 'central-kea-farm-gridlock',
@@ -666,15 +668,15 @@ export const CONGESTION_HOTSPOTS: CongestionHotspotPoint[] = [
   },
   {
     id: 'hotspot-golden-hills',
-    name: 'Golden Hills Night Market Strip',
-    corridor: 'Tanah Rata – Brinchang Link',
-    coords: [4.4815, 101.3855],
+    name: 'Tapak Bazar MDCH Kea Farm (Pasar Malam)',
+    corridor: 'Brinchang – Kea Farm (FT 59)',
+    coords: [4.5041, 101.4069],
     severity: 'heavy',
     color: '#ef4444',
     speedKmh: 14,
     delayMins: 18,
-    cause: 'Weekend evening Pasar Malam shoppers parking on roadside shoulders.',
-    bypassTip: 'Heavy Pasar Malam congestion after 4:00 PM; pull off at Tanah Rata Town if both FT59 and Golden Hills are gridlocked.',
+    cause: 'Weekend evening Pasar Malam shoppers at Kea Farm parking along FT59 shoulders.',
+    bypassTip: 'Relocated from Golden Hills — heavy Kea Farm Pasar Malam congestion after 4:30 PM; arrive early or use bazaar parking.',
   },
   {
     id: 'hotspot-pos-slim',
@@ -5622,6 +5624,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
       case 'services_utilities':
         if (subCat === 'cooking_gas_delivery') return { pinColor: '#6366f1', iconKey: 'flame', label: 'Gas Delivery' };
+        if (subCat === 'photography_studio') return { pinColor: '#6366f1', iconKey: 'camera', label: 'Photography Studio' };
         return { pinColor: '#6366f1', iconKey: 'wrench', label: 'Utilities & Repairs' };
 
       case 'business':

@@ -438,7 +438,7 @@ export const TrafficForecastingModule: React.FC<TrafficForecastingModuleProps> =
         delayFactor = 15 + liveJitter;
         trafficLevel = 'Night Market Rush';
         recommendation =
-          'Golden Hills night market activity may slow down Brinchang approach by 15-20 mins.';
+          'Tapak Bazar MDCH Kea Farm night market activity may slow down Brinchang–Kea Farm approach by 15-20 mins.';
       } else {
         delayFactor = 0 + liveJitter;
         trafficLevel = 'Clear Night / Early Dawn';

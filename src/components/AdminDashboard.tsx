@@ -1950,6 +1950,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { key: 'shoe_repair_cobbler', label: 'Shoe Repair / Cobbler' },
       { key: 'tailor', label: 'Tailor' },
       { key: 'caretaker_babysitter', label: 'Caretaker / Babysitter' },
+      { key: 'photography_studio', label: 'Photography Studio' },
     ],
     masjid_surau: [
       { key: 'masjid_surau', label: 'Masjid & Surau' },

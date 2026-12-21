@@ -185,13 +185,13 @@ export const GsapLoopGallery: React.FC<GsapLoopGalleryProps> = ({
         : 'Explore vibrant weekend night markets, agricultural exhibitions, floral festivals, and traditional highland cultural celebrations.',
       details: isBm
         ? [
-            'Pasar Malam Hujung Minggu Golden Hills & Brinchang',
+            'Pasar Malam Hujung Minggu Tapak Bazar MDCH Kea Farm',
             'Pesta Flora Cameron Highlands Tahunan',
             'Lawatan sambutan penuaian BOH Tea',
             'Bazar kraf tempatan'
           ]
         : [
-            'Golden Hills & Brinchang Weekend Night Markets',
+            'Tapak Bazar MDCH Kea Farm Weekend Night Market',
             'Annual Cameron Highlands Flora Festival',
             'BOH Tea Plantation harvest celebration tours',
             'Local artisan bazaars'

@@ -11,7 +11,7 @@ export interface Landmark {
 }
 
 export const HIGHLAND_LANDMARKS: Landmark[] = [
-  { name: 'Brinchang Golden Hills Night Market', lat: 4.4920, lon: 101.3855, area: 'Golden Hills' },
+  { name: 'Tapak Bazar MDCH Kea Farm (Pasar Malam)', lat: 4.5041, lon: 101.4069, area: 'Kea Farm' },
   { name: 'Kea Farm Vegetable & Fruit Market', lat: 4.5050, lon: 101.4080, area: 'Kea Farm' },
   { name: 'Boh Tea Sungai Palas Centre', lat: 4.5173, lon: 101.4072, area: 'Sungai Palas' },
   { name: 'Mossy Forest Boardwalk & Tower', lat: 4.5242, lon: 101.3824, area: 'Gunung Brinchang' },

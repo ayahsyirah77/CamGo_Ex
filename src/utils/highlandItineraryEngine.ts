@@ -284,7 +284,7 @@ export interface KLWeekdayInfo {
 }
 
 /**
- * Computes exact day of week in Asia/Kuala_Lumpur for Golden Hills Pasar Malam verification.
+ * Computes exact day of week in Asia/Kuala_Lumpur for Tapak Bazar MDCH Kea Farm Pasar Malam verification.
  */
 export function getKLWeekdayInfo(isoDate: string): KLWeekdayInfo {
   const [y, m, d] = (isoDate || getTodayDateInKL()).split('-').map(Number);
@@ -599,6 +599,8 @@ export function enforceHighlandDomainRules(
       const isPasarMalam =
         lowerTitle.includes('pasar malam') ||
         lowerTitle.includes('night market') ||
+        lowerTitle.includes('kea farm bazaar') ||
+        lowerTitle.includes('tapak bazar mdch') ||
         lowerTitle.includes('golden hills bazaar');
 
       let updated = { ...act };
@@ -616,13 +618,13 @@ export function enforceHighlandDomainRules(
           openingHours: '05:30 PM – 10:30 PM Daily',
           isOutdoor: false,
           estimatedCost: 42,
-          notes: `${weekday.weekdayLong} evening: Golden Hills Night Market operates Fri–Sat only (plus public/school holidays), so we substituted a warm highland steamboat & café evening.`,
-          safetyAdvisory: `Substituted for ${weekday.weekdayShort} (Golden Hills Pasar Malam runs Fri & Sat evenings).`,
+          notes: `${weekday.weekdayLong} evening: Tapak Bazar MDCH Kea Farm Night Market operates Fri–Sat only (plus public/school holidays), so we substituted a warm highland steamboat & café evening.`,
+          safetyAdvisory: `Substituted for ${weekday.weekdayShort} (Tapak Bazar MDCH Kea Farm Pasar Malam runs Fri & Sat evenings).`,
         };
       } else if (isPasarMalam && weekday.isPasarMalamNight) {
         updated.notes =
           updated.notes ||
-          `${weekday.weekdayLong} night market open! Park before 5:00 PM or walk from Golden Hills to skip FT59 gridlock.`;
+          `${weekday.weekdayLong} night market open at Tapak Bazar MDCH Kea Farm! Park before 4:30 PM to skip FT59 gridlock.`;
         updated.openingHours = '04:30 PM – 11:00 PM (Fri & Sat / Public Holidays)';
       }
 
@@ -729,7 +731,7 @@ export function enforceHighlandDomainRules(
       dayOfWeek: weekday.weekdayLong,
       isPasarMalamDay: weekday.isPasarMalamNight,
       daySummaryNote: weekday.isPasarMalamNight
-        ? `${weekday.weekdayShort} (${weekday.readableDate}) — Golden Hills Pasar Malam Night`
+        ? `${weekday.weekdayShort} (${weekday.readableDate}) — Kea Farm Pasar Malam Night`
         : `${weekday.weekdayShort} (${weekday.readableDate}) — Curated Dining Evening (Pasar Malam Fri–Sat only)`,
       activities: retimed,
     };
@@ -1221,14 +1223,14 @@ export function buildDeterministicSmartItinerary(params: {
       makeStop('Gunung Jasar Morning Hike (Trail 10 from Tanah Rata)', 'Tanah Rata', '07:30 AM', 0, 'Early 07:30–10:00 AM cloud-window ridge view overlooking Tanah Rata.', { isHighElevationTrail: true, isOutdoor: true }),
       makeStop('Abang Strawberry & Nasi Lemak Sambal Strawberi', 'Tanah Rata', '10:45 AM', 24, 'Short 5-min Grab ride to Kampung Taman Sedia (100% Muslim-friendly).', { isOutdoor: true, isHalalFriendly: true }),
       makeStop('Time Tunnel Museum & Brinchang Square (Short Grab Hop)', 'Brinchang', '02:00 PM', 10, 'Easy Grab drop-off avoiding parking queues.', { isOutdoor: false }),
-      makeStop('Golden Hills Night Market (Pasar Malam Brinchang)', 'Brinchang', '06:00 PM', 35, 'Fri–Sat night bazaar (auto-swapped Sun–Thu).', { isOutdoor: true }),
+      makeStop('Tapak Bazar MDCH Kea Farm (Pasar Malam)', 'Kea Farm', '06:00 PM', 35, 'Fri–Sat night bazaar at Kea Farm (auto-swapped Sun–Thu).', { isOutdoor: true }),
     ]);
   } else if (mode === 'hiker') {
     dayTemplates.push([
       makeStop('Mossy Forest Boardwalk & Gunung Brinchang Summit', 'Brinchang', '07:15 AM', 30, 'Depart 07:00 AM sharp for clear cloud-window sunrise vistas before fog closes in.', { isHighElevationTrail: true, isOutdoor: true }),
       makeStop('BOH Tea Centre Sungai Palas Viewpoint & Café', 'Kea Farm', '10:45 AM', 22, 'Descend direct from Mossy turn-off for post-hike tea & scones.', { isOutdoor: false }),
       makeStop('Kea Farm Strawberry & Honey Market Stop', 'Kea Farm', '01:30 PM', 25, 'Quick afternoon agro pickup along FT59.', { isOutdoor: true }),
-      makeStop('Golden Hills Night Market (Pasar Malam Brinchang)', 'Brinchang', '06:00 PM', 35, 'Hearty skewers & warm snacks (or Tanah Rata steamboat Sun–Thu).', { isOutdoor: true }),
+      makeStop('Tapak Bazar MDCH Kea Farm (Pasar Malam)', 'Kea Farm', '06:00 PM', 35, 'Hearty skewers & warm snacks (or Tanah Rata steamboat Sun–Thu).', { isOutdoor: true }),
     ]);
     dayTemplates.push([
       makeStop('Gunung Irau Cloud Forest Summit Trailhead', 'Brinchang', '07:00 AM', 35, 'Must start 07:00–07:30 AM (Forestry permit required) before afternoon mist & rain.', { isHighElevationTrail: true, isOutdoor: true }),
@@ -1242,7 +1244,7 @@ export function buildDeterministicSmartItinerary(params: {
       makeStop('Cameron Flora Park / Butterfly & Flower Terraces', 'Kea Farm', '10:45 AM', 50, 'Colorful blooms and kid-friendly photo decks.', { isOutdoor: true, kidFriendly: true }),
       makeStop('BOH Tea Centre Sungai Palas Terrace Lunch', 'Kea Farm', '01:00 PM', 30, 'Sheltered café overlooking tea slopes.', { isOutdoor: false, kidFriendly: true }),
       makeStop('Big Red Strawberry Farm & Cafeteria', 'Brinchang', '03:15 PM', 28, 'Covered walkways, strawberry picking & ice cream.', { isOutdoor: true, kidFriendly: true }),
-      makeStop('Golden Hills Night Market (Pasar Malam Brinchang)', 'Brinchang', '06:00 PM', 40, 'Fri–Sat night snacks & corn-in-cup (Mon–Thu swapped to warm family steamboat).', { isOutdoor: true, kidFriendly: true }),
+      makeStop('Tapak Bazar MDCH Kea Farm (Pasar Malam)', 'Kea Farm', '06:00 PM', 40, 'Fri–Sat night snacks & corn-in-cup (Mon–Thu swapped to warm family steamboat).', { isOutdoor: true, kidFriendly: true }),
     ]);
     dayTemplates.push([
       makeStop('Cameron Lavender Garden', 'Tringkap', '09:00 AM', 20, 'Clean paths, flowers, mini train & lavender ice cream.', { isOutdoor: true, kidFriendly: true }),
@@ -1255,7 +1257,7 @@ export function buildDeterministicSmartItinerary(params: {
       makeStop('BOH Sungai Palas Tea Café & Terrace', 'Kea Farm', '10:45 AM', 24, 'Muslim-friendly tea & pastry stop.', { isOutdoor: false, isHalalFriendly: true }),
       makeStop('Abang Strawberry Café & Kampung Taman Sedia Surau', 'Tanah Rata', '01:15 PM', 28, '100% Muslim-owned Nasi Lemak Sambal Strawberi, scones & Zuhr prayer stop.', { isOutdoor: false, isHalalFriendly: true }),
       makeStop('Cameron Highlands Agro Market / Kea Farm', 'Kea Farm', '03:15 PM', 25, 'Fresh highland strawberries & halal snacks.', { isOutdoor: true, isHalalFriendly: true }),
-      makeStop('Golden Hills Night Market Halal Street Food', 'Brinchang', '06:00 PM', 35, 'Fri–Sat halal stalls (auto-replaced Sun–Thu with Tanah Rata Halal Steamboat).', { isOutdoor: true, isHalalFriendly: true }),
+      makeStop('Tapak Bazar MDCH Kea Farm Halal Street Food', 'Kea Farm', '06:00 PM', 35, 'Fri–Sat halal stalls at Kea Farm (auto-replaced Sun–Thu with Tanah Rata Halal Steamboat).', { isOutdoor: true, isHalalFriendly: true }),
     ]);
     dayTemplates.push([
       makeStop('Cameron Valley Tea House 1 (Halal-Certified Café)', 'Habu', '09:00 AM', 25, 'Scenic halal breakfast tea overlooking southern terraces.', { isOutdoor: false, isHalalFriendly: true }),
@@ -1269,7 +1271,7 @@ export function buildDeterministicSmartItinerary(params: {
       makeStop('BOH Tea Centre Sungai Palas', 'Kea Farm', '10:45 AM', 25, 'Same northern loop road — zero backtracking.', { isOutdoor: false }),
       makeStop('Kea Farm Market & Sheep Sanctuary', 'Kea Farm', '01:00 PM', 25, 'Clustered together in Kea Farm zone.', { isOutdoor: true }),
       makeStop('Time Tunnel / Cactus & Strawberry Farm (Brinchang)', 'Brinchang', '03:00 PM', 20, 'Heading south along FT59 spine.', { isOutdoor: false }),
-      makeStop('Golden Hills Night Market (Pasar Malam Brinchang)', 'Brinchang', '06:00 PM', 38, 'Fri–Sat open; auto-substitutes Sun–Thu to Tanah Rata steamboat.', { isOutdoor: true }),
+      makeStop('Tapak Bazar MDCH Kea Farm (Pasar Malam)', 'Kea Farm', '06:00 PM', 38, 'Fri–Sat open at Kea Farm; auto-substitutes Sun–Thu to Tanah Rata steamboat.', { isOutdoor: true }),
     ]);
     dayTemplates.push([
       makeStop('Cameron Lavender Garden', 'Tringkap', '09:00 AM', 20, 'Northern flower gardens when parking is still effortless.', { isOutdoor: true }),

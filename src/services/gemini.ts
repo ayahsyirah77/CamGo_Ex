@@ -58,16 +58,16 @@ class GeminiHighlandService {
     } else if (isBrinchang) {
       return {
         condition: 'moderate',
-        summary: `Moderate traffic along Brinchang town center. Slower movement near Golden Hills during night market hours (Friday - Sunday).`,
-        summaryBm: `Trafik sederhana di pekan Brinchang. Pergerakan perlahan berhampiran Golden Hills pada waktu petang pasar malam.`,
+        summary: `Moderate traffic along Brinchang town center and Kea Farm approach. Note: Pasar Malam has relocated from Golden Hills to Tapak Bazar MDCH Kea Farm (Fri–Sat evenings).`,
+        summaryBm: `Trafik sederhana di pekan Brinchang dan laluan Kea Farm. Nota: Pasar Malam telah dipindahkan dari Golden Hills ke Tapak Bazar MDCH Kea Farm (malam Jumaat–Sabtu).`,
         delayEstimate: '10 - 20 mins',
         peakWindow: '4:30 PM - 8:30 PM (Night Market Hours)',
         suggestedAlternativeRoute:
-          'Utilize the Sungai Ruil bypass link road between Tanah Rata and Golden Hills to avoid Brinchang town center.',
+          'Utilize the Sungai Ruil bypass link road between Tanah Rata and Brinchang (light vehicles only) to avoid Brinchang town center congestion.',
         suggestedAlternativePlace:
           'Tanah Rata heritage zone cafes or cafes in Ringlet if seeking peaceful dining without crowds.',
         tips: [
-          'Park in designated basement multi-storey lots at Golden Hills.',
+          'Arrive before 4:30 PM for Tapak Bazar MDCH Kea Farm (Pasar Malam) parking.',
           'Walkable distances between central Brinchang attractions.',
         ],
       };

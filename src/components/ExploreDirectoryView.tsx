@@ -226,6 +226,7 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
       exactSub('shoe_repair_cobbler', 'Shoe Repair / Cobbler', 'Baiki Kasut'),
       exactSub('tailor', 'Tailor', 'Tukang Jahit'),
       exactSub('caretaker_babysitter', 'Caretaker / Babysitter', 'Penjaga & Pengasuh'),
+      exactSub('photography_studio', 'Photography Studio', 'Studio Fotografi'),
     ],
   },
   {

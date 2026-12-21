@@ -536,7 +536,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
       // Peak Brinchang-Kea Farm daytime bottleneck: 10:30 AM - 03:30 PM
       const isDayPeak = hr >= 10.5 && hr <= 15.5;
-      // Fri-Sun Golden Hills Night Market surge: 04:30 PM - 10:30 PM
+      // Fri-Sun Tapak Bazar MDCH Kea Farm Night Market surge: 04:30 PM - 10:30 PM
       const isNightMarketPeak = isFriToSun && hr >= 16.5 && hr <= 22.5;
       const isShoulder =
         (!isDayPeak && hr >= 9.0 && hr < 10.5) ||

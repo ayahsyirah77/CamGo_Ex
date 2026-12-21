@@ -203,7 +203,7 @@ function useCamGoDirectoryOptions(places: Place[] = []) {
       { name: 'Jim Thompson Tea House & Cafe', township: 'Tanah Rata', defaultRm: 45 },
       { name: 'Highland Steamboat Garden', township: 'Tanah Rata', defaultRm: 45 },
       { name: 'Kea Farm Local Food Court', township: 'Kea Farm', defaultRm: 20 },
-      { name: 'Pasar Malam Golden Hills Street Food', township: 'Brinchang', defaultRm: 30 },
+      { name: 'Tapak Bazar MDCH Kea Farm Street Food (Pasar Malam)', township: 'Kea Farm', defaultRm: 30 },
       { name: 'Tanah Rata Kopitiam & Bakery', township: 'Tanah Rata', defaultRm: 20 },
       { name: 'Restoran Ferm Nyonya', township: 'Tanah Rata', defaultRm: 45 },
       { name: 'Restoran Kumar Curry House', township: 'Tanah Rata', defaultRm: 22 },
@@ -390,7 +390,7 @@ function useCamGoDirectoryOptions(places: Place[] = []) {
 
   const produceDirectoryOptions: DirectoryOptionItem[] = [
     { name: 'Kea Farm Fresh Produce & Corn', township: 'Kea Farm', defaultRm: 35 },
-    { name: 'Brinchang Night Market Souvenirs', township: 'Brinchang', defaultRm: 40 },
+    { name: 'Kea Farm Night Market Souvenirs (Tapak Bazar MDCH)', township: 'Kea Farm', defaultRm: 40 },
     { name: 'BOH Tea Gift Shop', township: 'Brinchang', defaultRm: 45 },
     { name: 'Ee Feng Gu Pure Highland Honey', township: 'Kea Farm', defaultRm: 55 },
   ];

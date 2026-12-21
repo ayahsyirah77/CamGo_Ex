@@ -41,6 +41,7 @@ import {
   FileText,
   Smartphone,
   Cpu,
+  Camera,
 } from 'lucide-react';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
 import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
@@ -103,6 +104,7 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   shoe_repair_cobbler: 'Shoe Repair / Cobbler',
   tailor: 'Tailor',
   caretaker_babysitter: 'Caretaker / Babysitter',
+  photography_studio: 'Photography Studio',
   // Masjid & Surau
   masjid_surau: 'Mosques & Prayer Halls',
   jumaat_masjid: 'Masjid (Jumaat)',
@@ -337,6 +339,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'shoe_repair_cobbler', label: 'Shoe Repair / Cobbler', icon: <Wrench className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'tailor', label: 'Tailor', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
       { key: 'caretaker_babysitter', label: 'Caretaker / Babysitter', icon: <Sparkles className="w-3.5 h-3.5 inline mr-1" /> },
+      { key: 'photography_studio', label: 'Photography Studio', icon: <Camera className="w-3.5 h-3.5 inline mr-1" /> },
     ],
     masjid_surau: [
        { key: 'masjid_surau', label: language === 'bm' ? 'Masjid & Surau' : 'Mosques & Prayer Halls' },

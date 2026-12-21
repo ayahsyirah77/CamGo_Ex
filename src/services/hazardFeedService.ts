@@ -435,9 +435,9 @@ class HazardFeedService {
         type: 'hazard',
         status: '24/7 Monitoring',
         description:
-          'Baseline municipal status for Tanah Rata, Brinchang, Golden Hills Night Market (Fri–Sat evenings), and Kea Farm bottleneck hours.',
+          'Baseline municipal status for Tanah Rata, Brinchang, Tapak Bazar MDCH Kea Farm Night Market (Fri–Sat evenings), and Kea Farm bottleneck hours.',
         descriptionBm:
-          'Status perbandaran asas bagi Tanah Rata, Brinchang, Pasar Malam Golden Hills (malam Jumaat–Sabtu) dan waktu sesak Kea Farm.',
+          'Status perbandaran asas bagi Tanah Rata, Brinchang, Pasar Malam Tapak Bazar MDCH Kea Farm (malam Jumaat–Sabtu) dan waktu sesak Kea Farm.',
         actionTaken: 'Check live updates before driving through Brinchang–Kea Farm at midday.',
         actionTakenBm: 'Semak status trafik sebelum melalui Brinchang–Kea Farm pada tengah hari.',
         agency: 'MDCH',

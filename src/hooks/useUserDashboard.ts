@@ -79,7 +79,7 @@ export const DEFAULT_PASSPORT_STAMPS: PassportStampItem[] = [
 
   // Brinchang
   { id: 'boh-sungei-palas', title: 'BOH Sungei Palas Tea Centre', zone: 'Brinchang', category: 'Tea Estate', collectedAt: null },
-  { id: 'brinchang-night-market', title: 'Brinchang Night Market (Golden Hills)', zone: 'Brinchang', category: 'Night Bazaar', collectedAt: null },
+  { id: 'brinchang-night-market', title: 'Tapak Bazar MDCH Kea Farm (Night Market)', zone: 'Kea Farm', category: 'Night Bazaar', collectedAt: null },
   { id: 'time-tunnel', title: 'Time Tunnel Museum', zone: 'Brinchang', category: 'Heritage Museum', collectedAt: null },
   { id: 'cactus-valley', title: 'Cactus Valley Brinchang', zone: 'Brinchang', category: 'Botanical Park', collectedAt: null },
   { id: 'big-red-strawberry', title: 'Big Red Strawberry Farm', zone: 'Brinchang', category: 'Agro Farm', collectedAt: null },
@@ -105,7 +105,7 @@ export const DEFAULT_PASSPORT_STAMPS: PassportStampItem[] = [
 
 export const DEFAULT_ITINERARY_STOPS: ItineraryChecklistItem[] = [
   { id: 'init-1', name: 'Cameron Bharat Tea Valley', zone: 'Tanah Rata', day: 1, completed: false },
-  { id: 'init-2', name: 'Brinchang Night Market (Golden Hills)', zone: 'Brinchang', day: 1, completed: false },
+  { id: 'init-2', name: 'Tapak Bazar MDCH Kea Farm (Night Market)', zone: 'Kea Farm', day: 1, completed: false },
   { id: 'init-3', name: 'BOH Sungei Palas Tea Centre', zone: 'Brinchang', day: 2, completed: false },
   { id: 'init-4', name: 'Mossy Forest Boardwalk', zone: 'Kea Farm', day: 2, completed: false },
   { id: 'init-5', name: 'Lavender Garden', zone: 'Tringkap / Kampung Raja', day: 3, completed: false },

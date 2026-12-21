@@ -76,6 +76,7 @@ export type SubCategory =
   | 'shoe_repair_cobbler'
   | 'tailor'
   | 'caretaker_babysitter'
+  | 'photography_studio'
   // Legacy fallbacks
   | 'transport_rental'
   | 'automotive_repair'

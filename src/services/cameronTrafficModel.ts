@@ -810,13 +810,13 @@ export function evaluateIntraHighlandIncidentAdvisory(hazard: {
       availabilityBadgeBm: 'LALUAN ALTERNATIF TERSEDIA',
       badgeTone: 'amber',
       vehicleRestrictionNote:
-        'Light Vehicles (Cars & MPVs) Only — Avoid tour buses & lorries; heavy weekend Pasar Malam congestion after 4:00 PM.',
+        'Light Vehicles (Cars & MPVs) Only — Avoid tour buses & lorries; watch for local residential traffic. (Pasar Malam relocated to Tapak Bazar MDCH Kea Farm.)',
       vehicleRestrictionNoteBm:
-        'Kenderaan Ringan (Kereta & MPV) Sahaja — Elakkan bas persiaran & lori; sesak teruk Pasar Malam hujung minggu selepas 4:00 petang.',
+        'Kenderaan Ringan (Kereta & MPV) Sahaja — Elakkan bas persiaran & lori; berhati-hati trafik kediaman tempatan. (Pasar Malam telah dipindahkan ke Tapak Bazar MDCH Kea Farm.)',
       exactReroute:
-        'Divert via Jalan Sungai Ruil / Jalan Golden Hills (Pasar Malam Brinchang road) connecting Tanah Rata (near Bharat Tea / Arcadia) into Brinchang town behind the golf course.',
+        'Divert via Jalan Sungai Ruil / Jalan Golden Hills (former Pasar Malam road) connecting Tanah Rata (near Bharat Tea / Arcadia) into Brinchang town behind the golf course.',
       exactRerouteBm:
-        'Lencong melalui Jalan Sungai Ruil / Jalan Golden Hills (jalan Pasar Malam Brinchang) yang menyambungkan Tanah Rata (berhampiran Bharat Tea / Arcadia) ke pekan Brinchang di belakang padang golf.',
+        'Lencong melalui Jalan Sungai Ruil / Jalan Golden Hills (bekas jalan Pasar Malam) yang menyambungkan Tanah Rata (berhampiran Bharat Tea / Arcadia) ke pekan Brinchang di belakang padang golf.',
       whatToDoWhereToGo:
         'If Golden Hills is also gridlocked, pull off safely at Tanah Rata Town (cafés, bank/ATM, rest stops) or Bharat Tea Plantation / Cameron Valley Tea House (if south of the incident) and wait 45–60 mins for JKR/police clearance instead of idling uphill on clutch/brakes.',
       whatToDoWhereToGoBm:

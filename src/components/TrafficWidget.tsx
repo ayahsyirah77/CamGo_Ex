@@ -40,7 +40,7 @@ interface TrafficWidgetProps {
 const ALERT_COORDINATES: Record<string, [number, number]> = {
   'alert-kea-farm-gridlock': [4.5028, 101.4072],
   'alert-tapah-lata-iskandar': [4.331, 101.328],
-  'alert-golden-hills-pasarmalam': [4.4815, 101.3855],
+  'alert-golden-hills-pasarmalam': [4.5041, 101.4069],
   'alert-simpang-pulai-pos-slim': [4.56, 101.22],
   'alert-sg-koyan-csr': [4.351, 101.528],
   'alert-tanah-rata-roundabout': [4.4715, 101.3805],
@@ -86,13 +86,13 @@ const ALERT_PREDICTIVE_DATA: Record<
   'alert-golden-hills-pasarmalam': {
     currentSpeedKmh: 16,
     corridorCode: 'FT 59',
-    corridorName: 'Tanah Rata – Brinchang',
-    trendEn: 'Weekend Pasar Malam rush. Heavy arrival queues building rapidly from 4:30 PM onward.',
-    trendBm: 'Tumpuan Pasar Malam hujung minggu. Barisan kenderaan meningkat pantas mulai jam 4:30 petang.',
+    corridorName: 'Brinchang – Kea Farm',
+    trendEn: 'Weekend Pasar Malam rush at Tapak Bazar MDCH Kea Farm. Heavy arrival queues building rapidly from 4:30 PM onward.',
+    trendBm: 'Tumpuan Pasar Malam hujung minggu di Tapak Bazar MDCH Kea Farm. Barisan kenderaan meningkat pantas mulai jam 4:30 petang.',
     expectedPeak: '5:00 PM - 8:30 PM',
     clearanceTime: 'After 9:30 PM',
-    weatherRiskEn: 'Cool evening 16°C; roadside parking congestion.',
-    weatherRiskBm: 'Suhu dingin 16°C; kenderaan parkir tepi jalan.',
+    weatherRiskEn: 'Cool evening 16°C; roadside parking congestion at Kea Farm.',
+    weatherRiskBm: 'Suhu dingin 16°C; kenderaan parkir tepi jalan di Kea Farm.',
   },
   'alert-simpang-pulai-pos-slim': {
     currentSpeedKmh: 42,
