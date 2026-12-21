@@ -5255,6 +5255,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     switch (cat) {
       case 'accommodation':
         if (subCat === 'camping_glamping') return { pinColor: '#2563eb', iconKey: 'tent', label: 'Glamping & Camp' };
+        if (subCat === 'jungle_lodge') return { pinColor: '#2563eb', iconKey: 'home', label: 'Jungle Lodge' };
         if (subCat === 'hostels_roomstay') return { pinColor: '#2563eb', iconKey: 'bed', label: 'Hostels / Roomstay' };
         if (subCat === 'homestay' || subCat === 'chalets') return { pinColor: '#2563eb', iconKey: 'home', label: 'Chalet & Homestay' };
         return { pinColor: '#1d4ed8', iconKey: 'building', label: 'Hotel & Resort' };

@@ -177,6 +177,7 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
       exactSub('homestay_landed', 'Homestay (Landed)', 'Inap Desa (Bertanah)'),
       exactSub('homestay', 'Homestays', 'Inap Desa'),
       exactSub('camping_glamping', 'Camping & Glamping', 'Perkhemahan & Glamping'),
+      exactSub('jungle_lodge', 'Jungle Lodge', 'Jungle Lodge'),
     ],
   },
   {

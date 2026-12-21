@@ -1911,6 +1911,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { key: 'homestay_apartment', label: 'Homestay (Apartment)' },
       { key: 'homestay_landed', label: 'Homestay (Landed)' },
       { key: 'camping_glamping', label: 'Camping & Glamping' },
+      { key: 'jungle_lodge', label: 'Jungle Lodge' },
     ],
     transport: [
       { key: 'fuel_ev_charging', label: 'Fuel & EV Charging' },

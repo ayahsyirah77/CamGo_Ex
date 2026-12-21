@@ -69,6 +69,7 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   homestay_apartment: 'Homestay (Apartment)',
   homestay_landed: 'Homestay (Landed)',
   camping_glamping: 'Camping & Glamping',
+  jungle_lodge: 'Jungle Lodge',
   // Transport
   auto_repair_roadside: 'Auto Repair & Roadside',
   motor_shop_repair: 'Motor Shop & Motor Repair',
@@ -303,6 +304,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'homestay_landed', label: 'Homestay (Landed)' },
       { key: 'homestay', label: 'Homestays' },
       { key: 'camping_glamping', label: 'Camping & Glamping' },
+      { key: 'jungle_lodge', label: 'Jungle Lodge' },
     ],
     transport: [
       { key: 'fuel_ev_charging', label: 'Fuel & EV Charging', icon: <Car className="w-3.5 h-3.5 inline mr-1" /> },

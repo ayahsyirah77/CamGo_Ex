@@ -99,6 +99,7 @@ const NON_PARKING_SUBCATEGORIES = new Set([
   'homestay_apartment',
   'homestay_landed',
   'camping_glamping',
+  'jungle_lodge',
   'gadgets',
   'telecommunication',
   'retail_electronics',

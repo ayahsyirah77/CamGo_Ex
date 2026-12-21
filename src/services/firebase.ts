@@ -3828,6 +3828,7 @@ class FirebaseStorageService {
         listing.subCategory === 'chalets' ||
         listing.subCategory === 'hostels_roomstay' ||
         listing.subCategory === 'hotels_resorts' ||
+        listing.subCategory === 'jungle_lodge' ||
         (listing.subCategory as string) === 'realestate_vacation_homestay' ||
         (listing.subCategory as string) === 'realestate_vacation_homestay_landed' ||
         (listing.subCategory as string) === 'realestate_vacation_homestay_apartment' ||
@@ -5067,6 +5068,7 @@ class FirebaseStorageService {
         v.subCategory === 'chalets' ||
         v.subCategory === 'hostels_roomstay' ||
         v.subCategory === 'hotels_resorts' ||
+        v.subCategory === 'jungle_lodge' ||
         (v.subCategory as string) === 'realestate_vacation_homestay' ||
         (v.subCategory as string) === 'realestate_vacation_homestay_landed' ||
         (v.subCategory as string) === 'realestate_vacation_homestay_apartment' ||

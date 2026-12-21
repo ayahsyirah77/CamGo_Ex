@@ -41,6 +41,7 @@ export type SubCategory =
   | 'homestay_apartment'
   | 'homestay_landed'
   | 'camping_glamping'
+  | 'jungle_lodge'
   // Transport & Mobility Services
   | 'car_bike_rentals'
   | 'taxi_ehailing'

@@ -52,7 +52,8 @@ export function resolveVendorSectorKey(
     sub === 'homestay' ||
     sub === 'homestay_apartment' ||
     sub === 'homestay_landed' ||
-    sub === 'camping_glamping'
+    sub === 'camping_glamping' ||
+    sub === 'jungle_lodge'
   ) {
     return 'accommodation';
   }
