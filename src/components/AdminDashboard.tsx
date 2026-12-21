@@ -1892,6 +1892,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { key: 'dining', label: 'Restaurants & Dining' },
       { key: 'steamboats', label: 'Steamboat' },
       { key: 'cafes', label: 'Cafes & Bakeries' },
+      { key: 'cake_shop_bakery', label: 'Cake Shop & Bakery' },
       { key: 'night_markets_street', label: 'Night Markets & Street Food' },
       { key: 'bars_nightlife', label: 'Bars & Nightlife' },
     ],

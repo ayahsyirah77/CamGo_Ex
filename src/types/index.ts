@@ -23,6 +23,7 @@ export type SubCategory =
   | 'dining'
   | 'steamboats'
   | 'cafes'
+  | 'cake_shop_bakery'
   | 'night_markets_street'
   | 'bars_nightlife'
   // Travel & Highland Tourism

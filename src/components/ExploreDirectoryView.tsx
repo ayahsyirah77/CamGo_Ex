@@ -137,6 +137,7 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
       exactSub('dining', 'Restaurants & Dining', 'Restoran & Sajian'),
       exactSub('steamboats', 'Steamboat', 'Stimbot'),
       exactSub('cafes', 'Cafes & Bakeries', 'Kafe & Bakeri'),
+      exactSub('cake_shop_bakery', 'Cake Shop & Bakery', 'Kedai Kek & Bakeri'),
       exactSub('night_markets_street', 'Night Markets & Street Food', 'Pasar Malam & Makanan Jalanan'),
       exactSub('bars_nightlife', 'Bars & Nightlife', 'Bar & Hiburan Malam'),
     ],

@@ -51,6 +51,7 @@ export const SUB_CATEGORY_LABELS: Record<string, string> = {
   dining: 'Restaurants & Dining',
   steamboats: 'Steamboat',
   cafes: 'Cafes & Bakeries',
+  cake_shop_bakery: 'Cake Shop & Bakery',
   night_markets_street: 'Night Markets & Street Food',
   bars_nightlife: 'Bars & Nightlife',
   // Travel & Tourism
@@ -281,6 +282,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       { key: 'dining', label: 'Restaurants & Dining' },
       { key: 'steamboats', label: 'Steamboat' },
       { key: 'cafes', label: 'Cafes & Bakeries' },
+      { key: 'cake_shop_bakery', label: 'Cake Shop & Bakery' },
       { key: 'night_markets_street', label: 'Night Markets & Street Food' },
       { key: 'bars_nightlife', label: 'Bars & Nightlife' },
     ],
