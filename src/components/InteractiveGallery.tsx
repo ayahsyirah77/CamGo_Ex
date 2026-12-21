@@ -1,19 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { GalleryItem, Language } from '../types';
 import { getTranslation } from '../services/i18n';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import {
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
   ChevronLeft,
   ChevronRight,
   X,
-  Maximize2,
   Camera,
   MapPin,
-  Mountain,
-  Plus,
 } from 'lucide-react';
 
 interface InteractiveGalleryProps {
@@ -26,12 +21,7 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({
   language,
 }) => {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [filter, setFilter] = useState<string>('all');
-
-  // Swipe gesture touch coordinates
-  const touchStartX = useRef<number | null>(null);
-  const touchEndX = useRef<number | null>(null);
 
   const categories = ['all', 'Agricultural', 'Nature', 'Food & Culture', 'Agritourism', 'Culture & Landmark', 'Attractions', 'Scenic Escapes', 'Under the Sun', 'Markets & Souvenirs'];
 
@@ -47,6 +37,22 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({
 
   const activeItem = selectedIndex !== null ? filteredItems[selectedIndex] : null;
 
+  const handleClose = useCallback(() => {
+    setSelectedIndex(null);
+  }, []);
+
+  const handleNext = useCallback(() => {
+    if (filteredItems.length <= 1) return;
+    setSelectedIndex((prev) => (prev !== null ? (prev + 1) % filteredItems.length : 0));
+  }, [filteredItems.length]);
+
+  const handlePrev = useCallback(() => {
+    if (filteredItems.length <= 1) return;
+    setSelectedIndex((prev) =>
+      prev !== null ? (prev - 1 + filteredItems.length) % filteredItems.length : 0
+    );
+  }, [filteredItems.length]);
+
   // Keyboard navigation & Esc key listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -57,58 +63,18 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({
         handleNext();
       } else if (e.key === 'ArrowLeft') {
         handlePrev();
-      } else if (e.key === '+') {
-        handleZoomIn();
-      } else if (e.key === '-') {
-        handleZoomOut();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIndex, filteredItems.length]);
+  }, [selectedIndex, handleClose, handleNext, handlePrev]);
 
-  const handleClose = () => {
-    setSelectedIndex(null);
-    setZoomLevel(1);
-  };
-
-  const handleNext = () => {
-    if (selectedIndex === null) return;
-    setSelectedIndex((prev) => ((prev! + 1) % filteredItems.length));
-    setZoomLevel(1);
-  };
-
-  const handlePrev = () => {
-    if (selectedIndex === null) return;
-    setSelectedIndex((prev) => ((prev! - 1 + filteredItems.length) % filteredItems.length));
-    setZoomLevel(1);
-  };
-
-  const handleZoomIn = () => setZoomLevel((z) => Math.min(z + 0.35, 3));
-  const handleZoomOut = () => setZoomLevel((z) => Math.max(z - 0.35, 0.7));
-  const handleZoomReset = () => setZoomLevel(1);
-
-  // Swipe Handlers
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.targetTouches[0].clientX;
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    touchEndX.current = e.targetTouches[0].clientX;
-  };
-
-  const handleTouchEnd = () => {
-    if (!touchStartX.current || !touchEndX.current) return;
-    const diff = touchStartX.current - touchEndX.current;
-    if (diff > 50) {
-      handleNext(); // Swiped left -> next
-    } else if (diff < -50) {
-      handlePrev(); // Swiped right -> prev
-    }
-    touchStartX.current = null;
-    touchEndX.current = null;
-  };
+  const lightboxSwipe = useHorizontalSwipe({
+    enabled: Boolean(activeItem) && filteredItems.length > 1,
+    onSwipeLeft: handleNext,
+    onSwipeRight: handlePrev,
+  });
 
   return (
     <div className="space-y-6">
@@ -139,7 +105,6 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({
             key={item.id}
             onClick={() => {
               setSelectedIndex(idx);
-              setZoomLevel(1);
             }}
             className="group relative aspect-square rounded-2xl overflow-hidden cursor-pointer bg-stone-900 border border-white/10 hover:border-emerald-500/40 transition-all duration-300 shadow-lg hover:shadow-emerald-950/40"
           >
@@ -213,15 +178,48 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({
 
             <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
               <div className="flex flex-col md:flex-row gap-4 sm:gap-6 items-start">
-                  <div className="w-full md:w-1/2 h-48 sm:h-64 md:h-80 rounded-2xl overflow-hidden bg-stone-950 shrink-0 border border-white/10">
+                  <div
+                    ref={lightboxSwipe.setContainerRef}
+                    {...lightboxSwipe.swipeHandlers}
+                    style={{ touchAction: 'pan-y' }}
+                    className="relative w-full md:w-1/2 h-56 sm:h-64 md:h-80 rounded-2xl overflow-hidden overscroll-contain bg-stone-950 shrink-0 border border-white/10 select-none"
+                  >
                     <img
                       src={safeSrc(activeItem.imageUrl, DEFAULT_PLACE_IMAGE)}
                       alt={activeItem.title}
+                      draggable={false}
+                      style={lightboxSwipe.swipeTrackStyle}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = DEFAULT_PLACE_IMAGE;
                       }}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover select-none"
                     />
+                    {filteredItems.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePrev();
+                          }}
+                          aria-label={language === 'bm' ? 'Foto sebelumnya' : 'Previous photo'}
+                          className="absolute left-2 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors z-10"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleNext();
+                          }}
+                          aria-label={language === 'bm' ? 'Foto seterusnya' : 'Next photo'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors z-10"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                   <div className="flex-1 space-y-3 sm:space-y-4 w-full">
                       <h2 className="text-lg sm:text-2xl font-bold text-white leading-snug break-words">

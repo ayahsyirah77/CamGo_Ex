@@ -5836,7 +5836,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </span>
                 </div>
                 <h4 className="text-base sm:text-lg font-heading font-extrabold text-stone-100 tracking-tight mt-0.5">
-                  {language === 'bm' ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
+                  {language === 'bm' ? 'Senarai Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
                 </h4>
                 <p className="text-xs text-stone-300">
                   {language === 'bm'

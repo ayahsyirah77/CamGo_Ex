@@ -18,6 +18,7 @@ import {
 import { Language, WeatherData, TrafficAlert, HazardAlert, EventNotification, Place } from '../types';
 import { firebaseService } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 
 export interface GsapLoopGalleryProps {
   language?: Language;
@@ -545,9 +546,6 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [filter, setFilter] = useState('all');
 
-  const touchStartX = useRef<number | null>(null);
-  const touchEndX = useRef<number | null>(null);
-
   const defaultItems = items.length > 0 ? items : [
     {
       id: 'item-1',
@@ -616,25 +614,11 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
     setSelectedIndex((prev) => (prev !== null ? (prev - 1 + filteredItems.length) % filteredItems.length : 0));
   };
 
-  const handleTouchStart = (e: any) => {
-    touchStartX.current = e.targetTouches ? e.targetTouches[0].clientX : e.clientX;
-  };
-
-  const handleTouchMove = (e: any) => {
-    touchEndX.current = e.targetTouches ? e.targetTouches[0].clientX : e.clientX;
-  };
-
-  const handleTouchEnd = () => {
-    if (touchStartX.current === null || touchEndX.current === null) return;
-    const diff = touchStartX.current - touchEndX.current;
-    if (diff > 50) {
-      handleNext();
-    } else if (diff < -50) {
-      handlePrev();
-    }
-    touchStartX.current = null;
-    touchEndX.current = null;
-  };
+  const modalSwipe = useHorizontalSwipe({
+    enabled: Boolean(activeItem) && filteredItems.length > 1,
+    onSwipeLeft: handleNext,
+    onSwipeRight: handlePrev,
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-6 font-sans bg-stone-950 text-stone-100">
@@ -722,9 +706,6 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
           <div 
             className="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-stone-900 rounded-3xl border border-emerald-500/30 shadow-2xl overflow-hidden my-auto"
             onClick={(e) => e.stopPropagation()}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
           >
             {/* Always-Visible Full-Width Top Header with Close Button */}
             <div className="w-full shrink-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-stone-900/95 backdrop-blur-md">
@@ -747,24 +728,37 @@ export const InteractiveGallery: React.FC<InteractiveGalleryProps> = ({ items = 
             </div>
 
             {/* Scrollable Modal Content Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto touch-pan-y p-4 sm:p-6 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-4">
               <div className="flex flex-col md:flex-row gap-6 items-center">
-                <div className="w-full md:w-1/2 h-60 sm:h-72 md:h-80 rounded-2xl overflow-hidden bg-stone-950 relative border border-white/10 shrink-0">
+                <div
+                  ref={modalSwipe.setContainerRef}
+                  {...modalSwipe.swipeHandlers}
+                  style={{ touchAction: 'pan-y' }}
+                  className="w-full md:w-1/2 h-60 sm:h-72 md:h-80 rounded-2xl overflow-hidden overscroll-contain bg-stone-950 relative border border-white/10 shrink-0 select-none"
+                >
                   <img
                     src={safeSrc(activeItem.imageUrl, DEFAULT_PLACE_IMAGE)}
                     alt={activeItem.title}
-                    className="w-full h-full object-cover"
+                    draggable={false}
+                    style={modalSwipe.swipeTrackStyle}
+                    className="w-full h-full object-cover select-none"
                   />
                   <button 
-                    onClick={handlePrev}
-                    className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-stone-900/80 text-white hover:bg-emerald-600 cursor-pointer min-h-[44px] min-w-[44px] items-center justify-center"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePrev();
+                    }}
+                    className="flex absolute left-2 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-stone-900/80 text-white hover:bg-emerald-600 cursor-pointer min-h-[44px] min-w-[44px] items-center justify-center"
                     aria-label="Previous slide"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
                   <button 
-                    onClick={handleNext}
-                    className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-stone-900/80 text-white hover:bg-emerald-600 cursor-pointer min-h-[44px] min-w-[44px] items-center justify-center"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleNext();
+                    }}
+                    className="flex absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-stone-900/80 text-white hover:bg-emerald-600 cursor-pointer min-h-[44px] min-w-[44px] items-center justify-center"
                     aria-label="Next slide"
                   >
                     <ChevronRight className="w-5 h-5" />

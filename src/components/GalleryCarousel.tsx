@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,6 +15,7 @@ import { EventNotification, GalleryItem, Language, Place, Township } from '../ty
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { isEventExpired, isGalleryItemExpired } from '../utils/eventExpiration';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 
 interface GalleryCarouselProps {
   items: GalleryItem[];
@@ -467,31 +468,66 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
     const timer = window.setInterval(() => setNowMs(Date.now()), 60 * 1000);
     return () => window.clearInterval(timer);
   }, [isOpen]);
-  const items = rawItems.filter((item) => !isGalleryItemExpired(item, nowMs));
+  const items = useMemo(
+    () => rawItems.filter((item) => !isGalleryItemExpired(item, nowMs)),
+    [rawItems, nowMs]
+  );
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const swipeStartXRef = useRef<number | null>(null);
-  const swipeStartYRef = useRef<number | null>(null);
 
-  const resolveInitialIndex = useCallback(() => {
-    if (!items.length) return 0;
-    if (!initialItem) return 0;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  const initialIdx = useMemo(() => {
+    if (!items.length || !initialItem) return 0;
     const idx = items.findIndex((i) => i.id === initialItem.id);
     return idx >= 0 ? idx : 0;
   }, [items, initialItem]);
 
-  const [activeIndex, setActiveIndex] = useState<number>(resolveInitialIndex);
+  const [activeIndex, setActiveIndex] = useState<number>(initialIdx);
   const [selectedEvent, setSelectedEvent] = useState<EventNotification | null>(null);
 
+  const handlePrevSpotlight = useCallback(() => {
+    const total = itemsRef.current.length;
+    if (total <= 1) return;
+    setSelectedEvent(null);
+    setActiveIndex((prev) => (prev - 1 + total) % total);
+  }, []);
+
+  const handleNextSpotlight = useCallback(() => {
+    const total = itemsRef.current.length;
+    if (total <= 1) return;
+    setSelectedEvent(null);
+    setActiveIndex((prev) => (prev + 1) % total);
+  }, []);
+
+  const heroSwipe = useHorizontalSwipe({
+    enabled: isOpen && !selectedEvent && items.length > 1,
+    onSwipeLeft: handleNextSpotlight,
+    onSwipeRight: handlePrevSpotlight,
+  });
+
+  const initialItemId = initialItem?.id ?? null;
+
   useEffect(() => {
-    if (isOpen) {
-      setActiveIndex(resolveInitialIndex());
-      setSelectedEvent(null);
-      if (scrollContainerRef.current) {
-        scrollContainerRef.current.scrollTop = 0;
-      }
+    if (!isOpen) return;
+    const currentItems = itemsRef.current;
+    const resolvedIdx =
+      initialItemId && currentItems.length > 0
+        ? Math.max(0, currentItems.findIndex((i) => i.id === initialItemId))
+        : 0;
+    setActiveIndex(resolvedIdx);
+    setSelectedEvent(null);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
     }
-  }, [isOpen, resolveInitialIndex]);
+  }, [isOpen, initialItemId]);
+
+  useEffect(() => {
+    if (items.length > 0 && activeIndex >= items.length) {
+      setActiveIndex(0);
+    }
+  }, [items.length, activeIndex]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -514,41 +550,6 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
   const activeItem = items[activeIndex] || items[0] || null;
   const activeTitle = activeItem ? (isBm ? activeItem.titleBm || activeItem.title : activeItem.title) : '';
   const activeDesc = activeItem ? (isBm ? activeItem.descriptionBm || activeItem.description : activeItem.description) : '';
-
-  const handlePrevSpotlight = () => {
-    if (items.length <= 1) return;
-    setSelectedEvent(null);
-    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
-  };
-
-  const handleNextSpotlight = () => {
-    if (items.length <= 1) return;
-    setSelectedEvent(null);
-    setActiveIndex((prev) => (prev + 1) % items.length);
-  };
-
-  const handleHeroTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    if (!t) return;
-    swipeStartXRef.current = t.clientX;
-    swipeStartYRef.current = t.clientY;
-  };
-
-  const handleHeroTouchEnd = (e: React.TouchEvent) => {
-    const startX = swipeStartXRef.current;
-    const startY = swipeStartYRef.current;
-    const t = e.changedTouches[0];
-    swipeStartXRef.current = null;
-    swipeStartYRef.current = null;
-    if (startX === null || startY === null || !t) return;
-
-    const dx = startX - t.clientX;
-    const dy = startY - t.clientY;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      if (dx > 0) handleNextSpotlight();
-      else handlePrevSpotlight();
-    }
-  };
 
   return (
     <div
@@ -667,27 +668,33 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
               </div>
             </article>
           ) : activeItem ? (
-            <article
-              onTouchStart={handleHeroTouchStart}
-              onTouchEnd={handleHeroTouchEnd}
-              className="rounded-3xl overflow-hidden bg-stone-900 border border-white/10 shadow-2xl"
-            >
-              <div className="w-full h-auto max-h-[75vh] bg-stone-950/90 flex items-center justify-center p-2 relative overflow-hidden">
+            <article className="rounded-3xl overflow-hidden bg-stone-900 border border-white/10 shadow-2xl">
+              <div
+                ref={heroSwipe.setContainerRef}
+                {...heroSwipe.swipeHandlers}
+                style={{ touchAction: 'pan-y' }}
+                className="w-full h-auto max-h-[75vh] bg-stone-950/90 flex items-center justify-center p-2 relative overflow-hidden overscroll-contain select-none"
+              >
                 <img
                   src={safeSrc(activeItem.imageUrl, DEFAULT_PLACE_IMAGE)}
                   alt={activeTitle}
                   referrerPolicy="no-referrer"
+                  draggable={false}
+                  style={heroSwipe.swipeTrackStyle}
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = DEFAULT_PLACE_IMAGE;
                   }}
-                  className="w-auto h-auto max-w-full max-h-[75vh] object-contain rounded-lg"
+                  className="w-auto h-auto max-w-full max-h-[75vh] object-contain rounded-lg select-none"
                 />
 
                 {items.length > 1 && (
                   <>
                     <button
                       type="button"
-                      onClick={handlePrevSpotlight}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePrevSpotlight();
+                      }}
                       aria-label={isBm ? 'Foto sebelumnya' : 'Previous photo'}
                       className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors z-20"
                     >
@@ -695,7 +702,10 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
                     </button>
                     <button
                       type="button"
-                      onClick={handleNextSpotlight}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleNextSpotlight();
+                      }}
                       aria-label={isBm ? 'Foto seterusnya' : 'Next photo'}
                       className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-stone-950/75 hover:bg-emerald-600 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors z-20"
                     >

@@ -540,7 +540,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                   <span>{language === 'bm' ? 'Harga MyKad & Asing' : 'MyKad & Foreigner Pricing'}</span>
                 </span>
                 <h3 className="text-sm font-extrabold text-white tracking-tight truncate">
-                  {language === 'bm' ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
+                  {language === 'bm' ? 'Senarai Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
                 </h3>
                 <p className="text-[11px] text-stone-300 truncate">
                   {language === 'bm'

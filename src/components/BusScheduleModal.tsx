@@ -361,7 +361,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
           {/* Origin -> Destination & Vice Versa Filter Row */}
           <div className="rounded-2xl bg-stone-900/90 border border-white/10 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold text-stone-300">
-              <span>{isBm ? 'Penapis Asal & Destinasi (Origin ⇄ Destination)' : 'Origin & Destination Filter (Origin ⇄ Destination)'}</span>
+              <span>{isBm ? 'Tapis Laluan (Asal ⇄ Destinasi)' : 'Origin & Destination Filter (Origin ⇄ Destination)'}</span>
               {(originFilter !== 'All' || destinationFilter !== 'All') && (
                 <button
                   type="button"
@@ -371,7 +371,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
                   }}
                   className="text-xs text-emerald-400 hover:underline cursor-pointer"
                 >
-                  {isBm ? 'Reset Penapis' : 'Reset Filters'}
+                  {isBm ? 'Reset Tapisan' : 'Reset Filters'}
                 </button>
               )}
             </div>
@@ -380,7 +380,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
               {/* Origin Select */}
               <div className="space-y-1">
                 <label className="text-[10px] font-mono text-stone-400 uppercase">
-                  {isBm ? 'Dari (Origin)' : 'From (Origin)'}
+                  {isBm ? 'Dari (Asal)' : 'From (Origin)'}
                 </label>
                 <select
                   value={originFilter}
@@ -389,7 +389,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
                 >
                   {ORIGIN_OPTIONS.map((opt) => (
                     <option key={`orig-${opt}`} value={opt} className="bg-stone-900 text-white">
-                      {opt === 'All' ? (isBm ? 'Semua Asal (All Origins)' : 'All Origins') : opt}
+                      {opt === 'All' ? (isBm ? 'Semua Asal' : 'All Origins') : opt}
                     </option>
                   ))}
                 </select>
@@ -412,7 +412,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
               {/* Destination Select */}
               <div className="space-y-1">
                 <label className="text-[10px] font-mono text-stone-400 uppercase">
-                  {isBm ? 'Ke (Destination)' : 'To (Destination)'}
+                  {isBm ? 'Ke (Destinasi)' : 'To (Destination)'}
                 </label>
                 <select
                   value={destinationFilter}
@@ -421,7 +421,7 @@ export const BusScheduleModal: React.FC<BusScheduleModalProps> = ({
                 >
                   {DESTINATION_OPTIONS.map((opt) => (
                     <option key={`dest-${opt}`} value={opt} className="bg-stone-900 text-white">
-                      {opt === 'All' ? (isBm ? 'Semua Destinasi (All Destinations)' : 'All Destinations') : opt}
+                      {opt === 'All' ? (isBm ? 'Semua Destinasi' : 'All Destinations') : opt}
                     </option>
                   ))}
                 </select>

@@ -3363,7 +3363,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200';
 
       const metricText =
-        delayMins > 0 ? `+${delayMins}m delay` : `${speedKmh} km/h · Normal flow`;
+        delayMins > 0
+          ? `+${delayMins}m ${language === 'bm' ? 'lewat' : 'delay'}`
+          : `${speedKmh} ${language === 'bm' ? 'km/j · Aliran biasa' : 'km/h · Normal flow'}`;
 
       return {
         id: spec.id,
@@ -3390,7 +3392,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         badgeBg,
       };
     });
-  }, [liveCorridorCapsules, incidentAdjustedSegments, combinedActiveHazards]);
+  }, [liveCorridorCapsules, incidentAdjustedSegments, combinedActiveHazards, language]);
 
   const selectCorridorCapsule = (card: (typeof coreCorridorCards)[number], focusMap = true) => {
     setActiveCorridorSheet({
@@ -6371,7 +6373,15 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                           <span className={`w-2 h-2 rounded-full shrink-0 ${card.dotColor}`} />
                           <span>{card.shortTitle}</span>
                           <span className={`text-[10px] font-semibold ${card.textColor}`}>
-                            {card.statusLabel}
+                            {language === 'bm'
+                              ? card.statusLabel === 'Blocked'
+                                ? 'Ditutup'
+                                : card.statusLabel === 'Heavy'
+                                  ? 'Sesak'
+                                  : card.statusLabel === 'Moderate'
+                                    ? 'Perlahan'
+                                    : 'Lancar'
+                              : card.statusLabel}
                           </span>
                         </button>
                       );
@@ -8291,7 +8301,15 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                       <span className={`w-2 h-2 rounded-full shrink-0 ${card.dotColor}`} />
                       <span>{card.shortTitle}</span>
                       <span className={`text-[10px] font-semibold ${card.textColor}`}>
-                        {card.statusLabel}
+                        {language === 'bm'
+                          ? card.statusLabel === 'Blocked'
+                            ? 'Ditutup'
+                            : card.statusLabel === 'Heavy'
+                              ? 'Sesak'
+                              : card.statusLabel === 'Moderate'
+                                ? 'Perlahan'
+                                : 'Lancar'
+                          : card.statusLabel}
                       </span>
                     </button>
                   ))}

@@ -858,12 +858,12 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                 <Navigation className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-stone-200">
                   {isBm
-                    ? 'Status Koridor Peta Langsung (Segerak)'
+                    ? 'Status Laluan Peta'
                     : 'Synced Map Corridor Status'}
                 </span>
               </div>
               <span className="text-[10px] font-mono text-emerald-400">
-                {isBm ? 'Sepadan Peta' : '1:1 Map Sync'}
+                {isBm ? 'Segerak Peta 1:1' : '1:1 Map Sync'}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
@@ -871,10 +871,30 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                 const isBlocked = cap.status === 'Blocked';
                 const isHeavy = cap.status === 'Heavy';
                 const isModerate = cap.status === 'Moderate';
+                const displayStatus = isBm
+                  ? isBlocked
+                    ? 'Ditutup'
+                    : isHeavy
+                    ? 'Sesak'
+                    : isModerate
+                    ? 'Perlahan'
+                    : 'Lancar'
+                  : cap.status;
+                const flowLabel =
+                  cap.delayMinutes > 0
+                    ? `+${cap.delayMinutes}m ${isBm ? 'lewat' : 'delay'}`
+                    : isBm
+                    ? 'Aliran biasa'
+                    : 'Normal flow';
                 return (
                   <button
                     key={cap.id}
                     type="button"
+                    aria-label={
+                      isBm
+                        ? `${displayStatus} • ${cap.currentSpeed} km/j — ${cap.shortTitle} (${flowLabel})`
+                        : `${cap.status} • ${cap.currentSpeed} km/h — ${cap.shortTitle} (${flowLabel})`
+                    }
                     onClick={() => onSelectRouteOnMap?.(cap.name, cap.midpoint)}
                     className={`h-full min-h-[80px] p-2.5 sm:p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
                       isBlocked || isHeavy
@@ -904,22 +924,18 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                               : 'text-emerald-300'
                           }`}
                         >
-                          {cap.status}
+                          {displayStatus}
                         </span>
                       </span>
                       <span className="text-[10px] font-mono font-bold text-stone-200 shrink-0 tabular-nums whitespace-nowrap">
-                        {cap.currentSpeed} km/h
+                        {cap.currentSpeed} {isBm ? 'km/j' : 'km/h'}
                       </span>
                     </div>
                     <div className="text-[11px] sm:text-xs font-bold text-stone-100 leading-snug line-clamp-2 my-auto">
                       {cap.shortTitle}
                     </div>
                     <div className="text-[10px] font-mono text-stone-400 pt-1 border-t border-white/5 w-full">
-                      {cap.delayMinutes > 0
-                        ? `+${cap.delayMinutes}m ${isBm ? 'lewat' : 'delay'}`
-                        : isBm
-                        ? 'Aliran lancar'
-                        : 'Normal flow'}
+                      {flowLabel}
                     </div>
                   </button>
                 );

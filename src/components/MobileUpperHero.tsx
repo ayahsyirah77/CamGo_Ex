@@ -11,6 +11,8 @@ import {
   Store,
   LogIn,
   Mic,
+  MicOff,
+  AlertCircle,
 } from 'lucide-react';
 import {
   Language,
@@ -27,6 +29,7 @@ import { WebSearchResultsBlock, useWebSearch } from './WebSearchResultsBlock';
 import { CamLogo } from './CamLogo';
 import { CamGoLogoAboutCard } from './CamGoLogoAboutCard';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useVoiceSearch } from '../hooks/useVoiceSearch';
 
 let hasPlayedHeroEntrance = false;
 
@@ -46,7 +49,6 @@ interface MobileUpperHeroProps {
   onOpenTraffic: () => void;
   onOpenWeather?: () => void;
   onOpenHazard?: () => void;
-  onOpenTranslator?: () => void;
   onOpenChat: () => void;
   onOpenDirectories: () => void;
   onOpenPortals: () => void;
@@ -86,7 +88,6 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   onOpenTraffic: _onOpenTraffic,
   onOpenWeather: _onOpenWeather,
   onOpenHazard: _onOpenHazard,
-  onOpenTranslator,
   onOpenPortals,
   onOpenVendorPortal,
   onOpenVendorAlerts,
@@ -102,9 +103,25 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     () => firebaseService.getVisualBackgrounds().headerBackgroundUrl
   );
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [isLogoAboutOpen, setIsLogoAboutOpen] = useState(false);
 
   const { webSearch, runWebSearch, clearWebSearch } = useWebSearch(language);
+  const {
+    isListening,
+    interimTranscript,
+    voiceError,
+    toggleListening,
+    stopListening,
+    clearVoiceError,
+  } = useVoiceSearch({
+    language,
+    onTranscript: (transcript) => {
+      setSearchQuery(transcript);
+      setIsSearchOpen(true);
+      searchInputRef.current?.focus();
+    },
+  });
 
   useEffect(() => {
     const unsub = firebaseService.subscribeVisualBackgrounds((cfg) => {
@@ -296,9 +313,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
               <div className="flex-1 min-h-[46px] flex items-center bg-[#0f1f19] border border-white/15 focus-within:border-emerald-400/70 rounded-2xl px-3.5 py-2 shadow-inner transition-all">
                 <Search className="w-4 h-4 text-stone-400 shrink-0 mr-2.5 pointer-events-none" />
                 <input
+                  ref={searchInputRef}
                   type="text"
-                  value={searchQuery}
+                  value={isListening && interimTranscript ? interimTranscript : searchQuery}
                   onChange={(e) => {
+                    if (isListening) stopListening();
+                    clearVoiceError();
                     setSearchQuery(e.target.value);
                     setIsSearchOpen(true);
                   }}
@@ -311,14 +331,18 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                   }}
                   onFocus={() => setIsSearchOpen(true)}
                   placeholder={
-                    isBm
-                      ? 'Cari tarikan, penginapan, makanan, denai...'
-                      : 'Search attractions, stays, food, trails...'
+                    isListening
+                      ? isBm
+                        ? 'Sedang mendengar... sebut tempat dicari'
+                        : 'Listening... speak place or food to search'
+                      : isBm
+                        ? 'Cari tarikan, penginapan, makanan, denai...'
+                        : 'Search attractions, stays, food, trails...'
                   }
                   aria-label={isBm ? 'Cari tempat' : 'Search attractions, stays, food, trails'}
                   className="w-full bg-transparent text-[13px] font-medium text-white placeholder-stone-400 outline-none"
                 />
-                {searchQuery ? (
+                {searchQuery && !isListening ? (
                   <div className="flex items-center gap-1 ml-1 shrink-0">
                     <button
                       type="button"
@@ -335,6 +359,8 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        stopListening();
+                        clearVoiceError();
                         setSearchQuery('');
                         clearWebSearch();
                         setIsSearchOpen(false);
@@ -348,15 +374,80 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => onOpenTranslator && onOpenTranslator()}
-                    aria-label={isBm ? 'Penterjemah Suara & Menu' : 'Voice & Menu Translator'}
-                    className="p-1.5 -mr-1 text-stone-400 hover:text-emerald-300 transition-colors cursor-pointer shrink-0"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      clearVoiceError();
+                      toggleListening();
+                    }}
+                    aria-label={
+                      isListening
+                        ? isBm
+                          ? 'Henti carian suara'
+                          : 'Stop voice search'
+                        : isBm
+                          ? 'Carian suara'
+                          : 'Voice search'
+                    }
+                    aria-pressed={isListening}
+                    title={
+                      isListening
+                        ? isBm
+                          ? 'Henti mendengar'
+                          : 'Stop listening'
+                        : isBm
+                          ? 'Cari dengan suara'
+                          : 'Search by voice'
+                    }
+                    className={`p-1.5 -mr-1 rounded-full transition-colors cursor-pointer shrink-0 flex items-center justify-center ${
+                      isListening
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-400/50 animate-pulse'
+                        : 'text-stone-400 hover:text-emerald-300'
+                    }`}
                   >
-                    <Mic className="w-4 h-4" />
+                    {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                   </button>
                 )}
               </div>
             </div>
+
+            {isListening && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-1.5 px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-500/40 text-emerald-200 text-[11px] font-medium flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                  <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping shrink-0" />
+                  <span className="truncate">
+                    {interimTranscript
+                      ? interimTranscript
+                      : isBm
+                        ? 'Mendengar suara anda... ketik mikrofon untuk berhenti'
+                        : 'Listening... speak clearly or tap mic to stop'}
+                  </span>
+                </span>
+              </div>
+            )}
+
+            {voiceError && !isListening && (
+              <div
+                role="alert"
+                className="mt-1.5 px-3 py-2 rounded-xl bg-amber-950/95 border border-amber-500/40 text-amber-200 text-[11px] flex items-center justify-between gap-2 shadow-lg"
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="leading-snug">{voiceError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={clearVoiceError}
+                  aria-label={isBm ? 'Tutup amaran suara' : 'Dismiss voice notice'}
+                  className="p-1 text-amber-300 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Live Autocomplete + Web Search Dropdown */}
             {isSearchOpen && q.length > 0 && (

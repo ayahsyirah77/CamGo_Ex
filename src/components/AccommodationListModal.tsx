@@ -46,6 +46,7 @@ import { AccommodationListing, AccommodationBooking, Township, Language } from '
 import { firebaseService, PaymentGatewayNoticeConfig } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import {
   formatPriceDisplay,
   hasPriceValue,
@@ -292,6 +293,26 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         : null,
     [activeMoreStay, listings]
   );
+
+  const activeStayPhotoCount = resolvedMoreStay
+    ? getStayGalleryPhotos(resolvedMoreStay).length
+    : 0;
+
+  const stayLightboxSwipe = useHorizontalSwipe({
+    enabled: lightboxPhotoIdx !== null && activeStayPhotoCount > 1,
+    onSwipeLeft: () => {
+      if (activeStayPhotoCount <= 1) return;
+      setLightboxPhotoIdx((prev) =>
+        prev !== null ? (prev + 1) % activeStayPhotoCount : 0
+      );
+    },
+    onSwipeRight: () => {
+      if (activeStayPhotoCount <= 1) return;
+      setLightboxPhotoIdx((prev) =>
+        prev !== null ? (prev - 1 + activeStayPhotoCount) % activeStayPhotoCount : 0
+      );
+    },
+  });
 
   const resolvedMorePhotos = useMemo(
     () => (resolvedMoreStay ? getStayGalleryPhotos(resolvedMoreStay) : []),
@@ -1783,7 +1804,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             {activeLightboxIdx !== null && (
               <div
                 className="fixed inset-0 z-[165] bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-4"
-                onClick={() => setLightboxPhotoIdx(null)}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setLightboxPhotoIdx(null);
+                }}
               >
                 <div
                   className="w-full max-w-5xl flex flex-col items-center gap-3"
@@ -1806,33 +1829,42 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                     </button>
                   </div>
 
-                  <div className="relative w-full flex items-center justify-center bg-stone-950/90 border border-stone-800 rounded-2xl p-2 sm:p-3 shadow-2xl">
+                  <div
+                    ref={stayLightboxSwipe.setContainerRef}
+                    {...stayLightboxSwipe.swipeHandlers}
+                    style={{ touchAction: 'none' }}
+                    className="relative w-full flex items-center justify-center bg-stone-950/90 border border-stone-800 rounded-2xl p-2 sm:p-3 shadow-2xl overflow-hidden overscroll-contain select-none"
+                  >
                     <img
                       src={safeSrc(photos[activeLightboxIdx], DEFAULT_PLACE_IMAGE)}
                       alt={`${displayName} photo ${activeLightboxIdx + 1}`}
-                      className="max-h-[78vh] w-auto max-w-full rounded-xl object-contain"
+                      draggable={false}
+                      style={stayLightboxSwipe.swipeTrackStyle}
+                      className="max-h-[78vh] w-auto max-w-full rounded-xl object-contain select-none"
                     />
                     {photos.length > 1 && (
                       <>
                         <button
                           type="button"
                           aria-label="Previous photo"
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setLightboxPhotoIdx(
                               (activeLightboxIdx - 1 + photos.length) % photos.length
-                            )
-                          }
-                          className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/75 hover:bg-black border border-white/25 text-white cursor-pointer transition-colors"
+                            );
+                          }}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/75 hover:bg-black border border-white/25 text-white cursor-pointer transition-colors z-10"
                         >
                           <ChevronLeft className="w-6 h-6" />
                         </button>
                         <button
                           type="button"
                           aria-label="Next photo"
-                          onClick={() =>
-                            setLightboxPhotoIdx((activeLightboxIdx + 1) % photos.length)
-                          }
-                          className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/75 hover:bg-black border border-white/25 text-white cursor-pointer transition-colors"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxPhotoIdx((activeLightboxIdx + 1) % photos.length);
+                          }}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/75 hover:bg-black border border-white/25 text-white cursor-pointer transition-colors z-10"
                         >
                           <ChevronRight className="w-6 h-6" />
                         </button>

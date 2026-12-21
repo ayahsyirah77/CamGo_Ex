@@ -26,6 +26,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 
 const MAX_CLASSIFIED_IMAGES = 5;
 
@@ -150,6 +151,22 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [lightboxState]);
+
+  const lightboxSwipe = useHorizontalSwipe({
+    enabled: Boolean(lightboxState && lightboxState.images.length > 1),
+    onSwipeLeft: () =>
+      setLightboxState((prev) =>
+        prev && prev.images.length > 1
+          ? { ...prev, index: (prev.index + 1) % prev.images.length }
+          : prev
+      ),
+    onSwipeRight: () =>
+      setLightboxState((prev) =>
+        prev && prev.images.length > 1
+          ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+          : prev
+      ),
+  });
 
   if (!shouldRender) return null;
 
@@ -1159,7 +1176,9 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={lightboxState.title}
-          onClick={() => setLightboxState(null)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxState(null);
+          }}
         >
           <div
             className="w-full max-w-3xl flex flex-col gap-3"
@@ -1182,18 +1201,26 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
               </button>
             </div>
 
-            <div className="relative w-full max-h-[70vh] rounded-2xl bg-stone-950 border border-white/10 flex items-center justify-center overflow-hidden p-2">
+            <div
+              ref={lightboxSwipe.setContainerRef}
+              {...lightboxSwipe.swipeHandlers}
+              style={{ touchAction: 'none' }}
+              className="relative w-full max-h-[70vh] rounded-2xl bg-stone-950 border border-white/10 flex items-center justify-center overflow-hidden overscroll-contain p-2 select-none"
+            >
               <img
                 src={lightboxState.images[lightboxState.index]}
                 alt={`${lightboxState.title} ${lightboxState.index + 1}`}
                 referrerPolicy="no-referrer"
-                className="w-auto h-auto max-w-full max-h-[66vh] object-contain rounded-lg"
+                draggable={false}
+                style={lightboxSwipe.swipeTrackStyle}
+                className="w-auto h-auto max-w-full max-h-[66vh] object-contain rounded-lg select-none"
               />
               {lightboxState.images.length > 1 && (
                 <>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setLightboxState((prev) =>
                         prev
                           ? {
@@ -1201,21 +1228,22 @@ export const ClassifiedsModal: React.FC<ClassifiedsModalProps> = ({
                               index: (prev.index - 1 + prev.images.length) % prev.images.length,
                             }
                           : null
-                      )
-                    }
-                    className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+                      );
+                    }}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors z-10"
                     aria-label="Previous photo"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setLightboxState((prev) =>
                         prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
-                      )
-                    }
-                    className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+                      );
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/75 hover:bg-emerald-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors z-10"
                     aria-label="Next photo"
                   >
                     <ChevronRight className="w-5 h-5" />

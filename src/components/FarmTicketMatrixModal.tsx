@@ -195,10 +195,10 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <span className="text-[9.5px] sm:text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider block leading-tight">
-                2026 ENTRY &amp; TIERED PRICING GUIDE
+                {isBm ? 'PANDUAN MASUK & HARGA TIKET 2026' : '2026 ENTRY & TIERED PRICING GUIDE'}
               </span>
               <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
-                {isBm ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
+                {isBm ? 'Senarai Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
               </h2>
             </div>
           </div>
@@ -238,7 +238,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
               >
                 {townshipOptions.map((town) => (
                   <option key={town} value={town}>
-                    {town === 'All' ? (isBm ? 'Semua Pekan (Township)' : 'All Townships') : town}
+                    {town === 'All' ? (isBm ? 'Semua Pekan' : 'All Townships') : town}
                   </option>
                 ))}
               </select>
@@ -290,7 +290,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>{isBm ? 'Kemasukan Percuma Sahaja' : 'Free Admission Only'}</span>
+              <span>{isBm ? 'Masuk Percuma' : 'Free Admission Only'}</span>
             </button>
           </div>
 
@@ -299,12 +299,25 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
             <div className="flex items-center gap-2">
               <Filter className="w-3.5 h-3.5 text-emerald-400" />
               <span>
-                Showing <strong className="text-stone-100">{filteredTickets.length}</strong> of{' '}
-                <strong className="text-stone-100">{tickets.length}</strong> attractions
-                {' · '}
-                <span className="text-emerald-400 font-semibold">
-                  {tickets.filter((t) => t.freeAdmission).length} Free Entry
-                </span>
+                {isBm ? (
+                  <>
+                    Papar <strong className="text-stone-100">{filteredTickets.length}</strong> daripada{' '}
+                    <strong className="text-stone-100">{tickets.length}</strong> tarikan
+                    {' · '}
+                    <span className="text-emerald-400 font-semibold">
+                      {tickets.filter((t) => t.freeAdmission).length} Percuma
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Showing <strong className="text-stone-100">{filteredTickets.length}</strong> of{' '}
+                    <strong className="text-stone-100">{tickets.length}</strong> attractions
+                    {' · '}
+                    <span className="text-emerald-400 font-semibold">
+                      {tickets.filter((t) => t.freeAdmission).length} Free Entry
+                    </span>
+                  </>
+                )}
               </span>
             </div>
             {(selectedTownship !== 'All' ||
@@ -375,7 +388,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
               </h3>
               <p className="text-xs text-stone-400">
                 {isBm
-                  ? 'Cuba tukar pekan, kategori, atau matikan penapis Kemasukan Percuma.'
+                  ? 'Cuba tukar pekan, kategori, atau matikan penapis Masuk Percuma.'
                   : 'Try selecting another township, category, or toggling off Free Admission Only.'}
               </p>
               <button
@@ -413,7 +426,13 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                                 : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                             }`}
                           >
-                            {ticket.freeAdmission ? 'FREE ENTRY' : 'PAID ENTRY'}
+                            {ticket.freeAdmission
+                              ? isBm
+                                ? 'Percuma'
+                                : 'FREE ENTRY'
+                              : isBm
+                                ? 'Berbayar'
+                                : 'PAID ENTRY'}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-stone-800 text-stone-200 border border-white/10 text-[10px] font-bold flex items-center gap-1">
                             <MapPin className="w-3 h-3 text-emerald-400" />
@@ -456,7 +475,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                         {/* Adult */}
                         <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10 space-y-1">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                            {isBm ? 'Dewasa (Adult)' : 'Adult'}
+                            {isBm ? 'Dewasa' : 'Adult'}
                           </div>
                           <div className="text-[11px] text-stone-300 flex justify-between gap-1">
                             <span className="text-stone-400">{isBm ? 'Warganegara:' : 'Citizen:'}</span>
@@ -471,7 +490,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                         {/* Child */}
                         <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10 space-y-1">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
-                            {isBm ? 'Kanak-kanak (Child)' : 'Child'}
+                            {isBm ? 'Kanak-kanak' : 'Child'}
                           </div>
                           <div className="text-[11px] text-stone-300 flex justify-between gap-1">
                             <span className="text-stone-400">{isBm ? 'Warganegara:' : 'Citizen:'}</span>
@@ -486,7 +505,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                         {/* Senior */}
                         <div className="p-2.5 rounded-2xl bg-stone-950/85 border border-white/10 space-y-1">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
-                            {isBm ? 'Warga Emas (Senior)' : 'Senior'}
+                            {isBm ? 'Warga Emas' : 'Senior'}
                           </div>
                           <div className="text-[11px] text-stone-300 flex justify-between gap-1">
                             <span className="text-stone-400">{isBm ? 'Warganegara:' : 'Citizen:'}</span>
@@ -587,8 +606,12 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                             <Tag className="w-3.5 h-3.5 text-amber-400" />
                             <span>
                               {ticket.freeAdmission && baseAdultRm === 0
-                                ? '+ Log Trip (FREE)'
-                                : `+ Log to Trip (RM ${baseAdultRm})`}
+                                ? isBm
+                                  ? '+ Tambah Trip (Percuma)'
+                                  : '+ Log Trip (FREE)'
+                                : isBm
+                                  ? `+ Tambah Trip (RM ${baseAdultRm})`
+                                  : `+ Log to Trip (RM ${baseAdultRm})`}
                             </span>
                           </>
                         )}

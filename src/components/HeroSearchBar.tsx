@@ -7,10 +7,14 @@ import {
   Building2,
   MapPin,
   Globe,
+  Mic,
+  MicOff,
+  AlertCircle,
 } from 'lucide-react';
 import { Language, Place, EventNotification, Township } from '../types';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { WebSearchResultsBlock, useWebSearch } from './WebSearchResultsBlock';
+import { useVoiceSearch } from '../hooks/useVoiceSearch';
 
 interface HeroSearchBarProps {
   language: Language;
@@ -48,7 +52,23 @@ export const HeroSearchBar: React.FC<HeroSearchBarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const { webSearch, runWebSearch, clearWebSearch } = useWebSearch(language);
+  const {
+    isListening,
+    interimTranscript,
+    voiceError,
+    toggleListening,
+    stopListening,
+    clearVoiceError,
+  } = useVoiceSearch({
+    language,
+    onTranscript: (transcript) => {
+      setSearchQuery(transcript);
+      setIsSearchOpen(true);
+      inputRef.current?.focus();
+    },
+  });
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -140,9 +160,12 @@ export const HeroSearchBar: React.FC<HeroSearchBarProps> = ({
         <div className="relative flex items-center bg-stone-900/85 backdrop-blur-xl border border-white/15 focus-within:border-emerald-400/80 rounded-2xl px-4 py-2.5 shadow-2xl shadow-black/50 transition-all focus-within:ring-2 focus-within:ring-emerald-500/20">
           <Search className="w-4 h-4 text-emerald-400 shrink-0 mr-3 pointer-events-none" />
           <input
+            ref={inputRef}
             type="text"
-            value={searchQuery}
+            value={isListening && interimTranscript ? interimTranscript : searchQuery}
             onChange={(e) => {
+              if (isListening) stopListening();
+              clearVoiceError();
               setSearchQuery(e.target.value);
               setIsSearchOpen(true);
             }}
@@ -155,14 +178,18 @@ export const HeroSearchBar: React.FC<HeroSearchBarProps> = ({
             }}
             onFocus={() => setIsSearchOpen(true)}
             placeholder={
-              language === 'bm'
-                ? 'Cari penginapan, tempat makan, acara atau tekan Enter untuk carian web...'
-                : 'Search stays, rentals, events, or press Enter for live web answers...'
+              isListening
+                ? language === 'bm'
+                  ? 'Sedang mendengar... sebut tempat dicari'
+                  : 'Listening... speak place or keyword to search'
+                : language === 'bm'
+                  ? 'Cari penginapan, tempat makan, acara atau tekan Enter untuk carian web...'
+                  : 'Search stays, rentals, events, or press Enter for live web answers...'
             }
             aria-label={language === 'bm' ? 'Cari tempat dan web' : 'Search directories and live web'}
             className="w-full bg-transparent text-sm text-stone-100 placeholder-stone-400 outline-none"
           />
-          {searchQuery ? (
+          {searchQuery && !isListening ? (
             <div className="flex items-center gap-1.5 ml-2 shrink-0">
               <button
                 type="button"
@@ -180,6 +207,8 @@ export const HeroSearchBar: React.FC<HeroSearchBarProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  stopListening();
+                  clearVoiceError();
                   setSearchQuery('');
                   clearWebSearch();
                   setIsSearchOpen(false);
@@ -191,17 +220,90 @@ export const HeroSearchBar: React.FC<HeroSearchBarProps> = ({
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenMap) onOpenMap();
-              }}
-              className="ml-2 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {language === 'bm' ? 'Peta Langsung' : 'Explore Map'}
-            </button>
+            <div className="flex items-center gap-1.5 ml-2 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  clearVoiceError();
+                  toggleListening();
+                }}
+                aria-label={
+                  isListening
+                    ? language === 'bm'
+                      ? 'Henti carian suara'
+                      : 'Stop voice search'
+                    : language === 'bm'
+                      ? 'Carian suara'
+                      : 'Voice search'
+                }
+                aria-pressed={isListening}
+                title={
+                  isListening
+                    ? language === 'bm'
+                      ? 'Henti mendengar'
+                      : 'Stop listening'
+                    : language === 'bm'
+                      ? 'Cari dengan suara'
+                      : 'Search by voice'
+                }
+                className={`p-1.5 rounded-xl transition-colors cursor-pointer shrink-0 flex items-center justify-center ${
+                  isListening
+                    ? 'bg-rose-500/20 text-rose-300 border border-rose-400/50 animate-pulse'
+                    : 'text-stone-400 hover:text-emerald-300 hover:bg-stone-800'
+                }`}
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenMap) onOpenMap();
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {language === 'bm' ? 'Peta Langsung' : 'Explore Map'}
+              </button>
+            </div>
           )}
         </div>
+
+        {isListening && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-2 px-3.5 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-500/40 text-emerald-200 text-xs font-medium flex items-center gap-2"
+          >
+            <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping shrink-0" />
+            <span className="truncate">
+              {interimTranscript
+                ? interimTranscript
+                : language === 'bm'
+                  ? 'Mendengar suara anda... klik mikrofon untuk berhenti'
+                  : 'Listening... speak clearly or click mic to stop'}
+            </span>
+          </div>
+        )}
+
+        {voiceError && !isListening && (
+          <div
+            role="alert"
+            className="mt-2 px-3.5 py-2 rounded-xl bg-amber-950/95 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between gap-2 shadow-lg"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>{voiceError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={clearVoiceError}
+              aria-label={language === 'bm' ? 'Tutup amaran suara' : 'Dismiss voice notice'}
+              className="p-1 text-amber-300 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Live Autocomplete + Web Search Dropdown */}
         {isSearchOpen && q.length > 0 && (

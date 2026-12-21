@@ -1529,7 +1529,6 @@ export default function App() {
         onOpenTraffic={() => setActiveCapsuleModal('traffic')}
         onOpenWeather={() => setActiveCapsuleModal('microclimate')}
         onOpenHazard={() => setActiveCapsuleModal('hazard')}
-        onOpenTranslator={() => setIsTranslatorOpen(true)}
         onOpenChat={() => setIsChatOpen(true)}
         onOpenDirectories={() => {
           setExploreInitialState({ mode: 'main' });
