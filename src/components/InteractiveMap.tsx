@@ -96,10 +96,17 @@ import {
   HazardTrafficImpactPrediction,
   CoreCorridorCapsule,
   CoreCorridorStatus,
+  HIGHWAY_TRAFFIC_SEGMENTS,
   evaluateHistoricalSegmentFlow,
   enrichSegmentsWithPredictiveFlow,
   applyLiveTrafficAlertsToSegments,
   applyHazardImpactToSegments,
+  reconcileTrafficAlertsWithSegments,
+  buildSyncedCorridorCapsulesFromSegments,
+  buildSyncedGatewayUpdatesFromSegments,
+  setSyncedCorridorCapsules,
+  setSyncedGatewayUpdates,
+  areTrafficAlertListsEquivalent,
   predictHazardTrafficImpact,
   fetchTomTomPredictiveRoute,
   computePredictiveRouteTravelTime,
@@ -237,409 +244,7 @@ export interface CongestionHotspotPoint {
   bypassTip: string;
 }
 
-export const HIGHWAY_TRAFFIC_SEGMENTS: TrafficPolylineSegment[] = [
-  // --- FT 185 Simpang Pulai Gateway ---
-  {
-    id: 'ft185-flatland',
-    name: 'FT 185 Simpang Pulai Foothill Pass',
-    corridor: 'simpang-pulai',
-    roadClass: 'expressway',
-    freeFlowSpeedKmh: 92,
-    color: '#10b981',
-    speedKmh: 88,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 0,
-    confidence: 0.91,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.542, 101.128],
-      [4.549, 101.165],
-      [4.555, 101.198],
-      [4.560, 101.220],
-    ],
-    advisory: 'Wide dual-lane expressway approach. Historical free-flow profile stable.',
-  },
-  {
-    id: 'ft185-pos-slim',
-    name: 'FT 185 Pos Slim Mountain Ascent',
-    corridor: 'simpang-pulai',
-    roadClass: 'mountain_pass',
-    freeFlowSpeedKmh: 62,
-    color: '#f59e0b',
-    speedKmh: 42,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 6,
-    confidence: 0.88,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.560, 101.220],
-      [4.571, 101.265],
-      [4.582, 101.312],
-      [4.578, 101.355],
-      [4.572, 101.395],
-    ],
-    advisory: 'Moderate climb behind agricultural lorries; use designated passing lanes.',
-  },
-  {
-    id: 'ft185-blue-valley',
-    name: 'FT 185 Blue Valley to Kampung Raja',
-    corridor: 'simpang-pulai',
-    roadClass: 'expressway',
-    freeFlowSpeedKmh: 60,
-    color: '#10b981',
-    speedKmh: 54,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 1,
-    confidence: 0.87,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.572, 101.395],
-      [4.5683, 101.4087],
-      [4.560, 101.412],
-    ],
-    advisory: 'Paved highland straight into northern tea valleys.',
-  },
-
-  // --- FT 59 Tapah Gateway ---
-  {
-    id: 'ft59-tapah-lowland',
-    name: 'FT 59 Tapah Foothill Approach',
-    corridor: 'tapah',
-    roadClass: 'expressway',
-    freeFlowSpeedKmh: 76,
-    color: '#10b981',
-    speedKmh: 72,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 0,
-    confidence: 0.90,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.202, 101.261],
-      [4.240, 101.275],
-      [4.280, 101.295],
-    ],
-    advisory: 'NSE Exit 132 connection to foothills. Smooth weekday flow.',
-  },
-  {
-    id: 'ft59-lata-iskandar-approach',
-    name: 'FT 59 Lata Iskandar Mountain Hairpins',
-    corridor: 'tapah',
-    roadClass: 'mountain_pass',
-    freeFlowSpeedKmh: 50,
-    color: '#f59e0b',
-    speedKmh: 36,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 7,
-    confidence: 0.86,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.280, 101.295],
-      [4.305, 101.310],
-      [4.325, 101.322],
-    ],
-    advisory: '300+ tight hairpin turns. Expect slower afternoon & weekend ascent speeds.',
-  },
-  {
-    id: 'ft59-lata-iskandar-choke',
-    name: 'FT 59 Lata Iskandar Waterfall Squeeze',
-    corridor: 'tapah',
-    roadClass: 'mountain_pass',
-    freeFlowSpeedKmh: 44,
-    color: '#ef4444',
-    speedKmh: 20,
-    condition: 'heavy',
-    statusLabel: 'Heavy Delays',
-    delayMins: 16,
-    confidence: 0.85,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.325, 101.322],
-      [4.331, 101.328],
-      [4.340, 101.338],
-    ],
-    advisory: 'Roadside fruit stalls and waterfall stops compress single-lane throughput.',
-  },
-  {
-    id: 'ft59-ascent-ringlet',
-    name: 'FT 59 Lata Iskandar to Ringlet Climb',
-    corridor: 'tapah',
-    roadClass: 'mountain_pass',
-    freeFlowSpeedKmh: 48,
-    color: '#f59e0b',
-    speedKmh: 34,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 8,
-    confidence: 0.86,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.340, 101.338],
-      [4.375, 101.355],
-      [4.400, 101.370],
-      [4.4147, 101.3820],
-    ],
-    advisory: 'Narrow mountain climb ascending into southern Ringlet basin.',
-  },
-
-  // --- FT 102 Gua Musang / Sg Koyan Central Spine Road ---
-  {
-    id: 'ft102-csr-expressway',
-    name: 'FT 102 Central Spine Road (Raub / Sg Koyan)',
-    corridor: 'sungai-koyan',
-    roadClass: 'expressway',
-    freeFlowSpeedKmh: 98,
-    color: '#10b981',
-    speedKmh: 94,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 0,
-    confidence: 0.92,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.215, 101.815],
-      [4.260, 101.750],
-      [4.320, 101.650],
-    ],
-    advisory: 'Modern dual-carriageway with consistently clear historical travel speeds.',
-  },
-  {
-    id: 'ft102-mountain-sweep',
-    name: 'FT 102 Pos Betau to Ringlet Mountain Sweep',
-    corridor: 'sungai-koyan',
-    roadClass: 'expressway',
-    freeFlowSpeedKmh: 72,
-    color: '#10b981',
-    speedKmh: 64,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 2,
-    confidence: 0.89,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.320, 101.650],
-      [4.345, 101.580],
-      [4.351, 101.528],
-      [4.380, 101.450],
-      [4.4147, 101.3820],
-    ],
-    advisory: 'Wide-radius sweeping curves with lowest historical weekend delay.',
-  },
-
-  // --- Highland Central Valley Spine (FT 59 Intra-Highland) ---
-  {
-    id: 'central-ringlet-tanah-rata',
-    name: 'Ringlet to Tanah Rata Valley Pass',
-    corridor: 'central',
-    roadClass: 'town_strip',
-    freeFlowSpeedKmh: 52,
-    color: '#f59e0b',
-    speedKmh: 36,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 5,
-    confidence: 0.88,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4147, 101.3820],
-      [4.435, 101.379],
-      [4.455, 101.381],
-      [4.4715, 101.3805],
-    ],
-    advisory: 'Steady valley traffic approaching Tanah Rata municipal center.',
-  },
-  {
-    id: 'central-tanah-rata-town',
-    name: 'Tanah Rata Town Commercial Strip',
-    corridor: 'central',
-    roadClass: 'town_strip',
-    freeFlowSpeedKmh: 45,
-    color: '#ef4444',
-    speedKmh: 18,
-    condition: 'heavy',
-    statusLabel: 'Heavy Delays',
-    delayMins: 10,
-    confidence: 0.90,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4715, 101.3805],
-      [4.478, 101.382],
-      [4.4815, 101.3855],
-    ],
-    advisory: 'Commercial core traffic around bus terminal, taxi ranks, and cafés.',
-  },
-  {
-    id: 'central-golden-hills-brinchang',
-    name: 'Golden Hills to Brinchang Commercial Hub',
-    corridor: 'central',
-    roadClass: 'town_strip',
-    freeFlowSpeedKmh: 45,
-    color: '#ef4444',
-    speedKmh: 16,
-    condition: 'heavy',
-    statusLabel: 'Heavy Delays',
-    delayMins: 14,
-    confidence: 0.89,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4815, 101.3855],
-      [4.486, 101.387],
-      [4.4905, 101.3892],
-    ],
-    advisory: 'Golden Hills residential link & Brinchang town turn-off delays during peak hours. (Pasar Malam has moved to Tapak Bazar MDCH Kea Farm.)',
-  },
-  {
-    id: 'central-kea-farm-gridlock',
-    name: 'Brinchang to Kea Farm Agro Market Spine',
-    corridor: 'central',
-    roadClass: 'town_strip',
-    freeFlowSpeedKmh: 42,
-    color: '#dc2626',
-    speedKmh: 11,
-    condition: 'gridlock',
-    statusLabel: 'Critical Gridlock',
-    delayMins: 24,
-    confidence: 0.87,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4905, 101.3892],
-      [4.496, 101.398],
-      [4.500, 101.403],
-      [4.5028, 101.4072],
-      [4.506, 101.412],
-    ],
-    advisory: 'Highland market bottleneck; predictive curve slows sharply 10:00 AM–5:00 PM on weekends.',
-  },
-  {
-    id: 'central-kea-tringkap',
-    name: 'Kea Farm to Tringkap & Kuala Terla',
-    corridor: 'central',
-    roadClass: 'mountain_pass',
-    freeFlowSpeedKmh: 54,
-    color: '#f59e0b',
-    speedKmh: 38,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 4,
-    confidence: 0.85,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.506, 101.412],
-      [4.5126, 101.4258],
-      [4.530, 101.422],
-      [4.5458, 101.4172],
-    ],
-    advisory: 'Agro-market traffic disperses north along vegetable valley bends.',
-  },
-  {
-    id: 'central-terla-raja',
-    name: 'Kuala Terla to Kampung Raja Hub',
-    corridor: 'central',
-    roadClass: 'mountain_pass',
-    freeFlowSpeedKmh: 58,
-    color: '#10b981',
-    speedKmh: 52,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 1,
-    confidence: 0.86,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.5458, 101.4172],
-      [4.558, 101.413],
-      [4.5683, 101.4087],
-    ],
-    advisory: 'Smooth route linking Northern Highlands to Simpang Pulai exit.',
-  },
-
-  // --- Rural Highland Plantation & Interior Stretches (Sparse Live Probe Fallback Coverage) ---
-  {
-    id: 'interior-kea-farm-agro-spur',
-    name: 'Kea Farm Interior Orchard & Berry Spur',
-    corridor: 'interior',
-    roadClass: 'rural_plantation',
-    freeFlowSpeedKmh: 36,
-    color: '#f59e0b',
-    speedKmh: 24,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 7,
-    confidence: 0.84,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.5028, 101.4072],
-      [4.5065, 101.4105],
-      [4.5095, 101.4148],
-    ],
-    advisory: 'Rural agro-market spur with sparse GPS probes; uses historical harvest & tourist parking speeds.',
-  },
-  {
-    id: 'interior-boh-sg-palas',
-    name: 'Boh Tea Sungai Palas Estate Road',
-    corridor: 'interior',
-    roadClass: 'rural_plantation',
-    freeFlowSpeedKmh: 34,
-    color: '#f59e0b',
-    speedKmh: 21,
-    condition: 'heavy',
-    statusLabel: 'Heavy Delays',
-    delayMins: 9,
-    confidence: 0.84,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.5060, 101.4120],
-      [4.5105, 101.4142],
-      [4.5138, 101.4158],
-      [4.5162, 101.4165],
-    ],
-    advisory: 'Narrow single-lane plantation passing road; predictive historical delays peak 10:00 AM–3:30 PM.',
-  },
-  {
-    id: 'interior-mossy-forest-ridge',
-    name: 'Gunung Brinchang & Mossy Forest Ridge Road',
-    corridor: 'interior',
-    roadClass: 'rural_plantation',
-    freeFlowSpeedKmh: 30,
-    color: '#10b981',
-    speedKmh: 24,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 4,
-    confidence: 0.83,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.5125, 101.3910],
-      [4.5180, 101.3885],
-      [4.5240, 101.3850],
-      [4.5278, 101.3822],
-    ],
-    advisory: 'High-altitude ridge track (~2,000m); cautious passing required around blind mist bends.',
-  },
-  {
-    id: 'interior-habu-plantation',
-    name: 'Habu Boh Tea & Highland Farm Backroad',
-    corridor: 'interior',
-    roadClass: 'rural_plantation',
-    freeFlowSpeedKmh: 42,
-    color: '#10b981',
-    speedKmh: 36,
-    condition: 'clear',
-    statusLabel: 'Free Flow',
-    delayMins: 1,
-    confidence: 0.85,
-    dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4480, 101.3810],
-      [4.4515, 101.3925],
-      [4.4552, 101.4050],
-    ],
-    advisory: 'Local estate spur (not a through-bypass between Ringlet and Tanah Rata).',
-  },
-];
+export { HIGHWAY_TRAFFIC_SEGMENTS };
 
 export const CONGESTION_HOTSPOTS: CongestionHotspotPoint[] = [
   {
@@ -1491,6 +1096,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     handleSetMapVoiceLang(nextLang);
   };
 
+  const isReconcilingTrafficRef = useRef(false);
   const [liveTrafficAlerts, setLiveTrafficAlerts] = useState<TrafficAlert[]>(() =>
     firebaseService.getTrafficAlerts()
   );
@@ -1506,10 +1112,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     )
   );
 
-  // Listen for live traffic alert updates (e.g. from TrafficHub or background sync)
+  // Listen for external live traffic alert updates (e.g. from TrafficHub refresh or admin edit)
   useEffect(() => {
     const syncAlertsFromStore = () => {
-      setLiveTrafficAlerts(firebaseService.getTrafficAlerts());
+      if (isReconcilingTrafficRef.current) return;
+      const stored = firebaseService.getTrafficAlerts();
+      if (!areTrafficAlertListsEquivalent(stored, liveTrafficAlertsRef.current)) {
+        setLiveTrafficAlerts(stored);
+      }
     };
     window.addEventListener('traffic-alerts-updated', syncAlertsFromStore);
     window.addEventListener('storage', syncAlertsFromStore);
@@ -1530,10 +1140,20 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         const data = await fetchLiveTrafficPayload(false);
         if (!cancelled && data?.ok) {
           if (Array.isArray(data?.alerts) && data.alerts.length > 0) {
-            firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+            setLiveTrafficAlerts(data.alerts as TrafficAlert[]);
+            isReconcilingTrafficRef.current = true;
+            try {
+              firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
+            } finally {
+              isReconcilingTrafficRef.current = false;
+            }
           }
           if (Array.isArray(data?.corridorCapsules) && data.corridorCapsules.length > 0) {
             setLiveCorridorCapsules(data.corridorCapsules as CoreCorridorCapsule[]);
+            setSyncedCorridorCapsules(data.corridorCapsules as CoreCorridorCapsule[]);
+          }
+          if (data?.gatewayUpdates && typeof data.gatewayUpdates === 'object') {
+            setSyncedGatewayUpdates(data.gatewayUpdates);
           }
         }
       } catch {
@@ -3516,6 +3136,31 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     [trafficSegments, combinedActiveHazards]
   );
 
+  // Reconcile effective map segments & active hazards back to Live Highland Traffic alerts + gateways
+  useEffect(() => {
+    if (predictiveDepartureProfile !== 'live') return;
+    const reconciledAlerts = reconcileTrafficAlertsWithSegments(
+      liveTrafficAlertsRef.current,
+      incidentAdjustedSegments,
+      combinedActiveHazards
+    );
+    const currentStored = firebaseService.getTrafficAlerts();
+    if (!areTrafficAlertListsEquivalent(reconciledAlerts, currentStored)) {
+      isReconcilingTrafficRef.current = true;
+      try {
+        firebaseService.replaceTrafficAlerts(reconciledAlerts);
+      } finally {
+        isReconcilingTrafficRef.current = false;
+      }
+    }
+    const syncedCapsules = buildSyncedCorridorCapsulesFromSegments(
+      incidentAdjustedSegments,
+      combinedActiveHazards
+    );
+    setSyncedCorridorCapsules(syncedCapsules);
+    setSyncedGatewayUpdates(buildSyncedGatewayUpdatesFromSegments(incidentAdjustedSegments));
+  }, [incidentAdjustedSegments, combinedActiveHazards, predictiveDepartureProfile]);
+
   const coreCorridorCards = useMemo(() => {
     const specs: Array<{
       id: CoreCorridorCapsule['id'];
@@ -3524,8 +3169,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       coords: [number, number];
       zoom: number;
       segmentIds: string[];
-      corridorKey: 'central' | 'simpang-pulai' | 'tapah';
-      corridorNavId?: 'simpang-pulai' | 'tapah';
+      corridorKey: 'central' | 'simpang-pulai' | 'tapah' | 'sungai-koyan';
+      corridorNavId?: 'simpang-pulai' | 'tapah' | 'sungai-koyan';
       freeFlowFallbackKmh: number;
       keywords: string[];
       fallbackDetail: string;
@@ -3544,15 +3189,27 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       },
       {
         id: 'brinchang-kea-farm',
-        title: 'Brinchang Town Center & Kea Farm',
-        shortTitle: 'Brinchang Town Center',
+        title: 'Brinchang Town Center & Kea Farm (FT59)',
+        shortTitle: 'Brinchang – Kea Farm',
         coords: [4.5028, 101.4045],
         zoom: 14,
         segmentIds: ['central-kea-farm-gridlock', 'central-golden-hills-brinchang'],
         corridorKey: 'central',
         freeFlowFallbackKmh: 38,
-        keywords: ['brinchang', 'kea farm', 'golden hills', 'pasar malam', 'trincap'],
+        keywords: ['brinchang', 'kea farm', 'golden hills', 'pasar malam', 'bazar'],
         fallbackDetail: 'Town center & Kea Farm agricultural market corridor.',
+      },
+      {
+        id: 'kampung-raja-kea-farm',
+        title: 'Kampung Raja – Kea Farm (FT59)',
+        shortTitle: 'Kampung Raja – Kea Farm',
+        coords: [4.536, 101.418],
+        zoom: 13,
+        segmentIds: ['central-kea-tringkap', 'central-terla-raja'],
+        corridorKey: 'central',
+        freeFlowFallbackKmh: 52,
+        keywords: ['kampung raja', 'kg raja', 'kuala terla', 'tringkap', 'lavender', 'rose valley'],
+        fallbackDetail: 'Northern FT59 stretch linking Kampung Raja, Kuala Terla, and Tringkap to Kea Farm.',
       },
       {
         id: 'simpang-pulai',
@@ -3580,6 +3237,19 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         keywords: ['tapah', 'lata iskandar', 'ft59', 'batu 22', 'batu 19'],
         fallbackDetail: 'Winding mountain ascent from Tapah toward Ringlet.',
       },
+      {
+        id: 'sungai-koyan',
+        title: 'Sungai Koyan – Ringlet (FT102)',
+        shortTitle: 'Sungai Koyan (FT102)',
+        coords: [4.3510, 101.5280],
+        zoom: 11,
+        segmentIds: ['ft102-mountain-sweep', 'ft102-csr-expressway'],
+        corridorKey: 'sungai-koyan',
+        corridorNavId: 'sungai-koyan',
+        freeFlowFallbackKmh: 75,
+        keywords: ['sungai koyan', 'sg koyan', 'ft102', 'pos betau', 'csr'],
+        fallbackDetail: 'Modern toll-free Central Spine Road (CSR) approach into Ringlet.',
+      },
     ];
 
     const severityRank: Record<CoreCorridorStatus, number> = {
@@ -3601,7 +3271,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       const seg =
         spec.segmentIds
           .map((id) => incidentAdjustedSegments.find((s) => s.id === id))
-          .find(Boolean) ||
+          .reduce<TrafficPolylineSegment | undefined>((best, cur) => {
+            if (!cur) return best;
+            if (!best) return cur;
+            const rank: Record<string, number> = { clear: 0, moderate: 1, heavy: 2, gridlock: 3 };
+            return (rank[cur.condition] ?? 0) > (rank[best.condition] ?? 0) ? cur : best;
+          }, undefined) ||
         incidentAdjustedSegments.find((s) => s.corridor === spec.corridorKey);
 
       const corridorHazards = combinedActiveHazards.filter((h) => {
@@ -3652,11 +3327,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           ? 'Estimated (Low Probe)'
           : 'Live Probe';
 
-      const freeFlowSpeedKmh = liveCapsule?.freeFlowSpeed || seg?.freeFlowSpeedKmh || spec.freeFlowFallbackKmh;
+      const freeFlowSpeedKmh = seg?.freeFlowSpeedKmh || liveCapsule?.freeFlowSpeed || spec.freeFlowFallbackKmh;
+      const useSegmentReading = severityRank[segStatus] >= severityRank[liveStatus];
       const speedKmh =
         statusLabel === 'Blocked'
-          ? Math.min(liveCapsule?.currentSpeed ?? seg?.speedKmh ?? 5, 8)
-          : liveCapsule?.currentSpeed ?? seg?.speedKmh ?? freeFlowSpeedKmh;
+          ? Math.min(seg?.speedKmh ?? liveCapsule?.currentSpeed ?? 5, 8)
+          : useSegmentReading
+            ? seg?.speedKmh ?? liveCapsule?.currentSpeed ?? freeFlowSpeedKmh
+            : liveCapsule?.currentSpeed ?? seg?.speedKmh ?? freeFlowSpeedKmh;
       const delayMins = Math.max(
         liveCapsule?.delayMinutes ?? 0,
         seg?.delayMins ?? 0,
@@ -3746,7 +3424,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     const hotspotToSegmentId: Record<string, string> = {
       'hotspot-kea-farm': 'central-kea-farm-gridlock',
       'hotspot-lata-iskandar': 'ft59-lata-iskandar-choke',
-      'hotspot-golden-hills': 'central-golden-hills-brinchang',
+      'hotspot-golden-hills': 'central-kea-farm-gridlock',
       'hotspot-pos-slim': 'ft185-pos-slim',
       'hotspot-blue-valley': 'ft185-blue-valley',
       'hotspot-tanah-rata-roundabout': 'central-tanah-rata-town',

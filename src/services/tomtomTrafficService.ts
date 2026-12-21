@@ -839,6 +839,17 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
     routeOrigin: { lat: 4.5852, lng: 101.2680 },
     routeDest: { lat: 4.5683, lng: 101.4087 },
   },
+  {
+    id: 'telemetry-kampung-raja-kea-farm',
+    name: 'Kampung Raja – Kea Farm (FT59)',
+    corridor: 'central',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 54,
+    probeLat: 4.5360,
+    probeLng: 101.4180,
+    routeOrigin: { lat: 4.5683, lng: 101.4087 },
+    routeDest: { lat: 4.5028, lng: 101.4072 },
+  },
 ];
 
 export interface TelemetrySpeedReading {
@@ -1122,6 +1133,410 @@ function minDistanceToSegmentKm(
   return minKm;
 }
 
+export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
+  // --- FT 185 Simpang Pulai Gateway ---
+  {
+    id: 'ft185-flatland',
+    name: 'FT 185 Simpang Pulai Foothill Pass',
+    corridor: 'simpang-pulai',
+    roadClass: 'expressway',
+    freeFlowSpeedKmh: 92,
+    color: '#10b981',
+    speedKmh: 88,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 0,
+    confidence: 0.91,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.542, 101.128],
+      [4.549, 101.165],
+      [4.555, 101.198],
+      [4.560, 101.220],
+    ],
+    advisory: 'Wide dual-lane expressway approach. Historical free-flow profile stable.',
+  },
+  {
+    id: 'ft185-pos-slim',
+    name: 'FT 185 Pos Slim Mountain Ascent',
+    corridor: 'simpang-pulai',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 62,
+    color: '#f59e0b',
+    speedKmh: 42,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 6,
+    confidence: 0.88,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.560, 101.220],
+      [4.571, 101.265],
+      [4.582, 101.312],
+      [4.578, 101.355],
+      [4.572, 101.395],
+    ],
+    advisory: 'Moderate climb behind agricultural lorries; use designated passing lanes.',
+  },
+  {
+    id: 'ft185-blue-valley',
+    name: 'FT 185 Blue Valley to Kampung Raja',
+    corridor: 'simpang-pulai',
+    roadClass: 'expressway',
+    freeFlowSpeedKmh: 60,
+    color: '#10b981',
+    speedKmh: 54,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 1,
+    confidence: 0.87,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.572, 101.395],
+      [4.5683, 101.4087],
+      [4.560, 101.412],
+    ],
+    advisory: 'Paved highland straight into northern tea valleys.',
+  },
+
+  // --- FT 59 Tapah Gateway ---
+  {
+    id: 'ft59-tapah-lowland',
+    name: 'FT 59 Tapah Foothill Approach',
+    corridor: 'tapah',
+    roadClass: 'expressway',
+    freeFlowSpeedKmh: 76,
+    color: '#10b981',
+    speedKmh: 72,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 0,
+    confidence: 0.90,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.202, 101.261],
+      [4.240, 101.275],
+      [4.280, 101.295],
+    ],
+    advisory: 'NSE Exit 132 connection to foothills. Smooth weekday flow.',
+  },
+  {
+    id: 'ft59-lata-iskandar-approach',
+    name: 'FT 59 Lata Iskandar Mountain Hairpins',
+    corridor: 'tapah',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 50,
+    color: '#f59e0b',
+    speedKmh: 36,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 7,
+    confidence: 0.86,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.280, 101.295],
+      [4.305, 101.310],
+      [4.325, 101.322],
+    ],
+    advisory: '300+ tight hairpin turns. Expect slower afternoon & weekend ascent speeds.',
+  },
+  {
+    id: 'ft59-lata-iskandar-choke',
+    name: 'FT 59 Lata Iskandar Waterfall Squeeze',
+    corridor: 'tapah',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 44,
+    color: '#ef4444',
+    speedKmh: 20,
+    condition: 'heavy',
+    statusLabel: 'Heavy Delays',
+    delayMins: 16,
+    confidence: 0.85,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.325, 101.322],
+      [4.331, 101.328],
+      [4.340, 101.338],
+    ],
+    advisory: 'Roadside fruit stalls and waterfall stops compress single-lane throughput.',
+  },
+  {
+    id: 'ft59-ascent-ringlet',
+    name: 'FT 59 Lata Iskandar to Ringlet Climb',
+    corridor: 'tapah',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 48,
+    color: '#f59e0b',
+    speedKmh: 34,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 8,
+    confidence: 0.86,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.340, 101.338],
+      [4.375, 101.355],
+      [4.400, 101.370],
+      [4.4147, 101.3820],
+    ],
+    advisory: 'Narrow mountain climb ascending into southern Ringlet basin.',
+  },
+
+  // --- FT 102 Gua Musang / Sg Koyan Central Spine Road ---
+  {
+    id: 'ft102-csr-expressway',
+    name: 'FT 102 Central Spine Road (Raub / Sg Koyan)',
+    corridor: 'sungai-koyan',
+    roadClass: 'expressway',
+    freeFlowSpeedKmh: 98,
+    color: '#10b981',
+    speedKmh: 94,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 0,
+    confidence: 0.92,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.215, 101.815],
+      [4.260, 101.750],
+      [4.320, 101.650],
+    ],
+    advisory: 'Modern dual-carriageway with consistently clear historical travel speeds.',
+  },
+  {
+    id: 'ft102-mountain-sweep',
+    name: 'FT 102 Pos Betau to Ringlet Mountain Sweep',
+    corridor: 'sungai-koyan',
+    roadClass: 'expressway',
+    freeFlowSpeedKmh: 72,
+    color: '#10b981',
+    speedKmh: 64,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 2,
+    confidence: 0.89,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.320, 101.650],
+      [4.345, 101.580],
+      [4.351, 101.528],
+      [4.380, 101.450],
+      [4.4147, 101.3820],
+    ],
+    advisory: 'Wide-radius sweeping curves with lowest historical weekend delay.',
+  },
+
+  // --- Highland Central Valley Spine (FT 59 Intra-Highland) ---
+  {
+    id: 'central-ringlet-tanah-rata',
+    name: 'Ringlet to Tanah Rata Valley Pass',
+    corridor: 'central',
+    roadClass: 'town_strip',
+    freeFlowSpeedKmh: 52,
+    color: '#f59e0b',
+    speedKmh: 36,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 5,
+    confidence: 0.88,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.4147, 101.3820],
+      [4.435, 101.379],
+      [4.455, 101.381],
+      [4.4715, 101.3805],
+    ],
+    advisory: 'Steady valley traffic approaching Tanah Rata municipal center.',
+  },
+  {
+    id: 'central-tanah-rata-town',
+    name: 'Tanah Rata Town Commercial Strip',
+    corridor: 'central',
+    roadClass: 'town_strip',
+    freeFlowSpeedKmh: 45,
+    color: '#ef4444',
+    speedKmh: 18,
+    condition: 'heavy',
+    statusLabel: 'Heavy Delays',
+    delayMins: 10,
+    confidence: 0.90,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.4715, 101.3805],
+      [4.478, 101.382],
+      [4.4815, 101.3855],
+    ],
+    advisory: 'Commercial core traffic around bus terminal, taxi ranks, and cafés.',
+  },
+  {
+    id: 'central-golden-hills-brinchang',
+    name: 'Golden Hills to Brinchang Commercial Hub',
+    corridor: 'central',
+    roadClass: 'town_strip',
+    freeFlowSpeedKmh: 45,
+    color: '#ef4444',
+    speedKmh: 16,
+    condition: 'heavy',
+    statusLabel: 'Heavy Delays',
+    delayMins: 14,
+    confidence: 0.89,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.4815, 101.3855],
+      [4.486, 101.387],
+      [4.4905, 101.3892],
+    ],
+    advisory: 'Golden Hills residential link & Brinchang town turn-off delays during peak hours. (Pasar Malam has moved to Tapak Bazar MDCH Kea Farm.)',
+  },
+  {
+    id: 'central-kea-farm-gridlock',
+    name: 'Brinchang to Kea Farm Agro Market Spine',
+    corridor: 'central',
+    roadClass: 'town_strip',
+    freeFlowSpeedKmh: 42,
+    color: '#dc2626',
+    speedKmh: 11,
+    condition: 'gridlock',
+    statusLabel: 'Critical Gridlock',
+    delayMins: 24,
+    confidence: 0.87,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.4905, 101.3892],
+      [4.496, 101.398],
+      [4.500, 101.403],
+      [4.5028, 101.4072],
+      [4.506, 101.412],
+    ],
+    advisory: 'Highland market bottleneck; predictive curve slows sharply 10:00 AM–5:00 PM on weekends.',
+  },
+  {
+    id: 'central-kea-tringkap',
+    name: 'Kea Farm to Tringkap & Kuala Terla',
+    corridor: 'central',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 54,
+    color: '#f59e0b',
+    speedKmh: 38,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 4,
+    confidence: 0.85,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.506, 101.412],
+      [4.5126, 101.4258],
+      [4.530, 101.422],
+      [4.5458, 101.4172],
+    ],
+    advisory: 'Agro-market traffic disperses north along vegetable valley bends.',
+  },
+  {
+    id: 'central-terla-raja',
+    name: 'Kuala Terla to Kampung Raja Hub',
+    corridor: 'central',
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 58,
+    color: '#10b981',
+    speedKmh: 52,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 1,
+    confidence: 0.86,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.5458, 101.4172],
+      [4.558, 101.413],
+      [4.5683, 101.4087],
+    ],
+    advisory: 'Smooth route linking Northern Highlands to Simpang Pulai exit.',
+  },
+
+  // --- Rural Highland Plantation & Interior Stretches (Sparse Live Probe Fallback Coverage) ---
+  {
+    id: 'interior-kea-farm-agro-spur',
+    name: 'Kea Farm Interior Orchard & Berry Spur',
+    corridor: 'interior',
+    roadClass: 'rural_plantation',
+    freeFlowSpeedKmh: 36,
+    color: '#f59e0b',
+    speedKmh: 24,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 7,
+    confidence: 0.84,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.5028, 101.4072],
+      [4.5065, 101.4105],
+      [4.5095, 101.4148],
+    ],
+    advisory: 'Rural agro-market spur with sparse GPS probes; uses historical harvest & tourist parking speeds.',
+  },
+  {
+    id: 'interior-boh-sg-palas',
+    name: 'Boh Tea Sungai Palas Estate Road',
+    corridor: 'interior',
+    roadClass: 'rural_plantation',
+    freeFlowSpeedKmh: 34,
+    color: '#f59e0b',
+    speedKmh: 21,
+    condition: 'heavy',
+    statusLabel: 'Heavy Delays',
+    delayMins: 9,
+    confidence: 0.84,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.5060, 101.4120],
+      [4.5105, 101.4142],
+      [4.5138, 101.4158],
+      [4.5162, 101.4165],
+    ],
+    advisory: 'Narrow single-lane plantation passing road; predictive historical delays peak 10:00 AM–3:30 PM.',
+  },
+  {
+    id: 'interior-mossy-forest-ridge',
+    name: 'Gunung Brinchang & Mossy Forest Ridge Road',
+    corridor: 'interior',
+    roadClass: 'rural_plantation',
+    freeFlowSpeedKmh: 30,
+    color: '#10b981',
+    speedKmh: 24,
+    condition: 'moderate',
+    statusLabel: 'Moderate Crawl',
+    delayMins: 4,
+    confidence: 0.83,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.5125, 101.3910],
+      [4.5180, 101.3885],
+      [4.5240, 101.3850],
+      [4.5278, 101.3822],
+    ],
+    advisory: 'High-altitude ridge track (~2,000m); cautious passing required around blind mist bends.',
+  },
+  {
+    id: 'interior-habu-plantation',
+    name: 'Habu Boh Tea & Highland Farm Backroad',
+    corridor: 'interior',
+    roadClass: 'rural_plantation',
+    freeFlowSpeedKmh: 42,
+    color: '#10b981',
+    speedKmh: 36,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 1,
+    confidence: 0.85,
+    dataSource: 'historical_predictive',
+    coordinates: [
+      [4.4480, 101.3810],
+      [4.4515, 101.3925],
+      [4.4552, 101.4050],
+    ],
+    advisory: 'Local estate spur (not a through-bypass between Ringlet and Tanah Rata).',
+  },
+];
+
 const SEGMENT_TO_LIVE_ALERT_ID: Record<string, string> = {
   'central-kea-farm-gridlock': 'alert-kea-farm-gridlock',
   'interior-kea-farm-agro-spur': 'alert-kea-farm-gridlock',
@@ -1135,9 +1550,26 @@ const SEGMENT_TO_LIVE_ALERT_ID: Record<string, string> = {
   'ft185-flatland': 'alert-simpang-pulai-pos-slim',
   'ft185-pos-slim': 'alert-simpang-pulai-pos-slim',
   'ft185-blue-valley': 'alert-blue-valley-merge',
-  'central-terla-raja': 'alert-blue-valley-merge',
+  'central-kea-tringkap': 'alert-kampung-raja-kea-farm',
+  'central-terla-raja': 'alert-kampung-raja-kea-farm',
   'ft102-csr-expressway': 'alert-sg-koyan-csr',
   'ft102-mountain-sweep': 'alert-sg-koyan-csr',
+};
+
+export const ALERT_TO_SEGMENT_IDS: Record<string, string[]> = {
+  'alert-kea-farm-gridlock': ['central-kea-farm-gridlock', 'interior-kea-farm-agro-spur'],
+  'alert-kampung-raja-kea-farm': ['central-kea-tringkap', 'central-terla-raja'],
+  'alert-golden-hills-pasarmalam': ['central-golden-hills-brinchang', 'central-kea-farm-gridlock'],
+  'alert-tanah-rata-roundabout': ['central-ringlet-tanah-rata', 'central-tanah-rata-town'],
+  'alert-tapah-lata-iskandar': [
+    'ft59-lata-iskandar-choke',
+    'ft59-lata-iskandar-approach',
+    'ft59-ascent-ringlet',
+    'ft59-tapah-lowland',
+  ],
+  'alert-simpang-pulai-pos-slim': ['ft185-pos-slim', 'ft185-flatland'],
+  'alert-sg-koyan-csr': ['ft102-mountain-sweep', 'ft102-csr-expressway'],
+  'alert-blue-valley-merge': ['ft185-blue-valley'],
 };
 
 /**
@@ -1165,27 +1597,7 @@ export function applyLiveTrafficAlertsToSegments(
     const alert = alertId ? alertsById.get(alertId) : undefined;
     if (!alert || !alert.source) return seg;
 
-    // Only propagate Tanah Rata commercial delays to Ringlet valley stretch when severe
-    if (
-      seg.id === 'central-ringlet-tanah-rata' &&
-      alert.status !== 'heavy' &&
-      alert.status !== 'congested' &&
-      alert.status !== 'closed'
-    ) {
-      const clearSpeed = Math.round(seg.freeFlowSpeedKmh * 0.9);
-      return {
-        ...seg,
-        speedKmh: clearSpeed,
-        delayMins: 0,
-        condition: 'clear',
-        color: '#10b981',
-        statusLabel: 'Free Flow',
-        confidence: 0.9,
-        fallbackReason: `Synced via ${alert.source} (${alert.reportedTime || 'Live MYT'})`,
-      };
-    }
-
-    // Foothill / ascent buffer segments step down one level from waterfall choke unless closed/heavy
+    // Foothill buffer segments step down one level from waterfall choke unless closed/heavy
     if (
       (seg.id === 'ft59-tapah-lowland' || seg.id === 'ft59-ascent-ringlet') &&
       alert.status === 'moderate'
@@ -1219,7 +1631,7 @@ export function applyLiveTrafficAlertsToSegments(
     } else if (alert.status === 'heavy' || alert.status === 'congested') {
       speedKmh =
         alert.speedKmh && alert.speedKmh > 0
-          ? alert.speedKmh
+          ? Math.min(freeFlow, alert.speedKmh)
           : Math.max(14, Math.round(freeFlow * 0.38));
       delayMins = Math.max(10, delayMins || 16);
       condition = speedKmh <= 12 ? 'gridlock' : 'heavy';
@@ -1228,7 +1640,7 @@ export function applyLiveTrafficAlertsToSegments(
     } else if (alert.status === 'moderate') {
       speedKmh =
         alert.speedKmh && alert.speedKmh > 0
-          ? alert.speedKmh
+          ? Math.min(freeFlow, alert.speedKmh)
           : Math.max(22, Math.round(freeFlow * 0.62));
       delayMins = Math.max(4, delayMins || 8);
       condition = 'moderate';
@@ -1506,11 +1918,646 @@ export function predictHazardTrafficImpact(
 
 export type CoreCorridorStatus = 'Smooth' | 'Moderate' | 'Heavy' | 'Blocked';
 
-export interface CoreCorridorCapsule {
-  id: 'ringlet-tanah-rata' | 'brinchang-kea-farm' | 'simpang-pulai' | 'tapah-ringlet';
+const CONDITION_RANK: Record<TrafficCondition, number> = {
+  clear: 0,
+  moderate: 1,
+  heavy: 2,
+  gridlock: 3,
+};
+
+function conditionToAlertStatus(
+  condition: TrafficCondition,
+  hasBlockedHazard = false
+): TrafficAlert['status'] {
+  if (hasBlockedHazard) return 'closed';
+  if (condition === 'gridlock' || condition === 'heavy') return 'heavy';
+  if (condition === 'moderate') return 'moderate';
+  return 'smooth';
+}
+
+function statusToBmLabel(status: TrafficAlert['status']): string {
+  switch (status) {
+    case 'closed':
+      return 'Laluan Ditutup';
+    case 'heavy':
+    case 'congested':
+      return 'Trafik Sangat Sesak';
+    case 'moderate':
+      return 'Pergerakan Perlahan';
+    case 'smooth':
+    default:
+      return 'Lancar & Terkawal';
+  }
+}
+
+function segmentToCapsuleStatus(condition: TrafficCondition, hasBlockedHazard = false): CoreCorridorStatus {
+  if (hasBlockedHazard || condition === 'gridlock') return 'Blocked';
+  if (condition === 'heavy') return 'Heavy';
+  if (condition === 'moderate') return 'Moderate';
+  return 'Smooth';
+}
+
+const CANONICAL_MONITORED_ALERT_TEMPLATES: Record<
+  string,
+  {
+    roadName: string;
+    route: string;
+    location: string;
+    coordinates: { lat: number; lng: number };
+    alternativeRoute: string;
+    alternativeRouteBm: string;
+  }
+> = {
+  'alert-kea-farm-gridlock': {
+    roadName: 'FT 59 (Brinchang – Kea Farm)',
+    route: 'Highland Central Spine',
+    location: 'Kea Farm Market & Nova Highland Approach',
+    coordinates: { lat: 4.5028, lng: 101.4072 },
+    alternativeRoute:
+      'Visit Kea Farm before 9:30 AM or after 5:30 PM; park in Brinchang town during midday peak.',
+    alternativeRouteBm:
+      'Lawat Kea Farm sebelum 9:30 pagi atau selepas 5:30 petang; parkir di Brinchang pada waktu puncak tengah hari.',
+  },
+  'alert-kampung-raja-kea-farm': {
+    roadName: 'FT 59 (Kampung Raja – Kea Farm)',
+    route: 'Highland Central Spine',
+    location: 'Kampung Raja – Kuala Terla – Tringkap – Kea Farm',
+    coordinates: { lat: 4.536, lng: 101.418 },
+    alternativeRoute:
+      'Visit Kea Farm before 9:30 AM or pause at Tringkap / Rose Valley stalls outside peak agro-market hours.',
+    alternativeRouteBm:
+      'Lawat Kea Farm sebelum 9:30 pagi atau singgah di Tringkap / Rose Valley di luar waktu puncak pasar agro.',
+  },
+  'alert-golden-hills-pasarmalam': {
+    roadName: 'FT 59 (Kea Farm Bazaar Stretch)',
+    route: 'Highland Central Spine',
+    location: 'Tapak Bazar MDCH Kea Farm (Pasar Malam)',
+    coordinates: { lat: 4.5041, lng: 101.4069 },
+    alternativeRoute:
+      'Arrive before 4:30 PM or use designated Kea Farm bazaar parking / local shuttle.',
+    alternativeRouteBm:
+      'Tiba sebelum 4:30 petang atau guna kawasan parkir bazar Kea Farm / pengangkutan tempatan.',
+  },
+  'alert-tanah-rata-roundabout': {
+    roadName: 'FT 59 (Ringlet – Tanah Rata)',
+    route: 'Highland Central Spine',
+    location: 'Ringlet – Tanah Rata Town Center & Terminal Roundabout',
+    coordinates: { lat: 4.4715, lng: 101.3805 },
+    alternativeRoute:
+      'Use MDCH public bays away from Main Road frontage during commercial peak hours.',
+    alternativeRouteBm:
+      'Gunakan parkir awam MDCH jauh dari jalan utama semasa waktu puncak bandar.',
+  },
+  'alert-tapah-lata-iskandar': {
+    roadName: 'FT 59 (Tapah – Ringlet)',
+    route: 'Tapah Corridor (FT 59)',
+    location: 'FT59 Tapah – Lata Iskandar – Ringlet',
+    coordinates: { lat: 4.331, lng: 101.328 },
+    alternativeRoute: 'Use FT185 Simpang Pulai or FT102 Sungai Koyan for a wider multi-lane climb.',
+    alternativeRouteBm: 'Gunakan FT185 Simpang Pulai atau FT102 Sungai Koyan untuk laluan lebih lebar.',
+  },
+  'alert-simpang-pulai-pos-slim': {
+    roadName: 'FT 185 (Simpang Pulai – Pos Slim)',
+    route: 'Simpang Pulai Corridor (FT 185)',
+    location: 'FT185 Simpang Pulai – Pos Slim Pass',
+    coordinates: { lat: 4.56, lng: 101.22 },
+    alternativeRoute:
+      'Use dedicated uphill crawler passing lanes safely behind slow agricultural trucks.',
+    alternativeRouteBm:
+      'Gunakan lorong mendaki berkembar dengan selamat di belakang lori muatan perlahan.',
+  },
+  'alert-sg-koyan-csr': {
+    roadName: 'FT 102 (Sungai Koyan – Ringlet)',
+    route: 'Sungai Koyan Corridor (FT 102)',
+    location: 'FT102 Sungai Koyan – Ringlet (CSR Entry)',
+    coordinates: { lat: 4.351, lng: 101.528 },
+    alternativeRoute: 'Best high-speed corridor for Southern Cameron Highlands (Ringlet / Tanah Rata).',
+    alternativeRouteBm: 'Koridor terpantas untuk ke selatan Cameron Highlands (Ringlet / Tanah Rata).',
+  },
+  'alert-blue-valley-merge': {
+    roadName: 'FT 185 (Blue Valley – Lojing)',
+    route: 'FT 185 Lojing Corridor',
+    location: 'Blue Valley Junction & FT185 Lojing Sec 84.15',
+    coordinates: { lat: 4.6215, lng: 101.4882 },
+    alternativeRoute: 'Use FT102 Sungai Koyan – Ringlet if East Coast slope diversions delay Lojing.',
+    alternativeRouteBm: 'Gunakan FT102 Sungai Koyan – Ringlet jika lencongan Lojing melambatkan perjalanan.',
+  },
+};
+
+const CORE_CORRIDOR_SPECS: Array<{
+  id: CoreCorridorCapsule['id'];
   name: string;
   shortTitle: string;
-  corridorKey: 'central' | 'simpang-pulai' | 'tapah';
+  corridorKey: 'central' | 'simpang-pulai' | 'tapah' | 'sungai-koyan';
+  midpoint: [number, number];
+  zoom: number;
+  segmentIds: string[];
+  freeFlowFallbackKmh: number;
+  keywords: string[];
+}> = [
+  {
+    id: 'ringlet-tanah-rata',
+    name: 'Ringlet – Tanah Rata (FT59)',
+    shortTitle: 'Ringlet – Tanah Rata',
+    corridorKey: 'central',
+    midpoint: [4.4445, 101.3792],
+    zoom: 13,
+    segmentIds: ['central-ringlet-tanah-rata', 'central-tanah-rata-town'],
+    freeFlowFallbackKmh: 45,
+    keywords: ['ringlet', 'tanah rata', 'habu', 'boh', 'terminal'],
+  },
+  {
+    id: 'brinchang-kea-farm',
+    name: 'Brinchang Town Center & Kea Farm (FT59)',
+    shortTitle: 'Brinchang – Kea Farm',
+    corridorKey: 'central',
+    midpoint: [4.5028, 101.4045],
+    zoom: 14,
+    segmentIds: ['central-golden-hills-brinchang', 'central-kea-farm-gridlock'],
+    freeFlowFallbackKmh: 38,
+    keywords: ['brinchang', 'kea farm', 'golden hills', 'pasar malam', 'bazar'],
+  },
+  {
+    id: 'kampung-raja-kea-farm',
+    name: 'Kampung Raja – Kea Farm (FT59)',
+    shortTitle: 'Kampung Raja – Kea Farm',
+    corridorKey: 'central',
+    midpoint: [4.536, 101.418],
+    zoom: 13,
+    segmentIds: ['central-kea-tringkap', 'central-terla-raja'],
+    freeFlowFallbackKmh: 52,
+    keywords: ['kampung raja', 'kg raja', 'kuala terla', 'tringkap', 'lavender', 'rose valley'],
+  },
+  {
+    id: 'simpang-pulai',
+    name: 'Simpang Pulai Route (FT185)',
+    shortTitle: 'Simpang Pulai (FT185)',
+    corridorKey: 'simpang-pulai',
+    midpoint: [4.568, 101.365],
+    zoom: 12,
+    segmentIds: ['ft185-flatland', 'ft185-pos-slim', 'ft185-blue-valley'],
+    freeFlowFallbackKmh: 58,
+    keywords: ['simpang pulai', 'ft185', 'pos slim', 'blue valley', 'kampung raja'],
+  },
+  {
+    id: 'tapah-ringlet',
+    name: 'Tapah – Ringlet Route (FT59)',
+    shortTitle: 'Tapah – Ringlet (FT59)',
+    corridorKey: 'tapah',
+    midpoint: [4.3512, 101.3345],
+    zoom: 12,
+    segmentIds: ['ft59-lata-iskandar-approach', 'ft59-lata-iskandar-choke', 'ft59-ascent-ringlet'],
+    freeFlowFallbackKmh: 45,
+    keywords: ['tapah', 'lata iskandar', 'ft59', 'batu 22', 'batu 19'],
+  },
+  {
+    id: 'sungai-koyan',
+    name: 'Sungai Koyan – Ringlet (FT102)',
+    shortTitle: 'Sungai Koyan (FT102)',
+    corridorKey: 'sungai-koyan',
+    midpoint: [4.351, 101.528],
+    zoom: 11,
+    segmentIds: ['ft102-mountain-sweep', 'ft102-csr-expressway'],
+    freeFlowFallbackKmh: 75,
+    keywords: ['sungai koyan', 'sg koyan', 'ft102', 'pos betau', 'csr'],
+  },
+];
+
+export type GatewayPatchMap = Record<
+  string,
+  {
+    delayMins?: number;
+    status?: 'smooth' | 'moderate' | 'heavy';
+    ascentSpeed?: string;
+    roadConditionEn?: string;
+    roadConditionBm?: string;
+  }
+>;
+
+let sharedSyncedGatewayUpdates: GatewayPatchMap = {};
+let sharedSyncedCorridorCapsules: CoreCorridorCapsule[] = [];
+
+export function getSyncedGatewayUpdates(): GatewayPatchMap {
+  return sharedSyncedGatewayUpdates;
+}
+
+export function setSyncedGatewayUpdates(next: GatewayPatchMap): void {
+  if (next && typeof next === 'object') {
+    sharedSyncedGatewayUpdates = next;
+  }
+}
+
+export function getSyncedCorridorCapsules(): CoreCorridorCapsule[] {
+  return sharedSyncedCorridorCapsules;
+}
+
+export function setSyncedCorridorCapsules(next: CoreCorridorCapsule[]): void {
+  if (Array.isArray(next) && next.length > 0) {
+    sharedSyncedCorridorCapsules = next;
+  }
+}
+
+export function areTrafficAlertListsEquivalent(a: TrafficAlert[], b: TrafficAlert[]): boolean {
+  if (a.length !== b.length) return false;
+  const mapB = new Map<string, TrafficAlert>();
+  b.forEach((item) => {
+    if (item?.id) mapB.set(item.id, item);
+  });
+  return a.every((item) => {
+    const other = mapB.get(item.id);
+    if (!other) return false;
+    return (
+      item.status === other.status &&
+      (item.speedKmh ?? null) === (other.speedKmh ?? null) &&
+      (item.delayMinutes ?? 0) === (other.delayMinutes ?? 0) &&
+      (item.message || '') === (other.message || '')
+    );
+  });
+}
+
+export function buildSyncedCorridorCapsulesFromSegments(
+  segments: HazardImpactedSegment[],
+  hazards: CamgoHazard[] = [],
+  existingLiveCapsules: CoreCorridorCapsule[] = []
+): CoreCorridorCapsule[] {
+  const segById = new Map<string, HazardImpactedSegment>();
+  segments.forEach((s) => segById.set(s.id, s));
+
+  return CORE_CORRIDOR_SPECS.map((spec) => {
+    const matchedSegs = spec.segmentIds
+      .map((id) => segById.get(id))
+      .filter((s): s is HazardImpactedSegment => Boolean(s));
+
+    const worstSeg = matchedSegs.reduce<HazardImpactedSegment | undefined>((best, cur) => {
+      if (!best) return cur;
+      return CONDITION_RANK[cur.condition] > CONDITION_RANK[best.condition] ? cur : best;
+    }, undefined);
+
+    const corridorHazards = hazards.filter((h) => {
+      if (!h || h.status === 'cleared') return false;
+      const hLat = Number(h.lat);
+      const hLng = Number(h.lng);
+      const withinDist =
+        Number.isFinite(hLat) &&
+        Number.isFinite(hLng) &&
+        hLat !== 0 &&
+        approxDistanceKm(hLat, hLng, spec.midpoint[0], spec.midpoint[1]) <= 6.0;
+      const blob = `${h.title || ''} ${h.location || ''} ${h.landmark || ''} ${h.corridor || ''}`.toLowerCase();
+      return withinDist || spec.keywords.some((kw) => blob.includes(kw));
+    });
+
+    const hasBlockedHazard = corridorHazards.some(
+      (h) => h.corridorStatus === 'closed' || h.type === 'road_closure'
+    );
+    const liveCap = existingLiveCapsules.find((c) => c.id === spec.id);
+
+    const condition = worstSeg?.condition || 'clear';
+    const status = segmentToCapsuleStatus(condition, hasBlockedHazard);
+    const currentSpeed =
+      status === 'Blocked'
+        ? Math.min(worstSeg?.speedKmh ?? 8, 8)
+        : worstSeg?.speedKmh ?? liveCap?.currentSpeed ?? spec.freeFlowFallbackKmh;
+    const freeFlowSpeed =
+      worstSeg?.freeFlowSpeedKmh ?? liveCap?.freeFlowSpeed ?? spec.freeFlowFallbackKmh;
+    const delayMinutes = Math.max(
+      worstSeg?.delayMins ?? 0,
+      hasBlockedHazard ? 45 : 0
+    );
+    const confidence = worstSeg?.confidence ?? liveCap?.confidence ?? 0.85;
+    const probeLabel: 'Live Probe' | 'Estimated (Low Probe)' =
+      worstSeg?.dataSource === 'tomtom_live_flow' && confidence >= 0.5
+        ? 'Live Probe'
+        : 'Estimated (Low Probe)';
+
+    return {
+      id: spec.id,
+      name: spec.name,
+      shortTitle: spec.shortTitle,
+      corridorKey: spec.corridorKey,
+      midpoint: spec.midpoint,
+      zoom: spec.zoom,
+      status,
+      currentSpeed,
+      freeFlowSpeed,
+      delayMinutes,
+      confidence: Number(confidence.toFixed(2)),
+      probeLabel,
+      summary:
+        worstSeg?.advisory ||
+        liveCap?.summary ||
+        `${spec.name} operating at ${currentSpeed} km/h (${status}).`,
+    };
+  });
+}
+
+export function buildSyncedGatewayUpdatesFromSegments(
+  segments: HazardImpactedSegment[],
+  existing: GatewayPatchMap = {}
+): GatewayPatchMap {
+  const segById = new Map<string, HazardImpactedSegment>();
+  segments.forEach((s) => segById.set(s.id, s));
+
+  const summarize = (ids: string[]) => {
+    const matched = ids
+      .map((id) => segById.get(id))
+      .filter((s): s is HazardImpactedSegment => Boolean(s));
+    if (matched.length === 0) return null;
+    const worst = matched.reduce((best, cur) =>
+      CONDITION_RANK[cur.condition] > CONDITION_RANK[best.condition] ? cur : best
+    );
+    const status: 'smooth' | 'moderate' | 'heavy' =
+      worst.condition === 'gridlock' || worst.condition === 'heavy'
+        ? 'heavy'
+        : worst.condition === 'moderate'
+          ? 'moderate'
+          : 'smooth';
+    return {
+      status,
+      delayMins: Math.max(...matched.map((m) => m.delayMins || 0)),
+      ascentSpeed: `~${worst.speedKmh} km/h`,
+    };
+  };
+
+  const sp = summarize(['ft185-flatland', 'ft185-pos-slim']);
+  const tp = summarize(['ft59-lata-iskandar-choke', 'ft59-lata-iskandar-approach', 'ft59-ascent-ringlet']);
+  const sk = summarize(['ft102-mountain-sweep', 'ft102-csr-expressway']);
+  const bv = summarize(['ft185-blue-valley', 'central-terla-raja']);
+
+  return {
+    ...existing,
+    ...(sp
+      ? {
+          ft185: {
+            ...(existing.ft185 || {}),
+            ...sp,
+            roadConditionEn:
+              sp.status === 'heavy'
+                ? 'Heavy Delays • Watch Climb'
+                : sp.status === 'moderate'
+                  ? 'Steady / Slow Lorries'
+                  : 'Wide Highway • Clear',
+            roadConditionBm:
+              sp.status === 'heavy'
+                ? 'Sesak Teruk • Berhati-hati'
+                : sp.status === 'moderate'
+                  ? 'Stabil / Lori Perlahan'
+                  : 'Lebuhraya Luas • Lancar',
+          },
+        }
+      : {}),
+    ...(tp
+      ? {
+          ft59: {
+            ...(existing.ft59 || {}),
+            ...tp,
+            roadConditionEn:
+              tp.status === 'heavy'
+                ? 'Heavy Delays • Winding Climb'
+                : tp.status === 'moderate'
+                  ? 'Moderate Winding Crawl'
+                  : 'Passable • Watch Hairpins',
+            roadConditionBm:
+              tp.status === 'heavy'
+                ? 'Sesak Teruk • Selekoh Sempit'
+                : tp.status === 'moderate'
+                  ? 'Perlahan di Selekoh'
+                  : 'Terkawal • Berhati-hati',
+          },
+        }
+      : {}),
+    ...(sk
+      ? {
+          ft102: {
+            ...(existing.ft102 || {}),
+            ...sk,
+            roadConditionEn:
+              sk.status === 'heavy'
+                ? 'Incident Delays Active'
+                : sk.status === 'moderate'
+                  ? 'Moderate CSR Flow'
+                  : 'Clear CSR Highway',
+            roadConditionBm:
+              sk.status === 'heavy'
+                ? 'Kelewatan Insiden Aktif'
+                : sk.status === 'moderate'
+                  ? 'Aliran CSR Sederhana'
+                  : 'Lebuhraya CSR Lancar',
+          },
+        }
+      : {}),
+    ...(bv
+      ? {
+          'ft185-lojing': {
+            ...(existing['ft185-lojing'] || {}),
+            ...bv,
+            roadConditionEn:
+              bv.status === 'heavy'
+                ? 'Heavy Delays • Lojing Watch'
+                : bv.status === 'moderate'
+                  ? 'Moderate • Sec 84.15 Diversion'
+                  : 'Normal Flow / Sec 84.15 Open',
+            roadConditionBm:
+              bv.status === 'heavy'
+                ? 'Sesak Teruk • Pantauan Lojing'
+                : bv.status === 'moderate'
+                  ? 'Sederhana • Lencongan Sek 84.15'
+                  : 'Aliran Biasa / Sek 84.15 Dibuka',
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Reconciles TrafficAlert[] used by Live Highland Traffic with the exact
+ * map traffic segments (including TomTom probes, time-of-day profiles, and active hazard impacts)
+ * so Highland Navigation and Live Highland Traffic always show identical severity, speed, and delay.
+ */
+export function reconcileTrafficAlertsWithSegments(
+  baseAlerts: TrafficAlert[],
+  effectiveSegments: HazardImpactedSegment[],
+  hazards: CamgoHazard[] = []
+): TrafficAlert[] {
+  const segById = new Map<string, HazardImpactedSegment>();
+  effectiveSegments.forEach((s) => segById.set(s.id, s));
+
+  const fallbackAlerts = buildTrafficBaselineFallback().alerts;
+  const mergedById = new Map<string, TrafficAlert>();
+  fallbackAlerts.forEach((item) => mergedById.set(item.id, item));
+  baseAlerts.forEach((item) => {
+    if (item?.id) mergedById.set(item.id, item);
+  });
+
+  const orderedIds = Object.keys(CANONICAL_MONITORED_ALERT_TEMPLATES);
+  const extraAlerts = Array.from(mergedById.values()).filter(
+    (a) => !CANONICAL_MONITORED_ALERT_TEMPLATES[a.id]
+  );
+
+  const nowIso = new Date().toISOString();
+
+  const reconciledCanonical = orderedIds.map((alertId) => {
+    const existing = mergedById.get(alertId);
+    const tmpl = CANONICAL_MONITORED_ALERT_TEMPLATES[alertId];
+    const segIds = ALERT_TO_SEGMENT_IDS[alertId] || [];
+    const matchedSegs = segIds
+      .map((id) => segById.get(id))
+      .filter((s): s is HazardImpactedSegment => Boolean(s));
+
+    if (matchedSegs.length === 0) {
+      return (
+        existing || {
+          id: alertId,
+          roadName: tmpl.roadName,
+          route: tmpl.route,
+          location: tmpl.location,
+          status: 'smooth' as const,
+          statusBm: 'Lancar & Terkawal',
+          speedKmh: 40,
+          delayMinutes: 0,
+          message: `${tmpl.location} operating normally.`,
+          alternativeRoute: tmpl.alternativeRoute,
+          alternativeRouteBm: tmpl.alternativeRouteBm,
+          reportedTime: 'Live Sync',
+          updatedAt: nowIso,
+          source: 'CamGo Unified Sync',
+          coordinates: tmpl.coordinates,
+        }
+      );
+    }
+
+    const worstSeg = matchedSegs.reduce((best, cur) =>
+      CONDITION_RANK[cur.condition] > CONDITION_RANK[best.condition] ? cur : best
+    );
+
+    const hasBlockedHazard = matchedSegs.some((seg) =>
+      hazards.some((h) => {
+        if (!h || h.status === 'cleared') return false;
+        const isBlocking = h.corridorStatus === 'closed' || h.type === 'road_closure';
+        if (!isBlocking) return false;
+        const hLat = Number(h.lat);
+        const hLng = Number(h.lng);
+        return (
+          Number.isFinite(hLat) &&
+          Number.isFinite(hLng) &&
+          minDistanceToSegmentKm(hLat, hLng, seg.coordinates) <= 4.5
+        );
+      })
+    );
+
+    const syncedStatus = conditionToAlertStatus(worstSeg.condition, hasBlockedHazard);
+    const syncedSpeed = Math.max(5, Math.round(worstSeg.speedKmh));
+    const syncedDelay = Math.max(
+      0,
+      Math.round(Math.max(...matchedSegs.map((s) => s.delayMins || 0)))
+    );
+
+    const hazardTitle = matchedSegs.find((s) => s.impactingHazardTitles?.length)?.impactingHazardTitles?.[0];
+    const baseMsg = existing?.message || worstSeg.advisory || `${tmpl.location} traffic synced.`;
+    const syncedMessage = hazardTitle
+      ? baseMsg.includes(hazardTitle)
+        ? baseMsg
+        : `⚠️ ${hazardTitle}: ${syncedSpeed} km/h (+${syncedDelay}m delay). ${baseMsg}`
+      : worstSeg.dataSource === 'tomtom_live_flow' && !baseMsg.includes('km/h')
+        ? `TomTom Live: ${syncedSpeed} km/h (free-flow ${worstSeg.freeFlowSpeedKmh} km/h). ${baseMsg}`
+        : baseMsg;
+
+    return {
+      ...(existing || {}),
+      id: alertId,
+      roadName: existing?.roadName || tmpl.roadName,
+      route: existing?.route || tmpl.route,
+      location: existing?.location || tmpl.location,
+      status: syncedStatus,
+      statusBm: statusToBmLabel(syncedStatus),
+      speedKmh: syncedSpeed,
+      delayMinutes: syncedDelay,
+      message: syncedMessage,
+      messageBm: existing?.messageBm,
+      alternativeRoute: existing?.alternativeRoute || tmpl.alternativeRoute,
+      alternativeRouteBm: existing?.alternativeRouteBm || tmpl.alternativeRouteBm,
+      reportedTime: existing?.reportedTime || 'Synced Live',
+      updatedAt: existing?.updatedAt || nowIso,
+      source:
+        worstSeg.dataSource === 'tomtom_live_flow'
+          ? 'TomTom + Unified Sync'
+          : existing?.source || 'CamGo Unified Sync',
+      coordinates: existing?.coordinates || tmpl.coordinates,
+    } as TrafficAlert;
+  });
+
+  return [...reconciledCanonical, ...extraAlerts];
+}
+
+export async function computeUnifiedTrafficSync(params: {
+  baseAlerts: TrafficAlert[];
+  hazards?: CamgoHazard[];
+  targetDate?: Date;
+  tomtomKey?: string;
+  signal?: AbortSignal;
+}): Promise<{
+  baseSegments: PredictiveTrafficSegment[];
+  effectiveSegments: HazardImpactedSegment[];
+  alerts: TrafficAlert[];
+  corridorCapsules: CoreCorridorCapsule[];
+  gatewayUpdates: GatewayPatchMap;
+  stats: PredictiveFlowSummaryStats;
+}> {
+  const {
+    baseAlerts,
+    hazards = [],
+    targetDate = new Date(),
+    tomtomKey = getTomTomApiKey(),
+    signal,
+  } = params;
+
+  const { segments, stats } = await enrichSegmentsWithPredictiveFlow(
+    HIGHWAY_TRAFFIC_SEGMENTS,
+    targetDate,
+    tomtomKey,
+    signal
+  );
+
+  const alertApplied = applyLiveTrafficAlertsToSegments(segments, baseAlerts);
+  const effectiveSegments = applyHazardImpactToSegments(alertApplied, hazards);
+  const alerts = reconcileTrafficAlertsWithSegments(baseAlerts, effectiveSegments, hazards);
+  const corridorCapsules = buildSyncedCorridorCapsulesFromSegments(effectiveSegments, hazards);
+  const gatewayUpdates = buildSyncedGatewayUpdatesFromSegments(
+    effectiveSegments,
+    sharedSyncedGatewayUpdates
+  );
+
+  setSyncedCorridorCapsules(corridorCapsules);
+  setSyncedGatewayUpdates(gatewayUpdates);
+
+  const syncedAvgSpeed = Math.round(
+    effectiveSegments.reduce((acc, s) => acc + s.speedKmh, 0) /
+      Math.max(1, effectiveSegments.length)
+  );
+
+  return {
+    baseSegments: alertApplied,
+    effectiveSegments,
+    alerts,
+    corridorCapsules,
+    gatewayUpdates,
+    stats: {
+      ...stats,
+      avgSpeedKmh: syncedAvgSpeed,
+    },
+  };
+}
+
+export interface CoreCorridorCapsule {
+  id:
+    | 'ringlet-tanah-rata'
+    | 'brinchang-kea-farm'
+    | 'kampung-raja-kea-farm'
+    | 'simpang-pulai'
+    | 'tapah-ringlet'
+    | 'sungai-koyan';
+  name: string;
+  shortTitle: string;
+  corridorKey: 'central' | 'simpang-pulai' | 'tapah' | 'sungai-koyan';
   midpoint: [number, number];
   zoom: number;
   status: CoreCorridorStatus;
@@ -1554,129 +2601,57 @@ function persistTrafficPayload(payload: any): void {
   }
 }
 
-function buildTrafficBaselineFallback() {
-  const iso = new Date().toISOString();
-  const corridorCapsules: CoreCorridorCapsule[] = [
-    {
-      id: 'ringlet-tanah-rata',
-      name: 'Ringlet – Tanah Rata (FT59)',
-      shortTitle: 'Ringlet – Tanah Rata',
-      corridorKey: 'central',
-      midpoint: [4.4445, 101.3792],
-      zoom: 13,
-      status: 'Smooth',
-      currentSpeed: 41,
-      freeFlowSpeed: 45,
-      delayMinutes: 0,
-      confidence: 0.38,
-      probeLabel: 'Estimated (Low Probe)',
-      summary: 'Highland baseline flow along Ringlet – Tanah Rata (FT59).',
-    },
-    {
-      id: 'brinchang-kea-farm',
-      name: 'Brinchang Town Center & Kea Farm (FT59)',
-      shortTitle: 'Brinchang Town Center',
-      corridorKey: 'central',
-      midpoint: [4.5028, 101.4045],
-      zoom: 14,
-      status: 'Moderate',
-      currentSpeed: 24,
-      freeFlowSpeed: 38,
-      delayMinutes: 8,
-      confidence: 0.42,
-      probeLabel: 'Estimated (Low Probe)',
-      summary: 'Market & town approach active; watch midday pedestrian/stall slowdowns.',
-    },
-    {
-      id: 'simpang-pulai',
-      name: 'Simpang Pulai Route (FT185)',
-      shortTitle: 'Simpang Pulai (FT185)',
-      corridorKey: 'simpang-pulai',
-      midpoint: [4.5680, 101.3650],
-      zoom: 12,
-      status: 'Smooth',
-      currentSpeed: 54,
-      freeFlowSpeed: 58,
-      delayMinutes: 0,
-      confidence: 0.41,
-      probeLabel: 'Estimated (Low Probe)',
-      summary: 'Wide multi-lane FT185 climb operating smoothly.',
-    },
-    {
-      id: 'tapah-ringlet',
-      name: 'Tapah – Ringlet Route (FT59)',
-      shortTitle: 'Tapah – Ringlet (FT59)',
-      corridorKey: 'tapah',
-      midpoint: [4.3512, 101.3345],
-      zoom: 12,
-      status: 'Smooth',
-      currentSpeed: 39,
-      freeFlowSpeed: 45,
-      delayMinutes: 3,
-      confidence: 0.36,
-      probeLabel: 'Estimated (Low Probe)',
-      summary: 'Winding FT59 mountain ascent passable; watch wet hairpins near Lata Iskandar.',
-    },
-  ];
+export function buildTrafficBaselineFallback(targetDate: Date = new Date()) {
+  const iso = targetDate.toISOString();
+  const evaluatedSegments = HIGHWAY_TRAFFIC_SEGMENTS.map((seg) =>
+    evaluateHistoricalSegmentFlow(seg, targetDate)
+  );
+  const segById = new Map<string, PredictiveTrafficSegment>();
+  evaluatedSegments.forEach((s) => segById.set(s.id, s));
+
+  const alerts: TrafficAlert[] = Object.keys(CANONICAL_MONITORED_ALERT_TEMPLATES).map((alertId) => {
+    const tmpl = CANONICAL_MONITORED_ALERT_TEMPLATES[alertId];
+    const segIds = ALERT_TO_SEGMENT_IDS[alertId] || [];
+    const matched = segIds
+      .map((id) => segById.get(id))
+      .filter((s): s is PredictiveTrafficSegment => Boolean(s));
+    const worstSeg = matched.reduce<PredictiveTrafficSegment | undefined>((best, cur) => {
+      if (!best) return cur;
+      return CONDITION_RANK[cur.condition] > CONDITION_RANK[best.condition] ? cur : best;
+    }, undefined);
+    const status = worstSeg ? conditionToAlertStatus(worstSeg.condition, false) : 'smooth';
+    const speedKmh = worstSeg ? worstSeg.speedKmh : 42;
+    const delayMinutes = matched.length > 0 ? Math.max(...matched.map((m) => m.delayMins || 0)) : 0;
+
+    return {
+      id: alertId,
+      roadName: tmpl.roadName,
+      route: tmpl.route,
+      location: tmpl.location,
+      status,
+      statusBm: statusToBmLabel(status),
+      delayMinutes,
+      speedKmh,
+      message: worstSeg?.advisory || `${tmpl.location} operating on highland baseline model.`,
+      alternativeRoute: tmpl.alternativeRoute,
+      alternativeRouteBm: tmpl.alternativeRouteBm,
+      reportedTime: 'Baseline Live',
+      updatedAt: iso,
+      source: 'CamGo Highland Baseline',
+      coordinates: tmpl.coordinates,
+    };
+  });
+
+  const corridorCapsules = buildSyncedCorridorCapsulesFromSegments(evaluatedSegments, []);
+  const gatewayUpdates = buildSyncedGatewayUpdatesFromSegments(evaluatedSegments, {});
 
   return {
     ok: true,
     source: 'baseline_client_fallback',
     syncedAt: iso,
     corridorCapsules,
-    gatewayUpdates: {
-      ft185: { delayMins: 0, status: 'smooth', ascentSpeed: '~55 km/h', roadConditionEn: 'Wide Highway • Clear', roadConditionBm: 'Lebuhraya Luas • Lancar' },
-      ft59: { delayMins: 10, status: 'smooth', ascentSpeed: '~35 km/h', roadConditionEn: 'Normal Flow / Peak Watch', roadConditionBm: 'Aliran Biasa / Pantauan' },
-      ft102: { delayMins: 0, status: 'smooth', ascentSpeed: '~75 km/h', roadConditionEn: 'Clear CSR Highway', roadConditionBm: 'Lebuhraya CSR Lancar' },
-      'ft185-lojing': { delayMins: 10, status: 'moderate', ascentSpeed: '~48 km/h', roadConditionEn: 'Check JKR Diversion Notice', roadConditionBm: 'Semak Lencongan JKR' },
-    },
-    alerts: [
-      {
-        id: 'alert-simpang-pulai-pos-slim',
-        roadName: 'FT 185 (Simpang Pulai – Pos Slim)',
-        route: 'FT 185 Simpang Pulai Corridor',
-        location: 'FT185 Simpang Pulai – Pos Slim Pass',
-        status: 'smooth',
-        delayMinutes: 0,
-        speedKmh: 58,
-        message: 'Wide highland climb operating smoothly under baseline monitoring.',
-        alternativeRoute: 'Use climbing lanes safely behind slow vehicles.',
-        reportedTime: 'Baseline Live',
-        updatedAt: iso,
-        source: 'CamGo Baseline',
-        coordinates: [4.568, 101.365],
-      },
-      {
-        id: 'alert-tapah-lata-iskandar',
-        roadName: 'FT 59 (Tapah – Ringlet)',
-        route: 'FT 59 Tapah Corridor',
-        location: 'FT59 Tapah – Lata Iskandar – Ringlet',
-        status: 'smooth',
-        delayMinutes: 3,
-        speedKmh: 45,
-        message: 'Winding pass open; watch wet corners near Lata Iskandar.',
-        alternativeRoute: 'FT185 Simpang Pulai offers a wider alternative.',
-        reportedTime: 'Baseline Live',
-        updatedAt: iso,
-        source: 'CamGo Baseline',
-        coordinates: [4.3512, 101.3345],
-      },
-      {
-        id: 'alert-blue-valley-merge',
-        roadName: 'FT 185 (Blue Valley – Lojing)',
-        route: 'FT 185 Lojing Corridor',
-        location: 'Blue Valley Junction & FT185 Lojing Sec 84.15',
-        status: 'moderate',
-        delayMinutes: 10,
-        speedKmh: 48,
-        message: 'Diversion active near Section 84.15; route open under JKR monitoring.',
-        alternativeRoute: 'FT102 Sungai Koyan – Ringlet for East Coast travel.',
-        reportedTime: 'Baseline Live',
-        updatedAt: iso,
-        source: 'CamGo Baseline',
-        coordinates: [4.6215, 101.4882],
-      },
-    ],
+    gatewayUpdates,
+    alerts,
   };
 }
 

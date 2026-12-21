@@ -1,13 +1,22 @@
 // TrafficWidget.tsx
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { TrafficAlert, Language } from '../types';
+import { TrafficAlert, Language, CamgoHazard } from '../types';
 import { firebaseService } from '../services/firebase';
+import { camgoHazardsService } from '../services/camgoHazardsService';
 import {
   evaluateSpatialTemporalNetwork,
   evaluateIntraHighlandIncidentAdvisory,
 } from '../services/cameronTrafficModel';
-import { fetchLiveTrafficPayload } from '../services/tomtomTrafficService';
+import {
+  CoreCorridorCapsule,
+  GatewayPatchMap,
+  computeUnifiedTrafficSync,
+  getSyncedCorridorCapsules,
+  getSyncedGatewayUpdates,
+  areTrafficAlertListsEquivalent,
+  fetchLiveTrafficPayload,
+} from '../services/tomtomTrafficService';
 import {
   Car,
   CheckCircle2,
@@ -39,6 +48,7 @@ interface TrafficWidgetProps {
 
 const ALERT_COORDINATES: Record<string, [number, number]> = {
   'alert-kea-farm-gridlock': [4.5028, 101.4072],
+  'alert-kampung-raja-kea-farm': [4.536, 101.418],
   'alert-tapah-lata-iskandar': [4.331, 101.328],
   'alert-golden-hills-pasarmalam': [4.5041, 101.4069],
   'alert-simpang-pulai-pos-slim': [4.56, 101.22],
@@ -126,6 +136,17 @@ const ALERT_PREDICTIVE_DATA: Record<
     clearanceTime: 'After 2:30 PM',
     weatherRiskEn: 'Urban highland traffic; taxi terminal merge.',
     weatherRiskBm: 'Trafik bandar tanah tinggi; pertemuan terminal teksi.',
+  },
+  'alert-kampung-raja-kea-farm': {
+    currentSpeedKmh: 38,
+    corridorCode: 'FT 59 (N)',
+    corridorName: 'Kampung Raja – Kea Farm',
+    trendEn: 'Steady farm lorry flow from Kampung Raja & Kuala Terla; queues tighten between Tringkap and Kea Farm Market.',
+    trendBm: 'Aliran lori sayur dari Kampung Raja & Kuala Terla stabil; trafik perlahan antara Tringkap dan Pasar Kea Farm.',
+    expectedPeak: '10:30 AM - 4:00 PM',
+    clearanceTime: 'After 5:30 PM',
+    weatherRiskEn: 'Intermittent hill mist around Tringkap & Rose Valley bends.',
+    weatherRiskBm: 'Kabus bukit berkala di selekoh Tringkap & Rose Valley.',
   },
   'alert-blue-valley-merge': {
     currentSpeedKmh: 32,
@@ -339,18 +360,14 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [liveSourceBadge, setLiveSourceBadge] = useState<string | null>(null);
   const [groundingSources, setGroundingSources] = useState<Array<{ title: string; url: string }>>([]);
-  const [gatewayUpdates, setGatewayUpdates] = useState<
-    Record<
-      string,
-      {
-        delayMins?: number;
-        status?: 'smooth' | 'moderate' | 'heavy';
-        ascentSpeed?: string;
-        roadConditionEn?: string;
-        roadConditionBm?: string;
-      }
-    >
-  >({});
+  const [activeCamgoHazards, setActiveCamgoHazards] = useState<CamgoHazard[]>([]);
+  const [syncedCorridorCapsules, setSyncedCorridorCapsules] = useState<CoreCorridorCapsule[]>(() =>
+    getSyncedCorridorCapsules()
+  );
+  const [gatewayUpdates, setGatewayUpdates] = useState<GatewayPatchMap>(() =>
+    getSyncedGatewayUpdates()
+  );
+  const rawBaseAlertsRef = useRef<TrafficAlert[]>(alerts);
   const [lastSyncedIso, setLastSyncedIso] = useState<string | null>(() => {
     const latest = alerts.reduce<string | null>((best, item) => {
       if (!item?.updatedAt) return best;
@@ -364,6 +381,44 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
   });
 
   const isBm = language === 'bm';
+
+  useEffect(() => {
+    if (Array.isArray(alerts) && alerts.length > 0) {
+      rawBaseAlertsRef.current = alerts;
+    }
+  }, [alerts]);
+
+  useEffect(() => {
+    const unsub = camgoHazardsService.subscribeActiveHazards((hazards) => {
+      setActiveCamgoHazards(hazards);
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
+
+  const applyUnifiedReconciliation = async (
+    baseAlerts: TrafficAlert[],
+    hazardsList: CamgoHazard[],
+    signal?: AbortSignal
+  ) => {
+    const synced = await computeUnifiedTrafficSync({
+      baseAlerts,
+      hazards: hazardsList,
+      targetDate: new Date(),
+      signal,
+    });
+    if (signal?.aborted) return synced;
+
+    setSyncedCorridorCapsules(synced.corridorCapsules);
+    setGatewayUpdates(synced.gatewayUpdates);
+
+    const currentStored = firebaseService.getTrafficAlerts();
+    if (!areTrafficAlertListsEquivalent(synced.alerts, currentStored)) {
+      firebaseService.replaceTrafficAlerts(synced.alerts);
+    }
+    return synced;
+  };
 
   const lastRefreshedLabel = useMemo(() => {
     if (!lastSyncedIso) return isBm ? 'Segerak' : 'Sync Live';
@@ -398,10 +453,48 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
   }, [gatewayUpdates]);
 
   const spatialTemporalModel = useMemo(() => {
+    const getCorridorDuration = (
+      capsuleId: CoreCorridorCapsule['id'],
+      distKm: number
+    ): { cur: number; free: number } | null => {
+      const cap = syncedCorridorCapsules.find((c) => c.id === capsuleId);
+      if (!cap || cap.currentSpeed <= 0 || cap.freeFlowSpeed <= 0) return null;
+      return {
+        cur: Math.round((distKm / cap.currentSpeed) * 3600),
+        free: Math.round((distKm / cap.freeFlowSpeed) * 3600),
+      };
+    };
+
+    const sp = getCorridorDuration('simpang-pulai', 45);
+    const tp = getCorridorDuration('tapah-ringlet', 45);
+
     return evaluateSpatialTemporalNetwork({
       targetDate: new Date(),
+      hazards: activeCamgoHazards,
+      corridorInputs: [
+        ...(sp
+          ? [
+              {
+                corridorId: 'simpang_pulai_ft185' as const,
+                currentDurationSecs: sp.cur,
+                freeFlowDurationSecs: sp.free,
+                source: 'tomtom_live' as const,
+              },
+            ]
+          : []),
+        ...(tp
+          ? [
+              {
+                corridorId: 'tapah_ft59' as const,
+                currentDurationSecs: tp.cur,
+                freeFlowDurationSecs: tp.free,
+                source: 'tomtom_live' as const,
+              },
+            ]
+          : []),
+      ],
     });
-  }, [lastSyncedIso]);
+  }, [lastSyncedIso, activeCamgoHazards, syncedCorridorCapsules]);
 
   const selectedAlertAdvisory = useMemo(() => {
     if (!selectedAlertPopup) return null;
@@ -435,22 +528,26 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
         throw new Error(data?.error || 'Unavailable');
       }
 
-      if (data.alerts.length > 0) {
-        firebaseService.replaceTrafficAlerts(data.alerts as TrafficAlert[]);
-      }
-      if (data.gatewayUpdates && typeof data.gatewayUpdates === 'object') {
-        setGatewayUpdates(data.gatewayUpdates);
+      const incomingAlerts = data.alerts as TrafficAlert[];
+      if (incomingAlerts.length > 0) {
+        rawBaseAlertsRef.current = incomingAlerts;
       }
       if (Array.isArray(data.groundingSources)) {
         setGroundingSources(data.groundingSources);
       }
+
+      await applyUnifiedReconciliation(
+        incomingAlerts.length > 0 ? incomingAlerts : rawBaseAlertsRef.current,
+        activeCamgoHazards
+      );
+
       setLastSyncedIso(data.syncedAt || new Date().toISOString());
       setLiveSourceBadge(
         data.tomtomActive
-          ? '🟢 TomTom + Grounded AI'
+          ? '🟢 TomTom + Unified Map Sync'
           : data.source === 'live_rss'
-            ? '📡 Live Road Feeds'
-            : `⚡ ${data.model || 'Smart Model'} Live`
+            ? '📡 Live Road Feeds + Map Sync'
+            : `⚡ ${data.model || 'Smart Model'} • Map Synced`
       );
     } catch (err: any) {
       setSyncError(
@@ -464,16 +561,25 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     }
   };
 
+  // Re-reconcile whenever active hazards update so Live Highland Traffic always mirrors Map polylines
+  useEffect(() => {
+    const controller = new AbortController();
+    applyUnifiedReconciliation(rawBaseAlertsRef.current, activeCamgoHazards, controller.signal).catch(
+      () => {}
+    );
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCamgoHazards]);
+
   useEffect(() => {
     const handleKeyUpdated = () => {
       const hasKey = Boolean(localStorage.getItem('tomtom_api_key'));
       setIsTomTomKeyActive(hasKey);
-      if (hasKey) {
-        fetchLiveTrafficTelemetry();
-      }
+      fetchLiveTrafficTelemetry();
     };
     window.addEventListener('tomtom-key-updated', handleKeyUpdated);
     return () => window.removeEventListener('tomtom-key-updated', handleKeyUpdated);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Automatically fetch real telemetry if data has never been synced or is > 3 mins old
@@ -485,6 +591,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
       alerts.some((a) => Boolean(a.source));
     if (!hasRecentSync) {
       fetchLiveTrafficTelemetry();
+    } else {
+      applyUnifiedReconciliation(alerts, activeCamgoHazards).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -502,22 +610,29 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
 
   const filteredAlerts = alerts.filter((a) => {
     if (activeFilter === 'heavy') {
-      return a.status === 'heavy' || a.status === 'congested';
+      return a.status === 'heavy' || a.status === 'congested' || a.status === 'closed';
     }
     if (activeFilter === 'ft185') {
       return a.roadName?.includes('185') || a.route?.includes('185');
     }
     if (activeFilter === 'ft59') {
-      return a.roadName?.includes('59') && !a.location?.includes('Kea Farm') && !a.location?.includes('Golden Hills');
+      return (
+        (a.roadName?.includes('59') || a.route?.includes('59')) &&
+        a.id !== 'alert-kea-farm-gridlock' &&
+        a.id !== 'alert-golden-hills-pasarmalam'
+      );
     }
     if (activeFilter === 'ft102') {
       return a.roadName?.includes('102') || a.route?.includes('102');
     }
     if (activeFilter === 'central') {
       return (
+        a.route?.includes('Central Spine') ||
         a.location?.includes('Kea Farm') ||
         a.location?.includes('Golden Hills') ||
         a.location?.includes('Tanah Rata') ||
+        a.location?.includes('Kampung Raja') ||
+        a.location?.includes('Tringkap') ||
         a.location?.includes('Blue Valley')
       );
     }
@@ -736,6 +851,83 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
           </div>
         </div>
 
+        {syncedCorridorCapsules.length > 0 && (
+          <div className="mt-4 pt-3.5 border-t border-white/10 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-stone-200">
+                  {isBm
+                    ? 'Status Koridor Peta Langsung (Segerak)'
+                    : 'Synced Map Corridor Status'}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono text-emerald-400">
+                {isBm ? 'Sepadan Peta' : '1:1 Map Sync'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+              {syncedCorridorCapsules.map((cap) => {
+                const isBlocked = cap.status === 'Blocked';
+                const isHeavy = cap.status === 'Heavy';
+                const isModerate = cap.status === 'Moderate';
+                return (
+                  <button
+                    key={cap.id}
+                    type="button"
+                    onClick={() => onSelectRouteOnMap?.(cap.name, cap.midpoint)}
+                    className={`h-full min-h-[80px] p-2.5 sm:p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                      isBlocked || isHeavy
+                        ? 'bg-rose-950/45 border-rose-500/40 hover:border-rose-400/70'
+                        : isModerate
+                        ? 'bg-amber-950/40 border-amber-500/35 hover:border-amber-400/65'
+                        : 'bg-emerald-950/35 border-emerald-500/30 hover:border-emerald-400/65'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5 w-full">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isBlocked || isHeavy
+                              ? 'bg-rose-500 animate-pulse'
+                              : isModerate
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
+                          }`}
+                        />
+                        <span
+                          className={`text-[10px] font-extrabold uppercase tracking-wide truncate ${
+                            isBlocked || isHeavy
+                              ? 'text-rose-300'
+                              : isModerate
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                          }`}
+                        >
+                          {cap.status}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-stone-200 shrink-0 tabular-nums whitespace-nowrap">
+                        {cap.currentSpeed} km/h
+                      </span>
+                    </div>
+                    <div className="text-[11px] sm:text-xs font-bold text-stone-100 leading-snug line-clamp-2 my-auto">
+                      {cap.shortTitle}
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-400 pt-1 border-t border-white/5 w-full">
+                      {cap.delayMinutes > 0
+                        ? `+${cap.delayMinutes}m ${isBm ? 'lewat' : 'delay'}`
+                        : isBm
+                        ? 'Aliran lancar'
+                        : 'Normal flow'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {groundingSources.length > 0 && (
           <div className="mt-3 pt-3 border-t border-white/10 flex flex-wrap items-center gap-1.5 text-[10px]">
             <span className="font-mono uppercase tracking-wider text-stone-400 mr-1">
@@ -823,7 +1015,7 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
         </div>
 
         {/* Desktop View: Full Corridor Comparison Cards */}
-        <div className="hidden sm:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
           {effectiveCorridors.map((corridor) => (
             <div
               key={corridor.id}
@@ -978,8 +1170,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
           </div>
         ) : (
           <>
-            {/* Mobile View: Ultra-Compact Minimalist Cards (Like Directory Search Result Cards) */}
-            <div className="grid sm:hidden no-mobile-clamp grid-cols-2 min-[480px]:grid-cols-3 gap-2">
+            {/* Mobile View: Symmetrical 2-Column Grid */}
+            <div className="grid sm:hidden no-mobile-clamp grid-cols-2 gap-2">
               {filteredAlerts.map((alert) => {
                 const predictive = ALERT_PREDICTIVE_DATA[alert.id];
                 const isCritical =
@@ -989,7 +1181,9 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                   <div
                     key={alert.id}
                     onClick={() => setSelectedAlertPopup(alert)}
-                    className="glass-card-hover no-mobile-clamp group p-2.5 rounded-xl bg-stone-900/90 border border-white/10 hover:border-emerald-500/50 hover:bg-stone-850 flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-md min-h-[78px] text-left relative overflow-hidden"
+                    className={`glass-card-hover no-mobile-clamp group p-2.5 rounded-xl bg-stone-900/90 border border-white/10 hover:border-emerald-500/50 hover:bg-stone-850 flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-md min-h-[84px] h-full text-left relative overflow-hidden ${
+                      filteredAlerts.length % 2 === 1 ? 'last:col-span-2' : ''
+                    }`}
                   >
                     {/* Top Row: Live Status Dot + Corridor/Road Code + Delay */}
                     <div className="flex items-center justify-between gap-1 w-full">
@@ -1023,10 +1217,10 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                       {alert.location || alert.roadName}
                     </h4>
 
-                    {/* Bottom Row: Status / Delay & Details trigger */}
+                    {/* Bottom Row: Status / Speed & Details trigger */}
                     <div className="flex items-center justify-between text-[9px] text-stone-400 font-mono pt-1 border-t border-white/5">
                       <span
-                        className={`font-semibold capitalize truncate max-w-[70px] ${
+                        className={`font-semibold capitalize truncate max-w-[78px] ${
                           isCritical
                             ? 'text-rose-400'
                             : alert.status === 'moderate'
@@ -1034,7 +1228,9 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                             : 'text-emerald-400'
                         }`}
                       >
-                        {alert.status}
+                        {typeof alert.speedKmh === 'number' && alert.speedKmh > 0
+                          ? `${alert.speedKmh} km/h`
+                          : alert.status}
                       </span>
                       <span className="text-[9px] text-stone-400 group-hover:text-emerald-400 transition-colors flex items-center gap-0.5 shrink-0">
                         <span>{isBm ? 'Lihat' : 'Details'}</span>
@@ -1046,8 +1242,8 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
               })}
             </div>
 
-            {/* Desktop View: Full Rich Live Alerts Feed */}
-            <div className="hidden sm:block space-y-3">
+            {/* Desktop View: Symmetrical 2-Column Rich Live Alerts Grid */}
+            <div className="hidden sm:grid sm:grid-cols-2 gap-3.5 items-stretch">
               {filteredAlerts.map((alert) => {
                 const predictive = ALERT_PREDICTIVE_DATA[alert.id];
                 const coords = ALERT_COORDINATES[alert.id];
@@ -1055,60 +1251,64 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                 return (
                   <div
                     key={alert.id}
-                    className="p-4 rounded-2xl bg-stone-900/95 border border-white/10 hover:border-emerald-500/40 transition-all shadow-lg space-y-2.5"
+                    className={`p-4 rounded-2xl bg-stone-900/95 border border-white/10 hover:border-emerald-500/40 transition-all shadow-lg flex flex-col justify-between gap-3 h-full ${
+                      filteredAlerts.length % 2 === 1 ? 'last:sm:col-span-2' : ''
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        {getStatusBadge(alert.status)}
-                        <span className="px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 font-mono text-[11px] border border-white/10 font-bold shrink-0">
-                          {predictive?.corridorCode || alert.roadName}
-                        </span>
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {getStatusBadge(alert.status)}
+                          <span className="px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 font-mono text-[11px] border border-white/10 font-bold shrink-0">
+                            {predictive?.corridorCode || alert.roadName}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {typeof alert.speedKmh === 'number' && alert.speedKmh > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-stone-800 text-cyan-300 border border-white/10 text-[11px] font-mono font-bold tabular-nums">
+                              {alert.speedKmh} km/h
+                            </span>
+                          )}
+                          {alert.delayMinutes ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[11px] font-mono font-bold tabular-nums">
+                              +{alert.delayMinutes}m
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {typeof alert.speedKmh === 'number' && alert.speedKmh > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-stone-800 text-cyan-300 border border-white/10 text-[11px] font-mono font-bold">
-                            {alert.speedKmh} km/h
-                          </span>
-                        )}
-                        {alert.delayMinutes ? (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[11px] font-mono font-bold">
-                            +{alert.delayMinutes}m
-                          </span>
-                        ) : null}
-                        {alert.reportedTime && (
-                          <span className="text-[10px] font-mono text-stone-400">
-                            {alert.reportedTime}
-                          </span>
-                        )}
+                      <div>
+                        <h4 className="text-sm font-heading font-extrabold text-stone-100 flex items-start gap-1.5 leading-snug">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{alert.location}</span>
+                        </h4>
+                        <p className="text-xs text-stone-300 mt-1.5 leading-relaxed">
+                          {alert.message}
+                        </p>
                       </div>
-                    </div>
 
-                    <div>
-                      <h4 className="text-sm font-heading font-extrabold text-stone-100 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>{alert.location}</span>
-                      </h4>
-                      <p className="text-xs text-stone-300 mt-1 leading-relaxed">
-                        {alert.message}
-                      </p>
-                    </div>
-
-                    {predictive && (
-                      <div className="grid grid-cols-1 gap-2 text-xs pt-1">
+                      {predictive && (
                         <div className="p-2.5 rounded-xl bg-stone-950/80 border border-white/5 space-y-1">
-                          <div className="flex items-center gap-1.5 text-amber-400 font-bold text-[10px] uppercase tracking-wider">
-                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                            <span>{isBm ? 'Ramalan AI & Waktu Puncak' : 'AI Trend & Peak Expectation'}</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-amber-400 font-bold text-[10px] uppercase tracking-wider">
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>{isBm ? 'Ramalan AI & Waktu Puncak' : 'AI Trend & Peak Expectation'}</span>
+                            </div>
+                            {alert.reportedTime && (
+                              <span className="text-[10px] font-mono text-stone-500 shrink-0">
+                                {alert.reportedTime}
+                              </span>
+                            )}
                           </div>
                           <p className="text-stone-300 text-[11px] leading-relaxed">
                             {isBm ? predictive.trendBm : predictive.trendEn}
                           </p>
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
-                    <div className="pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="pt-2.5 border-t border-white/5 flex items-center justify-between gap-2 mt-auto">
                       <button
                         onClick={() => handleCopyAdvisory(alert)}
                         className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white text-xs font-bold border border-white/10 flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1257,7 +1457,9 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                         <div className="p-2 rounded-xl bg-stone-900 border border-white/5 space-y-0.5">
                           <span className="text-[10px] text-stone-400 block font-mono">Current Speed</span>
-                          <span className="text-sm font-bold text-amber-300">{pred.currentSpeedKmh} km/h</span>
+                          <span className="text-sm font-bold text-amber-300">
+                            {selectedAlertPopup.speedKmh ?? pred.currentSpeedKmh} km/h
+                          </span>
                         </div>
                         <div className="p-2 rounded-xl bg-stone-900 border border-white/5 space-y-0.5">
                           <span className="text-[10px] text-stone-400 block font-mono">Expected Peak</span>
