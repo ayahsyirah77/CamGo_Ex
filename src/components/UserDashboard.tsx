@@ -19,6 +19,7 @@ import {
   EyeOff,
   Footprints,
   Heart,
+  Link2,
   Loader2,
   Lock,
   LogIn,
@@ -477,6 +478,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   );
   const [editState, setEditState] = useState<string>((currentUser as any)?.state || 'Perak');
   const [editPhotoUrl, setEditPhotoUrl] = useState(currentUser?.photoURL || '');
+  const [photoUrlInput, setPhotoUrlInput] = useState(() =>
+    currentUser?.photoURL && !currentUser.photoURL.startsWith('data:')
+      ? currentUser.photoURL
+      : ''
+  );
   const [profileSuccessMessage, setProfileSuccessMessage] = useState('');
   const [profileErrorMessage, setProfileErrorMessage] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -490,7 +496,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       if (currentUser.fullName) setEditFullName(currentUser.fullName);
       if (currentUser.email) setEditEmail(currentUser.email);
       if (currentUser.contactNumber) setEditContact(currentUser.contactNumber);
-      if (currentUser.photoURL) setEditPhotoUrl(currentUser.photoURL);
+      if (currentUser.photoURL) {
+        setEditPhotoUrl(currentUser.photoURL);
+        setPhotoUrlInput(
+          !currentUser.photoURL.startsWith('data:') ? currentUser.photoURL : ''
+        );
+      }
       if (currentUser.isLocal !== undefined) setEditIsLocal(currentUser.isLocal);
       if ((currentUser as any).street) setEditStreet((currentUser as any).street);
       if ((currentUser as any).postcode) setEditPostcode((currentUser as any).postcode);
@@ -779,6 +790,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     try {
       const result = await compressAndAdaptAvatar(file, 300, 0.88);
       setEditPhotoUrl(result.dataUrl);
+      setPhotoUrlInput('');
       setUploadMeta(`Auto-fitted • ${result.aspectRatioLabel}`);
       firebaseService.updateUserProfile({ photoURL: result.dataUrl });
       setProfileSuccessMessage('Profile photo uploaded and saved!');
@@ -795,9 +807,32 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     if (file) await processFile(file);
   };
 
+  const handleApplyPhotoUrl = () => {
+    setProfileErrorMessage('');
+    const trimmed = photoUrlInput.trim();
+    const validated = safeSrc(trimmed);
+    if (!validated) {
+      setProfileErrorMessage(
+        isBm
+          ? 'Sila masukkan pautan URL foto yang sah (https://...).'
+          : 'Please enter a valid photo URL (https://...).'
+      );
+      setTimeout(() => setProfileErrorMessage(''), 4000);
+      return;
+    }
+    setEditPhotoUrl(validated);
+    setUploadMeta(isBm ? 'Pautan URL foto digunakan' : 'Photo URL applied');
+    firebaseService.updateUserProfile({ photoURL: validated });
+    setProfileSuccessMessage(
+      isBm ? 'URL foto profil disimpan!' : 'Profile photo URL saved!'
+    );
+    setTimeout(() => setProfileSuccessMessage(''), 3500);
+  };
+
   const handleResetAvatar = () => {
     const defaultAvatar = `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80`;
     setEditPhotoUrl(defaultAvatar);
+    setPhotoUrlInput('');
     setUploadMeta('Default avatar loaded • 300×300 px');
     firebaseService.updateUserProfile({ photoURL: defaultAvatar });
     setProfileSuccessMessage('Profile photo reset to default!');
@@ -809,6 +844,24 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     setProfileErrorMessage('');
     setIsSavingProfile(true);
     try {
+      const trimmedUrlInput = photoUrlInput.trim();
+      let resolvedPhotoUrl = editPhotoUrl;
+      if (trimmedUrlInput) {
+        const validated = safeSrc(trimmedUrlInput);
+        if (!validated) {
+          setProfileErrorMessage(
+            isBm
+              ? 'Sila masukkan pautan URL foto yang sah (https://...).'
+              : 'Please enter a valid photo URL (https://...).'
+          );
+          setIsSavingProfile(false);
+          setTimeout(() => setProfileErrorMessage(''), 4000);
+          return;
+        }
+        resolvedPhotoUrl = validated;
+        setEditPhotoUrl(validated);
+      }
+
       const combinedAddress = editIsLocal
         ? [editStreet.trim(), editPostcode.trim(), editTown, 'Cameron Highlands, Pahang']
             .filter(Boolean)
@@ -827,7 +880,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         district: editDistrict.trim(),
         state: editState,
         address: combinedAddress,
-        photoURL: editPhotoUrl,
+        photoURL: resolvedPhotoUrl,
       });
 
       setProfileSuccessMessage(
@@ -1726,6 +1779,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         <img
                           src={safeSrc(editPhotoUrl)}
                           alt="Avatar Preview"
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover rounded-full"
                         />
                       ) : (
@@ -1754,6 +1808,33 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         <Camera className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{isBm ? 'Pilih Foto' : 'Choose Photo'}</span>
                       </button>
+                      <div className="flex items-center gap-1.5 w-full">
+                        <div className="relative flex-1 min-w-0">
+                          <Link2 className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="url"
+                            value={photoUrlInput}
+                            onChange={(e) => setPhotoUrlInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleApplyPhotoUrl();
+                              }
+                            }}
+                            placeholder={isBm ? 'Tampal URL foto...' : 'Paste photo URL...'}
+                            aria-label={isBm ? 'URL Foto Profil' : 'Profile Photo URL'}
+                            className="w-full min-h-[36px] pl-8 pr-2.5 py-1.5 rounded-xl bg-stone-800/90 border border-white/10 text-[11px] text-white placeholder:text-stone-500 outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleApplyPhotoUrl}
+                          disabled={!photoUrlInput.trim()}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                        >
+                          {isBm ? 'Guna' : 'Use'}
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={handleResetAvatar}
