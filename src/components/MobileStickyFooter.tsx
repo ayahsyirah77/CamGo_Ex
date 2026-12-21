@@ -1,14 +1,14 @@
 // MobileStickyFooter.tsx
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { FolderKanban, ScanLine, ScanText, ShieldAlert, Sparkles } from 'lucide-react';
+import { MessageSquare, ScanLine, ScanText, ShieldAlert, Sparkles } from 'lucide-react';
 import { Language } from '../types';
 
-export type MobileFooterTab = 'directory' | 'translator' | 'ar-scanner' | 'ai' | 'sos';
+export type MobileFooterTab = 'translator' | 'chat' | 'ar-scanner' | 'ai' | 'sos';
 
 interface MobileStickyFooterProps {
-  onOpenDirectories: () => void;
   onOpenTranslator: () => void;
+  onOpenChat: () => void;
   onOpenArScanner: () => void;
   onOpenAi: () => void;
   onOpenSos: () => void;
@@ -18,8 +18,8 @@ interface MobileStickyFooterProps {
 }
 
 export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
-  onOpenDirectories,
   onOpenTranslator,
+  onOpenChat,
   onOpenArScanner,
   onOpenAi,
   onOpenSos,
@@ -43,10 +43,10 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
   const isBm = language === 'bm';
   const activeKey: MobileFooterTab | null = sosActive
     ? 'sos'
-    : activeModal === 'directories' || activeModal === 'directory'
-      ? 'directory'
-      : activeModal === 'translator'
-        ? 'translator'
+    : activeModal === 'translator'
+      ? 'translator'
+      : activeModal === 'chat'
+        ? 'chat'
         : activeModal === 'ar-scanner'
           ? 'ar-scanner'
           : activeModal === 'ai'
@@ -62,31 +62,7 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
       className="fixed bottom-0 left-0 right-0 z-40 block md:hidden bg-zinc-950/95 backdrop-blur-xl border-t border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.65)] px-1 pt-1 pb-[env(safe-area-inset-bottom)] overflow-visible"
     >
       <div className="flex items-end justify-between h-16 max-w-lg mx-auto overflow-visible">
-        {/* 1. Directory (/directory) */}
-        <button
-          type="button"
-          onClick={() => {
-            setSosActive(false);
-            onOpenDirectories();
-          }}
-          aria-label={isBm ? 'Direktori' : 'Directory'}
-          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
-            activeKey === 'directory' ? 'text-emerald-300' : 'text-stone-400 hover:text-stone-200'
-          }`}
-        >
-          {activeKey === 'directory' && (
-            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
-          )}
-          <FolderKanban
-            className="w-[18px] h-[18px] shrink-0"
-            strokeWidth={activeKey === 'directory' ? 2.3 : 1.8}
-          />
-          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
-            {isBm ? 'Direktori' : 'Directory'}
-          </span>
-        </button>
-
-        {/* 2. Translator */}
+        {/* 1. Translator */}
         <button
           type="button"
           onClick={() => {
@@ -107,6 +83,30 @@ export const MobileStickyFooter: React.FC<MobileStickyFooterProps> = ({
           />
           <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
             {isBm ? 'Terjemah' : 'Translator'}
+          </span>
+        </button>
+
+        {/* 2. CamGo Chat (/chat) */}
+        <button
+          type="button"
+          onClick={() => {
+            setSosActive(false);
+            onOpenChat();
+          }}
+          aria-label={isBm ? 'Sembang CamGo' : 'CamGo Chat'}
+          className={`relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 h-full py-1 px-0.5 cursor-pointer select-none active:scale-95 transition-all ${
+            activeKey === 'chat' ? 'text-emerald-300' : 'text-stone-400 hover:text-emerald-200'
+          }`}
+        >
+          {activeKey === 'chat' && (
+            <span className="absolute top-0 w-7 h-0.5 rounded-full bg-emerald-400" />
+          )}
+          <MessageSquare
+            className="w-[18px] h-[18px] shrink-0"
+            strokeWidth={activeKey === 'chat' ? 2.3 : 1.8}
+          />
+          <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-full">
+            {isBm ? 'Sembang' : 'Chat'}
           </span>
         </button>
 

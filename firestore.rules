@@ -159,6 +159,18 @@ service cloud.firestore {
         && (!('standalone' in request.resource.data) || request.resource.data.standalone is bool);
     }
 
+    function isValidFcmTokenDoc(data) {
+      return data.keys().hasAll(['token', 'uid', 'platform', 'mutedChat', 'mutedAlerts', 'topics', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'uid', 'platform', 'mutedChat', 'mutedAlerts', 'topics', 'updatedAt'])
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 512
+        && (data.uid == null || (data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128))
+        && data.platform is string && data.platform in ['web', 'ios', 'android']
+        && data.mutedChat is bool
+        && data.mutedAlerts is bool
+        && data.topics is list && data.topics.size() <= 20
+        && (data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     function isValidNotificationPrefsPayload() {
       return request.resource.data.keys().hasAll(['communityMode', 'dmsMuted'])
         && request.resource.data.keys().hasOnly(['communityMode', 'dmsMuted', 'activeThreadId', 'isForeground', 'lastSeenAt', 'updatedAt'])
@@ -808,6 +820,26 @@ service cloud.firestore {
     match /attractions/{directoryId} {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // 13. Top-Level Web Push FCM Tokens (Admin Read/List; Scoped Owner/Guest Write)
+    match /fcm_tokens/{tokenId} {
+      allow read, list: if isAdmin();
+      allow create: if isValidId(tokenId)
+        && isValidFcmTokenDoc(request.resource.data)
+        && (
+          request.resource.data.uid == null ||
+          (isSignedIn() && request.resource.data.uid == request.auth.uid)
+        );
+      allow update: if isValidId(tokenId)
+        && isValidFcmTokenDoc(request.resource.data)
+        && (
+          (isSignedIn() && resource.data.uid == request.auth.uid
+            && (request.resource.data.uid == request.auth.uid || request.resource.data.uid == null)) ||
+          (resource.data.uid == null
+            && (request.resource.data.uid == null || (isSignedIn() && request.resource.data.uid == request.auth.uid)))
+        );
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
     }
 
     // Default deny for unmatched documents

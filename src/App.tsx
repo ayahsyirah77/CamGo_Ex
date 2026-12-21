@@ -2118,34 +2118,21 @@ export default function App() {
         onClose={() => setIsCommunityReportOpen(false)}
       />
 
-      {/* Bottom Sticky Footer for Mobile: Directory, Translator, AR Scan (floating), CamGo AI, SOS */}
+      {/* Bottom Sticky Footer for Mobile: Translator, Chat, AR Scan (floating), CamGo AI, SOS */}
       <MobileStickyFooter
         language={language}
         isHidden={isArScannerOpen}
         activeModal={
           isArScannerOpen
             ? 'ar-scanner'
-            : isDirectoriesModalOpen || isPortalsModalOpen
-              ? 'directory'
-              : isTranslatorOpen
-                ? 'translator'
+            : isTranslatorOpen
+              ? 'translator'
+              : isChatOpen
+                ? 'chat'
                 : isAiOpen
                   ? 'ai'
                   : null
         }
-        onOpenDirectories={() => {
-          setIsChatOpen(false);
-          setIsAiOpen(false);
-          setIsTrailEngineOpen(false);
-          setIsTranslatorOpen(false);
-          setIsClassifiedsModalOpen(false);
-          setIsUserDashboardOpen(false);
-          setIsArScannerOpen(false);
-          setIsDirectoriesModalOpen(true);
-          if (typeof window !== 'undefined' && window.history?.pushState) {
-            window.history.pushState({}, document.title, '/directory');
-          }
-        }}
         onOpenTranslator={() => {
           setIsTrailEngineOpen(false);
           setIsChatOpen(false);
@@ -2156,6 +2143,20 @@ export default function App() {
           setIsUserDashboardOpen(false);
           setIsArScannerOpen(false);
           setIsTranslatorOpen(true);
+        }}
+        onOpenChat={() => {
+          setIsTrailEngineOpen(false);
+          setIsAiOpen(false);
+          setIsDirectoriesModalOpen(false);
+          setIsPortalsModalOpen(false);
+          setIsTranslatorOpen(false);
+          setIsClassifiedsModalOpen(false);
+          setIsUserDashboardOpen(false);
+          setIsArScannerOpen(false);
+          setIsChatOpen(true);
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, document.title, '/chat');
+          }
         }}
         onOpenArScanner={() => {
           setIsChatOpen(false);
