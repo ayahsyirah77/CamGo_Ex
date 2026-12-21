@@ -1891,7 +1891,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
             <Route className="w-5 h-5" />
           </div>
           <h2 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-lg text-white tracking-tight leading-snug whitespace-normal break-words">
-            Plan Your Trip
+            {language === 'bm' ? 'Rancang Percutian Anda' : 'Plan Your Trip'}
           </h2>
         </div>
 

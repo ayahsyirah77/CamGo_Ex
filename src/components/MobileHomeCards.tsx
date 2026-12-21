@@ -765,7 +765,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
         <section aria-label="Verified Stays and Transport" className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between gap-2">
             <h3 className="no-mobile-clamp text-[14.5px] font-extrabold text-white tracking-tight">
-                  {language === 'bm' ? 'Penginapan & Pengangkutan Disahkan' : 'Verified Stays & Transport'}
+                  {language === 'bm' ? 'Penginapan Yang Disahkan & Pengangkutan' : 'Verified Stays & Transport'}
                 </h3>
                 <button
                   type="button"
@@ -808,7 +808,7 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
 
                   <div className="p-2.5 space-y-1">
                     <h4 className="no-mobile-clamp text-[12.5px] font-extrabold text-white truncate">
-                      Verified Stays
+                      {language === 'bm' ? 'Penginapan Yang Disahkan' : 'Verified Stays'}
                     </h4>
                     <div className="text-[11px] font-medium text-white truncate">
                       {accommodations.length > 0
@@ -1066,10 +1066,14 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
 
                 <div className="flex-1 min-w-0">
                   <span className="text-[11px] font-mono font-bold text-emerald-300">
-                    {itineraryCard.badge || itineraryCard.tag || 'Trip Planner'}
+                    {language === 'bm' && (!(itineraryCard.badge || itineraryCard.tag) || (itineraryCard.badge || itineraryCard.tag) === 'Trip Planner')
+                      ? 'Perancang Percutian'
+                      : itineraryCard.badge || itineraryCard.tag || 'Trip Planner'}
                   </span>
                   <h4 className="text-xl lg:text-2xl font-heading font-black text-white tracking-tight group-hover:text-emerald-300 transition-colors mt-0.5">
-                    {itineraryCard.title || 'Plan Your Trip'}
+                    {language === 'bm' && (!itineraryCard.title || itineraryCard.title === 'Plan Your Trip')
+                      ? 'Rancang Percutian Anda'
+                      : itineraryCard.title || 'Plan Your Trip'}
                   </h4>
                   <p className="text-xs sm:text-sm text-stone-300 mt-1 leading-relaxed">
                     {itineraryCard.subtitle ||
@@ -1393,11 +1397,11 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                     <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-mono font-bold mb-1.5">
                       <ShieldCheck className="w-3 h-3" />
                       <span>
-                        Verified Stays{accommodations.length > 0 ? ` · ${accommodations.length} Units` : ''}
+                        {language === 'bm' ? 'Penginapan Yang Disahkan' : 'Verified Stays'}{accommodations.length > 0 ? ` · ${accommodations.length} ${language === 'bm' ? 'Unit' : 'Units'}` : ''}
                       </span>
                     </div>
                     <h3 className="text-xl lg:text-2xl font-heading font-black text-white tracking-tight group-hover:text-emerald-200 transition-colors">
-                      Verified Stays
+                      {language === 'bm' ? 'Penginapan Yang Disahkan' : 'Verified Stays'}
                     </h3>
                     <p className="text-xs sm:text-sm text-stone-200 mt-1 leading-relaxed">
                       {language === 'bm'

@@ -1082,7 +1082,9 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
-                Cameron Highlands Verified Homestays &amp; Stays
+                {language === 'bm'
+                  ? 'Inap Desa & Penginapan Yang Disahkan Cameron Highlands'
+                  : 'Cameron Highlands Verified Homestays & Stays'}
               </h2>
               <p className="text-[11px] sm:text-xs text-stone-400 leading-snug whitespace-normal break-words">
                 Browse verified homestays, apartments &amp; chalets in Cameron Highlands
@@ -1259,7 +1261,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                       {township}
                     </h3>
                     <span className="text-xs text-stone-400 font-medium tabular-nums">
-                      · {items.length} {items.length === 1 ? 'Verified Stay' : 'Verified Stays'}
+                      · {items.length} {language === 'bm' ? 'Penginapan Yang Disahkan' : items.length === 1 ? 'Verified Stay' : 'Verified Stays'}
                     </span>
                   </div>
                 </div>
@@ -2548,7 +2550,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             <div className="bg-stone-950/80 border border-stone-800 rounded-2xl p-4 space-y-3">
               <div>
                 <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider block">
-                  Verified Stay &amp; Township
+                  {language === 'bm' ? 'Penginapan Yang Disahkan & Pekan' : 'Verified Stay & Township'}
                 </span>
                 <p className="font-black text-base text-white">{unlockedBooking.homestayName}</p>
                 <p className="text-xs text-stone-400 flex items-center gap-1 mt-0.5">

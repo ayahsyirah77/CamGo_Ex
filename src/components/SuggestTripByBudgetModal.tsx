@@ -114,7 +114,7 @@ export const SuggestTripByBudgetModal: React.FC<SuggestTripByBudgetModalProps> =
         category: 'stays',
         township: a.township || 'Brinchang',
         pricePerUnit: Number(a.pricePerNight) || 190,
-        subLabel: a.roomAvailabilityStatus === 'rooms_available' ? 'Verified Stay' : 'Homestay',
+        subLabel: a.roomAvailabilityStatus === 'rooms_available' ? (isBm ? 'Penginapan Yang Disahkan' : 'Verified Stay') : 'Homestay',
       });
     });
 
@@ -241,7 +241,7 @@ export const SuggestTripByBudgetModal: React.FC<SuggestTripByBudgetModalProps> =
     });
 
     return Array.from(map.values());
-  }, [places]);
+  }, [places, isBm]);
 
   const handleGenerate = async () => {
     setLoading(true);
