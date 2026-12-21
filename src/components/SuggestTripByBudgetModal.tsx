@@ -164,6 +164,7 @@ export const SuggestTripByBudgetModal: React.FC<SuggestTripByBudgetModalProps> =
         p.subCategory === 'steamboats' ||
         p.subCategory === 'cafes' ||
         p.subCategory === 'cake_shop_bakery' ||
+        p.subCategory === 'tea_houses' ||
         p.subCategory === 'night_markets_street'
       ) {
         const key = `food:${p.name.trim().toLowerCase()}`;

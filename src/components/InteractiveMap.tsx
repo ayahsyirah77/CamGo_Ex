@@ -4427,6 +4427,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     'steamboats',
     'cafes',
     'cake_shop_bakery',
+    'tea_houses',
     'night_markets_street',
     'bars_nightlife',
     'fb_restaurants_cafes',
@@ -5262,6 +5263,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         if (subCat === 'steamboats') return { pinColor: '#ea580c', iconKey: 'steamboat', label: 'Steamboat' };
         if (subCat === 'cafes') return { pinColor: '#c2410c', iconKey: 'coffee', label: 'Cafe' };
         if (subCat === 'cake_shop_bakery') return { pinColor: '#c2410c', iconKey: 'coffee', label: 'Cake Shop & Bakery' };
+        if (subCat === 'tea_houses') return { pinColor: '#c2410c', iconKey: 'coffee', label: 'Tea Houses' };
         if (subCat === 'night_markets_street') return { pinColor: '#f97316', iconKey: 'streetfood', label: 'Street Food' };
         return { pinColor: '#ea580c', iconKey: 'utensils', label: 'Food & Dining' };
 

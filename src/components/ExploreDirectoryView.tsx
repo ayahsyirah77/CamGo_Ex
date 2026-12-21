@@ -138,6 +138,7 @@ export const EXPLORE_CATEGORIES: ExploreCategoryDef[] = [
       exactSub('steamboats', 'Steamboat', 'Stimbot'),
       exactSub('cafes', 'Cafes & Bakeries', 'Kafe & Bakeri'),
       exactSub('cake_shop_bakery', 'Cake Shop & Bakery', 'Kedai Kek & Bakeri'),
+      exactSub('tea_houses', 'Tea Houses', 'Rumah Teh'),
       exactSub('night_markets_street', 'Night Markets & Street Food', 'Pasar Malam & Makanan Jalanan'),
       exactSub('bars_nightlife', 'Bars & Nightlife', 'Bar & Hiburan Malam'),
     ],
@@ -730,8 +731,8 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         {/* Operational Status Badges & Bays */}
         {(place.realTimeStatus ||
           place.diyHarvestStatus ||
-          place.parkingStatus ||
-          place.roomAvailabilityStatus ||
+          (place.parkingStatus && place.parkingStatus !== 'not_applicable') ||
+          (place.roomAvailabilityStatus && place.roomAvailabilityStatus !== 'not_applicable') ||
           place.totalBays !== undefined ||
           place.availableBays !== undefined ||
           !openNow) && (

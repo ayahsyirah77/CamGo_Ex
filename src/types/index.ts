@@ -24,6 +24,7 @@ export type SubCategory =
   | 'steamboats'
   | 'cafes'
   | 'cake_shop_bakery'
+  | 'tea_houses'
   | 'night_markets_street'
   | 'bars_nightlife'
   // Travel & Highland Tourism
@@ -785,7 +786,7 @@ export interface FarmTicket {
 export type VendorVerificationStatus = 'unverified' | 'pending' | 'verified' | 'rejected';
 export type VendorRealTimeStatus = 'open' | 'sold_out' | 'closed_roadworks' | 'busy';
 export type DiyHarvestStatus = 'picking_open' | 'farm_open_no_picking' | 'closed_season';
-export type ParkingStatus = 'private_available' | 'street_busy' | 'valet_only';
+export type ParkingStatus = 'private_available' | 'street_busy' | 'valet_only' | 'not_applicable';
 export type RoomAvailabilityStatus = 'rooms_available' | 'limited_units' | 'fully_booked' | 'not_applicable';
 export type DietaryTag = 'halal_certified' | 'muslim_owned' | 'pork_free' | 'vegetarian_friendly';
 export type SubscriptionTier = 'free_trial' | 'monthly_pro' | 'annual_pro' | 'pay_per_feature';

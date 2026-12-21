@@ -115,7 +115,7 @@ export const OperationalStatusBadges: React.FC<OperationalStatusBadgesProps> = (
 
   // 3. Parking Status Config
   const getParkingBadge = () => {
-    if (!parkingStatus) return null;
+    if (!parkingStatus || parkingStatus === 'not_applicable') return null;
     switch (parkingStatus) {
       case 'private_available':
         return {

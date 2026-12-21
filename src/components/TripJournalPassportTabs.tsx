@@ -164,6 +164,7 @@ function useCamGoDirectoryOptions(places: Place[] = []) {
         p.subCategory === 'steamboats' ||
         p.subCategory === 'cafes' ||
         p.subCategory === 'cake_shop_bakery' ||
+        p.subCategory === 'tea_houses' ||
         p.subCategory === 'night_markets_street' ||
         p.subCategory === 'bars_nightlife'
       ) {

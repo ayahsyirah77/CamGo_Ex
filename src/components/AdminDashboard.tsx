@@ -1788,7 +1788,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Operational Badges & Live Status Controls
   const [placeRealTimeStatus, setPlaceRealTimeStatus] = useState<VendorRealTimeStatus>('open');
   const [placeDiyHarvestStatus, setPlaceDiyHarvestStatus] = useState<DiyHarvestStatus | 'none'>('none');
-  const [placeParkingStatus, setPlaceParkingStatus] = useState<ParkingStatus>('private_available');
+  const [placeParkingStatus, setPlaceParkingStatus] = useState<ParkingStatus>('not_applicable');
   const [placeTotalBays, setPlaceTotalBays] = useState<number | ''>('');
   const [placeAvailableBays, setPlaceAvailableBays] = useState<number | ''>('');
   const [placeRoomAvailabilityStatus, setPlaceRoomAvailabilityStatus] = useState<RoomAvailabilityStatus | 'none'>('none');
@@ -1893,6 +1893,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { key: 'steamboats', label: 'Steamboat' },
       { key: 'cafes', label: 'Cafes & Bakeries' },
       { key: 'cake_shop_bakery', label: 'Cake Shop & Bakery' },
+      { key: 'tea_houses', label: 'Tea Houses' },
       { key: 'night_markets_street', label: 'Night Markets & Street Food' },
       { key: 'bars_nightlife', label: 'Bars & Nightlife' },
     ],
@@ -2468,7 +2469,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setPlaceIncludeInPlanner(false);
     setPlaceRealTimeStatus('open');
     setPlaceDiyHarvestStatus('none');
-    setPlaceParkingStatus('private_available');
+    setPlaceParkingStatus('not_applicable');
     setPlaceTotalBays('');
     setPlaceAvailableBays('');
     setPlaceRoomAvailabilityStatus('none');
@@ -2505,7 +2506,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
     setPlaceRealTimeStatus(place.realTimeStatus || 'open');
     setPlaceDiyHarvestStatus(place.diyHarvestStatus || 'none');
-    setPlaceParkingStatus(place.parkingStatus || 'private_available');
+    setPlaceParkingStatus(place.parkingStatus || 'not_applicable');
     setPlaceTotalBays(place.totalBays ?? '');
     setPlaceAvailableBays(place.availableBays ?? '');
     setPlaceRoomAvailabilityStatus(place.roomAvailabilityStatus || 'none');
@@ -8744,6 +8745,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         onChange={(e) => setPlaceParkingStatus(e.target.value as ParkingStatus)}
                         className="w-full px-3 py-2 rounded-xl bg-stone-800 border border-white/10 text-xs text-stone-100 outline-none"
                       >
+                        <option value="not_applicable">Not Applicable (Tidak Berkaitan)</option>
                         <option value="private_available">🅿️ Private Park Available (Parkir Khas Ada)</option>
                         <option value="street_busy">🚘 Public Parking (Parkir Awam)</option>
                         <option value="valet_only">🔑 Valet Parking Only (Parkir Valet Sahaja)</option>
