@@ -22,6 +22,24 @@ import {
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import { firebaseService } from '../services/firebase';
 import { logExternalExpenseToTrip } from '../services/tripJournalService';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
+
+function estimateHaversineKm(
+  a?: { lat: number; lng: number },
+  b?: { lat: number; lng: number }
+): number {
+  if (!a || !b) return 0;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 10) / 10;
+}
 
 export type TaxiCalculatorMode = 'point_to_point' | 'hourly_charter';
 
@@ -61,6 +79,10 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
   const [hours, setHours] = useState<number>(TAXI_HOURLY_CHARTER_CONFIG.minHours);
   const [pax, setPax] = useState<1 | 2 | 3 | 4>(2);
   const [taxiLogged, setTaxiLogged] = useState<boolean>(false);
+  const { trip, upsertTaxiSegment } = useCamGoSync();
+  const [fromStopId, setFromStopId] = useState<string>('');
+  const [toStopId, setToStopId] = useState<string>('');
+  const [segmentSaved, setSegmentSaved] = useState<boolean>(false);
 
   const selectedRoute = useMemo(
     () =>
@@ -481,6 +503,90 @@ export const TaxiFareCalculator: React.FC<TaxiFareCalculatorProps> = ({
               </>
             )}
           </button>
+        </div>
+
+        {/* Synced Stop-to-Stop Taxi Segment Saver */}
+        <div className="sm:col-span-2 pt-3 border-t border-white/10 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-emerald-300">
+              {isBm ? 'Segerakkan ke Segmen Teksi Trip' : 'Save Stop-to-Stop Segment to Synced Trip'}
+            </span>
+            <span className="font-mono text-stone-400">
+              {isBm ? 'Jumlah Teksi:' : 'Synced Taxi Total:'}{' '}
+              <strong className="text-amber-300">RM {trip.budget.taxiTotalMyr.toFixed(2)}</strong>
+            </span>
+          </div>
+          {trip.stops.length >= 2 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select
+                value={fromStopId || trip.stops[0]?.id || ''}
+                onChange={(e) => setFromStopId(e.target.value)}
+                aria-label="Origin itinerary stop"
+                className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-emerald-500"
+              >
+                {trip.stops.map((s) => (
+                  <option key={`from-${s.id}`} value={s.id}>
+                    {isBm ? 'Dari:' : 'From:'} {s.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={toStopId || trip.stops[1]?.id || trip.stops[0]?.id || ''}
+                onChange={(e) => setToStopId(e.target.value)}
+                aria-label="Destination itinerary stop"
+                className="px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-stone-100 outline-none focus:border-emerald-500"
+              >
+                {trip.stops.map((s) => (
+                  <option key={`to-${s.id}`} value={s.id}>
+                    {isBm ? 'Ke:' : 'To:'} {s.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const origin = trip.stops.find((s) => s.id === (fromStopId || trip.stops[0]?.id));
+                  const dest = trip.stops.find(
+                    (s) => s.id === (toStopId || trip.stops[1]?.id || trip.stops[0]?.id)
+                  );
+                  if (!origin || !dest || origin.id === dest.id) return;
+                  const midpoint = Math.round((fareCalculation.totalMin + fareCalculation.totalMax) / 2);
+                  upsertTaxiSegment({
+                    fromStopId: origin.id,
+                    toStopId: dest.id,
+                    fromName: origin.name,
+                    toName: dest.name,
+                    estimatedFareMyr: midpoint,
+                    distanceKm: estimateHaversineKm(origin.coords, dest.coords),
+                  });
+                  setSegmentSaved(true);
+                  window.setTimeout(() => setSegmentSaved(false), 2200);
+                }}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  segmentSaved
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200'
+                }`}
+              >
+                <Check className={`w-3.5 h-3.5 ${segmentSaved ? 'opacity-100' : 'opacity-60'}`} />
+                <span>
+                  {segmentSaved
+                    ? isBm
+                      ? 'Segmen Disimpan!'
+                      : 'Segment Saved!'
+                    : isBm
+                      ? 'Simpan Segmen'
+                      : 'Save Segment'}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <p className="text-[11px] text-stone-400">
+              {isBm
+                ? 'Tambah sekurang-kurangnya 2 hentian ke itinerari terselaras untuk memautkan tambang antara hentian.'
+                : 'Add at least 2 stops to your synced itinerary to link stop-to-stop taxi fares.'}
+            </p>
+          )}
         </div>
       </div>
 

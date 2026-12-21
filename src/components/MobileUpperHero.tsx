@@ -25,6 +25,7 @@ import { UserProfile, firebaseService } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
 import { WebSearchResultsBlock, useWebSearch } from './WebSearchResultsBlock';
 import { CamLogo } from './CamLogo';
+import { CamGoLogoAboutCard } from './CamGoLogoAboutCard';
 import { PWAInstallButton } from './PWAInstallButton';
 
 let hasPlayedHeroEntrance = false;
@@ -80,7 +81,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   weatherList: _weatherList = [],
   vendorAlertCount = 0,
   onOpenAuth,
-  onOpenAdmin,
+  onOpenAdmin: _onOpenAdmin,
   onOpenMap,
   onOpenTraffic: _onOpenTraffic,
   onOpenWeather: _onOpenWeather,
@@ -101,8 +102,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     () => firebaseService.getVisualBackgrounds().headerBackgroundUrl
   );
   const searchContainerRef = useRef<HTMLDivElement>(null);
-  const clickCountRef = useRef(0);
-  const lastClickTimeRef = useRef(0);
+  const [isLogoAboutOpen, setIsLogoAboutOpen] = useState(false);
 
   const { webSearch, runWebSearch, clearWebSearch } = useWebSearch(language);
 
@@ -145,19 +145,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   const greetingName = rawProfileName || (isBm ? 'Tetamu Tanah Tinggi' : 'Highland Explorer');
 
   const handleLogoAction = () => {
-    const now = Date.now();
-    if (now - lastClickTimeRef.current < 1000) {
-      clickCountRef.current += 1;
-    } else {
-      clickCountRef.current = 1;
-    }
-    lastClickTimeRef.current = now;
-    if (clickCountRef.current >= 3) {
-      clickCountRef.current = 0;
-      onOpenAdmin();
-    } else if (clickCountRef.current === 1) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    setIsLogoAboutOpen(true);
   };
 
   const q = searchQuery.trim().toLowerCase();
@@ -217,7 +205,8 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
               type="button"
               onClick={handleLogoAction}
               className="flex flex-col items-start gap-0.5 bg-transparent border-none shadow-none p-0 text-left cursor-pointer active:scale-95 transition-transform min-w-0"
-              title="CamGo — Cameron Highlands, Pahang Darul Makmur"
+              title={isBm ? 'Tentang CamGo' : 'About CamGo'}
+              aria-label={isBm ? 'Tentang CamGo' : 'About CamGo'}
             >
               <div className="flex items-center">
                 <CamLogo
@@ -505,6 +494,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
           </div>
         </div>
       </div>
+
+      <CamGoLogoAboutCard
+        isOpen={isLogoAboutOpen}
+        onClose={() => setIsLogoAboutOpen(false)}
+        language={language}
+      />
     </header>
   );
 };

@@ -158,6 +158,7 @@ function stripUndefinedDeep<T>(value: T): T {
 export interface VisualBackgroundsConfig {
   headerBackgroundUrl: string;
   directoryCardBgUrl: string;
+  highlandTownshipsBgUrl: string;
   verifiedStaysBgUrl: string;
   motorbikeRentalsBgUrl: string;
   exploreWeatherBgUrl: string;
@@ -171,6 +172,7 @@ export interface VisualBackgroundsConfig {
 export const DEFAULT_VISUAL_BACKGROUNDS: VisualBackgroundsConfig = {
   headerBackgroundUrl: '',
   directoryCardBgUrl: '',
+  highlandTownshipsBgUrl: '',
   verifiedStaysBgUrl: '',
   motorbikeRentalsBgUrl: '',
   exploreWeatherBgUrl: '',
@@ -6228,6 +6230,8 @@ class FirebaseStorageService {
           typeof parsed?.headerBackgroundUrl === 'string' ? parsed.headerBackgroundUrl : '',
         directoryCardBgUrl:
           typeof parsed?.directoryCardBgUrl === 'string' ? parsed.directoryCardBgUrl : '',
+        highlandTownshipsBgUrl:
+          typeof parsed?.highlandTownshipsBgUrl === 'string' ? parsed.highlandTownshipsBgUrl : '',
         verifiedStaysBgUrl:
           typeof parsed?.verifiedStaysBgUrl === 'string' ? parsed.verifiedStaysBgUrl : '',
         motorbikeRentalsBgUrl:
@@ -6262,6 +6266,10 @@ class FirebaseStorageService {
         typeof partial.directoryCardBgUrl === 'string'
           ? partial.directoryCardBgUrl.trim()
           : current.directoryCardBgUrl,
+      highlandTownshipsBgUrl:
+        typeof partial.highlandTownshipsBgUrl === 'string'
+          ? partial.highlandTownshipsBgUrl.trim()
+          : current.highlandTownshipsBgUrl,
       verifiedStaysBgUrl:
         typeof partial.verifiedStaysBgUrl === 'string'
           ? partial.verifiedStaysBgUrl.trim()
@@ -6336,6 +6344,8 @@ class FirebaseStorageService {
                   typeof data?.headerBackgroundUrl === 'string' ? data.headerBackgroundUrl : '',
                 directoryCardBgUrl:
                   typeof data?.directoryCardBgUrl === 'string' ? data.directoryCardBgUrl : '',
+                highlandTownshipsBgUrl:
+                  typeof data?.highlandTownshipsBgUrl === 'string' ? data.highlandTownshipsBgUrl : '',
                 verifiedStaysBgUrl:
                   typeof data?.verifiedStaysBgUrl === 'string' ? data.verifiedStaysBgUrl : '',
                 motorbikeRentalsBgUrl:

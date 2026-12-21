@@ -2986,6 +2986,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   type VisualBgSlotKey =
     | 'headerBackgroundUrl'
     | 'directoryCardBgUrl'
+    | 'highlandTownshipsBgUrl'
     | 'verifiedStaysBgUrl'
     | 'motorbikeRentalsBgUrl'
     | 'exploreWeatherBgUrl'
@@ -2997,6 +2998,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const INITIAL_VISUAL_BG_BOOL_RECORD: Record<VisualBgSlotKey, boolean> = {
     headerBackgroundUrl: false,
     directoryCardBgUrl: false,
+    highlandTownshipsBgUrl: false,
     verifiedStaysBgUrl: false,
     motorbikeRentalsBgUrl: false,
     exploreWeatherBgUrl: false,
@@ -3012,6 +3014,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   > = {
     headerBackgroundUrl: null,
     directoryCardBgUrl: null,
+    highlandTownshipsBgUrl: null,
     verifiedStaysBgUrl: null,
     motorbikeRentalsBgUrl: null,
     exploreWeatherBgUrl: null,
@@ -3059,6 +3062,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           prev.directoryCardBgUrl === prevSaved.directoryCardBgUrl
             ? cfg.directoryCardBgUrl
             : prev.directoryCardBgUrl,
+        highlandTownshipsBgUrl:
+          prev.highlandTownshipsBgUrl === prevSaved.highlandTownshipsBgUrl
+            ? cfg.highlandTownshipsBgUrl
+            : prev.highlandTownshipsBgUrl,
         verifiedStaysBgUrl:
           prev.verifiedStaysBgUrl === prevSaved.verifiedStaysBgUrl
             ? cfg.verifiedStaysBgUrl
@@ -4105,14 +4112,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <button
                     onClick={onClose}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-emerald-900/40 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to Website</span>
-                  </button>
-
-                  <button
-                    onClick={onClose}
                     className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
                     aria-label="Close"
                   >
@@ -4971,6 +4970,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       accentBorder: 'border-lime-500/35',
                       accentBadge: 'bg-lime-500/15 text-lime-300 border-lime-500/30',
                       icon: <MapPin className="w-4 h-4 text-lime-400 shrink-0" />,
+                    },
+                    {
+                      key: 'highlandTownshipsBgUrl' as const,
+                      title: 'Highland Townships Card Background',
+                      subtitle: 'Background image/URL for Highland Townships cards in Explore Directory',
+                      defaultPreview: '/assets/aistudio/explore_c7c5621e.jpg',
+                      previewLabel: 'Highland Townships',
+                      badgeLabel: 'TOWNSHIPS CARD',
+                      accentBorder: 'border-emerald-500/35',
+                      accentBadge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+                      icon: <Layers className="w-4 h-4 text-emerald-400 shrink-0" />,
                     },
                     {
                       key: 'verifiedStaysBgUrl' as const,

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Volume2, VolumeX, ArrowRight, Loader2, Trees, MapPin, Mountain, Map, Zap, Radio } from 'lucide-react';
-import { CamLogo } from './CamLogo';
 import { Language } from '../types';
 import {
   DEFAULT_SPLASH_BG_URL,
@@ -17,8 +16,6 @@ import splashGardenImg from '../assets/splash-garden.jpg';
 
 /** Exact photorealistic highland garden & misty valley artwork attached by the user */
 const EXACT_SPLASH_IMAGE_URL = splashGardenImg;
-
-let hasPlayedSplashDropIn = false;
 
 interface SplashScreenProps {
   language: Language;
@@ -133,12 +130,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     return isPreviewMode
       ? initialCfg.audioEnabledByDefault
       : getUserAudioPreference(initialCfg.audioEnabledByDefault);
-  });
-
-  const [shouldAnimateLogo] = useState<boolean>(() => {
-    if (isPreviewMode || hasPlayedSplashDropIn) return false;
-    hasPlayedSplashDropIn = true;
-    return true;
   });
 
   const activeConfig = previewConfig ?? liveConfig;
@@ -547,16 +538,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           isPreviewMode ? 'mt-5 px-3 max-w-[265px]' : 'mt-[5.5vh] sm:mt-[7vh] px-5 max-w-[440px]'
         }`}
       >
-        {/* CamGo Brand Logo + Cameron Highlands · Pahang Darul Makmur */}
-        <div className={`relative bg-transparent border-none shadow-none p-0 ${isPreviewMode ? 'mb-2' : 'mb-3.5 sm:mb-4'}`}>
-          <CamLogo
-            size={isPreviewMode ? 'md' : 'xl'}
-            variant="light"
-            showTagline={true}
-            animateDropIn={shouldAnimateLogo}
-          />
-        </div>
-
         {/* Frosted 3-Column Elevation / Location Metadata Card */}
         <div
           className={`w-full rounded-2xl bg-[#0d1f18]/68 backdrop-blur-xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.45)] grid grid-cols-3 items-center ${

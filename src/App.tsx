@@ -94,7 +94,6 @@ import { AnimatedModalMount, AnimatedFullPageShell } from './components/ModalBac
 import {
   MapPin,
   ArrowRight,
-  ArrowLeft,
   Navigation,
   Bike,
   Route,
@@ -1800,7 +1799,7 @@ export default function App() {
                   window.history.pushState({}, document.title, '/ar-scanner');
                 }
               }}
-              className="group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-emerald-500/25 hover:border-emerald-400/50 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3.5 sm:col-span-2"
+              className="hidden sm:flex group no-mobile-clamp w-full h-auto text-left rounded-2xl px-4 py-3.5 bg-[#0c1b15] hover:bg-[#11241c] border border-emerald-500/25 hover:border-emerald-400/50 shadow-lg transition-all duration-200 active:scale-[0.99] cursor-pointer items-center justify-between gap-3.5 sm:col-span-2"
             >
               <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
@@ -2344,14 +2343,6 @@ export default function App() {
       >
         <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setActiveCapsuleModal(null)}
-              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
             <div className="p-2 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
               <CloudSun className="w-5 h-5" />
             </div>
@@ -2387,14 +2378,6 @@ export default function App() {
       >
         <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setActiveCapsuleModal(null)}
-              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
             <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
               <Car className="w-5 h-5" />
             </div>
@@ -2437,14 +2420,6 @@ export default function App() {
       >
         <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setActiveCapsuleModal(null)}
-              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
             <div className="p-2 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
               <ShieldAlert className="w-5 h-5" />
             </div>
@@ -2480,14 +2455,6 @@ export default function App() {
       >
         <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setActiveCapsuleModal(null)}
-              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
             <div className="p-2 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
               <Calendar className="w-5 h-5" />
             </div>

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Award,
   Camera,
   CheckCircle2,
@@ -24,6 +23,7 @@ import {
   readCachedArStampTargets,
 } from '../services/arTargetsService';
 import { claimArStamp, ClaimArStampResult } from '../services/passportService';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
 import { Language } from '../types';
 
 const AFRAME_CDN_URL = 'https://aframe.io/releases/1.5.0/aframe.min.js';
@@ -492,6 +492,11 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
   onOpenSignIn,
 }) => {
   const isBm = language === 'bm' || language === 'ms';
+  const { recordCheckInOrArScan } = useCamGoSync();
+  const recordCheckInOrArScanRef = useRef(recordCheckInOrArScan);
+  useEffect(() => {
+    recordCheckInOrArScanRef.current = recordCheckInOrArScan;
+  }, [recordCheckInOrArScan]);
 
   const sceneHostRef = useRef<HTMLDivElement | null>(null);
   const inFlightClaimsRef = useRef<Set<string>>(new Set());
@@ -578,6 +583,11 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           activeTarget.placeName
         );
         sessionClaimedRef.current.add(activeTarget.stampId);
+        recordCheckInOrArScanRef.current(
+          activeTarget.stampId,
+          'ar_scan',
+          activeTarget.placeName
+        );
         setMatched({
           target: activeTarget,
           claimState: result.alreadyCollected ? 'already' : 'claimed',
@@ -988,7 +998,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         if (cancelled || disposed) return;
 
         const allVideos = new Set<HTMLVideoElement>();
-        host.querySelectorAll('video').forEach((v) => allVideos.add(v));
+        host?.querySelectorAll('video').forEach((v) => allVideos.add(v));
         document.querySelectorAll('video').forEach((v) => {
           if (!v.id.startsWith('ar-vid-')) {
             allVideos.add(v);
@@ -1180,9 +1190,9 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           type="button"
           onClick={onClose}
           className="h-10 w-10 rounded-full bg-zinc-950/75 hover:bg-zinc-900 border border-white/15 backdrop-blur-md flex items-center justify-center text-stone-100 cursor-pointer transition-colors shrink-0"
-          aria-label={isBm ? 'Kembali' : 'Back'}
+          aria-label={isBm ? 'Tutup' : 'Close'}
         >
-          <ArrowLeft className="w-5 h-5" />
+          <X className="w-5 h-5" />
         </button>
 
         <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-zinc-950/75 border border-white/15 backdrop-blur-md min-w-0">
@@ -1580,7 +1590,7 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
                   onClick={onClose}
                   className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <X className="w-4 h-4" />
                   <span>{isBm ? 'Selesai Ujian' : 'Exit Test'}</span>
                 </button>
               ) : matched.claimState === 'guest' ? (

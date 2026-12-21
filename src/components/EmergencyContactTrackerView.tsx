@@ -15,7 +15,7 @@ import {
   Copy,
   ExternalLink,
   Footprints,
-  Home,
+  X,
   LocateFixed,
   MapPin,
   Mountain,
@@ -1080,10 +1080,10 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
           <button
             type="button"
             onClick={onExitTracker}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white text-xs font-bold border border-white/15 flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            aria-label="Close"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
-            <Home className="w-3.5 h-3.5" />
-            <span>CamGo</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
 

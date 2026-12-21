@@ -20,6 +20,7 @@ import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { getSubCategoryLabel } from './DirectorySection';
 import { voiceLocalizationService } from '../services/voiceLocalizationService';
 import { normalizeNavigationText, navigationTtsService } from '../services/navigationTtsService';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
 import { BUS_SCHEDULES, TANAH_RATA_BUS_TERMINAL } from '../data/busSchedules';
 import {
   getDefaultBusScheduleWindow,
@@ -81,7 +82,6 @@ import {
   FileImage,
   Zap,
   Footprints,
-  ArrowLeft,
   Search,
 } from 'lucide-react';
 import { TrafficForecastingModule } from './TrafficForecastingModule';
@@ -771,6 +771,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const townshipLayerRef = useRef<L.LayerGroup | null>(null);
   const hazardLayerRef = useRef<L.LayerGroup | null>(null);
   const itineraryPinsLayerRef = useRef<L.LayerGroup | null>(null);
+  const lastFittedSyncedRouteRef = useRef<string>('');
+  const { trip: syncedTrip, alerts: syncedAlerts } = useCamGoSync();
   const busTerminalLayerRef = useRef<L.LayerGroup | null>(null);
   const busTerminalMarkerRef = useRef<L.Marker | null>(null);
   const activeTileLayerRef = useRef<L.TileLayer | null>(null);
@@ -4177,6 +4179,101 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       itineraryPinsLayerRef.current.clearLayers();
     }
 
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const sortedSyncedStops = [...(syncedTrip?.stops || [])].sort((a, b) =>
+      a.day !== b.day ? a.day - b.day : a.order - b.order
+    );
+
+    if (sortedSyncedStops.length > 0) {
+      const coordsList: [number, number][] = [];
+      const routeSigParts: string[] = [];
+      const alertById = new Map(syncedAlerts.map((a) => [a.id, a]));
+
+      sortedSyncedStops.forEach((stop, idx) => {
+        const lat = Number(stop?.coords?.lat);
+        const lng = Number(stop?.coords?.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        coordsList.push([lat, lng]);
+        routeSigParts.push(`${stop.id}:${lat.toFixed(4)},${lng.toFixed(4)}`);
+
+        const activeStopAlerts = (stop.affectedAlertIds || [])
+          .map((id) => alertById.get(id))
+          .filter((a): a is NonNullable<typeof a> => Boolean(a && a.active));
+        const hasCritical = activeStopAlerts.some((a) => a.severity === 'critical');
+        const hasWarning = activeStopAlerts.length > 0 && !hasCritical;
+
+        const pinBg = hasCritical
+          ? 'linear-gradient(135deg,#ef4444,#b91c1c)'
+          : hasWarning
+            ? 'linear-gradient(135deg,#f59e0b,#d97706)'
+            : stop.visited
+              ? 'linear-gradient(135deg,#34d399,#059669)'
+              : 'linear-gradient(135deg,#10b981,#059669)';
+        const pinRing = hasCritical
+          ? '0 0 0 5px rgba(239,68,68,0.38),0 4px 12px rgba(0,0,0,0.5)'
+          : hasWarning
+            ? '0 0 0 5px rgba(245,158,11,0.35),0 4px 12px rgba(0,0,0,0.5)'
+            : '0 4px 12px rgba(0,0,0,0.45)';
+        const alertBadge =
+          activeStopAlerts.length > 0
+            ? `<span style="position:absolute;top:-4px;right:-4px;width:14px;height:14px;border-radius:9999px;background:${hasCritical ? '#dc2626' : '#f59e0b'};color:#fff;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;">!</span>`
+            : '';
+
+        const pinIcon = L.divIcon({
+          className: 'camgo-itinerary-map-pin',
+          html: `<div style="position:relative;width:30px;height:30px;border-radius:9999px;background:${pinBg};color:${activeStopAlerts.length > 0 ? '#ffffff' : '#042f2e'};font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #ffffff;box-shadow:${pinRing};">${idx + 1}${alertBadge}</div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        });
+
+        const alertHtml =
+          activeStopAlerts.length > 0
+            ? `<div style="margin-top:4px;padding:4px 6px;border-radius:6px;background:${hasCritical ? '#fee2e2' : '#fef3c7'};color:${hasCritical ? '#991b1b' : '#92400e'};font-size:10px;font-weight:700;">⚠ ${esc(activeStopAlerts[0].title)}</div>`
+            : '';
+
+        const marker = L.marker([lat, lng], { icon: pinIcon, zIndexOffset: 2450 });
+        marker.bindPopup(
+          `<div style="font-family:system-ui,sans-serif;min-width:175px;padding:3px;">
+            <div style="font-size:10px;font-weight:800;color:#059669;text-transform:uppercase;">Day ${esc(stop.day)} • Stop ${idx + 1} • ${esc(stop.route)}</div>
+            <div style="font-size:13px;font-weight:800;color:#0f172a;margin:2px 0;">${esc(stop.name)}</div>
+            <div style="font-size:10px;color:#475569;">${stop.visited ? '✓ Visited / Stamped' : 'Synced Itinerary Stop'}</div>
+            ${alertHtml}
+          </div>`,
+          { maxWidth: 260 }
+        );
+        marker.addTo(itineraryPinsLayerRef.current!);
+      });
+
+      if (coordsList.length > 1) {
+        L.polyline(coordsList, {
+          color: '#10b981',
+          weight: 4,
+          opacity: 0.85,
+          dashArray: '7, 7',
+        }).addTo(itineraryPinsLayerRef.current);
+      }
+
+      const routeSig = routeSigParts.join('|');
+      if (coordsList.length > 0 && !selectedPlace && !focusedHazard && routeSig !== lastFittedSyncedRouteRef.current) {
+        lastFittedSyncedRouteRef.current = routeSig;
+        try {
+          const bounds = L.latLngBounds(coordsList);
+          if (bounds.isValid()) {
+            map.fitBounds(bounds, { padding: [70, 70], maxZoom: 14 });
+          }
+        } catch {
+          // ignore map bounds errors
+        }
+      }
+      return;
+    }
+
+    lastFittedSyncedRouteRef.current = '';
     if (!pinnedItineraryStops || pinnedItineraryStops.length === 0) return;
 
     const coordsList: [number, number][] = [];
@@ -4185,12 +4282,6 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       const lng = Number(stop?.coordinates?.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       coordsList.push([lat, lng]);
-
-      const esc = (v: unknown) =>
-        String(v ?? '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
 
       const pinIcon = L.divIcon({
         className: 'camgo-itinerary-map-pin',
@@ -4231,7 +4322,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         // ignore map bounds errors
       }
     }
-  }, [pinnedItineraryStops, selectedPlace, focusedHazard]);
+  }, [syncedTrip.stops, syncedAlerts, pinnedItineraryStops, selectedPlace, focusedHazard]);
 
   // 30s MYT tick for Tanah Rata Bus Terminal (Terminal Freesia) live badge
   useEffect(() => {
@@ -5983,19 +6074,6 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         <header className="shrink-0 bg-[#08130f]/92 backdrop-blur-md border-b border-white/10 z-50 relative">
           <div className="h-[52px] min-h-[52px] px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopAllVoiceAlerts();
-                    onClose();
-                  }}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
-                  aria-label="Back to home"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-              )}
               <h2 className="whitespace-nowrap font-heading font-semibold text-[14.5px] sm:text-lg text-white tracking-tight">
                 Highland Navigation
               </h2>
@@ -6280,6 +6358,20 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                   </div>
                 )}
               </div>
+
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAllVoiceAlerts();
+                    onClose();
+                  }}
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 

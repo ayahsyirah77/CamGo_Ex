@@ -42,6 +42,8 @@ import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
 import { PlaceRatingWidget } from './PlaceRatingWidget';
 import { usePlaceRatingSync } from '../hooks/usePlaceRatingSync';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
+import { placeToDirectoryItem } from '../lib/camgoSyncLogic';
 import {
   isCurrentlyOpen,
   formatTimeTo12Hour,
@@ -378,6 +380,26 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
 }) => {
   const isBm = language === 'bm';
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
+  const { trip: syncedTrip, addStopFromDirectory } = useCamGoSync();
+  const [addedToTripIds, setAddedToTripIds] = useState<Record<string, boolean>>({});
+  const [highlandTownshipsBgUrl, setHighlandTownshipsBgUrl] = useState<string>(
+    () => firebaseService.getVisualBackgrounds().highlandTownshipsBgUrl
+  );
+
+  useEffect(() => {
+    const unsub = firebaseService.subscribeVisualBackgrounds((cfg) => {
+      setHighlandTownshipsBgUrl(cfg.highlandTownshipsBgUrl || '');
+    });
+    return () => unsub();
+  }, []);
+
+  const handleAddPlaceToSyncedTrip = (place: Place) => {
+    addStopFromDirectory(placeToDirectoryItem(place));
+    setAddedToTripIds((prev) => ({ ...prev, [place.id]: true }));
+    window.setTimeout(() => {
+      setAddedToTripIds((prev) => ({ ...prev, [place.id]: false }));
+    }, 2000);
+  };
 
   const [topTab, setTopTab] = useState<'discover' | 'official'>('discover');
   const [subView, setSubView] = useState<'main' | 'all_townships' | 'township_detail' | 'category_detail'>('main');
@@ -484,10 +506,10 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         ...found,
         name: townName,
         placeCount: count,
-        localImage: TOWNSHIP_LOCAL_IMAGES[townName] || imgPortals,
+        localImage: highlandTownshipsBgUrl.trim() || TOWNSHIP_LOCAL_IMAGES[townName] || imgPortals,
       };
     });
-  }, [places]);
+  }, [places, highlandTownshipsBgUrl]);
 
   const activeCategoryDef = useMemo(
     () => EXPLORE_CATEGORIES.find((c) => c.id === activeCategoryKey) || EXPLORE_CATEGORIES[0],
@@ -854,6 +876,34 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
             ))}
           </div>
         )}
+
+        {/* Synced Itinerary Quick Add */}
+        <div className="pt-2 border-t border-white/10 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleAddPlaceToSyncedTrip(place);
+            }}
+            className={`min-h-[34px] px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              addedToTripIds[place.id] || syncedTrip.stops.some((s) => s.directoryId === place.id)
+                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-300'
+                : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/30'
+            }`}
+          >
+            {addedToTripIds[place.id] || syncedTrip.stops.some((s) => s.directoryId === place.id) ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{isBm ? 'Dalam Itinerari' : 'In Itinerary'}</span>
+              </>
+            ) : (
+              <>
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{isBm ? '+ Tambah ke Itinerari' : '+ Add to Itinerary'}</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     );
   };
@@ -866,16 +916,20 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
       <header className="shrink-0 bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-3 z-20">
         {/* Compact Top Controls Row */}
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handleBackNavigation}
-            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 shadow-sm text-stone-200 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-            aria-label="Back"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+          {subView !== 'main' ? (
+            <button
+              type="button"
+              onClick={handleBackNavigation}
+              className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 shadow-sm text-stone-200 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          ) : (
+            <div className="w-0" />
+          )}
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
             {subView === 'main' && (
               <div className="inline-flex p-1 rounded-xl bg-stone-900 border border-white/10 shadow-sm text-xs font-bold">
                 <button
@@ -2017,7 +2071,30 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                 )}
               </form>
 
-              <div className="flex items-center gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleAddPlaceToSyncedTrip(activeDetailPlace)}
+                  className={`flex-1 min-h-[46px] px-3 rounded-2xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow cursor-pointer transition-colors ${
+                    addedToTripIds[activeDetailPlace.id] ||
+                    syncedTrip.stops.some((s) => s.directoryId === activeDetailPlace.id)
+                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  }`}
+                >
+                  {addedToTripIds[activeDetailPlace.id] ||
+                  syncedTrip.stops.some((s) => s.directoryId === activeDetailPlace.id) ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{isBm ? 'Dalam Itinerari' : 'In Itinerary'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Calendar className="w-4 h-4" />
+                      <span>{isBm ? 'Tambah ke Itinerari' : 'Add to Itinerary'}</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2026,10 +2103,10 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                     onClose();
                     onSelectPlaceForMap(target);
                   }}
-                  className="flex-1 min-h-[46px] rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow cursor-pointer"
+                  className="flex-1 min-h-[46px] px-3 rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow cursor-pointer"
                 >
                   <Navigation className="w-4 h-4" />
-                  <span>{isBm ? 'Lihat di Peta Interaktif' : 'View On Interactive Map'}</span>
+                  <span>{isBm ? 'Lihat di Peta' : 'View On Map'}</span>
                 </button>
                 <button
                   type="button"

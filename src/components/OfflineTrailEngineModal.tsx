@@ -99,6 +99,7 @@ import {
 } from '../services/trailSafetyService';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from '../services/offlineSosQueue';
 import { mintTrailStampOnEvent } from '../services/tripJournalService';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
 import { usePersistentGeolocation, PersistentGpsPosition } from '../hooks/usePersistentGeolocation';
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
 import { ModulePwaControls } from './ModulePwaControls';
@@ -194,6 +195,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   onOpenAuth,
   onNavigateMainPage,
 }) => {
+  const { recordCheckInOrArScan } = useCamGoSync();
   // Unlocked Map State (false: Quick Trail Check-In Form -> true: Trail Map)
   const [passportUnlocked, setPassportUnlocked] = useState(false);
   const [resumableSession, setResumableSession] = useState<TrailSafetySession | null>(null);
@@ -2214,6 +2216,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         lat: currentGps.hasRealFix ? currentGps.lat : undefined,
         lng: currentGps.hasRealFix ? currentGps.lng : undefined,
       }).catch(() => {});
+      recordCheckInOrArScan(selectedTrail.id, 'trail_checkin', selectedTrail.name);
       triggerProgrammaticDeepLink(alertRes.whatsappUrl, true);
     } finally {
       setIsSubmittingPassport(false);
@@ -2545,6 +2548,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         lat: currentGps.hasRealFix ? currentGps.lat : undefined,
         lng: currentGps.hasRealFix ? currentGps.lng : undefined,
       }).catch(() => {});
+      recordCheckInOrArScan(
+        endingSession.trailId || selectedTrail.id,
+        'trail_checkin',
+        endingSession.trailName || selectedTrail.name
+      );
       setSafeCheckoutConfirm({
         trailName: endingSession.trailName,
         contactName: endingSession.emergencyContactName || 'Emergency Contact',
@@ -6263,6 +6271,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   lat: currentGps.lat,
                   lng: currentGps.lng,
                 });
+                recordCheckInOrArScan(selectedTrail.id, 'ar_scan', selectedTrail.name);
                 setArScanResult(
                   outcome
                     ? `AR Marker Verified! "${outcome.stampTitle}" stamp minted to your Passport.`

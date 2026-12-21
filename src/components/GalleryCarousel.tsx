@@ -6,7 +6,6 @@ import {
   Mountain,
   Compass,
   Camera,
-  ArrowLeft,
   X,
   Calendar,
   Maximize2,
@@ -563,14 +562,6 @@ export const HighlandGalleryFullPage: React.FC<HighlandGalleryFullPageProps> = (
       {/* Standardized Sticky Top App Bar */}
       <header className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
-            aria-label={isBm ? 'Kembali' : 'Back'}
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
           <div className="min-w-0 flex-1">
             <h2 className="no-mobile-clamp text-sm sm:text-lg font-heading font-extrabold text-white tracking-tight leading-snug whitespace-normal break-words">
               {isBm ? 'Acara & Galeri Tanah Tinggi' : 'Highland Events & Photo Gallery'}

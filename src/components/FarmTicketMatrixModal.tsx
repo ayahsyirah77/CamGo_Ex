@@ -24,6 +24,8 @@ import {
   TICKET_MAIN_CATEGORIES,
 } from '../data/farmTicketsData';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
+import { farmTicketToDirectoryItem, getPartyTotalPax } from '../lib/camgoSyncLogic';
 
 interface FarmTicketMatrixModalProps {
   isOpen: boolean;
@@ -53,6 +55,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
   onNavigateToPin,
 }) => {
   const { shouldRender, surfaceAnimClass } = useResolvedModalAnimation(isOpen);
+  const { trip, updateParty, addStopFromDirectory } = useCamGoSync();
   const [selectedTownship, setSelectedTownship] = useState<string>('All');
   const [selectedMainCategory, setSelectedMainCategory] = useState<string>('All');
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>('All');
@@ -148,7 +151,12 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
     if (onAddAttractionCost) {
       onAddAttractionCost(ticket);
     }
-    const baseRm = parseRmPriceValue(ticket.adultPrice);
+    addStopFromDirectory(farmTicketToDirectoryItem(ticket));
+    const baseRm = parseRmPriceValue(
+      trip.party.citizenship === 'foreigner'
+        ? ticket.adultPriceNonCitizen ?? ticket.adultPrice
+        : ticket.adultPriceCitizen ?? ticket.adultPrice
+    );
     const amountRm = ticket.freeAdmission && baseRm === 0 ? 0 : baseRm;
     const activeUser = firebaseService.getCurrentUser();
     await logExternalExpenseToTrip({
@@ -157,7 +165,7 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
       merchant: ticket.attraction || ticket.name,
       category: 'Farm & Attraction Tickets',
       amountRm,
-      notes: `${ticket.township || 'Cameron Highlands'} · Adult entry`,
+      notes: `${ticket.township || 'Cameron Highlands'} · ${trip.party.citizenship === 'foreigner' ? 'Non-citizen' : 'MyKad'} entry`,
       sourceModule: 'tickets',
     }).catch(() => {});
 
@@ -312,6 +320,45 @@ export const FarmTicketMatrixModal: React.FC<FarmTicketMatrixModalProps> = ({
                 {isBm ? 'Tetapkan Semula Penapis' : 'Reset Filters'}
               </button>
             )}
+          </div>
+
+          {/* Synced Trip Party & Ticket Budget Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-stone-400 font-semibold">
+                {isBm ? 'Kumpulan Trip:' : 'Synced Party:'}{' '}
+                <strong className="text-stone-100 tabular-nums">{getPartyTotalPax(trip.party)}</strong>{' '}
+                {isBm ? 'orang' : 'pax'}
+              </span>
+              <div className="inline-flex rounded-lg bg-stone-900 border border-white/10 p-0.5">
+                {(['mykad', 'foreigner'] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => updateParty({ ...trip.party, citizenship: tier })}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                      trip.party.citizenship === tier
+                        ? 'bg-emerald-500 text-stone-950'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {tier === 'mykad' ? 'MyKad' : isBm ? 'Pelancong' : 'Foreigner'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 font-mono">
+              <span className="text-stone-400">
+                {isBm ? 'Tiket Disegerakkan:' : 'Synced Tickets:'}
+              </span>
+              <span className="text-emerald-300 font-extrabold tabular-nums">
+                RM {trip.budget.ticketTotalMyr.toFixed(2)}
+              </span>
+              <span className="text-stone-500">|</span>
+              <span className="text-amber-300 font-bold tabular-nums">
+                {trip.stops.length} {isBm ? 'henti' : 'stops'}
+              </span>
+            </div>
           </div>
         </div>
 

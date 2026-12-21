@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Home, CheckCircle2, Share, X } from 'lucide-react';
+import { Download, CheckCircle2, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Language } from '../types';
 
@@ -12,7 +12,7 @@ interface ModulePwaControlsProps {
 export const ModulePwaControls: React.FC<ModulePwaControlsProps> = ({
   moduleName,
   language,
-  onNavigateMainPage,
+  onNavigateMainPage: _onNavigateMainPage,
 }) => {
   const { isStandalone, isIOS, hasPrompt, installPWA } = usePWAInstall();
   const [showInstructions, setShowInstructions] = useState(false);
@@ -59,19 +59,6 @@ export const ModulePwaControls: React.FC<ModulePwaControlsProps> = ({
           <CheckCircle2 className="w-3 h-3" />
           {isBm ? 'Mod Aplikasi' : 'Standalone'}
         </span>
-      )}
-
-      {onNavigateMainPage && (
-        <button
-          type="button"
-          onClick={onNavigateMainPage}
-          className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-100 text-[11px] font-semibold transition-colors min-h-[36px] min-w-[36px] cursor-pointer"
-          title={isBm ? 'Kembali ke Laman Utama CamGo' : 'Return to CamGo Main Page'}
-          aria-label={isBm ? 'Laman Utama CamGo' : 'Return to CamGo Main Page'}
-        >
-          <Home className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">{isBm ? 'Utama' : 'Main Page'}</span>
-        </button>
       )}
 
       {showInstructions && (

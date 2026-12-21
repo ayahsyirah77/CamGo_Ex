@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CamLogo } from './CamLogo';
+import { CamGoLogoAboutCard } from './CamGoLogoAboutCard';
 import {
   Language,
   MainCategory,
@@ -134,7 +135,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAdmin,
   onOpenUserDashboard,
   onNavigateSection,
-  onGoHome,
+  onGoHome: _onGoHome,
   onOpenDirectoriesModal = () => onNavigateSection('directories-section'),
   onOpenChat,
   onOpenVendorPortal,
@@ -245,31 +246,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  // Triple-click logo detection for admin trigger + home reset on single click
-  const clickCountRef = useRef(0);
-  const lastClickTimeRef = useRef(0);
+  const [isLogoAboutOpen, setIsLogoAboutOpen] = useState(false);
 
   const handleLogoClick = () => {
-    const now = Date.now();
-    if (now - lastClickTimeRef.current < 1000) {
-      clickCountRef.current += 1;
-    } else {
-      clickCountRef.current = 1;
-    }
-    lastClickTimeRef.current = now;
-
-    if (clickCountRef.current >= 3) {
-      clickCountRef.current = 0;
-      onOpenAdmin();
-    } else if (clickCountRef.current === 1) {
-      setUserDropdownOpen(false);
-      setIsNotificationOpen(false);
-      if (onGoHome) {
-        onGoHome();
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    }
+    setUserDropdownOpen(false);
+    setIsNotificationOpen(false);
+    setIsLogoAboutOpen(true);
   };
 
   // Switch between seamless transparent top gradient (at hero top) and frosted glass when scrolled
@@ -439,12 +421,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={handleLogoClick}
               className="group relative bg-transparent border-none shadow-none p-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl"
-              title={
-                language === 'bm'
-                  ? 'Klik untuk Utama • Klik 3 kali untuk Admin'
-                  : 'Click for Home • Triple-click for Admin Access'
-              }
-              aria-label="CamGo Home"
+              title={language === 'bm' ? 'Tentang CamGo' : 'About CamGo'}
+              aria-label={language === 'bm' ? 'Tentang CamGo' : 'About CamGo'}
             >
               <CamLogo size="md" showTagline={true} />
             </button>
@@ -1161,6 +1139,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         )}
       </AnimatePresence>
+
+      <CamGoLogoAboutCard
+        isOpen={isLogoAboutOpen}
+        onClose={() => setIsLogoAboutOpen(false)}
+        language={language}
+      />
     </>
   );
 };

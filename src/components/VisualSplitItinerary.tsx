@@ -43,6 +43,9 @@ import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { calculateDistanceKm, calculateTravelTimeMins } from '../utils/highlandLogic';
 import { calculateTotalCost, getAttractionTicketPrice } from '../utils/itineraryUtils';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { useCamGoSync } from '../context/CamGoSyncProvider';
+import { placeToDirectoryItem } from '../lib/camgoSyncLogic';
+import { SharedItinerariesPanel } from './SharedItinerariesPanel';
 import {
   CAMERON_EMERGENCY_CONTACTS,
   CORRIDOR_GATEWAY_OPTIONS,
@@ -431,6 +434,8 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
   onOpenFullMap,
 }) => {
   const { surfaceAnimClass } = useResolvedModalAnimation(true);
+  const { trip: syncedTrip, addStopFromDirectory } = useCamGoSync();
+  const [showSharedCompare, setShowSharedCompare] = useState(false);
   const [mobileView, setMobileView] = useState<'itinerary' | 'map'>('itinerary');
   const [mapViewMode, setMapViewMode] = useState<'split' | 'minimized' | 'fullscreen'>('split');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -1439,6 +1444,7 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
           imageUrl: place.imageUrl,
           estimatedCost: getAttractionTicketPrice(place.name, place.subCategory),
         };
+        addStopFromDirectory(placeToDirectoryItem(place), currentDay?.dayNumber || activeDayIdx + 1);
       } else return;
     } else {
       const finalTitle = customTitle.trim();
@@ -1890,6 +1896,18 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          {/* Synced & Compare Button */}
+          <button
+            type="button"
+            onClick={() => setShowSharedCompare(true)}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-300 text-[11px] sm:text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <span>{language === 'bm' ? 'Banding & Sync' : 'Synced & Compare'}</span>
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-200 tabular-nums">
+              RM {syncedTrip.budget.grandTotalMyr.toFixed(0)}
+            </span>
+          </button>
+
           {/* Budget Indicator - Hidden on mobile, moved to summary stats */}
           <div className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-black whitespace-nowrap">
             <span className="opacity-70">Total Budget:</span>
@@ -3283,6 +3301,35 @@ export const VisualSplitItinerary: React.FC<VisualSplitItineraryProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showSharedCompare && (
+        <div
+          className="fixed inset-0 z-[720] bg-slate-950/85 backdrop-blur-md flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          onClick={() => setShowSharedCompare(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#07110d] border border-white/15 shadow-2xl p-4 sm:p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/10">
+              <h3 className="text-sm sm:text-base font-heading font-extrabold text-white">
+                {language === 'bm'
+                  ? 'Itinerari Terselaras & Perbandingan'
+                  : 'Synced Trip & Shared Itinerary Comparison'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSharedCompare(false)}
+                className="min-h-[36px] min-w-[36px] rounded-full bg-stone-900 hover:bg-stone-800 border border-white/15 text-stone-200 flex items-center justify-center cursor-pointer"
+                aria-label="Close comparison"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <SharedItinerariesPanel language={language} />
           </div>
         </div>
       )}

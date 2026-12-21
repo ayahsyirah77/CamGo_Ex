@@ -42,7 +42,6 @@ import {
   Flame,
   Check,
   LogOut,
-  ArrowLeft,
   Search,
   Save,
   Loader2,
@@ -1744,16 +1743,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           </div>
 
           <VendorPwaInstaller variant="banner" />
-
-          <div className="pt-2 border-t border-white/5">
-            <button
-              onClick={onClose}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-300 hover:text-white cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Return to Main Page</span>
-            </button>
-          </div>
         </motion.div>
       </div>
     );
@@ -1793,14 +1782,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           </div>
 
           <div className="space-y-2 pt-2">
-            <button
-              onClick={onClose}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Return to Main Page</span>
-            </button>
-
             <button
               onClick={handleSignOut}
               className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 text-stone-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1857,15 +1838,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
 
             <VendorPwaInstaller variant="banner" />
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                onClick={onClose}
-                className="w-full py-2.5 rounded-2xl bg-stone-800 hover:bg-stone-700 text-stone-200 hover:text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Main Page</span>
-              </button>
-
+            <div className="pt-1">
               <button
                 onClick={handleSignOut}
                 className="w-full py-2.5 rounded-2xl bg-rose-950/50 hover:bg-rose-900/80 border border-rose-500/30 text-rose-300 hover:text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
@@ -2000,14 +1973,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   )}
                 </button>
               )}
-              <button
-                onClick={onClose}
-                className="px-2 py-1 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                title="Return to Main Page"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Main Page</span>
-              </button>
               <button
                 onClick={() => setShowAddListingModal(true)}
                 className="px-2 py-1 rounded-lg bg-stone-800 text-stone-200 border border-white/10 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
@@ -2349,15 +2314,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   <span className="hidden sm:inline">WhatsApp Lead</span>
                 </a>
               )}
-
-              <button
-                onClick={onClose}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-emerald-500/30"
-                title="Return to main CamGo public website"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Main Page</span>
-              </button>
 
               <button
                 onClick={onClose}

@@ -102,18 +102,20 @@ export const Footer: React.FC<FooterProps> = ({
       {/* Mountain Background Gradient Accent */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-32 bg-gradient-to-b from-emerald-950/20 to-transparent blur-3xl pointer-events-none" />
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-12 sm:py-16 relative z-10 space-y-10 sm:space-y-12">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 sm:py-16 relative z-10 space-y-6 sm:space-y-12">
         {/* Main 4-column footer */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 sm:gap-8">
           {/* Brand Column */}
-          <div className="lg:col-span-2 space-y-4">
-            <CamLogo size="lg" variant="light" showTagline={true} />
-            <p className="text-xs sm:text-sm text-stone-400 leading-relaxed max-w-sm mt-3">
+          <div className="lg:col-span-2 space-y-2.5 sm:space-y-4">
+            <div className="hidden sm:block">
+              <CamLogo size="lg" variant="light" showTagline={true} />
+            </div>
+            <p className="hidden sm:block text-xs sm:text-sm text-stone-400 leading-relaxed max-w-sm mt-3">
               {language === 'bm'
                 ? 'Portal panduan langsung dan direktori pintar Cameron Highlands. Ramalan cuaca mikro, amaran trafik masa nyata, peta satelit interaktif, dan sembang komuniti.'
                 : 'The official-grade live travel companion for Cameron Highlands. Live weather microclimates, real-time traffic choke point alerts, satellite navigator, and verified directories.'}
             </p>
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:pt-2">
               <span className="px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-mono">
                 1,440m - 2,032m ASL
               </span>
@@ -121,7 +123,7 @@ export const Footer: React.FC<FooterProps> = ({
                 Pahang Darul Makmur
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-stone-400 font-medium pt-1">
+            <p className="text-[11px] sm:text-xs text-stone-400 font-medium pt-1 text-center sm:text-left">
               © 2026 CamGo - Explore the Highlands. All rights reserved.
             </p>
           </div>

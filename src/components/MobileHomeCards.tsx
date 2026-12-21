@@ -511,6 +511,50 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </div>
           </div>
 
+          {/* Ticket & Attraction Matrix Card (directly below Interactive Maps on mobile) */}
+          <div
+            onClick={() =>
+              onOpenTickets
+                ? onOpenTickets()
+                : window.dispatchEvent(new CustomEvent('open-ticket-matrix'))
+            }
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (onOpenTickets) onOpenTickets();
+                else window.dispatchEvent(new CustomEvent('open-ticket-matrix'));
+              }
+            }}
+            className="relative rounded-2xl overflow-hidden border border-emerald-500/35 bg-[#0c1b15] shadow-xl p-3.5 flex items-center justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
+          >
+            <div className="absolute inset-0 bg-gradient-to-r from-[#07130f] via-[#0c1e17] to-emerald-950/60" />
+
+            <div className="relative z-10 flex items-center gap-3 min-w-0 pr-2">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <Ticket className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-300 uppercase tracking-wide">
+                  <span>{language === 'bm' ? 'Harga MyKad & Asing' : 'MyKad & Foreigner Pricing'}</span>
+                </span>
+                <h3 className="text-sm font-extrabold text-white tracking-tight truncate">
+                  {language === 'bm' ? 'Matriks Tiket & Tarikan' : 'Ticket & Attraction Matrix'}
+                </h3>
+                <p className="text-[11px] text-stone-300 truncate">
+                  {language === 'bm'
+                    ? 'Bandingkan yuran masuk ladang & taman'
+                    : 'Compare farm & park entry fees live'}
+                </p>
+              </div>
+            </div>
+
+            <div className="relative z-10 p-2 rounded-xl bg-emerald-600/90 text-white shadow-md group-hover:scale-110 transition-transform shrink-0">
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </div>
+
         </div>
 
         {/* 2. Explore Live Bento Grid (image2) */}

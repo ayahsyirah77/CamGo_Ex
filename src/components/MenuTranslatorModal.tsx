@@ -5,7 +5,6 @@ import {
   CameraOff,
   Upload,
   X,
-  ArrowLeft,
   Languages,
   Copy,
   Check,
@@ -1590,14 +1589,6 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       <header className="no-mobile-clamp shrink-0 z-30 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md px-3.5 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 cursor-pointer shrink-0 transition-colors flex items-center justify-center"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
             <div className="p-1.5 sm:p-2 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
               <ScanText className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>

@@ -55,6 +55,28 @@ service cloud.firestore {
         && (!('lastStampPlaceName' in request.resource.data) || (request.resource.data.lastStampPlaceName is string && request.resource.data.lastStampPlaceName.size() <= 160));
     }
 
+    function isValidTrip(data) {
+      return data.tripId is string
+        && data.tripId.size() > 0 && data.tripId.size() <= 160
+        && data.title is string
+        && data.title.size() > 0 && data.title.size() <= 200
+        && data.isPublicReference is bool
+        && data.party is map
+        && data.party.citizenship in ['mykad', 'foreigner']
+        && data.party.adults is number && data.party.adults >= 0 && data.party.adults <= 100
+        && data.party.children is number && data.party.children >= 0 && data.party.children <= 100
+        && data.party.seniors is number && data.party.seniors >= 0 && data.party.seniors <= 100
+        && data.stops is list && data.stops.size() <= 100
+        && data.taxiSegments is list && data.taxiSegments.size() <= 100
+        && data.stamps is list && data.stamps.size() <= 200
+        && data.budget is map
+        && data.budget.ticketTotalMyr is number && data.budget.ticketTotalMyr >= 0
+        && data.budget.taxiTotalMyr is number && data.budget.taxiTotalMyr >= 0
+        && data.budget.grandTotalMyr is number && data.budget.grandTotalMyr >= 0
+        && data.budget.perStopTickets is list
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     function isValidGuestSubmission() {
       return request.resource.data.keys().size() <= 35;
     }
@@ -249,8 +271,17 @@ service cloud.firestore {
         allow create, update: if isOwner(userId) && isValidId(prefId) && isValidNotificationPrefsPayload();
       }
 
-      match /{allSubpaths=**} {
-        allow read, write: if isOwner(userId) || isAdmin();
+      match /trips/{tripId} {
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn()
+          && request.auth.uid == userId
+          && request.resource.data.tripId == tripId
+          && isValidTrip(request.resource.data);
+      }
+
+      match /{subcol}/{allSubpaths=**} {
+        allow read, write: if (isOwner(userId) || isAdmin())
+          && !(subcol in ['fcmTokens', 'notificationPrefs', 'trips']);
       }
     }
 
@@ -757,6 +788,26 @@ service cloud.firestore {
       allow read, delete: if isAdmin();
       allow create: if isValidId(visitId) && isValidVisitorAnalyticsPayload();
       allow update: if false;
+    }
+
+    // 12. Unified CamGo Sync Layer: Public Reference Itineraries, Live Route Alerts & Attractions
+    match /shared_itineraries/{shareId} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && request.resource.data.isPublicReference == true
+        && request.resource.data.ownerUid == request.auth.uid
+        && isValidTrip(request.resource.data);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+    }
+
+    match /alerts/{alertId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /attractions/{directoryId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     // Default deny for unmatched documents

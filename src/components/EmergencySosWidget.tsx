@@ -24,7 +24,6 @@ import {
   BatteryCharging,
   Battery,
   Radio,
-  ArrowLeft,
   Pencil,
   Lightbulb,
   User,
@@ -567,14 +566,6 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
                 <div className="w-full max-w-2xl mx-auto">
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => setIsOpen(false)}
-                        aria-label="Back from Emergency SOS"
-                        className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                      </button>
                       <h3 className="no-mobile-clamp font-heading font-extrabold text-sm sm:text-lg text-white tracking-tight leading-snug whitespace-normal break-words">
                         Emergency SOS
                       </h3>
