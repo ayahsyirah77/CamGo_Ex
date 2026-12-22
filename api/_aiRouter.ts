@@ -28,7 +28,7 @@ export interface CamGoAiResponse {
 
 const GEMINI_PRIMARY_MODEL = 'gemini-3.8-flash';
 const GEMINI_LITE_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
-const GROQ_TEXT_FALLBACK_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_TEXT_FALLBACK_MODEL = 'openai/gpt-oss-20b';
 const GROQ_VISION_FALLBACK_MODEL = 'qwen/qwen3.8-27b';
 const GROQ_VISION_SECONDARY_MODEL = 'qwen/qwen3-vl-32b-instruct';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
