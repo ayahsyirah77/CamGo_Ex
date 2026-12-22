@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { CamLogo } from './CamLogo';
 import { Language, Township } from '../types';
-import { MapPin, ExternalLink, Share2, FileText, Volume2, VolumeX } from 'lucide-react';
+import { MapPin, ExternalLink, Share2, FileText, Volume2, VolumeX, ShieldAlert } from 'lucide-react';
 import {
   ambientAudio,
   getCachedSplashConfig,
   subscribeSplashConfig,
 } from '../services/splashService';
+import {
+  PlatformDisclaimerModal,
+  PLATFORM_DISCLAIMER_SHORT_TEXT,
+} from './PlatformDisclaimerModal';
 
 interface FooterProps {
   language: Language;
@@ -28,6 +32,7 @@ export const Footer: React.FC<FooterProps> = ({
   const [ambientAudioUrl, setAmbientAudioUrl] = useState<string>(
     () => getCachedSplashConfig().audioUrl
   );
+  const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false);
 
   useEffect(() => {
     const unsubAudio = ambientAudio.subscribe((playing) => {
@@ -224,74 +229,117 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         {/* Bottom Bar */}
-        <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone-500">
-          {/* User Manual & Mobile Ambient Highland Sound / Desktop Classifieds */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 w-full sm:w-auto">
-            <a
-              href="/camgo_user_manual.pdf"
-              download="CamGo_User_Manual.pdf"
-              target="_blank"
-              rel="noreferrer"
-              className="min-h-[42px] flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/30 text-xs font-bold text-emerald-300 transition-colors shadow-sm whitespace-nowrap"
-              title="Download Complete System & User Manual (PDF)"
-            >
-              <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>{language === 'bm' ? 'Manual Pengguna (PDF)' : 'User Manual (PDF)'}</span>
-            </a>
+        <div className="pt-6 sm:pt-8 border-t border-white/5 flex flex-col gap-3 text-xs text-stone-500">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 w-full">
+            {/* Mobile View: Compact 3-capsule utility row directly ABOVE Language Switcher */}
+            <div className="grid sm:hidden grid-cols-3 gap-1.5 w-full mb-2">
+              <a
+                href="/camgo_user_manual.pdf"
+                download="CamGo_User_Manual.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="h-8 min-w-0 px-1.5 py-1 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[10px] font-medium text-stone-200 flex items-center justify-center gap-1 leading-none whitespace-nowrap transition-colors"
+                title="Download Complete System & User Manual (PDF)"
+              >
+                <FileText className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span className="truncate">User Manual</span>
+              </a>
 
-            {/* Mobile View: Ambient Highland Sound toggle replaces Classified next to User Manual (PDF) */}
-            <button
-              type="button"
-              onClick={() => void ambientAudio.toggle(ambientAudioUrl)}
-              aria-pressed={isAmbientPlaying}
-              aria-label={
-                isAmbientPlaying
-                  ? language === 'bm'
-                    ? 'Senyapkan Bunyi Tanah Tinggi'
-                    : 'Mute Ambient Highland Sound'
-                  : language === 'bm'
-                  ? 'Mainkan Bunyi Tanah Tinggi'
-                  : 'Play Ambient Highland Sound'
-              }
-              className={`flex sm:hidden min-h-[42px] items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-bold transition-colors cursor-pointer shadow-sm whitespace-nowrap ${
-                isAmbientPlaying
-                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                  : 'bg-stone-900 hover:bg-stone-800 border-white/15 text-stone-200 hover:text-emerald-300'
-              }`}
-            >
-              {isAmbientPlaying ? (
-                <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              ) : (
-                <VolumeX className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-              )}
-              <span>
-                {language === 'bm' ? 'Bunyi Tanah Tinggi' : 'Ambient Highland Sound'}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsDisclaimerOpen(true)}
+                className="h-8 min-w-0 px-1.5 py-1 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[10px] font-medium text-stone-200 flex items-center justify-center gap-1 leading-none whitespace-nowrap transition-colors cursor-pointer"
+                title="CamGo Platform Disclaimer"
+              >
+                <ShieldAlert className="w-3 h-3 text-amber-300 shrink-0" />
+                <span className="truncate">Disclaimer</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void ambientAudio.toggle(ambientAudioUrl)}
+                aria-pressed={isAmbientPlaying}
+                aria-label={
+                  isAmbientPlaying
+                    ? language === 'bm'
+                      ? 'Senyapkan Bunyi Tanah Tinggi'
+                      : 'Mute Ambient Highland Sound'
+                    : language === 'bm'
+                    ? 'Mainkan Bunyi Tanah Tinggi'
+                    : 'Play Ambient Highland Sound'
+                }
+                className={`h-8 min-w-0 px-1.5 py-1 rounded-full border text-[10px] font-medium flex items-center justify-center gap-1 leading-none whitespace-nowrap transition-colors cursor-pointer ${
+                  isAmbientPlaying
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-white/10 hover:bg-white/15 border-white/15 text-stone-200'
+                }`}
+              >
+                {isAmbientPlaying ? (
+                  <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                ) : (
+                  <VolumeX className="w-3 h-3 text-stone-400 shrink-0" />
+                )}
+                <span className="truncate">Highland Sound</span>
+              </button>
+            </div>
+
+            {/* Desktop / PC View: Platform Disclaimer capsule placed right next to User Manual */}
+            <div className="hidden sm:flex flex-wrap items-center gap-2.5">
+              <a
+                href="/camgo_user_manual.pdf"
+                download="CamGo_User_Manual.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/30 text-xs font-bold text-emerald-300 transition-colors shadow-sm whitespace-nowrap"
+                title="Download Complete System & User Manual (PDF)"
+              >
+                <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{language === 'bm' ? 'Manual Pengguna (PDF)' : 'User Manual (PDF)'}</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => setIsDisclaimerOpen(true)}
+                className="h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-stone-200 hover:text-white transition-colors shadow-sm whitespace-nowrap cursor-pointer"
+                title="CamGo Platform Disclaimer"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Platform Disclaimer</span>
+              </button>
+            </div>
+
+            {/* Language Switcher */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => onLanguageChange('en')}
+                className={`hover:text-white cursor-pointer ${
+                  language === 'en' ? 'text-emerald-400 font-bold' : ''
+                }`}
+              >
+                English
+              </button>
+              <span>•</span>
+              <button
+                onClick={() => onLanguageChange('bm')}
+                className={`hover:text-white cursor-pointer ${
+                  language === 'bm' ? 'text-emerald-400 font-bold' : ''
+                }`}
+              >
+                Bahasa Malaysia
+              </button>
+            </div>
           </div>
 
-          {/* Language Switcher */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => onLanguageChange('en')}
-              className={`hover:text-white cursor-pointer ${
-                language === 'en' ? 'text-emerald-400 font-bold' : ''
-              }`}
-            >
-              English
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => onLanguageChange('bm')}
-              className={`hover:text-white cursor-pointer ${
-                language === 'bm' ? 'text-emerald-400 font-bold' : ''
-              }`}
-            >
-              Bahasa Malaysia
-            </button>
-          </div>
+          <p className="text-[10px] sm:text-[11px] text-stone-500/90 text-center sm:text-left leading-relaxed max-w-4xl">
+            {PLATFORM_DISCLAIMER_SHORT_TEXT}
+          </p>
         </div>
       </div>
+
+      <PlatformDisclaimerModal
+        isOpen={isDisclaimerOpen}
+        onClose={() => setIsDisclaimerOpen(false)}
+      />
     </footer>
   );
 };
