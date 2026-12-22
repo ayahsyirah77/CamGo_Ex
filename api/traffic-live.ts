@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, stripMarkdownCodeFences } from './aiRouter.js';
+import { runCamGoAI, stripMarkdownCodeFences } from './_aiRouter.js';
 import {
   applyApiSecurityHeaders,
   checkRateLimit,
