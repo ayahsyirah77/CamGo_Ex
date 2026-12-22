@@ -1599,6 +1599,10 @@ class FirebaseStorageService {
         return user;
       } catch (error: any) {
         if (error.message?.includes('ACCOUNT_BLOCKED')) throw error;
+        console.warn('[FirebaseService] Google sign-in error:', {
+          code: error?.code || 'unknown',
+          message: error?.message || String(error),
+        });
         if (!isAIStudioPreview) {
           throw error;
         }

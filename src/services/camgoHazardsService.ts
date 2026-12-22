@@ -191,6 +191,112 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
   } as CamgoHazard;
 }
 
+function normalizeTextToken(raw?: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeHazardCorridorKey(corridor?: string): string {
+  const raw = String(corridor || '').toLowerCase().trim();
+  if (!raw) return 'local';
+  if (raw.includes('185') || raw.includes('simpang') || raw.includes('pulai') || raw.includes('lojing') || raw.includes('gua_musang')) {
+    return raw.includes('lojing') || raw.includes('gua') ? 'ft185_lojing' : 'ft185_simpang_pulai';
+  }
+  if (raw.includes('59') || raw.includes('tapah')) return 'ft59';
+  if (raw.includes('102') || raw.includes('koyan')) return 'ft102';
+  if (raw.includes('central') || raw.includes('local') || raw.includes('brinchang') || raw.includes('tanah')) return 'local';
+  return raw;
+}
+
+function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getCanonicalIncidentKind(h: CamgoHazard): string {
+  return String(h.hazardType || h.type || 'other').toLowerCase().trim();
+}
+
+export function areHazardsDuplicate(a: CamgoHazard, b: CamgoHazard): boolean {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+
+  const corrA = normalizeHazardCorridorKey(a.corridorDetail || a.corridor);
+  const corrB = normalizeHazardCorridorKey(b.corridorDetail || b.corridor);
+  if (corrA !== corrB) return false;
+
+  const kindA = getCanonicalIncidentKind(a);
+  const kindB = getCanonicalIncidentKind(b);
+  if (kindA !== kindB) return false;
+
+  const titleA = normalizeTextToken(a.titleEn || a.title);
+  const titleB = normalizeTextToken(b.titleEn || b.title);
+  if (titleA && titleB && titleA === titleB) return true;
+
+  const locA = normalizeTextToken(a.locationLabel || a.landmark || a.location);
+  const locB = normalizeTextToken(b.locationLabel || b.landmark || b.location);
+  if (locA && locB && locA === locB) return true;
+
+  const latA = Number(a.lat);
+  const lngA = Number(a.lng);
+  const latB = Number(b.lat);
+  const lngB = Number(b.lng);
+  if (
+    Number.isFinite(latA) &&
+    Number.isFinite(lngA) &&
+    Number.isFinite(latB) &&
+    Number.isFinite(lngB) &&
+    haversineDistanceKm(latA, lngA, latB, lngB) <= 0.45
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function findMatchingActiveHazard(
+  candidate: CamgoHazard,
+  existingList: CamgoHazard[]
+): CamgoHazard | null {
+  for (const item of existingList) {
+    if (!item || item.status === 'cleared' || item.active === false) continue;
+    if (areHazardsDuplicate(candidate, item)) {
+      return item;
+    }
+  }
+  return null;
+}
+
+export function deduplicateHazards(hazards: CamgoHazard[]): CamgoHazard[] {
+  const result: CamgoHazard[] = [];
+  for (const h of hazards) {
+    if (!h) continue;
+    const dupIndex = result.findIndex((existing) => areHazardsDuplicate(existing, h));
+    if (dupIndex === -1) {
+      result.push(h);
+    } else {
+      const existing = result[dupIndex];
+      const existingScore = (existing.verified ? 2 : 0) + (existing.stillThereVotes || 0);
+      const nextScore = (h.verified ? 2 : 0) + (h.stillThereVotes || 0);
+      if (nextScore > existingScore) {
+        result[dupIndex] = h;
+      }
+    }
+  }
+  return result;
+}
+
 export function buildAuthoritativeCorridorNotices(nowMs = Date.now()): CamgoHazard[] {
   const isoNow = new Date(nowMs).toISOString();
   const exp = nowMs + BASELINE_TTL_MS;
@@ -445,9 +551,15 @@ class CamgoHazardsService {
   public getCachedActiveHazards(): CamgoHazard[] {
     const nowMs = Date.now();
     if (this.memoryCache.length > 0) {
-      return this.withAuthoritativeBaselines(this.memoryCache.filter((h) => isHazardActive(h, nowMs)));
+      return deduplicateHazards(
+        this.withAuthoritativeBaselines(this.memoryCache.filter((h) => isHazardActive(h, nowMs)))
+      );
     }
-    return this.withAuthoritativeBaselines(readLocalHazards());
+    return deduplicateHazards(this.withAuthoritativeBaselines(readLocalHazards()));
+  }
+
+  public findDuplicateActiveHazard(candidate: CamgoHazard): CamgoHazard | null {
+    return findMatchingActiveHazard(candidate, this.getCachedActiveHazards());
   }
 
   private activeHazardSubscribers = new Set<(hazards: CamgoHazard[]) => void>();
@@ -476,7 +588,9 @@ class CamgoHazardsService {
     );
     localPending.forEach((l) => mergedById.set(l.id, l));
 
-    const merged = this.withAuthoritativeBaselines(Array.from(mergedById.values()));
+    const merged = deduplicateHazards(
+      this.withAuthoritativeBaselines(Array.from(mergedById.values()))
+    );
     this.memoryCache = merged;
     writeLocalHazards(merged);
 
@@ -600,10 +714,19 @@ class CamgoHazardsService {
       updatedAt: new Date().toISOString(),
     };
 
-    const nextList = [
+    const cachedActive = this.getCachedActiveHazards();
+    // Deduplicate: if a matching active incident already exists under a different ID, ignore creating a duplicate
+    if (status === 'active') {
+      const existingMatch = findMatchingActiveHazard(normalized, cachedActive);
+      if (existingMatch && existingMatch.id !== normalized.id) {
+        return existingMatch;
+      }
+    }
+
+    const nextList = deduplicateHazards([
       normalized,
-      ...this.getCachedActiveHazards().filter((h) => h.id !== normalized.id),
-    ];
+      ...cachedActive.filter((h) => h.id !== normalized.id),
+    ]);
     this.memoryCache = nextList;
     writeLocalHazards(nextList);
 

@@ -17,7 +17,7 @@ import { pushNotificationService } from './pushNotificationService';
 import { audioService } from './audioService';
 import { UserProfile } from './firebase';
 import { db } from '../lib/firebase';
-import { collection, onSnapshot, setDoc, doc, deleteDoc, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot, setDoc, doc, deleteDoc, getDocs, query, orderBy, limit } from 'firebase/firestore';
 
 export const CHAT_MESSAGE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const STORAGE_CHANNELS_KEY = 'camgo_chat_channels_v2';
@@ -385,7 +385,11 @@ class ChatLoungeService {
     if (typeof window === 'undefined' || !db || this.unsubMessages) return;
     try {
       console.log('[ChatLoungeService] Initializing Firestore listener...');
-      const msgsCol = collection(db, 'chat_lounge_messages');
+      const msgsCol = query(
+        collection(db, 'chat_lounge_messages'),
+        orderBy('createdAt', 'desc'),
+        limit(20)
+      );
       this.unsubMessages = onSnapshot(
         msgsCol,
         (snapshot) => {

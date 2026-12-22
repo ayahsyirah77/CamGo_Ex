@@ -786,6 +786,12 @@ export default function App() {
     const handleOpenCommunityReport = () => setIsCommunityReportOpen(true);
     window.addEventListener('open-community-report', handleOpenCommunityReport);
 
+    const handleOpenEmergencyCard = () => {
+      setUserDashboardInitialTab('emergency-card');
+      setIsUserDashboardOpen(true);
+    };
+    window.addEventListener('open-emergency-card', handleOpenEmergencyCard);
+
     const handleOpenForeignerMedical = () => setIsForeignerMedicalOpen(true);
     window.addEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
 
@@ -919,6 +925,7 @@ export default function App() {
       window.removeEventListener('open-map', handleOpenMap);
       window.removeEventListener('open-interactive-map', handleOpenMap);
       window.removeEventListener('open-community-report', handleOpenCommunityReport);
+      window.removeEventListener('open-emergency-card', handleOpenEmergencyCard);
       window.removeEventListener('open-foreigner-medical-charges', handleOpenForeignerMedical);
       window.removeEventListener('open-local-lingo', handleOpenLocalLingo);
       window.removeEventListener('open-menu-translator', handleOpenTranslator);

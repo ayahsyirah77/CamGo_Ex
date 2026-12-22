@@ -72,7 +72,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onSuccess(effectiveType);
       onClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || (isBm ? 'Log masuk Google gagal.' : 'Google Sign-In failed.'));
+      const code = typeof err?.code === 'string' && err.code.startsWith('auth/') ? err.code : '';
+      const baseMsg = err?.message || (isBm ? 'Log masuk Google gagal.' : 'Google Sign-In failed.');
+      setErrorMsg(code && !baseMsg.includes(code) ? `${baseMsg} (${code})` : baseMsg);
     } finally {
       setLoading(false);
     }

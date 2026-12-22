@@ -5,6 +5,29 @@ import {
   SpatialTemporalNetworkModel,
   IntraHighlandIncidentAdvisory,
 } from './cameronTrafficModel';
+import { deduplicateHazards } from './camgoHazardsService';
+
+function normalizeHazardCorridorToSegmentCorridor(corridor?: string): string | null {
+  const raw = String(corridor || '').toLowerCase().trim();
+  if (!raw) return null;
+  if (raw.includes('185') || raw.includes('simpang') || raw.includes('pulai') || raw.includes('lojing') || raw.includes('gua')) {
+    return 'simpang-pulai';
+  }
+  if (raw.includes('59') || raw.includes('tapah')) return 'tapah';
+  if (raw.includes('102') || raw.includes('koyan')) return 'sungai-koyan';
+  if (raw.includes('central') || raw.includes('local') || raw.includes('brinchang') || raw.includes('tanah')) {
+    return 'central';
+  }
+  return raw;
+}
+
+const ALERT_STATUS_RANK: Record<TrafficAlert['status'], number> = {
+  smooth: 0,
+  moderate: 1,
+  heavy: 2,
+  congested: 2,
+  closed: 3,
+};
 
 export const CAMERON_TRAFFIC_CENTER = {
   lat: 4.4734,
@@ -1679,13 +1702,16 @@ export function applyHazardImpactToSegments(
   segments: PredictiveTrafficSegment[],
   hazards: CamgoHazard[]
 ): HazardImpactedSegment[] {
-  const activeHazards = hazards.filter(
-    (h) =>
-      h &&
-      h.status !== 'cleared' &&
-      !(h.corridorStatus === 'monitored' && h.severity === 'low') &&
-      Number.isFinite(Number(h.lat)) &&
-      Number.isFinite(Number(h.lng))
+  const activeHazards = deduplicateHazards(
+    hazards.filter(
+      (h) =>
+        h &&
+        h.status !== 'cleared' &&
+        h.active !== false &&
+        !(h.corridorStatus === 'monitored' && h.severity === 'low') &&
+        Number.isFinite(Number(h.lat)) &&
+        Number.isFinite(Number(h.lng))
+    )
   );
   if (activeHazards.length === 0) return segments;
 
@@ -1700,17 +1726,21 @@ export function applyHazardImpactToSegments(
       const profile = getHazardImpactProfile(hazard);
       const distKm = minDistanceToSegmentKm(hLat, hLng, seg.coordinates);
 
-      const corridorMatches =
-        hazard.corridor &&
-        (hazard.corridor === seg.corridor ||
-          (hazard.corridor === 'central_highlands' && seg.corridor === 'central'));
+      const normalizedHazardCorridor = normalizeHazardCorridorToSegmentCorridor(
+        hazard.corridorDetail || hazard.corridor
+      );
+      const corridorMatches = Boolean(
+        normalizedHazardCorridor && normalizedHazardCorridor === seg.corridor
+      );
 
-      if (distKm <= profile.radiusKm || (corridorMatches && distKm <= profile.radiusKm * 1.35)) {
-        const proximityWeight = Math.max(0.4, 1 - distKm / (profile.radiusKm * 1.5));
+      if (distKm <= profile.radiusKm || (corridorMatches && distKm <= profile.radiusKm * 1.5)) {
+        const proximityWeight = Math.max(0.4, 1 - distKm / (profile.radiusKm * 1.6));
         const adjustedFactor = 1 - (1 - profile.speedMultiplier) * proximityWeight;
         minSpeedFactor = Math.min(minSpeedFactor, adjustedFactor);
         totalExtraDelay += Math.round(profile.extraDelayMins * proximityWeight);
-        matchedTitles.push(hazard.title);
+        if (hazard.title && !matchedTitles.includes(hazard.title)) {
+          matchedTitles.push(hazard.title);
+        }
       }
     });
 
@@ -2463,15 +2493,43 @@ export function reconcileTrafficAlertsWithSegments(
         existing.source.includes('TomTom Live') ||
         existing.source.includes('Grounded AI'));
 
-    // Never overwrite live server Google Routes / TomTom alerts with the static client baseline.
-    // Only escalate when an active road closure hazard blocks the corridor or live client TomTom probe exists.
+    // Never overwrite live server Google Routes / TomTom alerts with a static client baseline.
+    // Escalate live server alerts whenever an active Live Ticker/community incident impacts the corridor.
     if (isLiveServerAlert && !hasBlockedHazard) {
+      const hasIncidentImpact = matchedSegs.some((s) => (s.incidentImpactCount || 0) > 0);
       const hazardTitle = matchedSegs.find((s) => s.impactingHazardTitles?.length)?.impactingHazardTitles?.[0];
       const baseMsg = existing?.message || `${tmpl.location} traffic synced.`;
       const syncedMessage =
         hazardTitle && !baseMsg.includes(hazardTitle)
           ? `⚠️ ${hazardTitle}. ${baseMsg}`
           : baseMsg;
+
+      if (hasIncidentImpact) {
+        const impactedStatus = conditionToAlertStatus(worstSeg.condition, false);
+        const currentRank = ALERT_STATUS_RANK[existing!.status] ?? 0;
+        const impactedRank = ALERT_STATUS_RANK[impactedStatus] ?? 0;
+        const shouldEscalate = impactedRank > currentRank;
+        const nextStatus = shouldEscalate ? impactedStatus : existing!.status;
+        const nextSpeed = shouldEscalate
+          ? Math.max(5, Math.min(existing!.speedKmh || 999, Math.round(worstSeg.speedKmh)))
+          : existing!.speedKmh;
+        const nextDelay = Math.max(
+          existing!.delayMinutes || 0,
+          Math.round(Math.max(...matchedSegs.map((s) => s.delayMins || 0)))
+        );
+
+        return {
+          ...existing!,
+          id: alertId,
+          status: nextStatus,
+          statusBm: statusToBmLabel(nextStatus),
+          speedKmh: nextSpeed,
+          delayMinutes: nextDelay,
+          message: syncedMessage,
+          coordinates: existing?.coordinates || tmpl.coordinates,
+        } as TrafficAlert;
+      }
+
       return {
         ...existing!,
         id: alertId,

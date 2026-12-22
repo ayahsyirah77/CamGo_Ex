@@ -48,6 +48,7 @@ import {
 } from '../types/chatLounge';
 import { chatLoungeService } from '../services/chatLoungeService';
 import { pushNotificationService } from '../services/pushNotificationService';
+import { isAllowedChatMediaRoom, uploadChatImage } from '../utils/uploadChatImage';
 import { UserProfile } from '../services/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -94,6 +95,8 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
   // Input & Messaging States
   const [inputText, setInputText] = useState('');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<ChatMessage['attachment'] | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -413,10 +416,26 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
     }
   };
 
-  // Image Upload Handler (reads local photo)
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Image Upload Handler (uses ephemeral WebP ImgBB upload strictly for allowed rooms)
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setImageUploadError(null);
+
+    if (!activeDmThreadId && isAllowedChatMediaRoom(activeChannelId)) {
+      setIsUploadingImage(true);
+      try {
+        const result = await uploadChatImage(file, activeChannelId);
+        setSelectedImage(result.publicUrl);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to upload image.';
+        setImageUploadError(msg);
+      } finally {
+        setIsUploadingImage(false);
+      }
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (loadEvent) => {
@@ -1428,6 +1447,30 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                 </div>
               )}
 
+              {/* Ephemeral Chat Image Upload Status / Error */}
+              {(isUploadingImage || imageUploadError) && (
+                <div
+                  className={`px-3 py-1.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                    imageUploadError
+                      ? 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+                      : 'bg-emerald-950/50 border-emerald-500/30 text-emerald-200'
+                  }`}
+                >
+                  <span className="truncate">
+                    {imageUploadError || 'Compressing & uploading photo (48h expiry)...'}
+                  </span>
+                  {imageUploadError && (
+                    <button
+                      type="button"
+                      onClick={() => setImageUploadError(null)}
+                      className="text-rose-300 hover:text-white cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Main Input Control Bar */}
               <div className="flex items-end gap-2">
                 {/* Hidden File / Image Inputs */}
@@ -1449,7 +1492,8 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                 <div className="flex items-center gap-1 shrink-0 pb-1">
                   <button
                     onClick={() => imageInputRef.current?.click()}
-                    className="p-2 rounded-xl bg-stone-900 text-stone-400 hover:text-white hover:bg-stone-800 border border-stone-800 cursor-pointer transition-colors"
+                    disabled={isUploadingImage}
+                    className="p-2 rounded-xl bg-stone-900 text-stone-400 hover:text-white hover:bg-stone-800 border border-stone-800 cursor-pointer transition-colors disabled:opacity-50"
                     title="Upload Photo from Device"
                   >
                     <ImageIcon className="w-4 h-4" />

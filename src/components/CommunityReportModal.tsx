@@ -248,6 +248,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState(false);
+  const [duplicateIgnored, setDuplicateIgnored] = useState(false);
 
   const currentUser = firebaseService.getCurrentUser();
   const isVerifiedAdmin = currentUser?.role === 'admin';
@@ -436,9 +437,11 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
         imageUrl: imageUrl || undefined,
       };
 
-      await camgoHazardsService.upsertActiveHazard(newHazard);
+      const saved = await camgoHazardsService.upsertActiveHazard(newHazard);
+      const isDuplicate = saved.id !== newHazard.id;
 
       setIsSubmitting(false);
+      setDuplicateIgnored(isDuplicate);
       setSuccessMessage(true);
       setMilestoneInput('');
       setNotesInput('');
@@ -451,6 +454,7 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
 
       setTimeout(() => {
         setSuccessMessage(false);
+        setDuplicateIgnored(false);
         onClose();
       }, 1800);
     } catch (err: any) {
@@ -523,12 +527,22 @@ export const CommunityReportModal: React.FC<CommunityReportModalProps> = ({
             <div className="p-6 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-center space-y-2 animate-in zoom-in-95">
               <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
               <h4 className="font-bold text-white text-base">
-                {language === 'bm' ? 'Notis Disiarkan Secara Langsung!' : 'Road Alert Posted Live!'}
+                {duplicateIgnored
+                  ? language === 'bm'
+                    ? 'Laporan Sudah Aktif (Diabaikan)'
+                    : 'Incident Already Live (Duplicate Ignored)'
+                  : language === 'bm'
+                  ? 'Notis Disiarkan Secara Langsung!'
+                  : 'Road Alert Posted Live!'}
               </h4>
               <p className="text-xs text-stone-300">
-                {language === 'bm'
-                  ? 'Amaran EN/BM kini disiarkan terus di Ticker Live dan peta Cameron Highlands.'
-                  : 'Your bilingual EN/BM notice is now live at the front of the marquee ticker and map.'}
+                {duplicateIgnored
+                  ? language === 'bm'
+                    ? 'Insiden yang sama telah pun dipaparkan pada Ticker Live, Telemetri Trafik & Peta.'
+                    : 'This incident is already active on Live Ticker, Live Road Telemetry & the Map.'
+                  : language === 'bm'
+                  ? 'Amaran EN/BM kini disiarkan terus di Ticker Live, Telemetri Trafik dan peta Cameron Highlands.'
+                  : 'Your bilingual EN/BM notice is now live on the Ticker, Live Road Telemetry, and map.'}
               </p>
             </div>
           ) : (

@@ -63,6 +63,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
       await completeVerifiedAdminSession(adminProfile);
     } catch (error: any) {
       const code = String(error?.code || '');
+      console.warn('[AdminLoginPage] Google sign-in error:', {
+        code: code || 'unknown',
+        message: error?.message || String(error),
+      });
+      const codeSuffix = code.startsWith('auth/') ? ` (${code})` : '';
       const isIframePopupBlocked =
         isAIStudioPreviewOrigin() &&
         (code === 'auth/popup-blocked' ||
@@ -71,11 +76,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
 
       if (isIframePopupBlocked) {
         setShowPreviewEmailVerify(true);
-        setErrorMsg('Preview popup was blocked by browser sandbox. Confirm your authorized admin email to continue.');
+        setErrorMsg(`Preview popup was blocked by browser sandbox. Confirm your authorized admin email to continue.${codeSuffix}`);
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMsg('Sign-in was cancelled. Administrator authentication is required.');
+        setErrorMsg(`Sign-in was cancelled. Administrator authentication is required.${codeSuffix}`);
       } else {
-        setErrorMsg('Administrator sign-in failed. Please authenticate with an authorized Google Admin account.');
+        setErrorMsg(`Administrator sign-in failed. Please authenticate with an authorized Google Admin account.${codeSuffix}`);
       }
     } finally {
       setIsLoading(false);
