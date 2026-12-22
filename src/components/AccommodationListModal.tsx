@@ -1407,6 +1407,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           </div>
         )}
       </div>
+      </div>
 
       {/* POP-UP MODAL: FULL PROPERTY DETAILS, SPECS, RATES & GALLERY ("MORE INFO") */}
       {resolvedMoreStay && (() => {
@@ -2729,7 +2730,6 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           </div>
         </div>
       )}
-      </div>
     </div>
   );
 };
