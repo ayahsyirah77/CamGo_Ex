@@ -50,7 +50,7 @@ const ALERT_COORDINATES: Record<string, [number, number]> = {
   'alert-kea-farm-gridlock': [4.5028, 101.4072],
   'alert-kampung-raja-kea-farm': [4.536, 101.418],
   'alert-tapah-lata-iskandar': [4.331, 101.328],
-  'alert-golden-hills-pasarmalam': [4.5041, 101.4069],
+  'alert-golden-hills-pasarmalam': [4.4926, 101.3886],
   'alert-simpang-pulai-pos-slim': [4.56, 101.22],
   'alert-sg-koyan-csr': [4.351, 101.528],
   'alert-tanah-rata-roundabout': [4.4715, 101.3805],
@@ -368,6 +368,12 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     getSyncedGatewayUpdates()
   );
   const rawBaseAlertsRef = useRef<TrafficAlert[]>(alerts);
+  const latestServerCorridorCapsulesRef = useRef<CoreCorridorCapsule[]>(
+    getSyncedCorridorCapsules()
+  );
+  const latestServerGatewayUpdatesRef = useRef<GatewayPatchMap>(
+    getSyncedGatewayUpdates()
+  );
   const [lastSyncedIso, setLastSyncedIso] = useState<string | null>(() => {
     const latest = alerts.reduce<string | null>((best, item) => {
       if (!item?.updatedAt) return best;
@@ -400,12 +406,16 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
   const applyUnifiedReconciliation = async (
     baseAlerts: TrafficAlert[],
     hazardsList: CamgoHazard[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    serverCorridorCapsules?: CoreCorridorCapsule[],
+    serverGatewayUpdates?: GatewayPatchMap
   ) => {
     const synced = await computeUnifiedTrafficSync({
       baseAlerts,
       hazards: hazardsList,
       targetDate: new Date(),
+      serverCorridorCapsules,
+      serverGatewayUpdates,
       signal,
     });
     if (signal?.aborted) return synced;
@@ -518,12 +528,12 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     });
   }, [selectedAlertPopup]);
 
-  const fetchLiveTrafficTelemetry = async () => {
+  const fetchLiveTrafficTelemetry = async (isManualForce = false) => {
     if (isRefreshing) return;
     setIsRefreshing(true);
     setSyncError(null);
     try {
-      const data = await fetchLiveTrafficPayload(true);
+      const data = await fetchLiveTrafficPayload(isManualForce);
       if (!data?.ok || !Array.isArray(data?.alerts)) {
         throw new Error(data?.error || 'Unavailable');
       }
@@ -536,19 +546,61 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
         setGroundingSources(data.groundingSources);
       }
 
-      await applyUnifiedReconciliation(
-        incomingAlerts.length > 0 ? incomingAlerts : rawBaseAlertsRef.current,
-        activeCamgoHazards
-      );
+      const serverCapsules =
+        Array.isArray(data.corridorCapsules) && data.corridorCapsules.length > 0
+          ? (data.corridorCapsules as CoreCorridorCapsule[])
+          : undefined;
+      const serverGateways =
+        data.gatewayUpdates &&
+        typeof data.gatewayUpdates === 'object' &&
+        Object.keys(data.gatewayUpdates).length > 0
+          ? (data.gatewayUpdates as GatewayPatchMap)
+          : undefined;
+
+      if (serverCapsules) {
+        latestServerCorridorCapsulesRef.current = serverCapsules;
+      }
+      if (serverGateways) {
+        latestServerGatewayUpdatesRef.current = serverGateways;
+      }
+
+      if (incomingAlerts.length > 0 || serverCapsules || serverGateways) {
+        await applyUnifiedReconciliation(
+          incomingAlerts.length > 0 ? incomingAlerts : rawBaseAlertsRef.current,
+          activeCamgoHazards,
+          undefined,
+          serverCapsules || latestServerCorridorCapsulesRef.current,
+          serverGateways || latestServerGatewayUpdatesRef.current
+        );
+      }
 
       setLastSyncedIso(data.syncedAt || new Date().toISOString());
-      setLiveSourceBadge(
-        data.tomtomActive
-          ? '🟢 TomTom + Unified Map Sync'
-          : data.source === 'live_rss'
-            ? '📡 Live Road Feeds + Map Sync'
-            : `⚡ ${data.model || 'Smart Model'} • Map Synced`
-      );
+
+      if (data.degraded || data.degradedFallback) {
+        setLiveSourceBadge(
+          isBm
+            ? '🟡 Suapan langsung lewat — papar status terakhir'
+            : '🟡 Live feed delayed — showing last known status'
+        );
+        if (isManualForce) {
+          setSyncError(
+            data.fallbackError ||
+              (isBm
+                ? 'Suapan langsung lewat — memaparkan status trafik terakhir yang diketahui.'
+                : 'Live feed delayed — showing last known status.')
+          );
+        }
+      } else {
+        setLiveSourceBadge(
+          data.googleRoutesActive
+            ? '🟢 Google Routes + Map Sync'
+            : data.tomtomActive
+              ? '🟢 TomTom + Unified Map Sync'
+              : data.source === 'live_rss'
+                ? '📡 Live Road Feeds + Map Sync'
+                : `⚡ ${data.model || 'Smart Model'} • Map Synced`
+        );
+      }
     } catch (err: any) {
       setSyncError(
         err?.message ||
@@ -564,9 +616,13 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
   // Re-reconcile whenever active hazards update so Live Highland Traffic always mirrors Map polylines
   useEffect(() => {
     const controller = new AbortController();
-    applyUnifiedReconciliation(rawBaseAlertsRef.current, activeCamgoHazards, controller.signal).catch(
-      () => {}
-    );
+    applyUnifiedReconciliation(
+      rawBaseAlertsRef.current,
+      activeCamgoHazards,
+      controller.signal,
+      latestServerCorridorCapsulesRef.current,
+      latestServerGatewayUpdatesRef.current
+    ).catch(() => {});
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCamgoHazards]);
@@ -575,30 +631,40 @@ export const TrafficWidget: React.FC<TrafficWidgetProps> = ({
     const handleKeyUpdated = () => {
       const hasKey = Boolean(localStorage.getItem('tomtom_api_key'));
       setIsTomTomKeyActive(hasKey);
-      fetchLiveTrafficTelemetry();
+      fetchLiveTrafficTelemetry(true);
     };
     window.addEventListener('tomtom-key-updated', handleKeyUpdated);
     return () => window.removeEventListener('tomtom-key-updated', handleKeyUpdated);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Automatically fetch real telemetry if data has never been synced or is > 3 mins old
+  // Automatically fetch real telemetry if data has never been synced or is > 60s old, plus 90s auto-refresh
   useEffect(() => {
     const hasRecentSync =
       lastSyncedIso &&
       !Number.isNaN(new Date(lastSyncedIso).getTime()) &&
-      Date.now() - new Date(lastSyncedIso).getTime() < 3 * 60 * 1000 &&
+      Date.now() - new Date(lastSyncedIso).getTime() < 60 * 1000 &&
       alerts.some((a) => Boolean(a.source));
     if (!hasRecentSync) {
-      fetchLiveTrafficTelemetry();
+      fetchLiveTrafficTelemetry(true);
     } else {
-      applyUnifiedReconciliation(alerts, activeCamgoHazards).catch(() => {});
+      applyUnifiedReconciliation(
+        alerts,
+        activeCamgoHazards,
+        undefined,
+        latestServerCorridorCapsulesRef.current,
+        latestServerGatewayUpdatesRef.current
+      ).catch(() => {});
     }
+    const interval = window.setInterval(() => {
+      fetchLiveTrafficTelemetry(false);
+    }, 90_000);
+    return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleRefreshAlerts = () => {
-    fetchLiveTrafficTelemetry();
+    fetchLiveTrafficTelemetry(true);
   };
 
   const handleCopyAdvisory = (alert: TrafficAlert) => {

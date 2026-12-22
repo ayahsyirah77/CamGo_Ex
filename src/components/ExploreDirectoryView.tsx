@@ -44,6 +44,7 @@ import { PlaceRatingWidget } from './PlaceRatingWidget';
 import { usePlaceRatingSync } from '../hooks/usePlaceRatingSync';
 import { useCamGoSync } from '../context/CamGoSyncProvider';
 import { placeToDirectoryItem } from '../lib/camgoSyncLogic';
+import { MasjidDetailFullPage, isMasjidPlace } from './MasjidDetailFullPage';
 import {
   isCurrentlyOpen,
   formatTimeTo12Hour,
@@ -1678,8 +1679,29 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
         )}
       </div>
 
-      {/* PLACE DETAIL MODAL SHEET (Displays 100% of Admin Data) */}
-      {activeDetailPlace && (
+      {/* MASJID FULL-PAGE DETAIL VIEW */}
+      {activeDetailPlace && isMasjidPlace(activeDetailPlace) && (
+        <MasjidDetailFullPage
+          place={activeDetailPlace}
+          language={language}
+          onBack={() => setActiveDetailPlace(null)}
+          isBookmarked={bookmarkedIds.includes(activeDetailPlace.id)}
+          onToggleBookmark={onToggleBookmark}
+          onAddToItinerary={handleAddPlaceToSyncedTrip}
+          isInItinerary={
+            Boolean(addedToTripIds[activeDetailPlace.id]) ||
+            syncedTrip.stops.some((s) => s.directoryId === activeDetailPlace.id)
+          }
+          onSelectPlaceForMap={(target) => {
+            setActiveDetailPlace(null);
+            onClose();
+            onSelectPlaceForMap(target);
+          }}
+        />
+      )}
+
+      {/* PLACE DETAIL MODAL SHEET (Displays 100% of Admin Data for non-Masjid places) */}
+      {activeDetailPlace && !isMasjidPlace(activeDetailPlace) && (
         <div className="fixed inset-0 z-[160] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-xl bg-stone-900 text-stone-100 border border-white/15 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col">
             <div className="relative h-52 sm:h-60 bg-stone-950 shrink-0">

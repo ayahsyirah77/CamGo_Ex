@@ -104,6 +104,7 @@ import {
   reconcileTrafficAlertsWithSegments,
   buildSyncedCorridorCapsulesFromSegments,
   buildSyncedGatewayUpdatesFromSegments,
+  getSyncedGatewayUpdates,
   setSyncedCorridorCapsules,
   setSyncedGatewayUpdates,
   areTrafficAlertListsEquivalent,
@@ -1162,7 +1163,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     };
 
     syncLiveRoadUpdates();
-    interval = window.setInterval(syncLiveRoadUpdates, 1000 * 300);
+    interval = window.setInterval(syncLiveRoadUpdates, 90_000);
     return () => {
       cancelled = true;
       if (interval) window.clearInterval(interval);
@@ -3155,11 +3156,21 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     }
     const syncedCapsules = buildSyncedCorridorCapsulesFromSegments(
       incidentAdjustedSegments,
-      combinedActiveHazards
+      combinedActiveHazards,
+      liveCorridorCapsules
     );
     setSyncedCorridorCapsules(syncedCapsules);
-    setSyncedGatewayUpdates(buildSyncedGatewayUpdatesFromSegments(incidentAdjustedSegments));
-  }, [incidentAdjustedSegments, combinedActiveHazards, predictiveDepartureProfile]);
+    const existingGateways = getSyncedGatewayUpdates();
+    const computedGateways = buildSyncedGatewayUpdatesFromSegments(
+      incidentAdjustedSegments,
+      existingGateways
+    );
+    setSyncedGatewayUpdates(
+      Object.keys(existingGateways).length > 0
+        ? { ...computedGateways, ...existingGateways }
+        : computedGateways
+    );
+  }, [incidentAdjustedSegments, combinedActiveHazards, predictiveDepartureProfile, liveCorridorCapsules]);
 
   const coreCorridorCards = useMemo(() => {
     const specs: Array<{
@@ -3312,9 +3323,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             ? 'Moderate'
             : 'Smooth';
 
-      const statusLabel = [segStatus, liveStatus, hazardStatus].reduce((best, cur) =>
-        severityRank[cur] > severityRank[best] ? cur : best
-      );
+      const preferLiveCapsule = Boolean(liveCapsule) && !hasBlockedHazard;
+      const statusLabel: CoreCorridorStatus = hasBlockedHazard
+        ? 'Blocked'
+        : preferLiveCapsule
+          ? liveCapsule!.status
+          : [segStatus, liveStatus, hazardStatus].reduce((best, cur) =>
+              severityRank[cur] > severityRank[best] ? cur : best
+            );
 
       const confidence =
         typeof liveCapsule?.confidence === 'number'
@@ -3327,19 +3343,22 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           ? 'Estimated (Low Probe)'
           : 'Live Probe';
 
-      const freeFlowSpeedKmh = seg?.freeFlowSpeedKmh || liveCapsule?.freeFlowSpeed || spec.freeFlowFallbackKmh;
-      const useSegmentReading = severityRank[segStatus] >= severityRank[liveStatus];
+      const freeFlowSpeedKmh = preferLiveCapsule
+        ? liveCapsule!.freeFlowSpeed || spec.freeFlowFallbackKmh
+        : seg?.freeFlowSpeedKmh || liveCapsule?.freeFlowSpeed || spec.freeFlowFallbackKmh;
+      const useSegmentReading =
+        !preferLiveCapsule && severityRank[segStatus] >= severityRank[liveStatus];
       const speedKmh =
         statusLabel === 'Blocked'
           ? Math.min(seg?.speedKmh ?? liveCapsule?.currentSpeed ?? 5, 8)
           : useSegmentReading
             ? seg?.speedKmh ?? liveCapsule?.currentSpeed ?? freeFlowSpeedKmh
             : liveCapsule?.currentSpeed ?? seg?.speedKmh ?? freeFlowSpeedKmh;
-      const delayMins = Math.max(
-        liveCapsule?.delayMinutes ?? 0,
-        seg?.delayMins ?? 0,
-        hasBlockedHazard ? 45 : 0
-      );
+      const delayMins = hasBlockedHazard
+        ? Math.max(liveCapsule?.delayMinutes ?? 0, seg?.delayMins ?? 0, 45)
+        : preferLiveCapsule
+          ? liveCapsule!.delayMinutes ?? 0
+          : Math.max(liveCapsule?.delayMinutes ?? 0, seg?.delayMins ?? 0);
 
       const dotColor =
         statusLabel === 'Blocked'

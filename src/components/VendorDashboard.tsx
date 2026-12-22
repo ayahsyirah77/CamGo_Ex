@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   LayoutDashboard,
@@ -70,6 +70,10 @@ import {
   Smartphone,
   FileDown,
   Link2,
+  Menu,
+  MoreHorizontal,
+  Cake,
+  LayoutGrid,
 } from 'lucide-react';
 import { safeSrc, safeExternalUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { isAllowedAdminEmail } from '../utils/adminAuth';
@@ -126,6 +130,19 @@ import {
   getRevealedBundledPerks,
   resolveValueAddedBundlesConfig,
 } from '../utils/valueAddedBundles';
+import {
+  resolveVendorRouteSlug,
+  getSectorConfig,
+  parseVendorRoute,
+  buildVendorRoute,
+  buildVendorSelectRoute,
+  getVerificationPillMeta,
+  getMytWelcomeGreeting,
+  computeVendorCompletion,
+  VendorRouteSlug,
+} from '../config/sectorConfig';
+import { VendorBusinessSelectorHub } from './VendorBusinessSelectorHub';
+import { VendorSwitchBusiness } from './VendorSwitchBusiness';
 
 interface VendorDashboardProps {
   isOpen: boolean;
@@ -156,13 +173,37 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<
     'directory' | 'promotions' | 'analytics' | 'billing' | 'reservations' | 'overview' | 'motorbikes'
   >('directory');
+  const [profileSubTab, setProfileSubTab] = useState<
+    'general' | 'contact' | 'media' | 'payments'
+  >('general');
+  const [isSelectHubOpen, setIsSelectHubOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   // Vendor Listing State
   const [vendorListings, setVendorListings] = useState<VendorListing[]>([]);
   const [activeVendor, setActiveVendor] = useState<VendorListing | null>(null);
+  const [savedVendorSnapshot, setSavedVendorSnapshot] = useState<string>('');
   const [searchListingQuery, setSearchListingQuery] = useState('');
   const [saveNotification, setSaveNotification] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!activeVendor || !savedVendorSnapshot) return false;
+    return JSON.stringify(activeVendor) !== savedVendorSnapshot;
+  }, [activeVendor, savedVendorSnapshot]);
+
+  useEffect(() => {
+    if (!isMoreMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setIsMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isMoreMenuOpen]);
 
   // Timeframe Filter for Overview Analytics
   const [timeframe, setTimeframe] = useState<'7d' | '30d' | '90d'>('30d');
@@ -228,6 +269,8 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
 
   // Active Sector & Category derived strictly from activeVendor taxonomy (no cross-sector leaks)
   const activeSectorKey = resolveVendorSectorKey(activeVendor);
+  const activeRouteSlug: VendorRouteSlug = resolveVendorRouteSlug(activeVendor);
+  const activeSectorConfig = getSectorConfig(activeRouteSlug);
   const activeSector: BusinessSector = findBusinessSector(activeVendor?.subCategory || activeVendor?.category);
   const activeCategoryConfig: BusinessCategoryItem = findBusinessCategory(activeVendor?.subCategory) || activeSector.categories[0];
   const isFnBVendor = activeSectorKey === 'food_beverage';
@@ -690,13 +733,21 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     isAllowedAdminEmail(currentUser?.email);
 
   // Apply strict sector isolation whenever selecting or refreshing an active vendor
-  const applySelectedVendorState = (rawVendor: VendorListing) => {
+  const applySelectedVendorState = (rawVendor: VendorListing, syncUrl = false) => {
     const clean = pruneVendorForSector(rawVendor);
     const sKey = resolveVendorSectorKey(clean);
     const cleanProp = (clean.propertyName || '').trim();
     const cleanBiz = (clean.businessName || '').trim();
     setIsPropertyNameOverridden(Boolean(cleanProp && cleanProp !== cleanBiz));
     setActiveVendor(clean);
+    setSavedVendorSnapshot(JSON.stringify(clean));
+    if (syncUrl && typeof window !== 'undefined' && window.history?.replaceState) {
+      const slug = resolveVendorRouteSlug(clean);
+      const nextUrl = buildVendorRoute(clean.id, slug);
+      if (window.location.pathname !== nextUrl) {
+        window.history.replaceState({}, document.title, nextUrl);
+      }
+    }
     setRealTimeStatus(clean.realTimeStatus || 'open');
     setDiyHarvestStatus(clean.diyHarvestStatus || 'picking_open');
     setParkingStatus(clean.parkingStatus || 'private_available');
@@ -780,10 +831,27 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             ? userListings.find((l) => l.id === activeVendor.id)!
             : userListings[0]);
 
-      if (current) {
-        applySelectedVendorState(current);
+      const routeMatch =
+        typeof window !== 'undefined'
+          ? parseVendorRoute(window.location.pathname)
+          : { isVendorRoute: false, isSelectHub: false, vendorId: null, sectorSlug: null };
+
+      const effectiveVendorId = preferredVendorId || routeMatch.vendorId;
+
+      // Multi-business routing:
+      // - 1 business -> redirect straight to its dedicated /vendor/:vendorId/:sectorSlug route
+      // - 2+ businesses on /vendor/select (and no explicit vendorId) -> show My Businesses Hub
+      if (userListings.length === 1) {
+        setIsSelectHubOpen(false);
+        applySelectedVendorState(userListings[0], true);
+      } else if (!effectiveVendorId && routeMatch.isSelectHub) {
+        setIsSelectHubOpen(true);
+        applySelectedVendorState(userListings[0], false);
+      } else if (current) {
+        applySelectedVendorState(current, Boolean(effectiveVendorId) || !routeMatch.isSelectHub);
       } else {
         setActiveVendor(null);
+        setSavedVendorSnapshot('');
         setVouchers([]);
         setEvents([]);
         setStaffList([]);
@@ -1075,11 +1143,13 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     try {
       const updated = pruneVendorForSector({
         ...sourceVendor,
-        verificationStatus: 'verified' as const,
+        verificationStatus: sourceVendor.verificationStatus || 'verified',
         isBookingEnabled: true,
         updatedAt: new Date().toISOString(),
       });
       await firebaseService.saveVendorListing(updated);
+      setActiveVendor(updated);
+      setSavedVendorSnapshot(JSON.stringify(updated));
 
       const currentBikePartners = firebaseService.getMotorbikePartners();
       const existingPartner = currentBikePartners.find((p) => p.id === updated.id);
@@ -1911,419 +1981,551 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Mobile Header & Horizontal Tab Navigation Bar (Mobile View) */}
-        <header className="lg:hidden bg-[#08130f]/95 backdrop-blur-md border-b border-white/10 px-4 py-3 shrink-0 space-y-2.5 z-20">
-          {/* Top Row: Business Selector & Action Controls */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-                <Store className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                {filteredListings.length > 0 ? (
-                  <select
-                    value={activeVendor?.id || ''}
-                    onChange={(e) => {
-                      const sel = vendorListings.find((l) => l.id === e.target.value);
-                      if (sel) {
-                        applySelectedVendorState(sel);
-                      }
-                    }}
-                    className="w-full px-2 py-1 rounded-lg bg-stone-900 border border-stone-700 text-xs font-bold text-white focus:outline-none"
-                  >
-                    {filteredListings.map((listing) => {
-                      const uCode = listing.sectorSpecifics?.accommodation?.units?.[0]?.unitCode;
-                      return (
-                        <option key={listing.id} value={listing.id}>
-                          {uCode ? `${uCode} — ${listing.businessName}` : listing.businessName} ({listing.township})
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : (
-                  <div>
-                    <span className="no-mobile-clamp font-heading font-extrabold text-sm text-white block leading-snug whitespace-normal break-words">
-                      {activeVendor
-                        ? isAccommodationVendor
-                          ? `Unit ${activeVendor.sectorSpecifics?.accommodation?.units?.[0]?.unitCode || 'CH-1'} — ${activeVendor.businessName}`
-                          : activeVendor.businessName
-                        : 'Vendor Dashboard'}
-                    </span>
-                    <span className="text-[10px] text-emerald-400 font-mono block">
-                      {activeVendor?.township} · {activeVendor?.verificationStatus}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onOpenBookingAlerts && (
-                <button
-                  onClick={onOpenBookingAlerts}
-                  className="relative px-2 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                  title="Booking & Payment Alerts"
-                >
-                  <BellRing className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Alerts</span>
-                  {unreadAlertCount > 0 && (
-                    <span className="px-1 rounded-full bg-rose-500 text-white text-[9px] font-black">
-                      {unreadAlertCount}
-                    </span>
-                  )}
-                </button>
-              )}
-              <button
-                onClick={() => setShowAddListingModal(true)}
-                className="px-2 py-1 rounded-lg bg-stone-800 text-stone-200 border border-white/10 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                title="Add Listing"
-              >
-                <Plus className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Add</span>
-              </button>
-              <button
-                onClick={onClose}
-                className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                title="Close"
-                aria-label="Close"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Vendor PWA Installer Banner (Android Chromium + iOS Safari Fallback) */}
-          <VendorPwaInstaller variant="banner" />
-
-          {/* Bottom Row: Mobile Horizontal Scrollable Tab Bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 text-xs font-semibold">
-            {[
-              { id: 'directory', label: 'Profile & Sector', icon: Store },
-              { id: 'promotions', label: 'Deals', icon: Ticket },
-              { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-              { id: 'billing', label: 'Team', icon: Settings },
-              {
-                id: 'reservations',
-                label: isAccommodationVendor
-                  ? 'Homestay (Pay-to-Reveal)'
-                  : isMotorbikeVendor
-                  ? 'Motorbike / Scooter (Pay to Reveal)'
-                  : 'Orders & Reservations',
-                icon: isAccommodationVendor ? BedDouble : isMotorbikeVendor ? Bike : Calendar,
-              },
-              { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isActive
-                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/80 border border-emerald-400'
-                      : 'bg-stone-900 text-stone-400 border border-stone-800 hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </header>
-
-        {/* Desktop Sidebar Navigation (Hidden on Mobile) */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-72 bg-stone-950/90 border-r border-stone-800 p-4 justify-between shrink-0 overflow-y-auto">
-          <div>
-            {/* Vendor Profile Switcher Header */}
-            <div className="pb-4 border-b border-stone-800 mb-4 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider border ${
-                    isUserAdmin
-                      ? 'bg-red-500/20 text-red-300 border-red-500/40'
-                      : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                  }`}
-                >
-                  {isUserAdmin ? 'MASTER ADMIN' : 'VERIFIED VENDOR'}
-                </span>
-                <span className="text-[10px] font-mono text-stone-400 truncate max-w-[135px]">
-                  {currentUser?.email}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30">
-                  {isMotorbikeVendor ? <Bike className="w-5 h-5" /> : <Store className="w-5 h-5" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-heading font-black text-sm text-white block truncate">
-                    {activeVendor
-                      ? isAccommodationVendor
-                        ? `Unit ${activeVendor.sectorSpecifics?.accommodation?.units?.[0]?.unitCode || 'CH-1'} — ${activeVendor.businessName}`
-                        : activeVendor.businessName
-                      : 'Vendor Dashboard'}
-                  </span>
-                  <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                    {activeVendor?.verificationStatus === 'verified'
-                      ? 'Verified Local Business'
-                      : activeVendor?.verificationStatus === 'pending'
-                      ? 'Pending Verification'
-                      : 'Unverified'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Search filter for listings */}
-              {vendorListings.length > 2 && (
-                <div className="relative mt-2">
-                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder={`Search ${vendorListings.length} vendors...`}
-                    value={searchListingQuery}
-                    onChange={(e) => setSearchListingQuery(e.target.value)}
-                    className="w-full pl-8 pr-2 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-xs text-white placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
+        {/* My Businesses Selector Hub (/vendor/select) when owning 2+ businesses */}
+        {isSelectHubOpen && vendorListings.length >= 2 ? (
+          <VendorBusinessSelectorHub
+            listings={vendorListings}
+            ownerName={currentUser?.displayName || activeVendor?.businessName || 'Partner'}
+            isAdmin={isUserAdmin}
+            onSelectBusiness={(biz) => {
+              applySelectedVendorState(biz, true);
+              setIsSelectHubOpen(false);
+              setActiveTab('directory');
+              setProfileSubTab('general');
+            }}
+            onAddBusiness={() => setShowAddListingModal(true)}
+            onOpenMainPage={onClose}
+            onSignOut={handleSignOut}
+            onOpenAdmin={
+              isUserAdmin && onOpenAdmin
+                ? () => {
+                    onClose();
+                    onOpenAdmin();
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <>
+            {/* Mobile Slide-Over Sidebar Drawer (< md) */}
+            <AnimatePresence>
+              {isMobileDrawerOpen && (
+                <div className="fixed inset-0 z-[140] md:hidden flex">
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    onClick={() => setIsMobileDrawerOpen(false)}
+                    className="fixed inset-0 bg-black/70 backdrop-blur-sm"
                   />
+                  <motion.aside
+                    initial={{ x: '-100%' }}
+                    animate={{ x: 0 }}
+                    exit={{ x: '-100%' }}
+                    transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+                    className="relative z-10 w-72 max-w-[85vw] h-full bg-stone-950 border-r border-white/10 p-4 flex flex-col justify-between overflow-y-auto shadow-2xl"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                        <span className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                          CamGo Partner
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsMobileDrawerOpen(false)}
+                          aria-label="Close navigation menu"
+                          className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-stone-300 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <VendorSwitchBusiness
+                        listings={vendorListings}
+                        activeVendor={activeVendor}
+                        onSelect={(sel) => {
+                          applySelectedVendorState(sel, true);
+                          setProfileSubTab('general');
+                          setIsMobileDrawerOpen(false);
+                        }}
+                        onOpenSelectHub={
+                          vendorListings.length >= 2
+                            ? () => {
+                                setIsMobileDrawerOpen(false);
+                                setIsSelectHubOpen(true);
+                                if (typeof window !== 'undefined' && window.history?.replaceState) {
+                                  window.history.replaceState({}, document.title, buildVendorSelectRoute());
+                                }
+                              }
+                            : undefined
+                        }
+                      />
+
+                      <nav className="space-y-1 pt-1">
+                        {[
+                          { id: 'directory', label: activeSectorConfig.sidebarLabels.profile, icon: Store },
+                          {
+                            id: 'reservations',
+                            label: activeSectorConfig.sidebarLabels.reservations,
+                            icon:
+                              activeRouteSlug === 'accommodation'
+                                ? BedDouble
+                                : activeRouteSlug === 'deliveries'
+                                ? Truck
+                                : activeRouteSlug === 'taxi'
+                                ? Car
+                                : activeRouteSlug === 'cakes-bakeries'
+                                ? Cake
+                                : Calendar,
+                          },
+                          { id: 'promotions', label: activeSectorConfig.sidebarLabels.promotions, icon: Ticket },
+                          { id: 'analytics', label: activeSectorConfig.sidebarLabels.analytics, icon: BarChart3 },
+                          { id: 'overview', label: activeSectorConfig.sidebarLabels.overview, icon: LayoutDashboard },
+                          { id: 'billing', label: activeSectorConfig.sidebarLabels.billing, icon: Settings },
+                        ].map((tab) => {
+                          const Icon = tab.icon;
+                          const isActive = activeTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveTab(tab.id as any);
+                                setIsMobileDrawerOpen(false);
+                              }}
+                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                                isActive
+                                  ? 'bg-emerald-600 text-white shadow-md'
+                                  : 'text-stone-400 hover:text-white hover:bg-white/5'
+                              }`}
+                            >
+                              <Icon className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{tab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </nav>
+                    </div>
+
+                    <div className="pt-4 mt-4 border-t border-white/10 space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[11px] text-stone-400">Plan</span>
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 text-[10px] font-bold uppercase">
+                          {activeVendor?.tier === 'annual_pro' ? 'Annual Pro' : 'Pro Plan'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileDrawerOpen(false);
+                          setShowAddListingModal(true);
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Another Business</span>
+                      </button>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMobileDrawerOpen(false);
+                            onClose();
+                          }}
+                          className="py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-stone-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Main Page</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMobileDrawerOpen(false);
+                            handleSignOut();
+                          }}
+                          className="py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.aside>
                 </div>
               )}
+            </AnimatePresence>
 
-              {/* Listing Dropdown Selector */}
-              {filteredListings.length > 0 ? (
-                <select
-                  value={activeVendor?.id || ''}
-                  onChange={(e) => {
-                    const sel = vendorListings.find((l) => l.id === e.target.value);
-                    if (sel) {
-                      applySelectedVendorState(sel);
-                    }
+            {/* Desktop Sidebar Navigation (md+) */}
+            <aside className="hidden md:flex md:flex-col md:w-64 lg:w-72 bg-stone-950/95 border-r border-white/10 p-4 justify-between shrink-0 overflow-y-auto">
+              <div className="space-y-5">
+                {/* Single Unified Switch Business Component */}
+                <VendorSwitchBusiness
+                  listings={vendorListings}
+                  activeVendor={activeVendor}
+                  onSelect={(sel) => {
+                    applySelectedVendorState(sel, true);
+                    setProfileSubTab('general');
                   }}
-                  className="w-full mt-2 px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-xs text-stone-200"
-                >
-                  {filteredListings.map((listing) => (
-                    <option key={listing.id} value={listing.id}>
-                      {listing.businessName} ({listing.township})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <p className="text-[10px] text-stone-500 italic mt-1">No matching listings found.</p>
-              )}
-            </div>
+                  onOpenSelectHub={
+                    vendorListings.length >= 2
+                      ? () => {
+                          setIsSelectHubOpen(true);
+                          if (typeof window !== 'undefined' && window.history?.replaceState) {
+                            window.history.replaceState({}, document.title, buildVendorSelectRoute());
+                          }
+                        }
+                      : undefined
+                  }
+                />
 
-            {/* Navigation Tabs */}
-            <nav className="space-y-1">
-              {[
-                { id: 'directory', label: 'Business Profile & Sector', icon: Store },
-                { id: 'promotions', label: 'Deals & Marketing', icon: Ticket },
-                { id: 'analytics', label: 'Customer Analytics', icon: BarChart3 },
-                { id: 'billing', label: 'Team & Billing', icon: Settings },
-                {
-                  id: 'reservations',
-                  label: isAccommodationVendor
-                    ? 'Homestay (Pay-to-Reveal)'
-                    : isMotorbikeVendor
-                    ? 'Motorbike / Scooter (Pay to Reveal)'
-                    : 'Orders & Reservations',
-                  icon: isAccommodationVendor ? BedDouble : isMotorbikeVendor ? Bike : Calendar,
-                },
-                { id: 'overview', label: 'Overview & Performance', icon: LayoutDashboard },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id as any)}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-950/60'
-                        : 'text-stone-400 hover:text-white hover:bg-stone-800/60'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Bottom Active Tier Banner */}
-          <div className="pt-4 border-t border-stone-800 space-y-2 mt-4">
-            <div className="p-3 rounded-2xl bg-stone-900/90 border border-stone-800 text-xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] text-stone-400 uppercase font-mono">Active Tier</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase">
-                  {activeVendor?.tier.replace('_', ' ') || 'PRO TIER'}
-                </span>
+                {/* Sector-Tailored Navigation Links */}
+                <nav className="space-y-1">
+                  {[
+                    { id: 'directory', label: activeSectorConfig.sidebarLabels.profile, icon: Store },
+                    {
+                      id: 'reservations',
+                      label: activeSectorConfig.sidebarLabels.reservations,
+                      icon:
+                        activeRouteSlug === 'accommodation'
+                          ? BedDouble
+                          : activeRouteSlug === 'deliveries'
+                          ? Truck
+                          : activeRouteSlug === 'taxi'
+                          ? Car
+                          : activeRouteSlug === 'cakes-bakeries'
+                          ? Cake
+                          : Calendar,
+                    },
+                    { id: 'promotions', label: activeSectorConfig.sidebarLabels.promotions, icon: Ticket },
+                    { id: 'analytics', label: activeSectorConfig.sidebarLabels.analytics, icon: BarChart3 },
+                    { id: 'overview', label: activeSectorConfig.sidebarLabels.overview, icon: LayoutDashboard },
+                    { id: 'billing', label: activeSectorConfig.sidebarLabels.billing, icon: Settings },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTab(tab.id as any)}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-950/60'
+                            : 'text-stone-400 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
-              <p className="font-bold text-white text-xs">
-                {activeVendor?.tier === 'free_trial'
-                  ? 'Free Trial Package'
-                  : activeVendor?.tier === 'annual_pro'
-                  ? 'Annual Pro (2 Months Free)'
-                  : activeVendor?.tier === 'monthly_pro'
-                  ? 'Pro Monthly Package'
-                  : 'Pay-Per-Feature Package'}
-              </p>
-              <p className="text-[10px] text-stone-400">Renews {activeVendor?.tierExpiresAt || '2027-12-31'}</p>
-            </div>
 
-            <button
-              onClick={() => setShowAddListingModal(true)}
-              className="w-full py-2 rounded-xl bg-emerald-950/80 border border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-900 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Another Listing</span>
-            </button>
-
-            {/* Return to Main Page and Sign Out Controls */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                onClick={onClose}
-                className="py-2.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 hover:text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-emerald-500/30"
-                title="Return to main CamGo public website while staying signed in"
-              >
-                <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Main Page</span>
-              </button>
-
-              <button
-                onClick={handleSignOut}
-                className="py-2.5 px-3 rounded-xl bg-rose-950/50 hover:bg-rose-900 border border-rose-500/30 text-rose-300 hover:text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                title="Sign out of account"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Content Area */}
-        <main className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6">
-          {/* Super Admin Access Banner */}
-          {isUserAdmin && (
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-red-950/80 via-stone-900 to-amber-950/80 border border-red-500/40 text-xs shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-xl bg-red-500/20 text-red-400 border border-red-500/40 animate-pulse shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
+              {/* Clean Minimal Footer Controls */}
+              <div className="pt-4 border-t border-white/10 space-y-2.5 mt-4">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] text-stone-400 font-medium">Subscription</span>
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-300 uppercase">
+                    {activeVendor?.tier === 'annual_pro' ? 'Annual Pro' : 'Pro Plan'}
+                  </span>
                 </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-heading font-black text-white text-sm">
-                      Super Admin Mode Active
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[9px] font-mono bg-red-500/30 text-red-200 font-bold uppercase shrink-0 border border-red-500/40">
-                      Full Privileges
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-stone-300">
-                    Signed in as <strong className="text-emerald-300 font-mono">ayahsyirah77@gmail.com</strong> • Full bypass to view, edit, modify, verify SSM, and manage all <strong>{vendorListings.length}</strong> Cameron Highlands vendors.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  onClick={() => setShowAddListingModal(true)}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Listing</span>
-                </button>
-                {isUserAdmin && onOpenAdmin && (
-                  <button
-                    onClick={() => {
-                      onClose();
-                      onOpenAdmin();
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-red-600/30 hover:bg-red-600/50 text-red-200 border border-red-500/40 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <span>Admin Control Room</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
 
-          {/* Top Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800 pb-4">
-            <div className="flex-1 min-w-[240px]">
-              <h1 className="text-xl sm:text-2xl font-black text-white font-heading">
-                {activeTab === 'overview' && 'Listing Performance & Real-Time Actions'}
-                {activeTab === 'directory' &&
-                  (isMotorbikeVendor
-                    ? 'Motorbike & Scooter Fleet Profile & Controls'
-                    : 'Vendor Directory Profile & Operational Flags')}
-                {activeTab === 'motorbikes' && activeSector.moduleTitle}
-                {activeTab === 'promotions' && 'Promotional Deals & Event Publisher'}
-                {activeTab === 'analytics' && 'Customer Intelligence & Visitor Traffic'}
-                {activeTab === 'billing' && 'Team Access & Subscription Management'}
-                {activeTab === 'reservations' &&
-                  (isAccommodationVendor
-                    ? 'Homestay Deposit Bookings & Lock-In Engine'
-                    : isMotorbikeVendor
-                    ? 'Motorbike / Scooter (Pay to Reveal) & Fleet Reservations'
-                    : 'Incoming Orders & Reservations')}
-              </h1>
-              <p className="text-xs text-stone-400 mt-0.5">
-                {activeVendor?.businessName} · {activeVendor?.township}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <VendorPwaInstaller variant="compact" className="hidden lg:flex" />
-              {onOpenBookingAlerts && (
                 <button
                   type="button"
-                  onClick={onOpenBookingAlerts}
-                  className="relative px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer transition-colors"
+                  onClick={() => setShowAddListingModal(true)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <BellRing className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Booking Alerts</span>
-                  {unreadAlertCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
-                      {unreadAlertCount}
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Another Business</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-stone-200 hover:text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    title="Return to main CamGo website"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Main Page</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    title="Sign out of account"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
+
+            {/* Right Main Workspace Column */}
+            <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+              {/* Slim Single-Line Super Admin Top Strip */}
+              {isUserAdmin && (
+                <div className="shrink-0 flex items-center justify-between gap-2 px-4 md:px-6 py-1.5 bg-rose-950/60 border-b border-rose-500/20 text-[11px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 font-bold uppercase tracking-wide shrink-0 text-[9px]">
+                      Super Admin
                     </span>
+                    <span className="text-stone-300 truncate">
+                      {vendorListings.length} vendors
+                    </span>
+                  </div>
+                  {onOpenAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAdmin();
+                      }}
+                      className="text-rose-200 hover:text-white font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      Admin Control Room →
+                    </button>
                   )}
-                </button>
-              )}
-              {activeTab === 'directory' && (
-                <button
-                  onClick={() => handleSaveActiveVendor()}
-                  disabled={isSaving}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer disabled:opacity-50 transition-colors"
-                >
-                  {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>Save Changes</span>
-                </button>
+                </div>
               )}
 
-              {activeVendor && (
-                <a
-                  href={`https://wa.me/${activeVendor.whatsappNumber.replace(/[^0-9]/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5 shadow"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="hidden sm:inline">WhatsApp Lead</span>
-                </a>
-              )}
+              {/* Compact Sticky Top Header Bar */}
+              <header className="shrink-0 flex items-center justify-between gap-2.5 px-4 md:px-6 py-3 border-b border-white/10 bg-[#08130f]/95 backdrop-blur-md z-20">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {/* Mobile Hamburger Trigger (< md) */}
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileDrawerOpen(true)}
+                    aria-label="Open navigation menu"
+                    className="md:hidden p-2 rounded-xl bg-white/5 hover:bg-white/10 text-stone-200 cursor-pointer shrink-0"
+                  >
+                    <Menu className="w-5 h-5" />
+                  </button>
 
-              <button
-                onClick={onClose}
-                className="p-2 sm:p-2.5 rounded-full bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white border border-white/10 hover:border-emerald-500/50 shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
-                aria-label="Close"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <h2 className="text-sm md:text-base font-heading font-extrabold text-white truncate">
+                        {activeVendor?.businessName || 'Vendor Dashboard'}
+                      </h2>
+                      {hasUnsavedChanges && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                          title="Unsaved changes"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-stone-400 truncate">
+                      {activeSectorConfig.shortLabel}
+                      {activeVendor?.township ? ` · ${activeVendor.township}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Clean Header Actions: Single Primary Save + WhatsApp Outline + More (⋯) */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {activeVendor && activeVendor.whatsappNumber && (
+                    <a
+                      href={`https://wa.me/${activeVendor.whatsappNumber.replace(/[^0-9]/g, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-transparent hover:bg-white/5 border border-white/15 text-stone-200 text-xs font-semibold transition-colors"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>WhatsApp Lead</span>
+                    </a>
+                  )}
+
+                  {activeTab === 'directory' && activeVendor && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveActiveVendor()}
+                      disabled={isSaving || !hasUnsavedChanges}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                        hasUnsavedChanges && !isSaving
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950/60 cursor-pointer'
+                          : 'bg-stone-800/80 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {isSaving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
+                    </button>
+                  )}
+
+                  {/* More Actions Dropdown (⋯) */}
+                  <div ref={moreMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+                      aria-label="More actions"
+                      className="relative p-2 rounded-xl bg-white/5 hover:bg-white/10 text-stone-200 cursor-pointer transition-colors"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                      {unreadAlertCount > 0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                          {unreadAlertCount}
+                        </span>
+                      )}
+                    </button>
+
+                    {isMoreMenuOpen && (
+                      <div className="absolute right-0 top-full mt-1.5 z-50 w-60 rounded-xl bg-stone-900 border border-white/15 shadow-2xl p-1.5 space-y-1 text-xs">
+                        {onOpenBookingAlerts && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMoreMenuOpen(false);
+                              onOpenBookingAlerts();
+                            }}
+                            className="w-full px-3 py-2 rounded-lg hover:bg-white/5 text-stone-200 flex items-center justify-between cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2 font-medium">
+                              <BellRing className="w-3.5 h-3.5 text-amber-400" />
+                              Booking Alerts
+                            </span>
+                            {unreadAlertCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                                {unreadAlertCount}
+                              </span>
+                            )}
+                          </button>
+                        )}
+
+                        <div className="px-2 py-1">
+                          <VendorPwaInstaller variant="compact" className="w-full" />
+                        </div>
+
+                        {activeVendor && activeVendor.whatsappNumber && (
+                          <a
+                            href={`https://wa.me/${activeVendor.whatsappNumber.replace(/[^0-9]/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => setIsMoreMenuOpen(false)}
+                            className="sm:hidden w-full px-3 py-2 rounded-lg hover:bg-white/5 text-stone-200 flex items-center gap-2 font-medium"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>WhatsApp Lead</span>
+                          </a>
+                        )}
+
+                        {vendorListings.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMoreMenuOpen(false);
+                              setIsSelectHubOpen(true);
+                              if (typeof window !== 'undefined' && window.history?.replaceState) {
+                                window.history.replaceState({}, document.title, buildVendorSelectRoute());
+                              }
+                            }}
+                            className="w-full px-3 py-2 rounded-lg hover:bg-white/5 text-stone-200 flex items-center gap-2 font-medium cursor-pointer"
+                          >
+                            <LayoutGrid className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>All Businesses Hub</span>
+                          </button>
+                        )}
+
+                        {isUserAdmin && activeVendor && (
+                          <>
+                            <div className="h-px bg-white/10 my-1" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsMoreMenuOpen(false);
+                                handleDeleteListing();
+                              }}
+                              className="w-full px-3 py-2 rounded-lg hover:bg-rose-500/15 text-rose-300 flex items-center gap-2 font-semibold cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Listing</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-stone-300 hover:text-white cursor-pointer transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </header>
+
+              {/* Main Scrollable Content Area */}
+              <main className="flex-1 min-h-0 p-4 md:p-6 overflow-y-auto overflow-x-hidden space-y-5 pb-24 md:pb-8">
+                {/* Personalized Time-Aware Welcome Greeting */}
+                {(() => {
+                  const greeting = getMytWelcomeGreeting();
+                  const ownerLabel =
+                    currentUser?.displayName?.trim() ||
+                    activeVendor?.businessName?.trim() ||
+                    'Partner';
+                  const pill = getVerificationPillMeta(activeVendor?.verificationStatus);
+                  const completion = computeVendorCompletion(activeVendor, activeRouteSlug);
+                  return (
+                    <div className="p-4 md:p-5 rounded-2xl bg-stone-900/75 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h1 className="text-lg md:text-xl font-heading font-black text-white tracking-tight">
+                            {isUserAdmin
+                              ? `Welcome back, Admin — viewing ${activeVendor?.businessName || 'Partner'}`
+                              : completion.isComplete
+                              ? `${greeting.en}, ${ownerLabel}`
+                              : `${greeting.en}, ${ownerLabel}`}
+                          </h1>
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${activeSectorConfig.badgeClasses}`}
+                          >
+                            {activeSectorConfig.shortLabel}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${pill.classes}`}
+                          >
+                            {pill.label}
+                          </span>
+                        </div>
+                        <p className="text-xs md:text-sm text-stone-400">
+                          {completion.isComplete
+                            ? `${greeting.bm} · Welcome back! Manage your listing, booking alerts, and rates in ${activeVendor?.township || 'Cameron Highlands'}.`
+                            : `Welcome to CamGo! Complete your listing to start receiving bookings in ${activeVendor?.township || 'Cameron Highlands'}.`}
+                        </p>
+                      </div>
+
+                      {!completion.isComplete && activeVendor && (
+                        <div className="shrink-0 sm:w-52 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-stone-300 font-medium">Setup progress</span>
+                            <span className="font-mono font-bold text-emerald-400">
+                              {completion.percent}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                              style={{ width: `${completion.percent}%` }}
+                            />
+                          </div>
+                          <p className="text-[10px] text-stone-500 truncate">
+                            Missing: {completion.missingFields.slice(0, 2).join(', ')}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
           {/* TAB 1: OVERVIEW & QUICK ACTIONS */}
           {activeTab === 'overview' && (
@@ -2419,724 +2621,845 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           {activeTab === 'directory' && (
             activeVendor ? (
             <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 pb-3">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Store className="w-4 h-4 text-emerald-400" />
-                    <span>Business Profile &amp; Operational Controls</span>
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleSaveActiveVendor()}
-                      disabled={isSaving}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer disabled:opacity-50"
-                    >
-                      {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                      <span>Save All Changes</span>
-                    </button>
+              <div className="p-4 md:p-6 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-5">
+                {/* Config-Driven 4-Tab Form Navigation */}
+                <div
+                  role="tablist"
+                  aria-label="Business profile sections"
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-white/10 pb-3"
+                >
+                  {(
+                    [
+                      { id: 'general', label: 'General' },
+                      { id: 'contact', label: 'Contact & Hours' },
+                      { id: 'media', label: 'Media & Gallery' },
+                      { id: 'payments', label: activeSectorConfig.tab4Title || 'Payments & Controls' },
+                    ] as const
+                  ).map((subTab) => {
+                    const isActive = profileSubTab === subTab.id;
+                    return (
+                      <button
+                        key={subTab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setProfileSubTab(subTab.id)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                          isActive
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-white/[0.03] text-stone-400 hover:text-white hover:bg-white/[0.07]'
+                        }`}
+                      >
+                        {subTab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* TAB 1: GENERAL */}
+                {profileSubTab === 'general' && (
+                  <div className="space-y-5">
+                    {/* SSM Verification Badge Controller — Super Admin Only */}
                     {isUserAdmin && (
-                      <button
-                        onClick={handleDeleteListing}
-                        className="px-3 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        title="Delete this listing"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Listing</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+                      <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                            <span>Official Verification Status</span>
+                            <span className="text-[10px] text-rose-300 font-mono font-semibold">(Super Admin Only)</span>
+                          </label>
+                          <span className="text-[10px] font-mono text-stone-400">
+                            Current: <strong className="text-emerald-400 uppercase">{activeVendor.verificationStatus}</strong>
+                          </span>
+                        </div>
 
-                {/* SSM Verification Badge Controller */}
-                <div className="p-3.5 rounded-xl bg-stone-900 border border-stone-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                      <span>Official Verification Status</span>
-                      {isUserAdmin && <span className="text-[10px] text-red-400 font-mono font-bold">(Super Admin Override)</span>}
-                    </label>
-                    <span className="text-[10px] font-mono text-stone-400">
-                      Current: <strong className="text-emerald-400 uppercase">{activeVendor.verificationStatus}</strong>
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {(['verified', 'pending', 'rejected', 'unverified'] as const).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => {
-                          const updated = {
-                            ...activeVendor,
-                            verificationStatus: st as VendorVerificationStatus,
-                            profileHealthScore: st === 'verified' ? 100 : activeVendor.profileHealthScore,
-                          };
-                          setActiveVendor(updated);
-                        }}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold capitalize transition-all cursor-pointer text-center ${
-                          activeVendor.verificationStatus === st
-                            ? st === 'verified'
-                              ? 'bg-emerald-600 text-white shadow-lg border border-emerald-400'
-                              : st === 'pending'
-                              ? 'bg-amber-600 text-white shadow-lg border border-amber-400'
-                              : st === 'rejected'
-                              ? 'bg-rose-600 text-white shadow-lg border border-rose-400'
-                              : 'bg-stone-700 text-white shadow-lg border border-stone-500'
-                            : 'bg-stone-950 text-stone-400 border border-stone-800 hover:text-white'
-                        }`}
-                      >
-                        {st === 'verified' ? '✓ Verified Partner' : st}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Main Fields Grid */}
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Business Name</label>
-                    <input
-                      type="text"
-                      value={activeVendor.businessName}
-                      onChange={(e) => {
-                        const nextBiz = e.target.value;
-                        const prevBizTrim = (activeVendor.businessName || '').trim();
-                        const prevPropTrim = (activeVendor.propertyName || '').trim();
-                        const shouldAutoSync =
-                          !isPropertyNameOverridden || !prevPropTrim || prevPropTrim === prevBizTrim;
-
-                        let nextSectorSpecifics = activeVendor.sectorSpecifics;
-                        if (shouldAutoSync && activeVendor.sectorSpecifics?.accommodation?.units?.length === 1) {
-                          const onlyUnit = activeVendor.sectorSpecifics.accommodation.units[0];
-                          const unitPropTrim = (onlyUnit.propertyName || '').trim();
-                          if (!unitPropTrim || unitPropTrim === prevBizTrim || unitPropTrim === prevPropTrim) {
-                            nextSectorSpecifics = {
-                              ...activeVendor.sectorSpecifics,
-                              accommodation: {
-                                ...activeVendor.sectorSpecifics.accommodation,
-                                units: [{ ...onlyUnit, propertyName: nextBiz }],
-                              },
-                            };
-                          }
-                        }
-
-                        setActiveVendor({
-                          ...activeVendor,
-                          businessName: nextBiz,
-                          ...(shouldAutoSync ? { propertyName: nextBiz } : {}),
-                          sectorSpecifics: nextSectorSpecifics,
-                        });
-                      }}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">
-                      Property Name <span className="text-[10px] text-emerald-400">(Shown on Public Card)</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={activeVendor.propertyName ?? activeVendor.businessName ?? ''}
-                      onChange={(e) => {
-                        const nextProp = e.target.value;
-                        const prevPropTrim = (activeVendor.propertyName || activeVendor.businessName || '').trim();
-                        const bizTrim = (activeVendor.businessName || '').trim();
-                        setIsPropertyNameOverridden(
-                          nextProp.trim() !== '' && nextProp.trim() !== bizTrim
-                        );
-
-                        let nextSectorSpecifics = activeVendor.sectorSpecifics;
-                        if (activeVendor.sectorSpecifics?.accommodation?.units?.length === 1) {
-                          const onlyUnit = activeVendor.sectorSpecifics.accommodation.units[0];
-                          const nextUnitLabel =
-                            onlyUnit.unitLabel &&
-                            onlyUnit.unitLabel.trim().toLowerCase() === prevPropTrim.toLowerCase()
-                              ? nextProp
-                              : onlyUnit.unitLabel;
-                          nextSectorSpecifics = {
-                            ...activeVendor.sectorSpecifics,
-                            accommodation: {
-                              ...activeVendor.sectorSpecifics.accommodation,
-                              units: [
-                                {
-                                  ...onlyUnit,
-                                  propertyName: nextProp,
-                                  unitLabel: nextUnitLabel,
-                                },
-                              ],
-                            },
-                          };
-                        }
-
-                        setActiveVendor({
-                          ...activeVendor,
-                          propertyName: nextProp,
-                          sectorSpecifics: nextSectorSpecifics,
-                        });
-                      }}
-                      placeholder="e.g. Park View Apartment"
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-emerald-500/40 text-xs text-white focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">SSM Registration No.</label>
-                    <input
-                      type="text"
-                      value={activeVendor.ssmNumber || ''}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, ssmNumber: e.target.value })}
-                      placeholder="e.g. 202101034455-A"
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Township Location</label>
-                    <select
-                      value={activeVendor.township}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, township: e.target.value as Township })}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    >
-                      <option value="Tanah Rata">Tanah Rata</option>
-                      <option value="Brinchang">Brinchang</option>
-                      <option value="Kea Farm">Kea Farm</option>
-                      <option value="Ringlet">Ringlet</option>
-                      <option value="Kampung Raja">Kampung Raja</option>
-                      <option value="Tringkap">Tringkap</option>
-                      <option value="Kuala Terla">Kuala Terla</option>
-                      <option value="Bertam Valley">Bertam Valley</option>
-                      <option value="Blue Valley">Blue Valley</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Business Logo URL</label>
-                    <input
-                      type="text"
-                      value={activeVendor.logoUrl || ''}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, logoUrl: e.target.value })}
-                      placeholder="https://example.com/logo.png"
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                  <div className="sm:col-span-2" onClick={(e) => e.stopPropagation()}>
-                    <label className="block text-xs font-semibold text-stone-300 mb-1">
-                      Business Sector &amp; Category Nature (Comprehensive Taxonomy)
-                    </label>
-                    <select
-                      value={normalizeHomestayTaxonomySubCategory(activeVendor.subCategory || 'fb_restaurants_cafes')}
-                      onClick={(e) => e.stopPropagation()}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        const selectedSub = e.target.value;
-                        const mainCat = mapSubCategoryToMainCategory(selectedSub);
-                        applySelectedVendorState({
-                          ...activeVendor,
-                          category: mainCat,
-                          subCategory: selectedSub as any,
-                        });
-                      }}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium cursor-pointer"
-                    >
-                      {BUSINESS_TAXONOMY.map((sector) => (
-                        <optgroup key={sector.id} label={sector.name}>
-                          {sector.categories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                    <div className="mt-3.5 p-3 rounded-2xl bg-stone-900 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${activeSector.badgeColor}`}>
-                          Sector: {activeSector.name}
-                        </span>
-                        <span className="text-[11px] text-stone-300 font-medium">
-                          {activeCategoryConfig?.label || activeSector.shortName}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => triggerSectorModalForVendor(activeSector.id)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow cursor-pointer transition-all active:scale-95"
-                      >
-                        <Zap className="w-3.5 h-3.5 text-amber-300" />
-                        <span>
-                          Trigger{' '}
-                          {activeVendor.subCategory === 'rental_motorcycle_scooter' || isMotorbikeVendor
-                            ? 'Motorbikes & Scooter'
-                            : activeSector.shortName}{' '}
-                          Controls &amp; Live Modal
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Phone Contact</label>
-                    <input
-                      type="text"
-                      value={activeVendor.contactPhone}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, contactPhone: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Direct WhatsApp Number</label>
-                    <input
-                      type="text"
-                      value={activeVendor.whatsappNumber}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, whatsappNumber: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Full Street Address</label>
-                    <input
-                      type="text"
-                      value={activeVendor.address}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, address: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Operating Hours</label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="time"
-                        value={activeVendor.operatingHours?.from || '08:30'}
-                        onChange={(e) =>
-                          setActiveVendor({
-                            ...activeVendor,
-                            operatingHours: { ...activeVendor.operatingHours, from: e.target.value },
-                          })
-                        }
-                        className="w-1/2 px-2 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-xs text-white"
-                      />
-                      <span className="text-xs text-stone-400">to</span>
-                      <input
-                        type="time"
-                        value={activeVendor.operatingHours?.to || '18:00'}
-                        onChange={(e) =>
-                          setActiveVendor({
-                            ...activeVendor,
-                            operatingHours: { ...activeVendor.operatingHours, to: e.target.value },
-                          })
-                        }
-                        className="w-1/2 px-2 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-xs text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="block text-xs font-medium text-stone-300 mb-1">WhatsApp Lead Auto-Message</label>
-                    <input
-                      type="text"
-                      value={activeVendor.whatsappTemplateMessage || ''}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, whatsappTemplateMessage: e.target.value })}
-                      placeholder="Hello! I found your listing on CamGo. Inquiring about..."
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Business Description</label>
-                    <textarea
-                      rows={3}
-                      value={activeVendor.description}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, description: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Cover Image URL</label>
-                    <input
-                      type="text"
-                      value={activeVendor.coverImage}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, coverImage: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300 mb-1">Menu PDF / Rate Catalog URL</label>
-                    <input
-                      type="text"
-                      value={activeVendor.menuPdfOrUrl || ''}
-                      onChange={(e) => setActiveVendor({ ...activeVendor, menuPdfOrUrl: e.target.value })}
-                      placeholder="https://mysite.com/menu.pdf"
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Cover Image & Gallery Preview with URL Link & Local Storage Upload */}
-                <div className="space-y-3 pt-2 border-t border-stone-800">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <label className="block text-xs font-medium text-stone-300">
-                        Photo Gallery (URL Link &amp; Local Storage Upload)
-                      </label>
-                      <p className="text-[11px] text-stone-500 mt-0.5">
-                        Add photos via direct image URL links or upload from your device (up to 15 photos).
-                      </p>
-                    </div>
-                    <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow shrink-0">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Photos from Folder / Computer</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={handleLocalImageUpload}
-                      />
-                    </label>
-                  </div>
-
-                  {/* Add Image by URL Link */}
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <div className="relative flex-1">
-                      <Link2 className="w-3.5 h-3.5 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="url"
-                        value={galleryUrlInput}
-                        onChange={(e) => {
-                          setGalleryUrlInput(e.target.value);
-                          if (galleryUrlFeedback) setGalleryUrlFeedback(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void handleAddGalleryImageUrls();
-                          }
-                        }}
-                        placeholder="https://example.com/photo.jpg (paste one or comma-separated image URLs)"
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white font-mono placeholder-stone-500 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleAddGalleryImageUrls()}
-                      className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow cursor-pointer shrink-0 transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Photo URL</span>
-                    </button>
-                  </div>
-
-                  {galleryUrlFeedback && (
-                    <p
-                      className={`text-[11px] font-medium ${
-                        galleryUrlFeedback.type === 'error' ? 'text-rose-400' : 'text-emerald-400'
-                      }`}
-                    >
-                      {galleryUrlFeedback.text}
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {activeVendor.galleryImages.filter((img) => Boolean(safeSrc(img))).length === 0 ? (
-                      <div className="col-span-full p-4 rounded-xl bg-stone-950 border border-stone-800 text-center text-xs text-stone-400">
-                        No photos added yet. Paste an image URL link above or click &quot;Upload Photos from Folder / Computer&quot; (up to 15 photos supported).
-                      </div>
-                    ) : (
-                      activeVendor.galleryImages
-                        .filter((img) => Boolean(safeSrc(img)))
-                        .map((img, idx) => {
-                          const externalHref = safeExternalUrl(img);
-                          const isCover = img === activeVendor.coverImage || idx === 0;
-                          return (
-                            <div
-                              key={`${img.slice(0, 48)}-${idx}`}
-                              className="relative group rounded-xl overflow-hidden border border-stone-800 aspect-video bg-stone-900"
-                            >
-                              <img src={safeSrc(img)} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
-                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white">
-                                {isCover ? 'Cover Photo' : `Photo ${idx + 1}`}
-                              </span>
-                              <div className="absolute top-1 right-1 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                                {!isCover && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const reordered = [
-                                        img,
-                                        ...activeVendor.galleryImages.filter((i) => i !== img),
-                                      ];
-                                      const updated = {
-                                        ...activeVendor,
-                                        coverImage: img,
-                                        galleryImages: reordered,
-                                        updatedAt: new Date().toISOString(),
-                                      };
-                                      setActiveVendor(updated);
-                                      void firebaseService.saveVendorListing(updated);
-                                      setSaveNotification('Updated cover photo!');
-                                      setTimeout(() => setSaveNotification(null), 2500);
-                                    }}
-                                    className="px-1.5 py-0.5 rounded bg-emerald-600/90 hover:bg-emerald-500 text-white text-[9px] font-bold cursor-pointer"
-                                    title="Set as Cover Photo"
-                                  >
-                                    Set Cover
-                                  </button>
-                                )}
-                                {externalHref && (
-                                  <a
-                                    href={externalHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="p-1 rounded-full bg-stone-900/85 hover:bg-stone-800 text-sky-300"
-                                    title="Open Image URL"
-                                  >
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const updatedGallery = activeVendor.galleryImages.filter((i) => i !== img);
-                                    const nextCover =
-                                      activeVendor.coverImage === img
-                                        ? updatedGallery[0] || ''
-                                        : activeVendor.coverImage;
-                                    const updated = {
-                                      ...activeVendor,
-                                      coverImage: nextCover,
-                                      galleryImages: updatedGallery,
-                                      updatedAt: new Date().toISOString(),
-                                    };
-                                    setActiveVendor(updated);
-                                    void firebaseService.saveVendorListing(updated);
-                                  }}
-                                  className="p-1 rounded-full bg-red-600/85 hover:bg-red-600 text-white cursor-pointer"
-                                  title="Remove Photo"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                    )}
-                  </div>
-                </div>
-
-                {/* Select Payment Gateway for RM30 Deposit — QR Code Image Upload */}
-                <div className="space-y-3 pt-3 border-t border-stone-800">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <label className="text-xs font-bold text-white flex items-center gap-2">
-                        <QrCode className="w-4 h-4 text-emerald-400" />
-                        <span>Select Payment Gateway for RM30 Deposit — QR Code Image</span>
-                      </label>
-                      <p className="text-[11px] text-stone-400 mt-0.5">
-                        Upload your DuitNow / Bank QR Code for <strong className="text-stone-200">{activeVendor.businessName}</strong>. Automatically compressed (&le;400px, &lt;150KB) and displayed to guests in Section 3.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow">
-                        {isUploadingPaymentQr ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
-                        )}
-                        <span>{activeVendor.paymentQrUrl ? 'Replace QR Code' : 'Upload QR Code'}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/gif"
-                          disabled={isUploadingPaymentQr}
-                          className="hidden"
-                          onChange={handleUploadVendorPaymentQr}
-                        />
-                      </label>
-                      {activeVendor.paymentQrUrl && (
-                        <button
-                          type="button"
-                          disabled={isUploadingPaymentQr}
-                          onClick={handleRemoveVendorPaymentQr}
-                          className="px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/35 text-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {safeSrc(activeVendor.paymentQrUrl) ? (
-                    <div className="p-3 rounded-2xl bg-stone-900 border border-emerald-500/35 flex flex-wrap items-center gap-4">
-                      <div className="p-2 bg-white rounded-xl border border-stone-700 shrink-0">
-                        <img
-                          src={safeSrc(activeVendor.paymentQrUrl)}
-                          alt={`${activeVendor.businessName} RM30 Deposit QR`}
-                          className="w-28 h-28 object-contain"
-                        />
-                      </div>
-                      <div className="space-y-1 text-xs min-w-0 flex-1">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold">
-                          <CheckCircle2 className="w-3 h-3" />
-                          Active on Lock Homestay Dates Section 3
-                        </span>
-                        <p className="text-stone-300 font-medium">
-                          Guests booking <strong className="text-white">{activeVendor.businessName}</strong> can scan or save this QR to pay the RM30.00 deposit and upload their receipt.
-                        </p>
-                        {activeVendor.paymentQrUpdatedAt && (
-                          <p className="text-[10px] text-stone-400 font-mono">
-                            Updated: {new Date(activeVendor.paymentQrUpdatedAt).toLocaleString()}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-stone-950 border border-dashed border-stone-800 text-[11px] text-stone-400">
-                      No custom QR Code uploaded for this unit yet. Platform default QR (if set by Admin) or FPX/Card options will be shown.
-                    </div>
-                  )}
-
-                  {paymentQrFeedback && (
-                    <p className="text-[11px] text-emerald-300 font-semibold">{paymentQrFeedback}</p>
-                  )}
-                </div>
-
-                {/* Verified Dietary & Halal Certifications (Available for Food & Beverage vendors only) */}
-                {isFnBVendor && (
-                  <div className="space-y-3 pt-3 border-t border-stone-800">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-white flex items-center gap-2">
-                          <Award className="w-4 h-4 text-emerald-400" />
-                          <span>Verified Dietary &amp; Halal Certifications</span>
-                        </label>
-                        <p className="text-[11px] text-stone-400">
-                          Highlight official Halal, Muslim-Owned, or Vegetarian certifications for your business.
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const newEnabled = !enabledFlags.dietaryTagsEnabled;
-                          const updatedFlags = { ...enabledFlags, dietaryTagsEnabled: newEnabled };
-                          setEnabledFlags(updatedFlags);
-                          if (activeVendor) {
-                            setActiveVendor({
-                              ...activeVendor,
-                              dietaryTagsEnabled: newEnabled,
-                              enabledFlags: updatedFlags,
-                              dietaryTags: activeVendor.dietaryTags || [],
-                            });
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border ${
-                          enabledFlags.dietaryTagsEnabled
-                            ? 'bg-emerald-600 text-white border-emerald-400 shadow-md shadow-emerald-950'
-                            : 'bg-stone-900 text-stone-400 border-stone-700 hover:text-stone-200'
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${enabledFlags.dietaryTagsEnabled ? 'bg-white animate-pulse' : 'bg-stone-500'}`} />
-                        <span>{enabledFlags.dietaryTagsEnabled ? 'Feature Active' : 'Enable Certifications'}</span>
-                      </button>
-                    </div>
-
-                    <div
-                      className={`p-3.5 rounded-xl transition-all ${
-                        enabledFlags.dietaryTagsEnabled
-                          ? 'bg-stone-900 border border-stone-700 opacity-100'
-                          : 'opacity-40 grayscale pointer-events-none bg-stone-950/40 border border-stone-800'
-                      }`}
-                    >
-                      {!enabledFlags.dietaryTagsEnabled && (
-                        <p className="text-[11px] text-amber-300 font-mono mb-2">
-                          ⓘ Dietary certifications section is disabled by default. Click "Enable Certifications" above to activate.
-                        </p>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        {[
-                          { id: 'halal_certified', label: '100% Halal Certified' },
-                          { id: 'muslim_owned', label: 'Muslim-Owned' },
-                          { id: 'pork_free', label: 'Pork-Free / Alcohol-Free' },
-                          { id: 'vegetarian_friendly', label: 'Vegetarian-Friendly' },
-                        ].map((tag) => {
-                          const isSelected = (activeVendor.dietaryTags || []).includes(tag.id as DietaryTag);
-                          return (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {(['verified', 'pending', 'rejected', 'unverified'] as const).map((st) => (
                             <button
-                              key={tag.id}
+                              key={st}
                               type="button"
-                              disabled={!enabledFlags.dietaryTagsEnabled}
                               onClick={() => {
-                                const currentTags = activeVendor.dietaryTags || [];
-                                const newTags = isSelected
-                                  ? currentTags.filter((t) => t !== tag.id)
-                                  : [...currentTags, tag.id as DietaryTag];
-                                setActiveVendor({ ...activeVendor, dietaryTags: newTags });
+                                const updated = {
+                                  ...activeVendor,
+                                  verificationStatus: st as VendorVerificationStatus,
+                                  profileHealthScore: st === 'verified' ? 100 : activeVendor.profileHealthScore,
+                                };
+                                setActiveVendor(updated);
                               }}
-                              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'bg-emerald-600 text-white border border-emerald-400'
-                                  : 'bg-stone-900 text-stone-400 border border-stone-800 hover:text-white'
+                              className={`py-2 px-3 rounded-xl text-xs font-semibold capitalize transition-colors cursor-pointer text-center ${
+                                activeVendor.verificationStatus === st
+                                  ? st === 'verified'
+                                    ? 'bg-emerald-600 text-white'
+                                    : st === 'pending'
+                                    ? 'bg-amber-600 text-white'
+                                    : st === 'rejected'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'bg-stone-700 text-white'
+                                  : 'bg-stone-900/90 text-stone-400 border border-white/10 hover:text-white'
                               }`}
                             >
-                              {isSelected ? '✓ ' : '+ '}{tag.label}
+                              {st === 'verified' ? '✓ Verified Partner' : st}
                             </button>
-                          );
-                        })}
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">Business Name</label>
+                        <input
+                          type="text"
+                          value={activeVendor.businessName}
+                          onChange={(e) => {
+                            const nextBiz = e.target.value;
+                            const prevBizTrim = (activeVendor.businessName || '').trim();
+                            const prevPropTrim = (activeVendor.propertyName || '').trim();
+                            const shouldAutoSync =
+                              !isPropertyNameOverridden || !prevPropTrim || prevPropTrim === prevBizTrim;
+
+                            let nextSectorSpecifics = activeVendor.sectorSpecifics;
+                            if (shouldAutoSync && activeVendor.sectorSpecifics?.accommodation?.units?.length === 1) {
+                              const onlyUnit = activeVendor.sectorSpecifics.accommodation.units[0];
+                              const unitPropTrim = (onlyUnit.propertyName || '').trim();
+                              if (!unitPropTrim || unitPropTrim === prevBizTrim || unitPropTrim === prevPropTrim) {
+                                nextSectorSpecifics = {
+                                  ...activeVendor.sectorSpecifics,
+                                  accommodation: {
+                                    ...activeVendor.sectorSpecifics.accommodation,
+                                    units: [{ ...onlyUnit, propertyName: nextBiz }],
+                                  },
+                                };
+                              }
+                            }
+
+                            setActiveVendor({
+                              ...activeVendor,
+                              businessName: nextBiz,
+                              ...(shouldAutoSync ? { propertyName: nextBiz } : {}),
+                              sectorSpecifics: nextSectorSpecifics,
+                            });
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">
+                          Property Name <span className="text-[10px] text-stone-400">(Shown on Public Card)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={activeVendor.propertyName ?? activeVendor.businessName ?? ''}
+                          onChange={(e) => {
+                            const nextProp = e.target.value;
+                            const prevPropTrim = (activeVendor.propertyName || activeVendor.businessName || '').trim();
+                            const bizTrim = (activeVendor.businessName || '').trim();
+                            setIsPropertyNameOverridden(
+                              nextProp.trim() !== '' && nextProp.trim() !== bizTrim
+                            );
+
+                            let nextSectorSpecifics = activeVendor.sectorSpecifics;
+                            if (activeVendor.sectorSpecifics?.accommodation?.units?.length === 1) {
+                              const onlyUnit = activeVendor.sectorSpecifics.accommodation.units[0];
+                              const nextUnitLabel =
+                                onlyUnit.unitLabel &&
+                                onlyUnit.unitLabel.trim().toLowerCase() === prevPropTrim.toLowerCase()
+                                  ? nextProp
+                                  : onlyUnit.unitLabel;
+                              nextSectorSpecifics = {
+                                ...activeVendor.sectorSpecifics,
+                                accommodation: {
+                                  ...activeVendor.sectorSpecifics.accommodation,
+                                  units: [
+                                    {
+                                      ...onlyUnit,
+                                      propertyName: nextProp,
+                                      unitLabel: nextUnitLabel,
+                                    },
+                                  ],
+                                },
+                              };
+                            }
+
+                            setActiveVendor({
+                              ...activeVendor,
+                              propertyName: nextProp,
+                              sectorSpecifics: nextSectorSpecifics,
+                            });
+                          }}
+                          placeholder="e.g. Park View Apartment"
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">SSM Registration No.</label>
+                        <input
+                          type="text"
+                          value={activeVendor.ssmNumber || ''}
+                          onChange={(e) => setActiveVendor({ ...activeVendor, ssmNumber: e.target.value })}
+                          placeholder="e.g. 202101034455-A"
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">Township Location</label>
+                        <select
+                          value={activeVendor.township}
+                          onChange={(e) => setActiveVendor({ ...activeVendor, township: e.target.value as Township })}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        >
+                          <option value="Tanah Rata">Tanah Rata</option>
+                          <option value="Brinchang">Brinchang</option>
+                          <option value="Kea Farm">Kea Farm</option>
+                          <option value="Ringlet">Ringlet</option>
+                          <option value="Kampung Raja">Kampung Raja</option>
+                          <option value="Tringkap">Tringkap</option>
+                          <option value="Kuala Terla">Kuala Terla</option>
+                          <option value="Bertam Valley">Bertam Valley</option>
+                          <option value="Blue Valley">Blue Valley</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2" onClick={(e) => e.stopPropagation()}>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">
+                          Business Sector &amp; Category
+                        </label>
+                        <select
+                          value={normalizeHomestayTaxonomySubCategory(activeVendor.subCategory || 'fb_restaurants_cafes')}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            const selectedSub = e.target.value;
+                            const mainCat = mapSubCategoryToMainCategory(selectedSub);
+                            applySelectedVendorState({
+                              ...activeVendor,
+                              category: mainCat,
+                              subCategory: selectedSub as any,
+                            });
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium cursor-pointer"
+                        >
+                          {BUSINESS_TAXONOMY.map((sector) => (
+                            <optgroup key={sector.id} label={sector.name}>
+                              {sector.categories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-xl bg-white/[0.03] flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${activeSectorConfig.badgeClasses}`}>
+                            {activeSectorConfig.label}
+                          </span>
+                          <span className="text-[11px] text-stone-400">
+                            {activeCategoryConfig?.label || activeSector.shortName}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => triggerSectorModalForVendor(activeSector.id)}
+                          className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-stone-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Zap className="w-3.5 h-3.5 text-amber-300" />
+                          <span>
+                            Preview{' '}
+                            {activeVendor.subCategory === 'rental_motorcycle_scooter' || isMotorbikeVendor
+                              ? 'Motorbikes & Scooter'
+                              : activeSector.shortName}{' '}
+                            Modal
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="sm:col-span-2 lg:col-span-3">
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">Business Description</label>
+                        <textarea
+                          rows={4}
+                          value={activeVendor.description}
+                          onChange={(e) => setActiveVendor({ ...activeVendor, description: e.target.value })}
+                          placeholder="Tell travellers what makes your place, food, or service special in Cameron Highlands..."
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Dynamic Business Nature Context-Aware Toggles & Fields (Requirement 5) */}
-                <DynamicBusinessNatureFields
-                  vendor={activeVendor}
-                  onChange={(updated) => setActiveVendor(updated)}
-                  onSave={(updated) => handleSaveActiveVendor(updated)}
-                  isSaving={isSaving}
-                />
+                {/* TAB 2: CONTACT & HOURS */}
+                {profileSubTab === 'contact' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300 mb-1.5">Phone Contact</label>
+                      <input
+                        type="text"
+                        value={activeVendor.contactPhone}
+                        onChange={(e) => setActiveVendor({ ...activeVendor, contactPhone: e.target.value })}
+                        placeholder="e.g. +60 12-345 6789"
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
 
-                {activeSectorKey === 'accommodation' && (
-                  <UnitRevenueChart
-                    vendor={activeVendor}
-                    accommodationBookings={accommodationBookings}
-                    motorbikeBookings={motorbikeBookings}
-                    onSelectUnit={(unitId) =>
-                      setActiveVendor({
-                        ...activeVendor,
-                        sectorSpecifics: {
-                          ...activeVendor.sectorSpecifics,
-                          accommodation: {
-                            ...activeVendor.sectorSpecifics?.accommodation,
-                            selectedUnitId: unitId,
-                          },
-                        },
-                      })
-                    }
-                  />
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300 mb-1.5">Direct WhatsApp Number</label>
+                      <input
+                        type="text"
+                        value={activeVendor.whatsappNumber}
+                        onChange={(e) => setActiveVendor({ ...activeVendor, whatsappNumber: e.target.value })}
+                        placeholder="e.g. 60123456789"
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300 mb-1.5">Operating Hours</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="time"
+                          value={activeVendor.operatingHours?.from || '08:30'}
+                          onChange={(e) =>
+                            setActiveVendor({
+                              ...activeVendor,
+                              operatingHours: { ...activeVendor.operatingHours, from: e.target.value },
+                            })
+                          }
+                          className="w-1/2 px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
+                        <span className="text-xs text-stone-500">to</span>
+                        <input
+                          type="time"
+                          value={activeVendor.operatingHours?.to || '18:00'}
+                          onChange={(e) =>
+                            setActiveVendor({
+                              ...activeVendor,
+                              operatingHours: { ...activeVendor.operatingHours, to: e.target.value },
+                            })
+                          }
+                          className="w-1/2 px-2.5 py-2 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <label className="block text-xs font-medium text-stone-300 mb-1.5">Full Street Address</label>
+                      <input
+                        type="text"
+                        value={activeVendor.address}
+                        onChange={(e) => setActiveVendor({ ...activeVendor, address: e.target.value })}
+                        placeholder="No. 12, Jalan Besar, 39000 Tanah Rata, Pahang"
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <label className="block text-xs font-medium text-stone-300 mb-1.5">WhatsApp Lead Auto-Message</label>
+                      <input
+                        type="text"
+                        value={activeVendor.whatsappTemplateMessage || ''}
+                        onChange={(e) => setActiveVendor({ ...activeVendor, whatsappTemplateMessage: e.target.value })}
+                        placeholder="Hello! I found your listing on CamGo. Inquiring about..."
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                      <p className="text-[11px] text-stone-500 mt-1">
+                        Pre-filled message opened when guests tap your WhatsApp button on CamGo.
+                      </p>
+                    </div>
+                  </div>
                 )}
 
-                {/* Save Button Action (shown for non-accommodation sectors; accommodation renders its own step-9 button) */}
-                {activeSectorKey !== 'accommodation' && (
-                  <div className="pt-3 border-t border-stone-800 flex items-center justify-between">
-                    <span className="text-[11px] text-stone-400">
-                      Changes take effect across the live CamGo interactive maps, directories, and search immediately.
-                    </span>
-                    <button
-                      onClick={() => handleSaveActiveVendor()}
-                      disabled={isSaving}
-                      className="py-2.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-xs shadow-xl shadow-emerald-950/60 flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-all"
-                    >
-                      {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      <span>Save All Changes</span>
-                    </button>
+                {/* TAB 3: MEDIA & GALLERY */}
+                {profileSubTab === 'media' && (
+                  <div className="space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">Business Logo URL</label>
+                        <input
+                          type="text"
+                          value={activeVendor.logoUrl || ''}
+                          onChange={(e) => setActiveVendor({ ...activeVendor, logoUrl: e.target.value })}
+                          placeholder="https://example.com/logo.png"
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">Cover Image URL</label>
+                        <input
+                          type="text"
+                          value={activeVendor.coverImage}
+                          onChange={(e) => setActiveVendor({ ...activeVendor, coverImage: e.target.value })}
+                          placeholder="https://example.com/cover.jpg"
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300 mb-1.5">
+                          {activeSectorConfig.defaultMenuLabel || 'Menu PDF / Rate Catalog URL'}
+                        </label>
+                        <input
+                          type="text"
+                          value={activeVendor.menuPdfOrUrl || ''}
+                          onChange={(e) => setActiveVendor({ ...activeVendor, menuPdfOrUrl: e.target.value })}
+                          placeholder="https://mysite.com/menu.pdf"
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Cover Image & Gallery Preview with URL Link & Local Storage Upload */}
+                    <div className="space-y-3 pt-4 border-t border-white/10">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div>
+                          <label className="block text-xs font-semibold text-white">
+                            Photo Gallery
+                          </label>
+                          <p className="text-[11px] text-stone-400 mt-0.5">
+                            Add photos via image URL links or upload from your device (up to 15 photos). Tap any photo to set cover or remove.
+                          </p>
+                        </div>
+                        <label className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Photos</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={handleLocalImageUpload}
+                          />
+                        </label>
+                      </div>
+
+                      {/* Add Image by URL Link */}
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="relative flex-1">
+                          <Link2 className="w-3.5 h-3.5 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="url"
+                            value={galleryUrlInput}
+                            onChange={(e) => {
+                              setGalleryUrlInput(e.target.value);
+                              if (galleryUrlFeedback) setGalleryUrlFeedback(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleAddGalleryImageUrls();
+                              }
+                            }}
+                            placeholder="https://example.com/photo.jpg (one or comma-separated URLs)"
+                            className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-stone-900 border border-white/10 text-xs text-white font-mono placeholder-stone-500 focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleAddGalleryImageUrls()}
+                          className="px-3.5 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Photo URL</span>
+                        </button>
+                      </div>
+
+                      {galleryUrlFeedback && (
+                        <p
+                          className={`text-[11px] font-medium ${
+                            galleryUrlFeedback.type === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                          }`}
+                        >
+                          {galleryUrlFeedback.text}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                        {activeVendor.galleryImages.filter((img) => Boolean(safeSrc(img))).length === 0 ? (
+                          <div className="col-span-full p-6 rounded-xl bg-white/[0.02] border border-dashed border-white/10 text-center text-xs text-stone-400">
+                            No photos added yet. Paste an image URL link above or click &quot;Upload Photos&quot; (up to 15 photos supported).
+                          </div>
+                        ) : (
+                          activeVendor.galleryImages
+                            .filter((img) => Boolean(safeSrc(img)))
+                            .map((img, idx) => {
+                              const externalHref = safeExternalUrl(img);
+                              const isCover = img === activeVendor.coverImage || idx === 0;
+                              return (
+                                <div
+                                  key={`${img.slice(0, 48)}-${idx}`}
+                                  className="relative group rounded-xl overflow-hidden border border-white/10 aspect-video bg-stone-900"
+                                >
+                                  <img src={safeSrc(img)} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white">
+                                    {isCover ? 'Cover' : `Photo ${idx + 1}`}
+                                  </span>
+                                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                    {!isCover && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const reordered = [
+                                            img,
+                                            ...activeVendor.galleryImages.filter((i) => i !== img),
+                                          ];
+                                          const updated = {
+                                            ...activeVendor,
+                                            coverImage: img,
+                                            galleryImages: reordered,
+                                            updatedAt: new Date().toISOString(),
+                                          };
+                                          setActiveVendor(updated);
+                                          void firebaseService.saveVendorListing(updated);
+                                          setSaveNotification('Updated cover photo!');
+                                          setTimeout(() => setSaveNotification(null), 2500);
+                                        }}
+                                        className="px-1.5 py-0.5 rounded bg-emerald-600/95 hover:bg-emerald-500 text-white text-[9px] font-bold cursor-pointer"
+                                        title="Set as Cover Photo"
+                                      >
+                                        Set Cover
+                                      </button>
+                                    )}
+                                    {externalHref && (
+                                      <a
+                                        href={externalHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="p-1 rounded-full bg-stone-900/90 hover:bg-stone-800 text-sky-300"
+                                        title="Open Image URL"
+                                      >
+                                        <ExternalLink className="w-3 h-3" />
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const updatedGallery = activeVendor.galleryImages.filter((i) => i !== img);
+                                        const nextCover =
+                                          activeVendor.coverImage === img
+                                            ? updatedGallery[0] || ''
+                                            : activeVendor.coverImage;
+                                        const updated = {
+                                          ...activeVendor,
+                                          coverImage: nextCover,
+                                          galleryImages: updatedGallery,
+                                          updatedAt: new Date().toISOString(),
+                                        };
+                                        setActiveVendor(updated);
+                                        void firebaseService.saveVendorListing(updated);
+                                      }}
+                                      className="p-1 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white cursor-pointer"
+                                      title="Remove Photo"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 4: PAYMENTS & SECTOR CONTROLS */}
+                {profileSubTab === 'payments' && (
+                  <div className="space-y-5">
+                    {/* Sector Context Header */}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-white">{activeSectorConfig.tab4Title}</h4>
+                        <p className="text-xs text-stone-400 mt-0.5">{activeSectorConfig.tab4Subtitle}</p>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${activeSectorConfig.badgeClasses}`}>
+                        {activeSectorConfig.shortLabel}
+                      </span>
+                    </div>
+
+                    {/* Taxi & Transfers Live On-Duty Toggle */}
+                    {activeSectorConfig.showTaxiDutyControls && (
+                      <div className="p-4 rounded-xl bg-white/[0.03] flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-white">Driver Live Availability</p>
+                          <p className="text-[11px] text-stone-400">
+                            Toggle whether passengers can call or WhatsApp you for immediate highland transfers.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 bg-stone-900/90 p-1 rounded-xl border border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRealTimeStatus('open')}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              realTimeStatus === 'open'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            On-Duty
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRealTimeStatus('busy')}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              realTimeStatus === 'busy'
+                                ? 'bg-amber-600 text-white'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            On Trip
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRealTimeStatus('closed_roadworks')}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              realTimeStatus === 'closed_roadworks'
+                                ? 'bg-stone-700 text-white'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            Off-Duty
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Deliveries Live Status Summary */}
+                    {activeSectorConfig.showDeliveryControls && (
+                      <div className="p-4 rounded-xl bg-white/[0.03] flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-white">Dispatch &amp; Slot Status</p>
+                          <p className="text-[11px] text-stone-400">
+                            Pause same-day orders when slots are full or keep open for instant WhatsApp bookings.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 bg-stone-900/90 p-1 rounded-xl border border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRealTimeStatus('open')}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              realTimeStatus === 'open'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            Accepting Orders
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRealTimeStatus('sold_out')}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              realTimeStatus === 'sold_out'
+                                ? 'bg-rose-600 text-white'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            Slots Full
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Select Payment Gateway for RM30 Deposit — QR Code Image Upload */}
+                    {activeSectorConfig.showPaymentQr && (
+                      <div className="space-y-3 pt-4 border-t border-white/10">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div>
+                            <label className="text-xs font-bold text-white flex items-center gap-2">
+                              <QrCode className="w-4 h-4 text-emerald-400" />
+                              <span>DuitNow / Deposit QR Code</span>
+                            </label>
+                            <p className="text-[11px] text-stone-400 mt-0.5">
+                              Upload your DuitNow / Bank QR Code for <strong className="text-stone-200">{activeVendor.businessName}</strong>. Automatically compressed (&le;400px, &lt;150KB) for guest checkout.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors">
+                              {isUploadingPaymentQr ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>{activeVendor.paymentQrUrl ? 'Replace QR' : 'Upload QR'}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/gif"
+                                disabled={isUploadingPaymentQr}
+                                className="hidden"
+                                onChange={handleUploadVendorPaymentQr}
+                              />
+                            </label>
+                            {activeVendor.paymentQrUrl && (
+                              <button
+                                type="button"
+                                disabled={isUploadingPaymentQr}
+                                onClick={handleRemoveVendorPaymentQr}
+                                className="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-rose-950/70 text-rose-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Remove</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {safeSrc(activeVendor.paymentQrUrl) ? (
+                          <div className="p-3.5 rounded-xl bg-white/[0.03] flex flex-wrap items-center gap-4">
+                            <div className="p-2 bg-white rounded-xl shrink-0">
+                              <img
+                                src={safeSrc(activeVendor.paymentQrUrl)}
+                                alt={`${activeVendor.businessName} RM30 Deposit QR`}
+                                className="w-28 h-28 object-contain"
+                              />
+                            </div>
+                            <div className="space-y-1 text-xs min-w-0 flex-1">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Active for RM30 Deposit Checkout
+                              </span>
+                              <p className="text-stone-300 font-medium">
+                                Guests booking <strong className="text-white">{activeVendor.businessName}</strong> can scan or save this QR to pay the RM30.00 deposit and upload their receipt.
+                              </p>
+                              {activeVendor.paymentQrUpdatedAt && (
+                                <p className="text-[10px] text-stone-500 font-mono">
+                                  Updated: {new Date(activeVendor.paymentQrUpdatedAt).toLocaleString()}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="p-4 rounded-xl bg-white/[0.02] border border-dashed border-white/10 text-[11px] text-stone-400">
+                            No custom QR Code uploaded for this listing yet. Platform default QR (if set by Admin) or FPX/Card options will be shown.
+                          </div>
+                        )}
+
+                        {paymentQrFeedback && (
+                          <p className="text-[11px] text-emerald-300 font-semibold">{paymentQrFeedback}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Verified Dietary & Halal Certifications (Food Services & Bakeries) */}
+                    {(activeSectorConfig.showHalalControls || isFnBVendor) && (
+                      <div className="space-y-3 pt-4 border-t border-white/10">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <label className="block text-xs font-bold text-white flex items-center gap-2">
+                              <Award className="w-4 h-4 text-emerald-400" />
+                              <span>Verified Dietary &amp; Halal Certifications</span>
+                            </label>
+                            <p className="text-[11px] text-stone-400 mt-0.5">
+                              Highlight official Halal, Muslim-Owned, or Vegetarian certifications for your business.
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newEnabled = !enabledFlags.dietaryTagsEnabled;
+                              const updatedFlags = { ...enabledFlags, dietaryTagsEnabled: newEnabled };
+                              setEnabledFlags(updatedFlags);
+                              if (activeVendor) {
+                                setActiveVendor({
+                                  ...activeVendor,
+                                  dietaryTagsEnabled: newEnabled,
+                                  enabledFlags: updatedFlags,
+                                  dietaryTags: activeVendor.dietaryTags || [],
+                                });
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                              enabledFlags.dietaryTagsEnabled
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-white/[0.06] text-stone-300 hover:bg-white/[0.12]'
+                            }`}
+                          >
+                            <span className={`w-2 h-2 rounded-full ${enabledFlags.dietaryTagsEnabled ? 'bg-white' : 'bg-stone-500'}`} />
+                            <span>{enabledFlags.dietaryTagsEnabled ? 'Active' : 'Enable Certifications'}</span>
+                          </button>
+                        </div>
+
+                        <div
+                          className={`p-3.5 rounded-xl transition-all ${
+                            enabledFlags.dietaryTagsEnabled
+                              ? 'bg-white/[0.03] opacity-100'
+                              : 'opacity-40 grayscale pointer-events-none bg-white/[0.02]'
+                          }`}
+                        >
+                          {!enabledFlags.dietaryTagsEnabled && (
+                            <p className="text-[11px] text-amber-300 font-mono mb-2">
+                              ⓘ Click &quot;Enable Certifications&quot; above to activate dietary badges.
+                            </p>
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { id: 'halal_certified', label: '100% Halal Certified' },
+                              { id: 'muslim_owned', label: 'Muslim-Owned' },
+                              { id: 'pork_free', label: 'Pork-Free / Alcohol-Free' },
+                              { id: 'vegetarian_friendly', label: 'Vegetarian-Friendly' },
+                            ].map((tag) => {
+                              const isSelected = (activeVendor.dietaryTags || []).includes(tag.id as DietaryTag);
+                              return (
+                                <button
+                                  key={tag.id}
+                                  type="button"
+                                  disabled={!enabledFlags.dietaryTagsEnabled}
+                                  onClick={() => {
+                                    const currentTags = activeVendor.dietaryTags || [];
+                                    const newTags = isSelected
+                                      ? currentTags.filter((t) => t !== tag.id)
+                                      : [...currentTags, tag.id as DietaryTag];
+                                    setActiveVendor({ ...activeVendor, dietaryTags: newTags });
+                                  }}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-stone-900 text-stone-400 border border-white/10 hover:text-white'
+                                  }`}
+                                >
+                                  {isSelected ? '✓ ' : '+ '}{tag.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Dynamic Business Nature Context-Aware Toggles & Fields */}
+                    <DynamicBusinessNatureFields
+                      vendor={activeVendor}
+                      onChange={(updated) => setActiveVendor(updated)}
+                      onSave={(updated) => handleSaveActiveVendor(updated)}
+                      isSaving={isSaving}
+                    />
+
+                    {activeSectorKey === 'accommodation' && (
+                      <UnitRevenueChart
+                        vendor={activeVendor}
+                        accommodationBookings={accommodationBookings}
+                        motorbikeBookings={motorbikeBookings}
+                        onSelectUnit={(unitId) =>
+                          setActiveVendor({
+                            ...activeVendor,
+                            sectorSpecifics: {
+                              ...activeVendor.sectorSpecifics,
+                              accommodation: {
+                                ...activeVendor.sectorSpecifics?.accommodation,
+                                selectedUnitId: unitId,
+                              },
+                            },
+                          })
+                        }
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -5800,7 +6123,25 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             </div>
           )}
         </main>
+
+        {/* Sticky Mobile Bottom Save Changes Bar when unsaved changes exist */}
+        {hasUnsavedChanges && activeTab === 'directory' && activeVendor && (
+          <div className="md:hidden shrink-0 px-4 py-3 bg-[#08130f]/95 border-t border-white/10 backdrop-blur-md flex items-center justify-between gap-3 z-20">
+            <span className="text-xs font-medium text-amber-300 truncate">Unsaved changes</span>
+            <button
+              type="button"
+              onClick={() => void handleSaveActiveVendor()}
+              disabled={isSaving}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>Save Changes</span>
+            </button>
+          </div>
+        )}
       </div>
+      </>
+      )}
 
       {/* ADD LISTING MODAL */}
       {addListingModalElement}
@@ -7501,6 +7842,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           </div>
         )}
       </AnimatePresence>
+        </div>
       </div>
     </div>
   );

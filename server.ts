@@ -1773,36 +1773,7 @@ Only return valid JSON without markdown wrapping.`;
       if (!cleanText) {
         return res.status(400).json({ error: 'Text payload required for TTS' });
       }
-      const clampedSpeed = Math.max(0.7, Math.min(1.3, Number(speed) || 1.0));
-
-      const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
-      if (elevenLabsKey) {
-        const rawVoiceId = process.env.ELEVENLABS_VOICE_ID || 'EXAVITQu4vr4xnSDxMaL';
-        const voiceId = /^[a-zA-Z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : 'EXAVITQu4vr4xnSDxMaL';
-        const ttsResp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'xi-api-key': elevenLabsKey,
-          },
-          body: JSON.stringify({
-            text: cleanText,
-            model_id: 'eleven_multilingual_v2',
-            voice_settings: {
-              stability: 0.5,
-              similarity_boost: 0.75,
-              speed: clampedSpeed,
-            },
-          }),
-        });
-
-        if (ttsResp.ok) {
-          const audioBuffer = await ttsResp.arrayBuffer();
-          res.setHeader('Content-Type', 'audio/mpeg');
-          return res.send(Buffer.from(audioBuffer));
-        }
-      }
-
+      // ElevenLabs removed — return 204 so the client uses native Web Speech API (window.speechSynthesis).
       return res.status(204).send();
     } catch (err: any) {
       console.warn('[TTS NAVIGATE PROXY WARNING]', err?.message || err);

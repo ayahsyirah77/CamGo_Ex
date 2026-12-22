@@ -115,6 +115,8 @@ import {
   ScanLine,
 } from 'lucide-react';
 
+import { parseVendorRoute } from './config/sectorConfig';
+
 function checkIsVendorRoute(): boolean {
   if (typeof window === 'undefined') return false;
 
@@ -127,6 +129,12 @@ function checkIsVendorRoute(): boolean {
     search.includes('vendor=true') ||
     hash === '#vendor'
   );
+}
+
+function getInitialVendorIdFromRoute(): string | null {
+  if (typeof window === 'undefined') return null;
+  const match = parseVendorRoute(window.location.pathname);
+  return match.vendorId;
 }
 
 function checkIsStandaloneChat(): boolean {
@@ -349,7 +357,9 @@ export default function App() {
   const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
   const [isVendorPortalOpen, setIsVendorPortalOpen] = useState<boolean>(checkIsVendorRoute);
-  const [targetVendorIdForPortal, setTargetVendorIdForPortal] = useState<string | null>(null);
+  const [targetVendorIdForPortal, setTargetVendorIdForPortal] = useState<string | null>(
+    getInitialVendorIdFromRoute
+  );
   const [isVendorAlertsModalOpen, setIsVendorAlertsModalOpen] = useState(false);
   const [vendorAlerts, setVendorAlerts] = useState<VendorBookingAlert[]>([]);
   const [activeVendorBannerAlert, setActiveVendorBannerAlert] = useState<VendorBookingAlert | null>(null);
@@ -1932,6 +1942,9 @@ export default function App() {
             }
             setIsVendorPortalOpen(false);
             setTargetVendorIdForPortal(null);
+            if (typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/vendor')) {
+              window.history.replaceState({}, '', '/');
+            }
             refreshStorageData();
           }}
           currentUser={currentUser}

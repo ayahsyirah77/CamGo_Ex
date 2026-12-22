@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
 import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
+import { MasjidDetailFullPage, isMasjidPlace } from './MasjidDetailFullPage';
 
 export const SUB_CATEGORY_LABELS: Record<string, string> = {
   // Food & Beverages
@@ -916,8 +917,28 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           document.body
         )}
 
-      {/* Detailed Place Pop-up Modal (Image 2 style) */}
+      {/* Full-Page Masjid View when a Masjid/Surau card is clicked */}
+      {selectedPlacePopup && isMasjidPlace(selectedPlacePopup) && (
+        <MasjidDetailFullPage
+          place={selectedPlacePopup}
+          language={language}
+          onBack={() => setSelectedPlacePopup(null)}
+          isBookmarked={bookmarkedIds.includes(selectedPlacePopup.id)}
+          onToggleBookmark={onToggleBookmark}
+          onSelectPlaceForMap={(placeToNavigate) => {
+            setSelectedPlacePopup(null);
+            setIsCategoryFullPageOpen(false);
+            onSelectPlaceForMap(placeToNavigate);
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('trigger-route-to-place', { detail: placeToNavigate }));
+            }, 150);
+          }}
+        />
+      )}
+
+      {/* Detailed Place Pop-up Modal (Image 2 style for non-Masjid places) */}
       {selectedPlacePopup &&
+        !isMasjidPlace(selectedPlacePopup) &&
         createPortal(
           <div 
             className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"

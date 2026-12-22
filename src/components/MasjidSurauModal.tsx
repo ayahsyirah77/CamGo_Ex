@@ -17,6 +17,7 @@ import { Place, Language, Township } from '../types';
 import { firebaseService } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import { MasjidDetailFullPage } from './MasjidDetailFullPage';
 
 interface MasjidSurauModalProps {
   isOpen: boolean;
@@ -80,6 +81,7 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
   const [townshipHubs, setTownshipHubs] = useState<Record<string, any>>({});
   const [livePrayerData, setLivePrayerData] = useState<LivePrayerApiPayload | null>(null);
   const [isRefreshingPrayers, setIsRefreshingPrayers] = useState(false);
+  const [selectedMasjidPlace, setSelectedMasjidPlace] = useState<Place | null>(null);
 
   const fetchLivePrayerTimes = useCallback(async (forceRefresh = false) => {
     setIsRefreshingPrayers(true);
@@ -214,7 +216,10 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setSelectedMasjidPlace(null);
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -442,7 +447,16 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
                 return (
                   <div
                     key={place.id}
-                    className="p-3.5 rounded-2xl bg-stone-800/70 border border-stone-700 hover:border-emerald-500/40 transition-all flex flex-col justify-between group shadow-lg"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedMasjidPlace(place)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedMasjidPlace(place);
+                      }
+                    }}
+                    className="p-3.5 rounded-2xl bg-stone-800/70 border border-stone-700 hover:border-emerald-500/50 transition-all flex flex-col justify-between group shadow-lg cursor-pointer text-left"
                   >
                     <div>
                       {/* Top Image + Badges */}
@@ -525,7 +539,10 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
                         <span className="flex-1 leading-snug">{place.location}</span>
                         <button
                           type="button"
-                          onClick={() => handleCopyAddress(place)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCopyAddress(place);
+                          }}
                           title="Salin alamat"
                           className="text-stone-400 hover:text-emerald-400 p-0.5"
                         >
@@ -544,6 +561,7 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
                         href={mapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
                         className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 text-center"
                       >
                         <Navigation className="w-3.5 h-3.5" />
@@ -552,11 +570,12 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           onClose();
                           onSelectPlaceForMap(place);
                         }}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-stone-700 hover:bg-stone-600 text-stone-200 font-bold text-xs transition-all active:scale-95"
+                        className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-stone-700 hover:bg-stone-600 text-stone-200 font-bold text-xs transition-all active:scale-95 cursor-pointer"
                       >
                         <Compass className="w-3.5 h-3.5 text-emerald-400" />
                         <span>{language === 'bm' ? 'Lihat Peta' : 'View on Map'}</span>
@@ -565,6 +584,7 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
                       {place.contact && place.contact.trim() !== '+' && place.contact.trim() !== '-' && place.contact.trim().length > 1 && (
                         <a
                           href={`tel:${place.contact.replace(/\s+/g, '')}`}
+                          onClick={(e) => e.stopPropagation()}
                           className="col-span-2 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900/80 hover:bg-stone-900 text-stone-300 text-[11px] border border-stone-700 hover:text-white"
                         >
                           <Phone className="w-3 h-3 text-emerald-400" />
@@ -605,6 +625,18 @@ export const MasjidSurauModal: React.FC<MasjidSurauModalProps> = ({
           </button>
         </div>
       </div>
+
+      <MasjidDetailFullPage
+        place={selectedMasjidPlace}
+        language={language}
+        onBack={() => setSelectedMasjidPlace(null)}
+        livePrayerData={livePrayerData}
+        onSelectPlaceForMap={(targetPlace) => {
+          setSelectedMasjidPlace(null);
+          onClose();
+          onSelectPlaceForMap(targetPlace);
+        }}
+      />
     </div>
   );
 };

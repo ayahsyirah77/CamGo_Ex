@@ -1989,14 +1989,14 @@ const CANONICAL_MONITORED_ALERT_TEMPLATES: Record<
       'Lawat Kea Farm sebelum 9:30 pagi atau singgah di Tringkap / Rose Valley di luar waktu puncak pasar agro.',
   },
   'alert-golden-hills-pasarmalam': {
-    roadName: 'FT 59 (Kea Farm Bazaar Stretch)',
+    roadName: 'FT 59 (Brinchang / Golden Hills Pasar Malam)',
     route: 'Highland Central Spine',
-    location: 'Tapak Bazar MDCH Kea Farm (Pasar Malam)',
-    coordinates: { lat: 4.5041, lng: 101.4069 },
+    location: 'Brinchang Town Center & Golden Hills Pasar Malam',
+    coordinates: { lat: 4.4926, lng: 101.3886 },
     alternativeRoute:
-      'Arrive before 4:30 PM or use designated Kea Farm bazaar parking / local shuttle.',
+      'Arrive before 4:30 PM or use Jalan Sungai Ruil (light vehicles only) outside peak market hours.',
     alternativeRouteBm:
-      'Tiba sebelum 4:30 petang atau guna kawasan parkir bazar Kea Farm / pengangkutan tempatan.',
+      'Tiba sebelum 4:30 petang atau guna Jalan Sungai Ruil (kenderaan ringan sahaja) di luar waktu puncak pasar malam.',
   },
   'alert-tanah-rata-roundabout': {
     roadName: 'FT 59 (Ringlet – Tanah Rata)',
@@ -2212,20 +2212,32 @@ export function buildSyncedCorridorCapsulesFromSegments(
     const liveCap = existingLiveCapsules.find((c) => c.id === spec.id);
 
     const condition = worstSeg?.condition || 'clear';
-    const status = segmentToCapsuleStatus(condition, hasBlockedHazard);
-    const currentSpeed =
-      status === 'Blocked'
-        ? Math.min(worstSeg?.speedKmh ?? 8, 8)
+    const hasClientLiveProbe = worstSeg?.dataSource === 'tomtom_live_flow';
+    // Live server capsules (Google Routes TRAFFIC_AWARE / TomTom server probes) take strict
+    // precedence over the static client baseline model. Only override for an active road closure.
+    const preferServerCapsule = Boolean(liveCap) && !hasBlockedHazard;
+    const status: CoreCorridorStatus = preferServerCapsule
+      ? liveCap!.status
+      : segmentToCapsuleStatus(condition, hasBlockedHazard);
+    const currentSpeed = hasBlockedHazard
+      ? Math.min(liveCap?.currentSpeed ?? worstSeg?.speedKmh ?? 8, 8)
+      : preferServerCapsule
+        ? liveCap!.currentSpeed
         : worstSeg?.speedKmh ?? liveCap?.currentSpeed ?? spec.freeFlowFallbackKmh;
-    const freeFlowSpeed =
-      worstSeg?.freeFlowSpeedKmh ?? liveCap?.freeFlowSpeed ?? spec.freeFlowFallbackKmh;
-    const delayMinutes = Math.max(
-      worstSeg?.delayMins ?? 0,
-      hasBlockedHazard ? 45 : 0
-    );
-    const confidence = worstSeg?.confidence ?? liveCap?.confidence ?? 0.85;
-    const probeLabel: 'Live Probe' | 'Estimated (Low Probe)' =
-      worstSeg?.dataSource === 'tomtom_live_flow' && confidence >= 0.5
+    const freeFlowSpeed = preferServerCapsule
+      ? liveCap!.freeFlowSpeed
+      : worstSeg?.freeFlowSpeedKmh ?? liveCap?.freeFlowSpeed ?? spec.freeFlowFallbackKmh;
+    const delayMinutes = hasBlockedHazard
+      ? Math.max(liveCap?.delayMinutes ?? 0, worstSeg?.delayMins ?? 0, 45)
+      : preferServerCapsule
+        ? liveCap!.delayMinutes
+        : worstSeg?.delayMins ?? liveCap?.delayMinutes ?? 0;
+    const confidence = preferServerCapsule
+      ? liveCap!.confidence
+      : worstSeg?.confidence ?? liveCap?.confidence ?? 0.4;
+    const probeLabel: 'Live Probe' | 'Estimated (Low Probe)' = preferServerCapsule
+      ? liveCap!.probeLabel
+      : hasClientLiveProbe && confidence >= 0.5
         ? 'Live Probe'
         : 'Estimated (Low Probe)';
 
@@ -2242,10 +2254,11 @@ export function buildSyncedCorridorCapsulesFromSegments(
       delayMinutes,
       confidence: Number(confidence.toFixed(2)),
       probeLabel,
-      summary:
-        worstSeg?.advisory ||
-        liveCap?.summary ||
-        `${spec.name} operating at ${currentSpeed} km/h (${status}).`,
+      summary: preferServerCapsule
+        ? liveCap!.summary
+        : worstSeg?.advisory ||
+          liveCap?.summary ||
+          `${spec.name} operating at ${currentSpeed} km/h (${status}).`,
     };
   });
 }
@@ -2444,6 +2457,30 @@ export function reconcileTrafficAlertsWithSegments(
       })
     );
 
+    const isLiveServerAlert =
+      typeof existing?.source === 'string' &&
+      (existing.source.includes('Google Routes Live') ||
+        existing.source.includes('TomTom Live') ||
+        existing.source.includes('Grounded AI'));
+
+    // Never overwrite live server Google Routes / TomTom alerts with the static client baseline.
+    // Only escalate when an active road closure hazard blocks the corridor or live client TomTom probe exists.
+    if (isLiveServerAlert && !hasBlockedHazard) {
+      const hazardTitle = matchedSegs.find((s) => s.impactingHazardTitles?.length)?.impactingHazardTitles?.[0];
+      const baseMsg = existing?.message || `${tmpl.location} traffic synced.`;
+      const syncedMessage =
+        hazardTitle && !baseMsg.includes(hazardTitle)
+          ? `⚠️ ${hazardTitle}. ${baseMsg}`
+          : baseMsg;
+      return {
+        ...existing!,
+        id: alertId,
+        statusBm: statusToBmLabel(existing!.status),
+        message: syncedMessage,
+        coordinates: existing?.coordinates || tmpl.coordinates,
+      } as TrafficAlert;
+    }
+
     const syncedStatus = conditionToAlertStatus(worstSeg.condition, hasBlockedHazard);
     const syncedSpeed = Math.max(5, Math.round(worstSeg.speedKmh));
     const syncedDelay = Math.max(
@@ -2493,6 +2530,8 @@ export async function computeUnifiedTrafficSync(params: {
   hazards?: CamgoHazard[];
   targetDate?: Date;
   tomtomKey?: string;
+  serverCorridorCapsules?: CoreCorridorCapsule[];
+  serverGatewayUpdates?: GatewayPatchMap;
   signal?: AbortSignal;
 }): Promise<{
   baseSegments: PredictiveTrafficSegment[];
@@ -2507,6 +2546,8 @@ export async function computeUnifiedTrafficSync(params: {
     hazards = [],
     targetDate = new Date(),
     tomtomKey = getTomTomApiKey(),
+    serverCorridorCapsules = [],
+    serverGatewayUpdates = {},
     signal,
   } = params;
 
@@ -2520,11 +2561,26 @@ export async function computeUnifiedTrafficSync(params: {
   const alertApplied = applyLiveTrafficAlertsToSegments(segments, baseAlerts);
   const effectiveSegments = applyHazardImpactToSegments(alertApplied, hazards);
   const alerts = reconcileTrafficAlertsWithSegments(baseAlerts, effectiveSegments, hazards);
-  const corridorCapsules = buildSyncedCorridorCapsulesFromSegments(effectiveSegments, hazards);
-  const gatewayUpdates = buildSyncedGatewayUpdatesFromSegments(
+  const effectiveServerCapsules =
+    serverCorridorCapsules && serverCorridorCapsules.length > 0
+      ? serverCorridorCapsules
+      : sharedSyncedCorridorCapsules;
+  const corridorCapsules = buildSyncedCorridorCapsulesFromSegments(
+    effectiveSegments,
+    hazards,
+    effectiveServerCapsules
+  );
+  const computedGatewayUpdates = buildSyncedGatewayUpdatesFromSegments(
     effectiveSegments,
     sharedSyncedGatewayUpdates
   );
+  // Preserve live server gatewayUpdates strictly over computed client baseline patches
+  const hasServerGateways = serverGatewayUpdates && Object.keys(serverGatewayUpdates).length > 0;
+  const gatewayUpdates: GatewayPatchMap = hasServerGateways
+    ? { ...computedGatewayUpdates, ...serverGatewayUpdates }
+    : Object.keys(sharedSyncedGatewayUpdates).length > 0
+      ? { ...computedGatewayUpdates, ...sharedSyncedGatewayUpdates }
+      : computedGatewayUpdates;
 
   setSyncedCorridorCapsules(corridorCapsules);
   setSyncedGatewayUpdates(gatewayUpdates);
@@ -2572,10 +2628,8 @@ export interface CoreCorridorCapsule {
 const LAST_LIVE_TRAFFIC_STORAGE_KEY = 'camgo_last_live_traffic_v1';
 let cachedTrafficPayload: any = null;
 let trafficPayloadTimestamp = 0;
-let lastTrafficErrorTimestamp = 0;
 let trafficInFlightPromise: Promise<any> | null = null;
-const TRAFFIC_TTL_MS = 300_000; // 5 minutes
-const TRAFFIC_ERROR_COOLDOWN_MS = 300_000; // 5 minutes backoff on 404/5xx/HTML responses
+const TRAFFIC_TTL_MS = 45_000; // 45 seconds live freshness
 
 function readPersistedTrafficPayload(): any | null {
   try {
@@ -2660,54 +2714,94 @@ export async function fetchLiveTrafficPayload(force = false): Promise<any> {
   if (!force && cachedTrafficPayload && now - trafficPayloadTimestamp < TRAFFIC_TTL_MS) {
     return cachedTrafficPayload;
   }
-  const persistedFallback = cachedTrafficPayload || readPersistedTrafficPayload();
-  if (!force && lastTrafficErrorTimestamp > 0 && now - lastTrafficErrorTimestamp < TRAFFIC_ERROR_COOLDOWN_MS) {
-    return persistedFallback || buildTrafficBaselineFallback();
-  }
+  const persistedRealPayload = (() => {
+    const candidate = cachedTrafficPayload || readPersistedTrafficPayload();
+    if (!candidate) return null;
+    if (String(candidate.source || '').includes('baseline')) return null;
+    return candidate;
+  })();
+
   if (!force && trafficInFlightPromise) {
     return trafficInFlightPromise;
   }
 
-  trafficInFlightPromise = (async () => {
+  let requestPromise: Promise<any> | null = null;
+  requestPromise = (async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 9500);
+    const makeDegradedResponse = (reason: string) => {
+      if (persistedRealPayload) {
+        return {
+          ...persistedRealPayload,
+          degraded: true,
+          degradedFallback: true,
+          fallbackError: reason,
+        };
+      }
+      return {
+        ok: true,
+        source: 'degraded_unavailable',
+        syncedAt: new Date().toISOString(),
+        alerts: [],
+        corridorCapsules: [],
+        gatewayUpdates: {},
+        degraded: true,
+        degradedFallback: true,
+        fallbackError: reason,
+      };
+    };
+
     try {
-      const storedTomTomKey = (typeof localStorage !== 'undefined' ? localStorage.getItem('tomtom_api_key') : '') || '';
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const storedTomTomKey =
+        (typeof localStorage !== 'undefined' ? localStorage.getItem('tomtom_api_key') : '') || '';
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-cache',
+      };
       if (storedTomTomKey) {
         headers['x-tomtom-key'] = storedTomTomKey.trim();
       }
-      const res = await fetch('/api/traffic-live', {
+      const querySuffix = force ? `?force=1&t=${Date.now()}` : `?t=${Math.floor(Date.now() / 30000)}`;
+      const res = await fetch(`/api/traffic-live${querySuffix}`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({}),
+        cache: 'no-store',
+        signal: controller.signal,
+        body: JSON.stringify({ force }),
       });
       if (res.status === 404 || res.status >= 500 || !res.ok) {
-        lastTrafficErrorTimestamp = Date.now();
-        return persistedFallback || buildTrafficBaselineFallback();
+        return makeDegradedResponse(`Live server responded HTTP ${res.status}`);
       }
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.toLowerCase().includes('application/json')) {
-        lastTrafficErrorTimestamp = Date.now();
-        return persistedFallback || buildTrafficBaselineFallback();
+        return makeDegradedResponse('Unexpected non-JSON response from /api/traffic-live');
       }
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.alerts) && data.alerts.length > 0) {
-        cachedTrafficPayload = data;
-        trafficPayloadTimestamp = Date.now();
-        lastTrafficErrorTimestamp = 0;
-        persistTrafficPayload(data);
+        if (!data.degraded) {
+          cachedTrafficPayload = data;
+          trafficPayloadTimestamp = Date.now();
+          persistTrafficPayload(data);
+        }
         return data;
       }
-      lastTrafficErrorTimestamp = Date.now();
-      return persistedFallback || buildTrafficBaselineFallback();
-    } catch {
-      lastTrafficErrorTimestamp = Date.now();
-      return persistedFallback || buildTrafficBaselineFallback();
+      return makeDegradedResponse(data?.error || 'Empty telemetry response');
+    } catch (err: any) {
+      return makeDegradedResponse(
+        err?.name === 'AbortError'
+          ? 'Live telemetry request timed out'
+          : err?.message || 'Network unavailable'
+      );
     } finally {
-      trafficInFlightPromise = null;
+      clearTimeout(timeoutId);
+      if (trafficInFlightPromise === requestPromise) {
+        trafficInFlightPromise = null;
+      }
     }
   })();
 
-  return trafficInFlightPromise;
+  trafficInFlightPromise = requestPromise;
+  return requestPromise;
 }
 
 
