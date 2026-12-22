@@ -496,10 +496,10 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             <div className="relative z-10 space-y-1">
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
                 <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
-                <span>Highland Satellite Map</span>
+                <span>Highland Map</span>
               </div>
               <h3 className="text-sm font-extrabold text-white tracking-tight">
-                {language === 'bm' ? 'Peta Interaktif & Navigasi' : 'Interactive Maps & Live Satellite'}
+                {language === 'bm' ? 'Peta Interaktif & Navigasi' : 'Interactive Maps'}
               </h3>
               <p className="text-[11px] text-stone-300">
                 {language === 'bm' ? 'Terokai 9 pekan & denai secara langsung' : 'Explore 9 townships, live traffic flow & trails'}
