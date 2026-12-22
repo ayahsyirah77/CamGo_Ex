@@ -40,9 +40,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Images,
+  Loader2,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AccommodationListing, AccommodationBooking, Township, Language } from '../types';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import {
+  UNIT_AVAILABILITY_COLLECTION,
+  expandStayNights,
+  findAvailabilityConflicts,
+  holdPendingDatesForUnit,
+  normalizeUnitCode,
+} from '../utils/unitAvailability';
+import { TravelDateRangePopover } from './TravelDateRangePopover';
+import { calculateStayPricingBreakdown } from '../utils/malaysiaHolidays';
 import { firebaseService, PaymentGatewayNoticeConfig } from '../services/firebase';
 import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
@@ -431,7 +443,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     const units = (activeListingForBooking.units || []).filter((u) => u.isAvailable !== false);
     if (units.length > 0) {
       units.forEach((u, uIdx) => {
-        const uCode = u.unitCode || u.unitLabel || activeListingForBooking.code || `Unit ${uIdx + 1}`;
+        const uCode = normalizeUnitCode(u.unitCode || activeListingForBooking.code || `CH-${uIdx + 1}`);
         if (u.roomTypes && u.roomTypes.length > 0) {
           u.roomTypes.forEach((rt, rtIdx) => {
             if ((rt.quantity ?? 1) <= 0) return;
@@ -466,7 +478,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
             options.push({
               id: `${u.id}__${rt.id || rtIdx}`,
               unitId: u.id,
-              label: `${uCode} — ${rt.name}${rt.bedConfig ? ` (${rt.bedConfig})` : ''}${rateLabel}`,
+              label: `${uCode}${rateLabel}`,
               unitCode: uCode,
               pricePerNight: baseRate,
               weekdayPricePerNight: wdRate,
@@ -511,7 +523,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
           options.push({
             id: u.id,
             unitId: u.id,
-            label: `${uCode} (${u.roomsPerUnit || activeListingForBooking.bedrooms} Rooms)${hasPriceValue(firstDisplay) ? ` · ${formatPriceDisplay(firstDisplay)}/night` : ''}`,
+            label: `${uCode}${hasPriceValue(firstDisplay) ? ` · ${formatPriceDisplay(firstDisplay)}/night` : ''}`,
             unitCode: uCode,
             pricePerNight: baseRate,
             weekdayPricePerNight: wdRate,
@@ -566,11 +578,12 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
         const baseRate = wdRate || weRate || holRate || 0;
         const rateLabel = buildTierSummary(wdDisplay, weDisplay, holDisplay);
 
+        const normalizedListingCode = normalizeUnitCode(activeListingForBooking.code) || 'CH-1';
         options.push({
           id: rt.id || `rt-${idx}`,
           unitId: activeListingForBooking.unitId,
-          label: `${activeListingForBooking.code} — ${rt.name}${rt.bedConfig ? ` (${rt.bedConfig})` : ''}${rateLabel}`,
-          unitCode: activeListingForBooking.code,
+          label: `${normalizedListingCode}${rateLabel}`,
+          unitCode: normalizedListingCode,
           pricePerNight: baseRate,
           weekdayPricePerNight: wdRate,
           weekendPricePerNight: weRate,
@@ -607,11 +620,12 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
       const holRate = parseRateValue(holDisplay);
       const baseRate = wdRate || weRate || holRate || 0;
       const firstDisplay = wdDisplay ?? weDisplay ?? holDisplay;
+      const normalizedDefaultCode = normalizeUnitCode(activeListingForBooking.code) || 'CH-1';
       options.push({
         id: 'default-unit',
         unitId: activeListingForBooking.unitId,
-        label: `${activeListingForBooking.code} — Standard Unit${hasPriceValue(firstDisplay) ? ` · ${formatPriceDisplay(firstDisplay)}/night` : ''}`,
-        unitCode: activeListingForBooking.code,
+        label: `${normalizedDefaultCode}${hasPriceValue(firstDisplay) ? ` · ${formatPriceDisplay(firstDisplay)}/night` : ''}`,
+        unitCode: normalizedDefaultCode,
         pricePerNight: baseRate,
         weekdayPricePerNight: wdRate,
         weekendPricePerNight: weRate,
@@ -652,6 +666,74 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
     );
   }, [availableRoomOptions, selectedRoomOptionId]);
 
+  // Unit-level availability state (1 Firestore read per selected unitCode)
+  const activeCalendarUnitCode = normalizeUnitCode(
+    selectedRoomOption?.unitCode || activeListingForBooking?.code
+  );
+  const [unitAvailDocExists, setUnitAvailDocExists] = useState(false);
+  const [unitBlockedDates, setUnitBlockedDates] = useState<string[]>([]);
+  const [unitPendingDates, setUnitPendingDates] = useState<string[]>([]);
+  const [isLoadingUnitAvail, setIsLoadingUnitAvail] = useState(false);
+
+  useEffect(() => {
+    if (!activeListingForBooking || !activeCalendarUnitCode) {
+      setUnitAvailDocExists(false);
+      setUnitBlockedDates([]);
+      setUnitPendingDates([]);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingUnitAvail(true);
+    getDoc(doc(db, UNIT_AVAILABILITY_COLLECTION, activeCalendarUnitCode))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          const data = snap.data() || {};
+          setUnitAvailDocExists(true);
+          setUnitBlockedDates(
+            Array.isArray(data.blockedDates)
+              ? data.blockedDates.filter((d: unknown): d is string => typeof d === 'string')
+              : []
+          );
+          setUnitPendingDates(
+            Array.isArray(data.pendingDates)
+              ? data.pendingDates.filter((d: unknown): d is string => typeof d === 'string')
+              : []
+          );
+        } else {
+          setUnitAvailDocExists(false);
+          setUnitBlockedDates([]);
+          setUnitPendingDates([]);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setUnitAvailDocExists(false);
+        setUnitBlockedDates([]);
+        setUnitPendingDates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingUnitAvail(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeListingForBooking, activeCalendarUnitCode]);
+
+  const expandedStayNightsList = useMemo(() => {
+    if (!checkInDate || !checkOutDate) return null;
+    return expandStayNights(checkInDate, checkOutDate);
+  }, [checkInDate, checkOutDate]);
+
+  const hasInvalidDateRange = Boolean(checkInDate && checkOutDate && !expandedStayNightsList);
+
+  const unitAvailabilityConflicts = useMemo(() => {
+    if (!expandedStayNightsList || expandedStayNightsList.length === 0) return null;
+    return findAvailabilityConflicts(expandedStayNightsList, unitBlockedDates, unitPendingDates);
+  }, [expandedStayNightsList, unitBlockedDates, unitPendingDates]);
+
+  const hasUnitDateConflict = Boolean(unitAvailabilityConflicts?.hasConflict);
+
   const activeWeekdayDisplay =
     selectedRoomOption?.weekdayDisplay ??
     (hasPriceValue(activeListingForBooking?.weekdayPricePerNight)
@@ -674,25 +756,34 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
   const activeHolidayRate =
     selectedRoomOption?.holidayPricePerNight ?? parseRateValue(activeHolidayDisplay);
 
-  // Auto-detect Fri/Sat/Sun check-in as weekend tier when weekend rate is configured
+  const stayPricingBreakdown = useMemo(() => {
+    const nightsForPricing =
+      expandedStayNightsList && expandedStayNightsList.length > 0
+        ? expandedStayNightsList
+        : checkInDate
+        ? [checkInDate]
+        : [];
+    return calculateStayPricingBreakdown(nightsForPricing, {
+      weekdayRate: activeWeekdayRate,
+      weekendRate: activeWeekendRate,
+      holidayRate: activeHolidayRate,
+    });
+  }, [
+    expandedStayNightsList,
+    checkInDate,
+    activeWeekdayRate,
+    activeWeekendRate,
+    activeHolidayRate,
+  ]);
+
+  // Auto-sync displayed rateTier with Malaysia/Pahang public holidays > weekends > weekdays
   useEffect(() => {
     if (!checkInDate) {
       setRateTier('weekday');
       return;
     }
-    const day = new Date(`${checkInDate}T12:00:00`).getDay();
-    if ((day === 5 || day === 6 || day === 0) && activeWeekendRate > 0) {
-      setRateTier('weekend');
-    } else if (activeWeekdayRate > 0) {
-      setRateTier('weekday');
-    } else if (activeWeekendRate > 0) {
-      setRateTier('weekend');
-    } else if (activeHolidayRate > 0) {
-      setRateTier('holiday');
-    } else {
-      setRateTier('weekday');
-    }
-  }, [checkInDate, activeWeekdayRate, activeWeekendRate, activeHolidayRate]);
+    setRateTier(stayPricingBreakdown.dominantTier);
+  }, [checkInDate, stayPricingBreakdown.dominantTier]);
 
   const activeNightlyRate =
     rateTier === 'holiday' && activeHolidayRate > 0
@@ -708,17 +799,23 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
       ? activeWeekendDisplay
       : activeWeekdayDisplay ?? activeWeekendDisplay ?? activeHolidayDisplay;
 
-  // Nights and pricing calculation
+  // Nights and exact night-by-night pricing calculation
   const nights = useMemo(() => {
+    if (expandedStayNightsList && expandedStayNightsList.length > 0) {
+      return expandedStayNightsList.length;
+    }
     if (!checkInDate || !checkOutDate) return 1;
     const diff = new Date(checkOutDate).getTime() - new Date(checkInDate).getTime();
     return Math.max(1, Math.round(diff / (1000 * 3600 * 24)));
-  }, [checkInDate, checkOutDate]);
+  }, [expandedStayNightsList, checkInDate, checkOutDate]);
 
   const totalPrice = useMemo(() => {
     if (!activeListingForBooking) return 0;
+    if (expandedStayNightsList && expandedStayNightsList.length > 0 && stayPricingBreakdown.totalPrice > 0) {
+      return stayPricingBreakdown.totalPrice;
+    }
     return activeNightlyRate * nights;
-  }, [activeListingForBooking, activeNightlyRate, nights]);
+  }, [activeListingForBooking, expandedStayNightsList, stayPricingBreakdown.totalPrice, activeNightlyRate, nights]);
 
   const balanceToCollect = useMemo(() => {
     return Math.max(0, totalPrice - 30);
@@ -853,9 +950,61 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
       return;
     }
 
+    if (!checkInDate || !checkOutDate || hasInvalidDateRange) {
+      setBookingFormError('Check-out date must be after check-in date.');
+      return;
+    }
+
+    if (hasUnitDateConflict && unitAvailabilityConflicts) {
+      const parts: string[] = [];
+      if (unitAvailabilityConflicts.blockedConflicts.length > 0) {
+        parts.push(`booked (${unitAvailabilityConflicts.blockedConflicts.join(', ')})`);
+      }
+      if (unitAvailabilityConflicts.pendingConflicts.length > 0) {
+        parts.push(`held pending payment (${unitAvailabilityConflicts.pendingConflicts.join(', ')})`);
+      }
+      setBookingFormError(
+        `Unit ${activeCalendarUnitCode} is unavailable: selected dates conflict with ${parts.join(' and ')}. Please choose different dates.`
+      );
+      return;
+    }
+
     setIsProcessingPayment(true);
 
     try {
+      const targetHoldUnitCode = normalizeUnitCode(
+        selectedRoomOption?.unitCode || activeListingForBooking.code
+      );
+      if (unitAvailDocExists && targetHoldUnitCode && checkInDate && checkOutDate) {
+        const holdResult = await holdPendingDatesForUnit(db, {
+          unitCode: targetHoldUnitCode,
+          checkInISO: checkInDate,
+          checkOutISO: checkOutDate,
+        });
+        if (!holdResult.ok) {
+          if (holdResult.reason === 'overlap') {
+            setBookingFormError(
+              holdResult.error ||
+                `Unit ${targetHoldUnitCode} was just booked or held for those dates. Please choose different dates.`
+            );
+            if (holdResult.conflicts) {
+              setUnitBlockedDates((prev) =>
+                Array.from(new Set([...prev, ...holdResult.conflicts!.blockedConflicts]))
+              );
+              setUnitPendingDates((prev) =>
+                Array.from(new Set([...prev, ...holdResult.conflicts!.pendingConflicts]))
+              );
+            }
+          } else {
+            setBookingFormError(
+              holdResult.error || `Unable to hold dates for unit ${targetHoldUnitCode}.`
+            );
+          }
+          setIsProcessingPayment(false);
+          return;
+        }
+      }
+
       const bookingCode = `CG-${activeListingForBooking.code.replace('CH-', '')}-${Math.floor(1000 + Math.random() * 9000)}`;
       const qrCode = `VCHR-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
       const matchedVendor = firebaseService
@@ -1294,7 +1443,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                         <div className="relative h-[148px] shrink-0 overflow-hidden bg-stone-950">
                           <img
                             src={safeSrc(activePhotoUrl, DEFAULT_PLACE_IMAGE)}
-                            alt={displayPropertyName}
+                            alt={`Unit ${stay.code}`}
                             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-transparent to-black/45 pointer-events-none" />
@@ -1303,7 +1452,7 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1 min-w-0">
                               <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white font-mono font-bold text-[10px] shadow-md truncate">
-                                {stay.code}
+                                {normalizeUnitCode(stay.code) || stay.code}
                               </span>
                               {isAvailable && (
                                 <span className="px-1.5 py-0.5 rounded-md bg-emerald-500 text-stone-950 text-[9.5px] font-black uppercase whitespace-nowrap">
@@ -1373,28 +1522,58 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           </div>
                         </div>
 
-                        {/* Clean Scannable Card Body */}
+                        {/* Clean Scannable Card Body (Unit Code ONLY — no property name or bed/bath clutter) */}
                         <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
-                          <div className="min-w-0 space-y-1">
-                            <h4 className="font-black text-sm text-white leading-snug group-hover:text-emerald-300 transition-colors line-clamp-1">
-                              {displayPropertyName}
-                            </h4>
-                            <p className="text-[11px] text-stone-400 line-clamp-2">
-                              Unit {stay.code} · {stay.proximityDesc}
-                            </p>
+                          <div className="min-w-0 space-y-2">
+                            <div className="space-y-0.5">
+                              <h4 className="font-mono font-black text-sm text-white leading-snug group-hover:text-emerald-300 transition-colors">
+                                Unit {normalizeUnitCode(stay.code) || stay.code}
+                              </h4>
+                              <p className="text-[11px] text-stone-400 line-clamp-2">
+                                {stay.proximityDesc}
+                              </p>
+                            </div>
+
+                            {/* Dedicated Parking & Kitchen Row */}
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-300 pt-1 border-t border-stone-800/70">
+                              <span className="inline-flex items-center gap-1">
+                                <ParkingCircle className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                                <span className="capitalize">{formatParkingTypeLabel(stay.parkingType)}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Utensils className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                <span>
+                                  {formatKitchenStatusLabel(stay.cookingPermitted, stay.kitchenNotes) ||
+                                    'No Cooking'}
+                                </span>
+                              </span>
+                            </div>
                           </div>
 
-                          <div className="pt-2.5 border-t border-stone-800/80 shrink-0">
+                          <div className="pt-2.5 border-t border-stone-800/80 shrink-0 flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => {
                                 setActiveMoreStay(stay);
                                 setLightboxPhotoIdx(null);
                               }}
-                              className="w-full min-h-[42px] py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg cursor-pointer bg-emerald-500 hover:bg-emerald-400 text-stone-950 hover:shadow-emerald-950/80 active:scale-[0.98]"
+                              className="px-3 min-h-[42px] py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-stone-800 hover:bg-stone-700 border border-teal-500/40 text-teal-300 active:scale-[0.98]"
                             >
                               <Info className="w-3.5 h-3.5" />
                               <span>More Info</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSoldOut}
+                              onClick={() => setActiveListingForBooking(stay)}
+                              className={`flex-1 min-h-[42px] py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg active:scale-[0.98] ${
+                                isSoldOut
+                                  ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                  : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 hover:shadow-emerald-950/80 cursor-pointer'
+                              }`}
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>{isSoldOut ? 'Sold Out' : 'Lock Room'}</span>
                             </button>
                           </div>
                         </div>
@@ -1497,19 +1676,6 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isSoldOut}
-                        onClick={() => setActiveListingForBooking(stay)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
-                          isSoldOut
-                            ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                            : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 shadow-lg'
-                        }`}
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>{isSoldOut ? 'Sold Out Today' : 'Pay RM30 & Lock Property'}</span>
-                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1726,6 +1892,60 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                           ))}
                         </div>
                       </div>
+
+                      {/* Guest Reviews Section (Strictly real user reviews only — empty until submitted) */}
+                      {(() => {
+                        const realReviews = Array.isArray((stay as unknown as { guestReviews?: unknown[] }).guestReviews)
+                          ? ((stay as unknown as { guestReviews: Array<{ id?: string; author?: string; rating?: number; comment?: string; createdAt?: string }> }).guestReviews)
+                          : [];
+                        return (
+                          <div className="p-5 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="text-sm font-black text-white">Guest Reviews</h3>
+                              {realReviews.length > 0 && (
+                                <span className="text-xs font-bold text-amber-300 tabular-nums">
+                                  {realReviews.length} {realReviews.length === 1 ? 'review' : 'reviews'}
+                                </span>
+                              )}
+                            </div>
+                            {realReviews.length === 0 ? (
+                              <div className="rounded-xl border border-dashed border-stone-700/90 bg-stone-950/60 p-4 text-center space-y-1">
+                                <p className="text-xs font-semibold text-stone-300">
+                                  No guest reviews yet
+                                </p>
+                                <p className="text-[11px] text-stone-500">
+                                  Reviews will appear here only after verified guests submit feedback on their stay.
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="space-y-2.5">
+                                {realReviews.map((rev, rIdx) => (
+                                  <div
+                                    key={rev.id || `review-${rIdx}`}
+                                    className="rounded-xl bg-stone-950 border border-stone-800 p-3 space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                      <span className="font-bold text-white">
+                                        {rev.author || 'Verified Guest'}
+                                      </span>
+                                      {typeof rev.rating === 'number' && rev.rating > 0 && (
+                                        <span className="text-amber-400 font-bold tabular-nums">
+                                          ★ {rev.rating.toFixed(1)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {rev.comment && (
+                                      <p className="text-[11px] text-stone-300 leading-relaxed">
+                                        {rev.comment}
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Right Column: Rates & Booking Summary */}
@@ -1957,10 +2177,10 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
 
             {/* Form */}
             <form onSubmit={handleLockHomestay} className="space-y-4 text-xs">
-              {/* Select Property / Available Room */}
+              {/* Select Available Unit */}
               <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 space-y-2">
                 <label className="text-[11px] font-black uppercase text-emerald-400 tracking-wider block">
-                  Select Property / Available Room
+                  Select Unit Code
                 </label>
                 <select
                   value={selectedRoomOption?.id || ''}
@@ -1976,35 +2196,21 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 </select>
               </div>
 
-              {/* Mandatory Date Picker */}
+              {/* Mandatory Booking.com / Airbnb-style Travel Date Range Calendar Dropdown */}
               <div className="p-3.5 rounded-2xl bg-stone-950 border border-stone-800 space-y-2">
-                <span className="text-[11px] font-black uppercase text-emerald-400 tracking-wider block">
-                  1. Select Travel Dates (Mandatory)
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] font-bold text-stone-300 block mb-1">Check-In</label>
-                    <input
-                      type="date"
-                      value={checkInDate}
-                      min={new Date().toISOString().split('T')[0]}
-                      onChange={(e) => setCheckInDate(e.target.value)}
-                      required
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-white text-xs focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-stone-300 block mb-1">Check-Out</label>
-                    <input
-                      type="date"
-                      value={checkOutDate}
-                      min={checkInDate || new Date().toISOString().split('T')[0]}
-                      onChange={(e) => setCheckOutDate(e.target.value)}
-                      required
-                      className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-white text-xs focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                </div>
+                <TravelDateRangePopover
+                  checkInISO={checkInDate}
+                  checkOutISO={checkOutDate}
+                  blockedDates={unitBlockedDates}
+                  pendingDates={unitPendingDates}
+                  isLoading={isLoadingUnitAvail}
+                  label="Select Travel Dates (Mandatory)"
+                  onChange={({ checkInISO: nextIn, checkOutISO: nextOut }) => {
+                    setCheckInDate(nextIn);
+                    setCheckOutDate(nextOut);
+                    setBookingFormError(null);
+                  }}
+                />
                 <div className="flex items-center justify-between text-[11px] text-stone-400 pt-1">
                   <span>Duration: <strong>{nights} night{nights > 1 ? 's' : ''}</strong></span>
                   <span>
@@ -2026,6 +2232,72 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                     </strong>
                   </span>
                 </div>
+
+                {expandedStayNightsList &&
+                  expandedStayNightsList.length > 0 &&
+                  (stayPricingBreakdown.holidayNights > 0 ||
+                    (stayPricingBreakdown.weekdayNights > 0 &&
+                      stayPricingBreakdown.weekendNights > 0)) && (
+                    <div className="rounded-xl border border-fuchsia-500/30 bg-fuchsia-950/25 px-2.5 py-1.5 text-[11px] text-fuchsia-100 space-y-0.5">
+                      <div className="font-semibold">
+                        Auto-tallied:{' '}
+                        {[
+                          stayPricingBreakdown.weekdayNights > 0
+                            ? `${stayPricingBreakdown.weekdayNights} weekday`
+                            : null,
+                          stayPricingBreakdown.weekendNights > 0
+                            ? `${stayPricingBreakdown.weekendNights} weekend`
+                            : null,
+                          stayPricingBreakdown.holidayNights > 0
+                            ? `${stayPricingBreakdown.holidayNights} public holiday`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        {stayPricingBreakdown.totalPrice > 0
+                          ? ` = RM ${stayPricingBreakdown.totalPrice}`
+                          : ''}
+                      </div>
+                      {stayPricingBreakdown.holidayMatches.length > 0 && (
+                        <div className="text-[10px] text-fuchsia-300">
+                          MY/Pahang Holiday:{' '}
+                          {stayPricingBreakdown.holidayMatches
+                            .map((h) => h.name)
+                            .join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                {isLoadingUnitAvail ? (
+                  <p className="text-[11px] text-stone-400 pt-1 flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
+                    <span>Checking live availability for unit {activeCalendarUnitCode}...</span>
+                  </p>
+                ) : hasInvalidDateRange ? (
+                  <div className="mt-1.5 rounded-xl border border-amber-500/40 bg-amber-950/60 px-2.5 py-2 text-[11px] text-amber-200 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                    <span>Check-out date must be after check-in date.</span>
+                  </div>
+                ) : hasUnitDateConflict && unitAvailabilityConflicts ? (
+                  <div className="mt-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2 text-[11px] text-rose-200 space-y-0.5">
+                    <div className="font-bold flex items-center gap-1.5 text-rose-300">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      Unit {activeCalendarUnitCode} unavailable for selected dates
+                    </div>
+                    {unitAvailabilityConflicts.blockedConflicts.length > 0 && (
+                      <p>Booked: {unitAvailabilityConflicts.blockedConflicts.join(', ')}</p>
+                    )}
+                    {unitAvailabilityConflicts.pendingConflicts.length > 0 && (
+                      <p>Held pending payment: {unitAvailabilityConflicts.pendingConflicts.join(', ')}</p>
+                    )}
+                  </div>
+                ) : unitAvailDocExists && unitAvailabilityConflicts ? (
+                  <div className="mt-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300 font-semibold flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    Unit {activeCalendarUnitCode} is available for your selected dates.
+                  </div>
+                ) : null}
 
                 {(activeWeekdayRate > 0 || activeWeekendRate > 0 || activeHolidayRate > 0) && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5">
@@ -2460,7 +2732,16 @@ export const AccommodationListModal: React.FC<AccommodationListModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isProcessingPayment || isUploadingProof}
+                  disabled={
+                    !activeCalendarUnitCode ||
+                    !checkInDate ||
+                    !checkOutDate ||
+                    isProcessingPayment ||
+                    isUploadingProof ||
+                    isLoadingUnitAvail ||
+                    hasInvalidDateRange ||
+                    hasUnitDateConflict
+                  }
                   className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-stone-950 font-black text-xs cursor-pointer shadow-xl shadow-emerald-950/60 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                 >
                   {isProcessingPayment ? (

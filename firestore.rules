@@ -842,6 +842,45 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
     }
 
+    // 14. Unit-Level Accommodation Availability (Single-Doc Spark-Safe + iCal Sync)
+    match /unit_availability/{unitCode} {
+      allow read: if true;
+      allow create: if isValidId(unitCode)
+        && request.resource.data.unitCode == unitCode
+        && request.resource.data.blockedDates is list
+        && request.resource.data.blockedDates.size() <= 366
+        && (
+          (isSignedIn() && request.resource.data.vendorId == request.auth.uid) ||
+          (isSignedIn() && request.auth.token.admin == true) ||
+          isAdmin()
+        );
+      allow update: if (
+        // Path 1: Owner Vendor / Admin full update (vendorId & unitCode immutable)
+        (
+          (isSignedIn() && resource.data.vendorId == request.auth.uid) ||
+          (isSignedIn() && request.auth.token.admin == true) ||
+          isAdmin()
+        )
+        && request.resource.data.vendorId == resource.data.vendorId
+        && request.resource.data.unitCode == resource.data.unitCode
+        && (!('blockedDates' in request.resource.data) || (
+          request.resource.data.blockedDates is list &&
+          request.resource.data.blockedDates.size() <= 366
+        ))
+      ) || (
+        // Path 2: Signed-In Guest "Lock Room" pending hold (append-only, cannot overlap blockedDates)
+        isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingDates', 'lastPendingAt'])
+        && request.resource.data.pendingDates is list
+        && request.resource.data.pendingDates.size() <= 60
+        && request.resource.data.pendingDates.hasAll(resource.data.get('pendingDates', []))
+        && !request.resource.data.pendingDates.hasAny(resource.data.get('blockedDates', []))
+      );
+      allow delete: if (isSignedIn() && resource.data.vendorId == request.auth.uid)
+        || (isSignedIn() && request.auth.token.admin == true)
+        || isAdmin();
+    }
+
     // Default deny for unmatched documents
     match /{document=**} {
       allow read, write: if false;

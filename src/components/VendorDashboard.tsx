@@ -117,6 +117,15 @@ import {
   AccommodationBooking,
 } from '../types';
 import { firebaseService, UserProfile, isMockMotorbikePartner } from '../services/firebase';
+import { db, auth } from '../lib/firebase';
+import { VendorAvailabilityEditor } from './VendorAvailabilityEditor';
+import { normalizeUnitCode } from '../utils/unitAvailability';
+import {
+  ADMIN_DEMO_VENDOR_ID,
+  ADMIN_DEMO_VENDOR_EMAIL,
+  isAdminDemoVendor,
+  createAdminDemoVendorListing,
+} from '../data/adminDemoVendor';
 import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { UnitRevenueChart } from './UnitRevenueChart';
 import {
@@ -213,6 +222,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [diyHarvestStatus, setDiyHarvestStatus] = useState<DiyHarvestStatus>('picking_open');
   const [parkingStatus, setParkingStatus] = useState<ParkingStatus>('private_available');
   const [roomAvailabilityStatus, setRoomAvailabilityStatus] = useState<RoomAvailabilityStatus>('rooms_available');
+  const [selectedCalendarUnitCode, setSelectedCalendarUnitCode] = useState<string>('');
 
   // Modals & Forms State
   const [showVoucherModal, setShowVoucherModal] = useState(false);
@@ -786,7 +796,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
 
     // Strict RBAC: admins see all, vendors see only their own listings, standard travelers get zero access
     const normalizedUserEmail = currentUser?.email?.toLowerCase().trim() || '';
-    const userListings = isAdmin
+    const rawUserListings = isAdmin
       ? allListings
       : isTravelerOnly
       ? []
@@ -797,6 +807,17 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             (l.ownerEmail && normalizedUserEmail && l.ownerEmail.toLowerCase().trim() === normalizedUserEmail)
         )
       : [];
+
+    // Include internal admin@camgo.my demo vendor preview strictly for admins (never persisted to public directories)
+    const demoVendor = isAdmin
+      ? activeVendor && isAdminDemoVendor(activeVendor.id)
+        ? activeVendor
+        : createAdminDemoVendorListing(currentUser?.uid)
+      : null;
+    const userListings =
+      demoVendor && !rawUserListings.some((l) => l.id === ADMIN_DEMO_VENDOR_ID)
+        ? [demoVendor, ...rawUserListings]
+        : rawUserListings;
 
     setVendorListings(userListings);
     setMotorbikeBookings(firebaseService.getMotorbikeBookings());
@@ -1139,6 +1160,22 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         ? vendorOverride
         : activeVendor;
     if (!sourceVendor) return;
+    if (isAdminDemoVendor(sourceVendor.id)) {
+      const previewUpdated = pruneVendorForSector({
+        ...sourceVendor,
+        updatedAt: new Date().toISOString(),
+      });
+      setActiveVendor(previewUpdated);
+      setSavedVendorSnapshot(JSON.stringify(previewUpdated));
+      setVendorListings((prev) =>
+        prev.map((l) => (l.id === ADMIN_DEMO_VENDOR_ID ? previewUpdated : l))
+      );
+      setSaveNotification(
+        `Demo Preview Mode (${ADMIN_DEMO_VENDOR_EMAIL}) — kept locally without affecting live public directories.`
+      );
+      setTimeout(() => setSaveNotification(null), 4000);
+      return;
+    }
     setIsSaving(true);
     try {
       const updated = pruneVendorForSector({
@@ -2278,6 +2315,24 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                     <span className="text-stone-300 truncate">
                       {vendorListings.length} vendors
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const demo =
+                          vendorListings.find((l) => isAdminDemoVendor(l.id)) ||
+                          createAdminDemoVendorListing(currentUser?.uid);
+                        applySelectedVendorState(demo, false);
+                      }}
+                      className={`px-2 py-0.5 rounded font-bold text-[10px] border transition-colors cursor-pointer whitespace-nowrap ${
+                        isAdminDemoVendor(activeVendor?.id)
+                          ? 'bg-amber-400 text-stone-950 border-amber-300'
+                          : 'bg-amber-500/15 text-amber-200 border-amber-400/35 hover:bg-amber-500/25'
+                      }`}
+                    >
+                      {isAdminDemoVendor(activeVendor?.id)
+                        ? `Viewing Demo (${ADMIN_DEMO_VENDOR_EMAIL})`
+                        : `Preview Demo Vendor (${ADMIN_DEMO_VENDOR_EMAIL})`}
+                    </button>
                   </div>
                   {onOpenAdmin && (
                     <button
@@ -6602,6 +6657,60 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* 4. Unit-Level Availability Calendar & Optional iCal Sync */}
+              {(() => {
+                const accomUnits = activeVendor?.sectorSpecifics?.accommodation?.units || [];
+                const unitCodes = Array.from(
+                  new Set(
+                    accomUnits
+                      .map((u, idx) => normalizeUnitCode(u.unitCode || `CH-${idx + 1}`))
+                      .filter(Boolean)
+                  )
+                );
+                const selectedFromVendor = normalizeUnitCode(
+                  accomUnits.find(
+                    (u) => u.id === activeVendor?.sectorSpecifics?.accommodation?.selectedUnitId
+                  )?.unitCode
+                );
+                const fallbackUnitCode = selectedFromVendor || unitCodes[0] || 'CH-1';
+                const normalizedSelectedCalendar = normalizeUnitCode(selectedCalendarUnitCode);
+                const activeUnitCode =
+                  normalizedSelectedCalendar && unitCodes.includes(normalizedSelectedCalendar)
+                    ? normalizedSelectedCalendar
+                    : fallbackUnitCode;
+                const ownerUid = currentUser?.uid || activeVendor?.ownerUid || '';
+
+                return (
+                  <div className="space-y-2.5 pt-2 border-t border-stone-800">
+                    {unitCodes.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-stone-400 mr-1">Edit Unit:</span>
+                        {unitCodes.map((code) => (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => setSelectedCalendarUnitCode(code)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                              activeUnitCode === code
+                                ? 'bg-teal-500 text-stone-950 border-teal-400'
+                                : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-teal-500/40'
+                            }`}
+                          >
+                            {code}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <VendorAvailabilityEditor
+                      db={db}
+                      auth={auth}
+                      unitCode={activeUnitCode}
+                      vendorId={ownerUid}
+                    />
+                  </div>
+                );
+              })()}
 
               <button
                 onClick={async () => {

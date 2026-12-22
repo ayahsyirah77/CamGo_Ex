@@ -549,7 +549,12 @@ export const DynamicBusinessNatureFields: React.FC<DynamicBusinessNatureFieldsPr
                     type="text"
                     disabled={isReadOnly}
                     value={activeUnit.unitCode || ''}
-                    onChange={(e) => updateSelectedUnit({ unitCode: e.target.value.toUpperCase() })}
+                    onChange={(e) =>
+                      updateSelectedUnit({ unitCode: e.target.value.replace(/^\s+/, '').toUpperCase() })
+                    }
+                    onBlur={(e) =>
+                      updateSelectedUnit({ unitCode: e.target.value.trim().toUpperCase() })
+                    }
                     placeholder="e.g. CH-1"
                     className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-emerald-300 font-mono font-bold uppercase"
                   />
