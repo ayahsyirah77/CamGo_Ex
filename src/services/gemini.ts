@@ -1,8 +1,13 @@
-import { Place, PlaceReview, ItineraryPlan } from '../types';
+import { Place, PlaceReview, ItineraryPlan, WeatherData } from '../types';
 import { searchCamgoWebsite } from '../data/websiteDirectory';
 import { buildRankedDirectoryPayload, rankDirectoryPlaces } from '../utils/directoryRatings';
 import { rankPlacesByBayesianScore } from './ratingsService';
-import { formatRankedPlacesForCamgoAi } from '../utils/camgoAiContext';
+import {
+  formatRankedPlacesForCamgoAi,
+  prioritizeEntriesForQuery,
+} from '../utils/camgoAiContext';
+import { weatherService } from './weather';
+import { firebaseService } from './firebase';
 
 export interface TrafficAnalysisResult {
   condition: 'smooth' | 'moderate' | 'heavy';
@@ -23,6 +28,76 @@ export interface AiChatResult {
   groundingSources?: Array<{ title: string; url: string }>;
   toolsUsed: string[];
   error?: string;
+}
+
+const WEATHER_CONTEXT_TTL_MS = 5 * 60 * 1000;
+let cachedWeatherData: { items: WeatherData[]; fetchedAt: number } | null = null;
+
+function formatWeatherForCamgoAi(weatherList: WeatherData[], language: 'en' | 'bm'): string {
+  if (!Array.isArray(weatherList) || weatherList.length === 0) return '';
+  const isBm = language === 'bm';
+  const mytNow = new Date().toLocaleString('en-MY', {
+    timeZone: 'Asia/Kuala_Lumpur',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  const priorityTownships = new Set([
+    'Tanah Rata',
+    'Brinchang',
+    'Kea Farm',
+    'Ringlet',
+    'Kampung Raja',
+  ]);
+  const selected = weatherList.filter((w) => priorityTownships.has(w.township));
+  const items = selected.length > 0 ? selected : weatherList.slice(0, 5);
+
+  const currentLines = items.map((w) => {
+    const cond = isBm ? w.conditionBm || w.condition : w.condition;
+    return `- ${w.township} (${w.elevation}): ${w.temp}°C (feels ${w.feelsLike}°C), ${cond}, Rain prob ${w.rainfallProbability}%, Humidity ${w.humidity}%, Wind ${w.windSpeed} km/h`;
+  });
+
+  const main =
+    weatherList.find((w) => w.township === 'Tanah Rata') ||
+    weatherList.find((w) => w.township === 'Brinchang') ||
+    weatherList[0];
+  const forecastLines = (main?.forecast || []).slice(0, 5).map((d) => {
+    const dayLabel = isBm ? d.dayBm || d.day : d.day;
+    const cond = isBm ? d.conditionBm || d.condition : d.condition;
+    return `  ${dayLabel}: ${d.tempLow}–${d.tempHigh}°C, ${cond}`;
+  });
+
+  const parts = [
+    `Live Open-Meteo Weather for Cameron Highlands (as of ${mytNow} MYT):`,
+    ...currentLines,
+  ];
+  if (forecastLines.length > 0) {
+    parts.push(`5-Day Forecast (${main.township}):`, ...forecastLines);
+  }
+  return parts.join('\n');
+}
+
+async function getLiveWeatherContextForChat(language: 'en' | 'bm'): Promise<string> {
+  if (cachedWeatherData && Date.now() - cachedWeatherData.fetchedAt < WEATHER_CONTEXT_TTL_MS) {
+    return formatWeatherForCamgoAi(cachedWeatherData.items, language);
+  }
+  try {
+    const timeoutPromise = new Promise<WeatherData[]>((resolve) =>
+      setTimeout(() => resolve([]), 2500)
+    );
+    const liveWeather = await Promise.race([weatherService.fetchLiveWeather(), timeoutPromise]);
+    if (Array.isArray(liveWeather) && liveWeather.length > 0) {
+      cachedWeatherData = { items: liveWeather, fetchedAt: Date.now() };
+      return formatWeatherForCamgoAi(liveWeather, language);
+    }
+  } catch (err) {
+    console.warn('[GeminiService] Could not fetch live weather for chat context:', err);
+  }
+  return cachedWeatherData ? formatWeatherForCamgoAi(cachedWeatherData.items, language) : '';
 }
 
 class GeminiHighlandService {
@@ -248,33 +323,67 @@ class GeminiHighlandService {
       activeTool?: 'all' | 'directory' | 'web';
       directoryPlaces?: Place[];
       reviewsResolver?: (place: Place) => PlaceReview[];
+      weatherContext?: string;
     }
   ): Promise<AiChatResult> {
     const enableWebSearch = options?.enableWebSearch ?? true;
     const activeTool = options?.activeTool ?? 'all';
-    const directoryPlaces = Array.isArray(options?.directoryPlaces) ? options.directoryPlaces : [];
-    const rankedDirectory = buildRankedDirectoryPayload(
-      directoryPlaces,
-      options?.reviewsResolver,
-      40
+    const providedPlaces = Array.isArray(options?.directoryPlaces) ? options.directoryPlaces : [];
+    const directoryPlaces =
+      providedPlaces.length > 0 ? providedPlaces : firebaseService.getPlaces();
+    const reviewsResolver =
+      options?.reviewsResolver ||
+      ((place: Place) => firebaseService.getPlaceReviews(place.id, place));
+    const placeById = new Map<string, Place>(
+      directoryPlaces.map((place) => [place.id, place])
     );
+    const fullRankedDirectory = buildRankedDirectoryPayload(
+      directoryPlaces,
+      reviewsResolver,
+      Math.max(directoryPlaces.length, 40)
+    );
+    const prioritizedDirectory = prioritizeEntriesForQuery(
+      fullRankedDirectory,
+      question,
+      (entry) => {
+        const orig = placeById.get(entry.id) as (Place & { summary?: string; address?: string; subcategory?: string }) | undefined;
+        return orig || entry;
+      }
+    );
+    const rankedDirectory = prioritizedDirectory.slice(0, 40);
     const bayesianRanked = rankPlacesByBayesianScore(
-      rankedDirectory.map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        category: entry.category,
-        township: entry.township,
-        averageRating: entry.averageRating,
-        ratingCount: entry.reviewsCount,
-      })),
+      fullRankedDirectory.map((entry) => {
+        const orig = placeById.get(entry.id) as (Place & { summary?: string; address?: string; subcategory?: string }) | undefined;
+        return {
+          id: entry.id,
+          name: entry.name,
+          nameBm: orig?.nameBm,
+          summary: orig?.summary,
+          description: orig?.description || entry.description,
+          descriptionBm: orig?.descriptionBm,
+          category: orig?.category || entry.category,
+          subCategory: orig?.subCategory || entry.subCategory,
+          subcategory: orig?.subcategory,
+          township: orig?.township || entry.township,
+          address: orig?.address,
+          location: orig?.location,
+          tags: orig?.tags,
+          averageRating: entry.averageRating,
+          ratingCount: entry.reviewsCount,
+        };
+      }),
       { minVotes: 10 }
     );
     const camgoAiContextBlock = formatRankedPlacesForCamgoAi(bayesianRanked, {
-      limit: 10,
+      limit: 20,
       lang: language,
       lowVolumeThreshold: 3,
+      userQuery: question,
     });
-    const messageWithRankingContext = `${camgoAiContextBlock}\n\nUser Question: ${question}`;
+    const providedWeatherContext =
+      typeof options?.weatherContext === 'string' ? options.weatherContext.trim() : '';
+    const weatherContext =
+      providedWeatherContext || (await getLiveWeatherContextForChat(language));
     let serverErrorDetail: string | undefined;
 
     try {
@@ -282,12 +391,14 @@ class GeminiHighlandService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: messageWithRankingContext,
+          message: question,
           language,
           history: history.slice(-6),
           enableWebSearch,
           activeTool,
           rankedDirectory,
+          directoryContext: camgoAiContextBlock,
+          weatherContext,
         }),
       });
 

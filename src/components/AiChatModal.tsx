@@ -164,7 +164,7 @@ What would you like to discover today?`,
     firebaseService.saveAiChatMessage(sessionId, userMsg);
 
     try {
-      const willUseWeb = forceWeb ?? (enableWebSearch && activeTool !== 'directory');
+      const willUseWeb = forceWeb ?? enableWebSearch;
       const directoryPlaces = firebaseService.getPlaces();
       const chatResult = await geminiService.askHighlandsAi(text, language, [...messages, userMsg], {
         enableWebSearch: willUseWeb,

@@ -42,7 +42,8 @@ export interface FetchLiveWebHazardsResult {
   warning?: string;
 }
 
-const GLOBAL_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes globally across users
+export const HAZARD_MIN_REFRESH_INTERVAL_MS = 15 * 60 * 1000; // 900_000 ms minimum refresh interval
+const GLOBAL_COOLDOWN_MS = HAZARD_MIN_REFRESH_INTERVAL_MS;
 const LOOKBACK_WINDOW_MS = 72 * 60 * 60 * 1000; // 72 hours lookback
 const SYNC_META_COLLECTION = 'settings';
 const SYNC_META_DOC_ID = 'web_hazard_sync_meta';
@@ -294,6 +295,58 @@ const CORRIDOR_DEFAULTS: Record<
 
 let inFlightSyncPromise: Promise<FetchLiveWebHazardsResult> | null = null;
 let skipServerHazardApi = false;
+let rateLimitedUntilMs = 0;
+
+function readPersistedRateLimitUntil(): number {
+  if (typeof window === 'undefined') return rateLimitedUntilMs;
+  try {
+    const raw = localStorage.getItem(LOCAL_META_KEY);
+    if (!raw) return rateLimitedUntilMs;
+    const parsed = JSON.parse(raw);
+    const persisted = Number(parsed?.rateLimitedUntilMs || 0);
+    return Number.isFinite(persisted) ? Math.max(rateLimitedUntilMs, persisted) : rateLimitedUntilMs;
+  } catch {
+    return rateLimitedUntilMs;
+  }
+}
+
+export function isServerHazardApiRateLimited(): boolean {
+  return Date.now() < readPersistedRateLimitUntil();
+}
+
+export function markServerHazardApiRateLimited(retryAfterMs?: number): void {
+  const waitMs =
+    typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 0
+      ? Math.max(retryAfterMs, GLOBAL_COOLDOWN_MS)
+      : GLOBAL_COOLDOWN_MS;
+  rateLimitedUntilMs = Date.now() + waitMs;
+  if (typeof window !== 'undefined') {
+    try {
+      const existingRaw = localStorage.getItem(LOCAL_META_KEY);
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      localStorage.setItem(
+        LOCAL_META_KEY,
+        JSON.stringify({ ...existing, rateLimitedUntilMs })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+export function parseRetryAfterMs(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.ceil(seconds * 1000);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs) && dateMs > Date.now()) {
+    return dateMs - Date.now();
+  }
+  return undefined;
+}
 
 export function isServerHazardApiSkipped(): boolean {
   return skipServerHazardApi;
@@ -881,6 +934,14 @@ async function safeFetchJson<T = any>(
     const res = await fetch(url, init);
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok) {
+      if (res.status === 429) {
+        markServerHazardApiRateLimited(parseRetryAfterMs(res.headers.get('retry-after')));
+        return {
+          ok: false,
+          status: 429,
+          reason: 'HTTP 429 (rate limited; backing off)',
+        };
+      }
       if (res.status === 404) {
         skipServerHazardApi = true;
       }
@@ -917,14 +978,16 @@ async function fetchUnifiedServerHazardFeed(): Promise<{
   available: boolean;
   reason?: string;
 }> {
-  if (skipServerHazardApi) {
+  if (skipServerHazardApi || isServerHazardApiRateLimited()) {
     return {
       items: [],
       resolvedSlugs: [],
       supersededCorridors: [],
       sourceUsed: 'google_news_rss_fallback',
       available: false,
-      reason: 'Server hazard API skipped (circuit breaker open)',
+      reason: isServerHazardApiRateLimited()
+        ? 'Server hazard API paused after HTTP 429'
+        : 'Server hazard API skipped (circuit breaker open)',
     };
   }
 
@@ -1157,6 +1220,20 @@ function toCamgoHazardRecord(
 }
 
 async function runLiveHazardSync(options: WebHazardSyncOptions = {}): Promise<FetchLiveWebHazardsResult> {
+  if (isServerHazardApiRateLimited()) {
+    const cachedHazards = await readExistingFirestoreCachedHazards();
+    return {
+      syncedCount: 0,
+      resolvedCount: 0,
+      hazards: cachedHazards,
+      firestoreSynced: false,
+      sourceUsed: 'cooldown_cache',
+      skippedDueToCooldown: true,
+      nextEligibleSyncAt: readPersistedRateLimitUntil(),
+      warning: 'Rate limit active (HTTP 429 backoff)',
+    };
+  }
+
   if (options.force) {
     resetServerHazardApiSkipped();
   } else {

@@ -4,8 +4,12 @@ import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firesto
 import { CAMGO_HAZARDS_COLLECTION, isStaleBatu22FullClosure } from './camgoHazardsService';
 import { isHazardAlertExpired24h } from '../utils/highlandLogic';
 import {
+  HAZARD_MIN_REFRESH_INTERVAL_MS,
+  isServerHazardApiRateLimited,
   isServerHazardApiSkipped,
+  markServerHazardApiRateLimited,
   markServerHazardApiSkipped,
+  parseRetryAfterMs,
   resetServerHazardApiSkipped,
 } from './webHazardFetcher';
 
@@ -65,13 +69,17 @@ async function safeFetchJson<T = any>(
   url: string,
   init?: RequestInit
 ): Promise<T | null> {
-  if (isServerHazardApiSkipped()) {
+  if (isServerHazardApiSkipped() || isServerHazardApiRateLimited()) {
     return null;
   }
   try {
     const resp = await fetch(url, init);
     const contentType = (resp.headers.get('content-type') || '').toLowerCase();
     if (!resp.ok) {
+      if (resp.status === 429) {
+        markServerHazardApiRateLimited(parseRetryAfterMs(resp.headers.get('retry-after')));
+        return null;
+      }
       if (resp.status === 404) {
         markServerHazardApiSkipped();
       }
@@ -188,6 +196,7 @@ function mapRawHazardToAlert(item: any): HazardAlert {
 class HazardFeedService {
   private lastSyncTime: Date | null = null;
   private isSyncing = false;
+  private inFlightFeedPromise: Promise<HazardAlert[]> | null = null;
 
   public getLastSyncTime(): Date | null {
     if (this.lastSyncTime) return this.lastSyncTime;
@@ -235,13 +244,39 @@ class HazardFeedService {
    * Fetch live official feed via consolidated /api/hazards?type=feed endpoint
    */
   public async fetchLiveFeed(forceRefresh = false): Promise<HazardAlert[]> {
+    if (!forceRefresh) {
+      const lastSync = this.getLastSyncTime();
+      if (lastSync && Date.now() - lastSync.getTime() < HAZARD_MIN_REFRESH_INTERVAL_MS) {
+        try {
+          const cachedRaw = localStorage.getItem('camgo_hazards');
+          if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw) as HazardAlert[];
+            if (Array.isArray(cached) && cached.length > 0) {
+              return cached.filter((item) => !isHazardAlertExpired24h(item));
+            }
+          }
+        } catch {
+          // ignore cache parse errors and fall through
+        }
+      }
+      if (this.inFlightFeedPromise) {
+        return this.inFlightFeedPromise;
+      }
+    }
+
+    if (isServerHazardApiRateLimited()) {
+      return this.readFirestoreFallbackAlerts();
+    }
+
     if (forceRefresh) {
       resetServerHazardApiSkipped();
     }
-    const data = await safeFetchJson<{ ok?: boolean; hazards?: any[]; alerts?: HazardAlert[] }>(
-      `/api/hazards?type=feed${forceRefresh ? '&force=true' : ''}`,
-      { headers: { Accept: 'application/json' } }
-    );
+
+    const requestPromise = (async () => {
+      const data = await safeFetchJson<{ ok?: boolean; hazards?: any[]; alerts?: HazardAlert[] }>(
+        `/api/hazards?type=feed${forceRefresh ? '&force=true' : ''}`,
+        { headers: { Accept: 'application/json' } }
+      );
 
     const rawAlerts: HazardAlert[] =
       Array.isArray(data?.alerts) && data.alerts.length > 0
@@ -266,13 +301,25 @@ class HazardFeedService {
       // Live feed returned zero active (within 24h or continuous) incidents
       const baseline = await this.readFirestoreFallbackAlerts();
       localStorage.setItem('camgo_hazards', JSON.stringify(baseline));
+      const syncStamp = new Date();
+      this.lastSyncTime = syncStamp;
+      localStorage.setItem('camgo_hazards_last_sync', syncStamp.toISOString());
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: baseline }));
       }
       return baseline;
     }
 
-    return this.readFirestoreFallbackAlerts();
+      return this.readFirestoreFallbackAlerts();
+    })();
+
+    if (!forceRefresh) {
+      this.inFlightFeedPromise = requestPromise.finally(() => {
+        this.inFlightFeedPromise = null;
+      });
+      return this.inFlightFeedPromise;
+    }
+    return requestPromise;
   }
 
   /**
@@ -286,6 +333,14 @@ class HazardFeedService {
   }> {
     if (this.isSyncing) {
       return { success: false, alerts: [], error: 'Sync already in progress' };
+    }
+    if (isServerHazardApiRateLimited()) {
+      const cached = await this.readFirestoreFallbackAlerts();
+      return {
+        success: false,
+        alerts: agency ? cached.filter((a) => a.agency === agency) : cached,
+        error: 'Rate limit active (HTTP 429 backoff)',
+      };
     }
 
     this.isSyncing = true;
