@@ -578,7 +578,8 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
                 fellBackFrom429: hadRateLimit,
               };
             } catch (groqErr: any) {
-              const groqStatus = extractHttpStatus(groqErr);
+              console.error('[AI ROUTER DEBUG]', { primary: primaryErr?.message || primaryErr, lite: liteErr?.message || liteErr, groq: groqErr?.message || groqErr });
+            const groqStatus = extractHttpStatus(groqErr);
               if (hadRateLimit && (groqStatus === 404 || groqStatus === 400 || isRateLimitError(groqErr))) {
                 throw normalizeAiError(
                   Object.assign(
@@ -646,6 +647,7 @@ export async function runCamGoAI(req: CamGoAiRequest): Promise<CamGoAiResponse> 
               fellBackFrom429: hadRateLimit,
             };
           } catch (groqErr: any) {
+            console.error('[AI ROUTER DEBUG]', { primary: primaryErr?.message || primaryErr, lite: liteErr?.message || liteErr, groq: groqErr?.message || groqErr });
             const groqStatus = extractHttpStatus(groqErr);
             if (hadRateLimit && (groqStatus === 404 || groqStatus === 400 || isRateLimitError(groqErr))) {
               throw normalizeAiError(
