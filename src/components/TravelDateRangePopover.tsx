@@ -4,6 +4,7 @@
  * Reuses expandStayNights and findAvailabilityConflicts from unitAvailability.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   ChevronDown,
@@ -414,63 +415,66 @@ export const TravelDateRangePopover: React.FC<TravelDateRangePopoverProps> = ({
         />
       </button>
 
-      {/* Popover: bottom sheet/centered dialog on mobile, anchored dropdown on desktop */}
-      {isOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-[190] bg-black/70 backdrop-blur-xs md:hidden"
-            onClick={() => {
-              setIsOpen(false);
-              setHoveredISO('');
-            }}
-          />
-          <div
-            ref={popoverRef}
-            role="dialog"
-            aria-label="Choose check-in and check-out dates"
-            onMouseLeave={() => setHoveredISO('')}
-            className="fixed inset-x-3 bottom-3 max-h-[85vh] overflow-y-auto z-[200] md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:top-full md:mt-2 md:w-[580px] md:max-w-[calc(100vw-2rem)] rounded-2xl bg-stone-950 border border-emerald-500/40 shadow-2xl p-4 space-y-3"
-          >
-            {/* Header with Prev / Next month arrows */}
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-stone-800">
-              <button
-                type="button"
-                onClick={handlePrevMonth}
-                disabled={isAtCurrentMonth}
-                aria-label="Previous month"
-                className="p-1.5 rounded-lg bg-stone-900 border border-stone-700 text-stone-200 hover:bg-stone-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <div className="text-[11px] font-bold text-stone-300 text-center">
-                {checkInISO && !checkOutISO
-                  ? 'Now select your check-out date'
-                  : checkInISO && checkOutISO
-                  ? `${nightCount} ${nightCount === 1 ? 'night' : 'nights'} selected`
-                  : 'Select your check-in date'}
-              </div>
-              <div className="flex items-center gap-1.5">
+      {/* Popover: centered modal dialog via portal so parent overflow-y-auto / max-w-lg cards never clip it */}
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[260] flex items-center justify-center p-3 sm:p-4">
+            <div
+              className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+              onClick={() => {
+                setIsOpen(false);
+                setHoveredISO('');
+              }}
+            />
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Choose check-in and check-out dates"
+              onMouseLeave={() => setHoveredISO('')}
+              className="relative z-10 w-full max-w-[360px] md:max-w-[600px] max-h-[88dvh] overflow-y-auto rounded-2xl bg-stone-950 border border-emerald-500/40 shadow-2xl p-4 sm:p-5 space-y-3"
+            >
+              {/* Header with Prev / Next month arrows */}
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-stone-800">
                 <button
                   type="button"
-                  onClick={handleNextMonth}
-                  aria-label="Next month"
-                  className="p-1.5 rounded-lg bg-stone-900 border border-stone-700 text-stone-200 hover:bg-stone-800 cursor-pointer"
+                  onClick={handlePrevMonth}
+                  disabled={isAtCurrentMonth}
+                  aria-label="Previous month"
+                  className="p-1.5 rounded-lg bg-stone-900 border border-stone-700 text-stone-200 hover:bg-stone-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOpen(false);
-                    setHoveredISO('');
-                  }}
-                  aria-label="Close calendar"
-                  className="md:hidden p-1.5 rounded-lg bg-stone-900 border border-stone-700 text-stone-300 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="text-[11px] font-bold text-stone-300 text-center">
+                  {checkInISO && !checkOutISO
+                    ? 'Now select your check-out date'
+                    : checkInISO && checkOutISO
+                    ? `${nightCount} ${nightCount === 1 ? 'night' : 'nights'} selected`
+                    : 'Select your check-in date'}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleNextMonth}
+                    aria-label="Next month"
+                    className="p-1.5 rounded-lg bg-stone-900 border border-stone-700 text-stone-200 hover:bg-stone-800 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false);
+                      setHoveredISO('');
+                    }}
+                    aria-label="Close calendar"
+                    className="p-1.5 rounded-lg bg-stone-900 border border-stone-700 text-stone-300 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
 
             {/* Selected holidays notice */}
             {selectedHolidays.length > 0 && (
@@ -535,9 +539,10 @@ export const TravelDateRangePopover: React.FC<TravelDateRangePopoverProps> = ({
                 </button>
               </div>
             </div>
-          </div>
-        </>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
