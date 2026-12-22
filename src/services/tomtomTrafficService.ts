@@ -473,9 +473,11 @@ export async function enrichSegmentsWithPredictiveFlow(
         Math.round((live.currentTravelTime - live.freeFlowTravelTime) / 60)
       );
       const effectiveSpeed = live.roadClosure ? 5 : Math.max(5, Math.round(live.currentSpeed));
+      const effectiveFreeFlow =
+        live.freeFlowSpeed >= 15 ? live.freeFlowSpeed : seg.freeFlowSpeedKmh;
       const { condition, color, statusLabel } = classifyTrafficSpeed(
         effectiveSpeed,
-        Math.max(seg.freeFlowSpeedKmh, live.freeFlowSpeed)
+        effectiveFreeFlow
       );
       const isLowProbe = live.confidence < 0.5;
 
@@ -1354,13 +1356,13 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     id: 'central-ringlet-tanah-rata',
     name: 'Ringlet to Tanah Rata Valley Pass',
     corridor: 'central',
-    roadClass: 'town_strip',
-    freeFlowSpeedKmh: 52,
-    color: '#f59e0b',
-    speedKmh: 36,
-    condition: 'moderate',
-    statusLabel: 'Moderate Crawl',
-    delayMins: 5,
+    roadClass: 'mountain_pass',
+    freeFlowSpeedKmh: 48,
+    color: '#10b981',
+    speedKmh: 44,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 0,
     confidence: 0.88,
     dataSource: 'historical_predictive',
     coordinates: [
@@ -1582,7 +1584,7 @@ const SEGMENT_TO_LIVE_ALERT_ID: Record<string, string> = {
 export const ALERT_TO_SEGMENT_IDS: Record<string, string[]> = {
   'alert-kea-farm-gridlock': ['central-kea-farm-gridlock', 'interior-kea-farm-agro-spur'],
   'alert-kampung-raja-kea-farm': ['central-kea-tringkap', 'central-terla-raja'],
-  'alert-golden-hills-pasarmalam': ['central-golden-hills-brinchang', 'central-kea-farm-gridlock'],
+  'alert-golden-hills-pasarmalam': ['central-golden-hills-brinchang'],
   'alert-tanah-rata-roundabout': ['central-ringlet-tanah-rata', 'central-tanah-rata-town'],
   'alert-tapah-lata-iskandar': [
     'ft59-lata-iskandar-choke',
@@ -1613,12 +1615,17 @@ export function applyLiveTrafficAlertsToSegments(
   });
 
   return segments.map((seg) => {
-    // Keep verified TomTom live probe data if already active
-    if (seg.dataSource === 'tomtom_live_flow') return seg;
-
     const alertId = SEGMENT_TO_LIVE_ALERT_ID[seg.id];
     const alert = alertId ? alertsById.get(alertId) : undefined;
     if (!alert || !alert.source) return seg;
+
+    // Google Routes TRAFFIC_AWARE takes strict precedence over single-point TomTom probes.
+    // Otherwise keep verified TomTom live probe data unless the alert reports a road closure.
+    const isGoogleRoutesLive =
+      typeof alert.source === 'string' && alert.source.includes('Google Routes Live');
+    if (seg.dataSource === 'tomtom_live_flow' && alert.status !== 'closed' && !isGoogleRoutesLive) {
+      return seg;
+    }
 
     // Foothill buffer segments step down one level from waterfall choke unless closed/heavy
     if (
@@ -2493,9 +2500,14 @@ export function reconcileTrafficAlertsWithSegments(
         existing.source.includes('TomTom Live') ||
         existing.source.includes('Grounded AI'));
 
-    // Never overwrite live server Google Routes / TomTom alerts with a static client baseline.
-    // Escalate live server alerts whenever an active Live Ticker/community incident impacts the corridor.
-    if (isLiveServerAlert && !hasBlockedHazard) {
+    const isGoogleRoutesAlert =
+      typeof existing?.source === 'string' && existing.source.includes('Google Routes Live');
+
+    // Never overwrite live server Google Routes TRAFFIC_AWARE alerts with a static baseline or
+    // single-point client TomTom probe. Reconcile live alerts for active incidents/closures, or
+    // when a non-Google server alert shares a corridor with an active live TomTom map segment.
+    const hasLiveTomTomSegment = worstSeg.dataSource === 'tomtom_live_flow' && !isGoogleRoutesAlert;
+    if (isLiveServerAlert && !hasBlockedHazard && !hasLiveTomTomSegment) {
       const hasIncidentImpact = matchedSegs.some((s) => (s.incidentImpactCount || 0) > 0);
       const hazardTitle = matchedSegs.find((s) => s.impactingHazardTitles?.length)?.impactingHazardTitles?.[0];
       const baseMsg = existing?.message || `${tmpl.location} traffic synced.`;
