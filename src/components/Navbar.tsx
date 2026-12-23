@@ -408,7 +408,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <header
         role="banner"
         aria-label="Main Navigation"
-        className={`hidden sm:block fixed top-0 left-0 right-0 z-40 transition-all duration-300 ${
+        className={`hidden md:block fixed top-0 left-0 right-0 z-40 transition-all duration-300 ${
           isScrolled
             ? 'glass-panel border-b border-white/10 shadow-xl shadow-black/40 py-2.5'
             : 'bg-gradient-to-b from-stone-950/90 via-stone-950/60 to-transparent py-4'

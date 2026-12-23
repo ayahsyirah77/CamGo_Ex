@@ -1577,7 +1577,7 @@ export default function App() {
         {/* 3. Desktop Hero Section */}
         <section
           id="hero-section"
-          className={`hidden sm:flex relative items-center justify-center pt-36 md:pt-40 lg:pt-44 pb-8 px-6 lg:px-8 overflow-hidden transition-opacity duration-500 ease-out delay-75 ${
+          className={`hidden md:flex relative items-center justify-center pt-48 lg:pt-56 pb-8 px-6 lg:px-8 overflow-hidden transition-opacity duration-500 ease-out delay-75 ${
             hasEnteredApp ? 'opacity-100' : 'opacity-0'
           }`}
         >
@@ -1590,18 +1590,27 @@ export default function App() {
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-stone-950/80 via-stone-950/60 to-stone-950/90 pointer-events-none" />
 
-          <div className="relative z-10 max-w-5xl mx-auto text-center space-y-4">
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-heading font-black tracking-tight text-stone-50 leading-[1.1] [text-wrap:balance]">
-              {getTranslation(language, 'hero_title')}{' '}
-              <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500 bg-clip-text text-transparent">
-                Cameron Highlands
+          <div className="relative z-10 max-w-5xl mx-auto text-center">
+            <div className="hidden md:inline-flex items-center rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3.5 py-1 text-xs font-medium text-emerald-300 backdrop-blur-sm mb-4 max-w-full">
+              <span className="truncate">
+                {currentUser
+                  ? `Welcome back, ${currentUser.displayName?.trim() || currentUser.fullName?.trim() || 'Explorer'}`
+                  : 'Welcome, Guest'}
               </span>
-            </h1>
-            <p className="text-sm lg:text-base text-stone-300 max-w-2xl mx-auto leading-relaxed">
-              {language === 'bm'
-                ? 'Cuaca mikro tanah tinggi masa nyata, amaran trafik & bahaya secara langsung, navigasi denai luar talian, serta portal inap desa yang aktif.'
-                : 'Real-time highland microclimates, live road & hazard alerts, offline trail navigation, and verified direct homestay portals.'}
-            </p>
+            </div>
+            <div className="space-y-4">
+              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-heading font-black tracking-tight text-stone-50 leading-[1.1] [text-wrap:balance]">
+                {getTranslation(language, 'hero_title')}{' '}
+                <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500 bg-clip-text text-transparent">
+                  Cameron Highlands
+                </span>
+              </h1>
+              <p className="text-sm lg:text-base text-stone-300 max-w-2xl mx-auto leading-relaxed">
+                {language === 'bm'
+                  ? 'Cuaca mikro tanah tinggi masa nyata, amaran trafik & bahaya secara langsung, navigasi denai luar talian, serta portal inap desa yang aktif.'
+                  : 'Real-time highland microclimates, live road & hazard alerts, offline trail navigation, and verified direct homestay portals.'}
+              </p>
+            </div>
           </div>
         </section>
 

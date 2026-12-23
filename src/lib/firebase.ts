@@ -5,8 +5,6 @@ import {
   getFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  doc,
-  getDocFromServer,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -18,15 +16,15 @@ console.log('[Firebase] Single source of truth initialized for project:', fireba
 
 export const auth = getAuth(app);
 
-// Force long-polling + enable IndexedDB offline persistence so Quick Pings & check-ins queue offline and sync cleanly
+// Auto-detect long-polling for proxy/restricted environments + enable IndexedDB offline persistence
 const firestoreSettings = {
-  experimentalForceLongPolling: true,
+  experimentalAutoDetectLongPolling: true,
   ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 };
 
 const fallbackFirestoreSettings = {
-  experimentalForceLongPolling: true,
+  experimentalAutoDetectLongPolling: true,
   ignoreUndefinedProperties: true,
 };
 
@@ -47,18 +45,6 @@ export const db = (() => {
     }
   }
 })();
-
-async function testFirestoreConnection() {
-  if (typeof window === 'undefined' || !db) return;
-  try {
-    await getDocFromServer(doc(db, 'places', '_connection_probe'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('[Firebase] Firestore client offline; operating with local cache until connection resumes.');
-    }
-  }
-}
-void testFirestoreConnection();
 
 export const googleProvider = new GoogleAuthProvider();
 export const storage = getStorage(app);

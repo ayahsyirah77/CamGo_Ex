@@ -160,6 +160,9 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
   const rawProfileName =
     currentUser?.displayName?.trim() || currentUser?.fullName?.trim() || '';
   const greetingName = rawProfileName || (isBm ? 'Tetamu Tanah Tinggi' : 'Highland Explorer');
+  const mobileWelcomeText = currentUser
+    ? `Welcome back, ${rawProfileName || 'Explorer'}`
+    : 'Welcome, Guest';
 
   const handleLogoAction = () => {
     setIsLogoAboutOpen(true);
@@ -199,7 +202,7 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
     matchingPlaces.length + matchingEvents.length + matchingTownships.length;
 
   return (
-    <header role="banner" className="block sm:hidden relative w-full z-30">
+    <header role="banner" className="block md:hidden relative w-full z-30">
       <div className="relative w-full bg-[#081410] overflow-visible">
         {/* Subtle Scenic Canopy Glow Behind Top Header */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -309,6 +312,12 @@ export const MobileUpperHero: React.FC<MobileUpperHeroProps> = ({
 
           {/* Row 2: Full-Width Dark Forest Search Input matching image2 */}
           <div ref={searchContainerRef} className="relative w-full">
+            <p
+              className="mb-2 pl-0.5 text-[13px] font-medium text-emerald-300/90 leading-tight truncate text-left"
+              title={mobileWelcomeText}
+            >
+              {mobileWelcomeText}
+            </p>
             <div className="flex items-center">
               <div className="flex-1 min-h-[46px] flex items-center bg-[#0f1f19] border border-white/15 focus-within:border-emerald-400/70 rounded-2xl px-3.5 py-2 shadow-inner transition-all">
                 <Search className="w-4 h-4 text-stone-400 shrink-0 mr-2.5 pointer-events-none" />
