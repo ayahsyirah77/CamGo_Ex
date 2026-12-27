@@ -1160,6 +1160,24 @@ export interface VendorAnalyticsData {
   peakVisitorHours: { hour: string; count: number }[];
 }
 
+export type PartyStatusPingType = 'ok' | 'heading_meetup' | 'delayed' | 'need_help' | 'low_battery';
+
+export interface BeaconStatusPing {
+  type: PartyStatusPingType;
+  label?: string;
+  timestamp: string;
+}
+
+export interface BeaconMeetupPin {
+  lat: number;
+  lng: number;
+  label: string;
+  targetTime: string; // HH:mm or ISO string
+  updatedBy: string;
+  updatedByName?: string;
+  updatedAt: string;
+}
+
 export interface BeaconMember {
   id: string;
   name: string;
@@ -1171,9 +1189,11 @@ export interface BeaconMember {
   speed?: number | null;
   altitude?: number | null;
   batteryLevel?: number | null;
+  isCharging?: boolean | null;
   isSharing: boolean;
   updatedAt: string;
   nearestLandmark?: string;
+  statusPing?: BeaconStatusPing | null;
 }
 
 export interface BeaconChatMessage {
@@ -1231,6 +1251,8 @@ export interface BeaconSession {
     triggeredBy: string;
     hostName: string;
   } | null;
+  meetupPin?: BeaconMeetupPin | null;
+  separationRadiusMeters?: number | null;
 }
 
 export type MotorbikeFleetStatus = 'high' | 'medium' | 'limited' | 'low' | 'sold_out' | 'not_applicable';

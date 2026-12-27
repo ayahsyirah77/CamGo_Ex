@@ -165,3 +165,236 @@ export function generateBeaconCode(): string {
   const randomNum = Math.floor(100 + Math.random() * 900);
   return `CAMGO-TRIP-${randomNum}`;
 }
+
+export type MemberHealthTone = 'fresh' | 'stale' | 'offline';
+
+/**
+ * Computes color-coded last-seen metadata for party members:
+ * - green ('fresh'): < 2 minutes
+ * - amber ('stale'): 2–15 minutes
+ * - slate ('offline'): > 15 minutes
+ */
+export function getMemberHealthStatus(
+  updatedAt: string,
+  isBm: boolean = false
+): { label: string; tone: MemberHealthTone; diffMinutes: number } {
+  const pingTime = new Date(updatedAt).getTime();
+  if (isNaN(pingTime)) {
+    return { label: isBm ? 'Tidak diketahui' : 'Unknown', tone: 'offline', diffMinutes: 9999 };
+  }
+  const diffSec = Math.max(0, Math.floor((Date.now() - pingTime) / 1000));
+  const diffMin = Math.floor(diffSec / 60);
+
+  if (diffSec < 60) {
+    return { label: isBm ? 'Baru sahaja' : 'Just now', tone: 'fresh', diffMinutes: 0 };
+  }
+  if (diffMin < 2) {
+    return { label: isBm ? '1m lalu' : '1m ago', tone: 'fresh', diffMinutes: diffMin };
+  }
+  if (diffMin <= 15) {
+    return { label: isBm ? `${diffMin}m lalu` : `${diffMin}m ago`, tone: 'stale', diffMinutes: diffMin };
+  }
+  if (diffMin < 60) {
+    return {
+      label: isBm ? `Luar talian ${diffMin}m` : `Offline ${diffMin}m`,
+      tone: 'offline',
+      diffMinutes: diffMin,
+    };
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return {
+      label: isBm ? `Luar talian ${diffHours}j` : `Offline ${diffHours}h`,
+      tone: 'offline',
+      diffMinutes: diffMin,
+    };
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  return {
+    label: isBm ? `Luar talian ${diffDays}h` : `Offline ${diffDays}d`,
+    tone: 'offline',
+    diffMinutes: diffMin,
+  };
+}
+
+/**
+ * Format Meetup Pin countdown string (e.g., "Meet at 4:30 PM · 28m left")
+ */
+export function formatMeetupCountdown(
+  targetTime: string | undefined,
+  isBm: boolean = false
+): { timeLabel: string; countdownLabel: string; isPast: boolean } {
+  if (!targetTime) {
+    return {
+      timeLabel: isBm ? 'Tiada masa ditetapkan' : 'Anytime',
+      countdownLabel: '',
+      isPast: false,
+    };
+  }
+
+  let targetDate: Date | null = null;
+  if (/^\d{1,2}:\d{2}$/.test(targetTime.trim())) {
+    const [hh, mm] = targetTime.trim().split(':').map(Number);
+    const now = new Date();
+    targetDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+  } else {
+    const parsed = new Date(targetTime);
+    if (!isNaN(parsed.getTime())) targetDate = parsed;
+  }
+
+  if (!targetDate) {
+    return { timeLabel: targetTime, countdownLabel: '', isPast: false };
+  }
+
+  const timeLabel = targetDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const diffMin = Math.round((targetDate.getTime() - Date.now()) / 60000);
+
+  if (diffMin === 0) {
+    return { timeLabel, countdownLabel: isBm ? 'Sekarang!' : 'Now!', isPast: false };
+  }
+  if (diffMin > 0) {
+    if (diffMin >= 60) {
+      const h = Math.floor(diffMin / 60);
+      const m = diffMin % 60;
+      return {
+        timeLabel,
+        countdownLabel: isBm ? `${h}j ${m}m lagi` : `${h}h ${m}m left`,
+        isPast: false,
+      };
+    }
+    return {
+      timeLabel,
+      countdownLabel: isBm ? `${diffMin}m lagi` : `${diffMin}m left`,
+      isPast: false,
+    };
+  }
+
+  const pastMin = Math.abs(diffMin);
+  if (pastMin >= 60) {
+    const h = Math.floor(pastMin / 60);
+    return {
+      timeLabel,
+      countdownLabel: isBm ? `Lepas ${h}j` : `${h}h past`,
+      isPast: true,
+    };
+  }
+  return {
+    timeLabel,
+    countdownLabel: isBm ? `Lepas ${pastMin}m` : `${pastMin}m past`,
+    isPast: true,
+  };
+}
+
+/**
+ * Styling & localized label lookup for one-tap party status pings
+ */
+export function getStatusPingMeta(
+  type: 'ok' | 'heading_meetup' | 'delayed' | 'need_help' | 'low_battery',
+  isBm: boolean = false
+): {
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+  dotColor: string;
+  hex: string;
+} {
+  switch (type) {
+    case 'ok':
+      return {
+        label: isBm ? 'Saya OK' : "I'm OK",
+        shortLabel: isBm ? 'OK' : 'OK',
+        badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
+        dotColor: 'bg-emerald-400',
+        hex: '#10b981',
+      };
+    case 'heading_meetup':
+      return {
+        label: isBm ? 'Ke Titik Temu' : 'Heading to Meetup',
+        shortLabel: isBm ? 'Ke Temu' : 'En Route',
+        badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/50',
+        dotColor: 'bg-sky-400',
+        hex: '#0ea5e9',
+      };
+    case 'delayed':
+      return {
+        label: isBm ? 'Lewat / Tunggu' : 'Delayed / Wait',
+        shortLabel: isBm ? 'Lewat' : 'Delayed',
+        badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/50',
+        dotColor: 'bg-amber-400',
+        hex: '#f59e0b',
+      };
+    case 'low_battery':
+      return {
+        label: isBm ? 'Bateri Rendah 5% — Lokasi Terakhir' : 'Low Battery 5% — Last Known Location',
+        shortLabel: isBm ? 'Bateri ≤5%' : 'Low Batt',
+        badgeClass: 'bg-orange-500/25 text-orange-200 border-orange-400/60',
+        dotColor: 'bg-orange-400',
+        hex: '#f97316',
+      };
+    case 'need_help':
+    default:
+      return {
+        label: isBm ? 'Perlu Bantuan' : 'Need Help',
+        shortLabel: isBm ? 'SOS' : 'SOS',
+        badgeClass: 'bg-rose-500/25 text-rose-200 border-rose-400/60 animate-pulse',
+        dotColor: 'bg-rose-500',
+        hex: '#f43f5e',
+      };
+  }
+}
+
+/**
+ * Checks whether a status ping was emitted within `windowMs` so map pins can play a subtle pulse highlight
+ */
+export function isRecentStatusPing(timestamp?: string, windowMs: number = 14000): boolean {
+  if (!timestamp) return false;
+  const ts = new Date(timestamp).getTime();
+  if (isNaN(ts)) return false;
+  return Date.now() - ts <= windowMs;
+}
+
+/**
+ * Builds a cross-platform `sms:` deep link pre-filled with SOS metadata.
+ * Works on iOS Safari (`&body=`) and Android/desktop (`?body=`).
+ */
+export function buildPartyOfflineSmsUrl(params: {
+  recipientPhone: string;
+  userName: string;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy?: number | null;
+  batteryLevel?: number | null;
+  sessionCode?: string | null;
+  timestampIso?: string;
+}): string {
+  const cleanPhone = (params.recipientPhone || '').replace(/[^\d+]/g, '');
+  const ts = params.timestampIso ? new Date(params.timestampIso) : new Date();
+  const timeStr = isNaN(ts.getTime()) ? new Date().toLocaleString() : ts.toLocaleString();
+  const hasCoords =
+    typeof params.lat === 'number' &&
+    typeof params.lng === 'number' &&
+    Number.isFinite(params.lat) &&
+    Number.isFinite(params.lng);
+
+  const lines = [
+    '🚨 CAMGO EMERGENCY SOS 🚨',
+    `Name: ${params.userName || 'CamGo User'}`,
+    params.sessionCode ? `Party Code: ${params.sessionCode}` : null,
+    hasCoords
+      ? `GPS: ${params.lat!.toFixed(6)}, ${params.lng!.toFixed(6)}${
+          params.accuracy ? ` (±${Math.round(params.accuracy)}m)` : ''
+        }`
+      : 'GPS: Unavailable (please call me)',
+    hasCoords ? `Map: https://maps.google.com/?q=${params.lat!.toFixed(6)},${params.lng!.toFixed(6)}` : null,
+    params.batteryLevel != null ? `Battery: ${Math.round(params.batteryLevel)}%` : null,
+    `Time: ${timeStr}`,
+  ].filter(Boolean);
+
+  const message = lines.join('\n');
+  const isIos =
+    typeof navigator !== 'undefined' &&
+    /iPad|iPhone|iPod/i.test(navigator.userAgent || '');
+  const separator = isIos ? '&' : '?';
+  return `sms:${cleanPhone}${separator}body=${encodeURIComponent(message)}`;
+}
+

@@ -5,10 +5,29 @@
 
 import { db } from '../lib/firebase';
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, deleteField, Unsubscribe } from 'firebase/firestore';
-import { BeaconSession, BeaconMember } from '../types';
+import { BeaconSession, BeaconMember, BeaconMeetupPin, BeaconStatusPing } from '../types';
+import { getCachedActiveTrailSession } from './trailSafetyService';
 
 export const LOCAL_STORAGE_KEY_SESSION = 'camgo_party_active_session_code';
 export const LOCAL_STORAGE_KEY_CACHED_SESSION = 'camgo_party_cached_session_data';
+const LOCAL_STORAGE_KEY_EMERGENCY_CONTACT = 'camgo_party_emergency_contact_v1';
+const PARTY_DB_NAME = 'camgo_party_beacon_db';
+const PARTY_DB_VERSION = 2;
+
+export interface PendingPartyPingRecord {
+  id: string;
+  sessionCode: string;
+  memberId: string;
+  statusPing: BeaconStatusPing;
+  coords?: {
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+    batteryLevel?: number | null;
+    isCharging?: boolean | null;
+  } | null;
+  queuedAt: number;
+}
 
 class BeaconService {
   /**
@@ -404,11 +423,14 @@ class BeaconService {
 
     if (typeof window === 'undefined' || !('indexedDB' in window)) return;
     try {
-      const req = indexedDB.open('camgo_party_beacon_db', 1);
+      const req = indexedDB.open(PARTY_DB_NAME, PARTY_DB_VERSION);
       req.onupgradeneeded = () => {
         const dbInst = req.result;
         if (!dbInst.objectStoreNames.contains('coords')) {
           dbInst.createObjectStore('coords', { keyPath: 'id' });
+        }
+        if (!dbInst.objectStoreNames.contains('pending_pings')) {
+          dbInst.createObjectStore('pending_pings', { keyPath: 'id' });
         }
       };
       req.onsuccess = () => {
@@ -445,11 +467,14 @@ class BeaconService {
     if (typeof window === 'undefined' || !('indexedDB' in window)) return null;
     return new Promise((resolve) => {
       try {
-        const req = indexedDB.open('camgo_party_beacon_db', 1);
+        const req = indexedDB.open(PARTY_DB_NAME, PARTY_DB_VERSION);
         req.onupgradeneeded = () => {
           const dbInst = req.result;
           if (!dbInst.objectStoreNames.contains('coords')) {
             dbInst.createObjectStore('coords', { keyPath: 'id' });
+          }
+          if (!dbInst.objectStoreNames.contains('pending_pings')) {
+            dbInst.createObjectStore('pending_pings', { keyPath: 'id' });
           }
         };
         req.onsuccess = () => {
@@ -476,7 +501,327 @@ class BeaconService {
       }
     });
   }
+
+  private openPartyDb(): Promise<IDBDatabase | null> {
+    if (typeof window === 'undefined' || !('indexedDB' in window)) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(PARTY_DB_NAME, PARTY_DB_VERSION);
+        req.onupgradeneeded = () => {
+          const dbInst = req.result;
+          if (!dbInst.objectStoreNames.contains('coords')) {
+            dbInst.createObjectStore('coords', { keyPath: 'id' });
+          }
+          if (!dbInst.objectStoreNames.contains('pending_pings')) {
+            dbInst.createObjectStore('pending_pings', { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  /**
+   * Drop or move the single party Meetup Pin (Rally Point) in Firestore with local cache fallback.
+   */
+  async setMeetupPin(
+    rawCode: string,
+    pin: BeaconMeetupPin | null
+  ): Promise<{ synced: boolean }> {
+    const code = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+    if (!code) return { synced: false };
+
+    try {
+      const cached = this.getCachedLocalSession();
+      if (cached && cached.code === code) {
+        this.cacheLocalSession({ ...cached, meetupPin: pin });
+      }
+    } catch {}
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { synced: false };
+    }
+
+    try {
+      const sessionRef = doc(db, 'beacon_sessions', code);
+      await updateDoc(sessionRef, {
+        meetupPin: pin === null ? deleteField() : pin,
+      });
+      return { synced: true };
+    } catch (err) {
+      console.warn('[BeaconService] setMeetupPin offline/fallback:', err);
+      return { synced: false };
+    }
+  }
+
+  /**
+   * Sets the leader's Separation Alert ("Stray Alert") radius in meters (null or 0 = Off).
+   */
+  async setSeparationRadius(
+    rawCode: string,
+    radiusMeters: number | null
+  ): Promise<{ synced: boolean }> {
+    const code = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+    if (!code) return { synced: false };
+    const normalized = radiusMeters && radiusMeters > 0 ? radiusMeters : null;
+
+    try {
+      const cached = this.getCachedLocalSession();
+      if (cached && cached.code === code) {
+        this.cacheLocalSession({ ...cached, separationRadiusMeters: normalized });
+      }
+    } catch {}
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { synced: false };
+    }
+
+    try {
+      const sessionRef = doc(db, 'beacon_sessions', code);
+      await updateDoc(sessionRef, {
+        separationRadiusMeters: normalized === null ? deleteField() : normalized,
+      });
+      return { synced: true };
+    } catch (err) {
+      console.warn('[BeaconService] setSeparationRadius offline/fallback:', err);
+      return { synced: false };
+    }
+  }
+
+  private async enqueuePendingPing(record: PendingPartyPingRecord): Promise<void> {
+    const dbInst = await this.openPartyDb();
+    if (!dbInst) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = dbInst.transaction('pending_pings', 'readwrite');
+        tx.objectStore('pending_pings').put(record);
+        tx.oncomplete = () => {
+          dbInst.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          dbInst.close();
+          resolve();
+        };
+      } catch {
+        dbInst.close();
+        resolve();
+      }
+    });
+  }
+
+  async getPendingPingsCount(sessionCode?: string): Promise<number> {
+    const dbInst = await this.openPartyDb();
+    if (!dbInst) return 0;
+    return new Promise((resolve) => {
+      try {
+        const tx = dbInst.transaction('pending_pings', 'readonly');
+        const req = tx.objectStore('pending_pings').getAll();
+        req.onsuccess = () => {
+          const rows = (req.result || []) as PendingPartyPingRecord[];
+          dbInst.close();
+          if (sessionCode) {
+            resolve(rows.filter((r) => r.sessionCode === sessionCode.toUpperCase()).length);
+          } else {
+            resolve(rows.length);
+          }
+        };
+        req.onerror = () => {
+          dbInst.close();
+          resolve(0);
+        };
+      } catch {
+        dbInst.close();
+        resolve(0);
+      }
+    });
+  }
+
+  /**
+   * Broadcasts a one-tap status ping (or low-battery auto-ping) to the party room.
+   * Queues locally in IndexedDB when offline or when Firestore fails.
+   */
+  async sendStatusPing(
+    rawCode: string,
+    memberId: string,
+    statusPing: BeaconStatusPing,
+    coords?: PendingPartyPingRecord['coords']
+  ): Promise<{ synced: boolean; queued: boolean }> {
+    const code = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+    if (!code || !memberId) return { synced: false, queued: false };
+
+    // Immediately update cached local session for responsive UI
+    try {
+      const cached = this.getCachedLocalSession();
+      if (cached && cached.code === code && cached.members?.[memberId]) {
+        this.cacheLocalSession({
+          ...cached,
+          members: {
+            ...cached.members,
+            [memberId]: {
+              ...cached.members[memberId],
+              statusPing,
+              updatedAt: statusPing.timestamp,
+              ...(coords
+                ? {
+                    latitude: coords.latitude,
+                    longitude: coords.longitude,
+                    accuracy: coords.accuracy,
+                    batteryLevel:
+                      coords.batteryLevel !== undefined
+                        ? coords.batteryLevel
+                        : cached.members[memberId].batteryLevel,
+                    isCharging:
+                      coords.isCharging !== undefined
+                        ? coords.isCharging
+                        : cached.members[memberId].isCharging,
+                  }
+                : {}),
+            },
+          },
+        });
+      }
+    } catch {}
+
+    const record: PendingPartyPingRecord = {
+      id: `ping_${code}_${memberId}_${statusPing.type}_${Date.now()}`,
+      sessionCode: code,
+      memberId,
+      statusPing,
+      coords: coords || null,
+      queuedAt: Date.now(),
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      await this.enqueuePendingPing(record);
+      return { synced: false, queued: true };
+    }
+
+    try {
+      const sessionRef = doc(db, 'beacon_sessions', code);
+      const payload: Record<string, any> = {
+        [`members.${memberId}.statusPing`]: statusPing,
+        [`members.${memberId}.updatedAt`]: statusPing.timestamp,
+      };
+      if (coords) {
+        payload[`members.${memberId}.latitude`] = coords.latitude;
+        payload[`members.${memberId}.longitude`] = coords.longitude;
+        payload[`members.${memberId}.accuracy`] = coords.accuracy;
+        if (coords.batteryLevel !== undefined) {
+          payload[`members.${memberId}.batteryLevel`] = coords.batteryLevel;
+        }
+        if (coords.isCharging !== undefined) {
+          payload[`members.${memberId}.isCharging`] = coords.isCharging;
+        }
+      }
+      await updateDoc(sessionRef, payload);
+      return { synced: true, queued: false };
+    } catch (err) {
+      console.warn('[BeaconService] sendStatusPing queued offline:', err);
+      await this.enqueuePendingPing(record);
+      return { synced: false, queued: true };
+    }
+  }
+
+  /**
+   * Flushes queued IndexedDB status pings once connectivity returns.
+   */
+  async flushPendingPings(sessionCode?: string): Promise<number> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+    const dbInst = await this.openPartyDb();
+    if (!dbInst) return 0;
+
+    const allRecords = await new Promise<PendingPartyPingRecord[]>((resolve) => {
+      try {
+        const tx = dbInst.transaction('pending_pings', 'readonly');
+        const req = tx.objectStore('pending_pings').getAll();
+        req.onsuccess = () => resolve((req.result || []) as PendingPartyPingRecord[]);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+
+    const filtered = sessionCode
+      ? allRecords.filter((r) => r.sessionCode === sessionCode.toUpperCase())
+      : allRecords;
+
+    if (filtered.length === 0) {
+      dbInst.close();
+      return 0;
+    }
+
+    // Sort oldest -> newest so latest ping wins on Firestore
+    filtered.sort((a, b) => a.queuedAt - b.queuedAt);
+    let syncedCount = 0;
+
+    for (const rec of filtered) {
+      try {
+        const sessionRef = doc(db, 'beacon_sessions', rec.sessionCode);
+        const payload: Record<string, any> = {
+          [`members.${rec.memberId}.statusPing`]: rec.statusPing,
+          [`members.${rec.memberId}.updatedAt`]: rec.statusPing.timestamp,
+        };
+        if (rec.coords) {
+          payload[`members.${rec.memberId}.latitude`] = rec.coords.latitude;
+          payload[`members.${rec.memberId}.longitude`] = rec.coords.longitude;
+          payload[`members.${rec.memberId}.accuracy`] = rec.coords.accuracy;
+          if (rec.coords.batteryLevel !== undefined) {
+            payload[`members.${rec.memberId}.batteryLevel`] = rec.coords.batteryLevel;
+          }
+          if (rec.coords.isCharging !== undefined) {
+            payload[`members.${rec.memberId}.isCharging`] = rec.coords.isCharging;
+          }
+        }
+        await updateDoc(sessionRef, payload);
+
+        await new Promise<void>((res) => {
+          try {
+            const tx = dbInst.transaction('pending_pings', 'readwrite');
+            tx.objectStore('pending_pings').delete(rec.id);
+            tx.oncomplete = () => res();
+            tx.onerror = () => res();
+          } catch {
+            res();
+          }
+        });
+        syncedCount += 1;
+      } catch (err) {
+        console.warn('[BeaconService] flushPendingPings retry deferred:', err);
+        break;
+      }
+    }
+
+    dbInst.close();
+    return syncedCount;
+  }
+
+  /**
+   * Reads the user's preferred emergency contact phone from saved override or Trail Safety Passport.
+   */
+  getPartyEmergencyContact(): string {
+    try {
+      const override = localStorage.getItem(LOCAL_STORAGE_KEY_EMERGENCY_CONTACT);
+      if (override && override.trim()) return override.trim();
+    } catch {}
+    try {
+      const trailSession = getCachedActiveTrailSession();
+      const fromTrail = trailSession?.emergencyContactPhone || trailSession?.emergencyContact || '';
+      if (fromTrail.trim()) return fromTrail.trim();
+    } catch {}
+    return '';
+  }
+
+  savePartyEmergencyContact(phone: string): void {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY_EMERGENCY_CONTACT, phone.trim());
+    } catch {}
+  }
 }
 
 export const beaconService = new BeaconService();
+
 

@@ -405,7 +405,7 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
     clearHoldTimer();
     triggeredByHoldRef.current = false;
     const startedAt = Date.now();
-    const holdDurationMs = 520;
+    const holdDurationMs = 3000;
     holdIntervalRef.current = window.setInterval(() => {
       const elapsed = Date.now() - startedAt;
       const pct = Math.min(100, Math.round((elapsed / holdDurationMs) * 100));
@@ -422,9 +422,8 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
     clearHoldTimer();
     if (triggeredByHoldRef.current) {
       triggeredByHoldRef.current = false;
-      return;
     }
-    void handleSendSos();
+    // Single taps do not fire SOS; require full 3-second hold to prevent accidental pocket triggers.
   };
 
   const triggerDispatch = async (
@@ -903,15 +902,19 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
                           <div className="flex items-center justify-center gap-2 font-extrabold text-sm tracking-wide uppercase">
                             <Radio className="w-4 h-4 text-white animate-pulse shrink-0" />
                             <span>
-                              {language === 'bm'
-                                ? 'TEKAN & TAHAN UNTUK HANTAR SOS'
-                                : 'PRESS & HOLD TO SEND SOS'}
+                              {holdProgress > 0
+                                ? language === 'bm'
+                                  ? `TAHAN ${Math.max(1, Math.ceil(((100 - holdProgress) / 100) * 3))}s UNTUK SOS...`
+                                  : `HOLD ${Math.max(1, Math.ceil(((100 - holdProgress) / 100) * 3))}s TO SEND SOS...`
+                                : language === 'bm'
+                                ? 'TEKAN & TAHAN 3s UNTUK HANTAR SOS'
+                                : 'PRESS & HOLD 3s TO SEND SOS'}
                             </span>
                           </div>
                           <span className="text-[10px] text-red-100/95 font-medium mt-0.5">
                             {language === 'bm'
                               ? 'Menghantar lokasi GPS tepat anda ke pasukan penyelamat & kenalan ICE'
-                              : 'Sends your exact GPS location & alerts rescue teams + ICE contacts'}
+                              : 'Prevents accidental pocket triggers · Sends GPS + alerts rescue & ICE contacts'}
                           </span>
                         </div>
                       </button>

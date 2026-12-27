@@ -16,6 +16,7 @@ import {
   Check,
   Clock,
   Battery,
+  BatteryCharging,
   AlertTriangle,
   RefreshCw,
   LogOut,
@@ -43,9 +44,10 @@ import {
   Mic,
   Paperclip,
   Download,
+  Flag,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { Language, BeaconSession, BeaconMember } from '../types';
+import { Language, BeaconSession, BeaconMember, BeaconMeetupPin, PartyStatusPingType } from '../types';
 import { db } from '../lib/firebase';
 import { doc, updateDoc, Unsubscribe } from 'firebase/firestore';
 import { beaconService, LOCAL_STORAGE_KEY_SESSION } from '../services/beaconService';
@@ -58,6 +60,10 @@ import {
   isLocationStale,
   formatTimeAgo,
   generateBeaconCode,
+  getMemberHealthStatus,
+  getStatusPingMeta,
+  isRecentStatusPing,
+  formatMeetupCountdown,
 } from '../utils/beaconUtils';
 import { LiveBeaconMapModal } from './LiveBeaconMapModal';
 import { WalkieTalkieLive } from './WalkieTalkieLive';
@@ -65,6 +71,14 @@ import { usePersistentGeolocation, PersistentGpsPosition } from '../hooks/usePer
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
 import { ModulePwaControls } from './ModulePwaControls';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import {
+  PartyStatusPingBar,
+  MeetupPinFloatingCard,
+  MeetupPinEditorModal,
+  SeparationAlertBanner,
+  SeparationRadiusControl,
+} from './PartyCoordinationBar';
+import { PartyHoldSosSheet } from './PartyHoldSosSheet';
 
 interface FindMyPartyModalProps {
   isOpen: boolean;
@@ -145,8 +159,18 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
   } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
+  const [batteryCharging, setBatteryCharging] = useState<boolean | null>(null);
+  const lowBatteryPingSentRef = useRef<string | null>(null);
   const [selectedCompanionId, setSelectedCompanionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'map' | 'compass' | 'members' | 'chat'>('map');
+  const [showMeetupEditor, setShowMeetupEditor] = useState(false);
+  const [isPickingMeetupOnMap, setIsPickingMeetupOnMap] = useState(false);
+  const [pendingMeetupMapCoords, setPendingMeetupMapCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [showSosSheet, setShowSosSheet] = useState(false);
+  const [sosInitialTriggered, setSosInitialTriggered] = useState(false);
+  const [pendingOfflinePings, setPendingOfflinePings] = useState(0);
+  const [dismissedStrayIds, setDismissedStrayIds] = useState<Set<string>>(new Set());
+  const [, setHealthTick] = useState(0);
   const [liveRadioSpeakerBanner, setLiveRadioSpeakerBanner] = useState<{
     id: string;
     name: string;
@@ -282,6 +306,10 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
   const assemblePolylinesRef = useRef<L.Polyline[]>([]);
   const assembleRingRef = useRef<L.Circle | null>(null);
   const assembleAutoFittedRef = useRef<string | null>(null);
+  const meetupMarkerRef = useRef<L.Marker | null>(null);
+  const geofenceCircleRef = useRef<L.Circle | null>(null);
+  const isPickingMeetupRef = useRef<boolean>(false);
+  isPickingMeetupRef.current = isPickingMeetupOnMap;
   const [togglingAssemble, setTogglingAssemble] = useState<boolean>(false);
   const watchIdRef = useRef<number | null>(null);
   const lastSyncTimestampRef = useRef<number>(0);
@@ -313,20 +341,113 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
     localStorage.setItem(LOCAL_STORAGE_KEY_MEMBER_COLOR, avatarColor);
   }, [memberName, avatarColor]);
 
-  // Read Battery status if available
+  // Read Battery status if available (gracefully skipped on iOS Safari where API is absent)
   useEffect(() => {
-    if ('getBattery' in navigator) {
+    if (typeof navigator === 'undefined' || !('getBattery' in navigator)) return;
+    let batteryObj: any = null;
+    const handleChange = () => {
+      if (!batteryObj) return;
+      if (typeof batteryObj.level === 'number') {
+        setBatteryLevel(Math.round(batteryObj.level * 100));
+      }
+      if (typeof batteryObj.charging === 'boolean') {
+        setBatteryCharging(batteryObj.charging);
+      }
+    };
+    try {
       (navigator as any)
         .getBattery()
         .then((battery: any) => {
-          setBatteryLevel(Math.round(battery.level * 100));
-          battery.addEventListener('levelchange', () => {
-            setBatteryLevel(Math.round(battery.level * 100));
-          });
+          batteryObj = battery;
+          handleChange();
+          battery.addEventListener?.('levelchange', handleChange);
+          battery.addEventListener?.('chargingchange', handleChange);
         })
         .catch(() => {});
-    }
+    } catch {}
+    return () => {
+      if (batteryObj) {
+        try {
+          batteryObj.removeEventListener?.('levelchange', handleChange);
+          batteryObj.removeEventListener?.('chargingchange', handleChange);
+        } catch {}
+      }
+    };
   }, []);
+
+  // Low-Battery Auto-Ping: when battery <= 5% and not charging, send one final high-priority alert
+  useEffect(() => {
+    if (!session?.code || batteryLevel === null || batteryLevel > 5 || batteryCharging === true) {
+      return;
+    }
+    if (lowBatteryPingSentRef.current === session.code) return;
+    lowBatteryPingSentRef.current = session.code;
+
+    const ping = {
+      type: 'low_battery' as const,
+      label: `Low Battery ${Math.round(batteryLevel)}% — Last Known Location`,
+      timestamp: new Date().toISOString(),
+    };
+    const coordsPayload = myCoords
+      ? {
+          latitude: myCoords.latitude,
+          longitude: myCoords.longitude,
+          accuracy: myCoords.accuracy,
+          batteryLevel,
+          isCharging: false,
+        }
+      : null;
+
+    setSession((prev) =>
+      prev && prev.members?.[memberId]
+        ? {
+            ...prev,
+            members: {
+              ...prev.members,
+              [memberId]: { ...prev.members[memberId], statusPing: ping, updatedAt: ping.timestamp },
+            },
+          }
+        : prev
+    );
+    void beaconService.sendStatusPing(session.code, memberId, ping, coordsPayload);
+    setLocateToast(
+      language === 'bm'
+        ? 'Amaran bateri ≤5% dihantar dengan lokasi terakhir!'
+        : 'Low Battery ≤5% auto-ping sent with last known location!'
+    );
+    setTimeout(() => setLocateToast(null), 5000);
+  }, [session?.code, batteryLevel, batteryCharging, myCoords, memberId, language]);
+
+  // Refresh Last Seen labels periodically
+  useEffect(() => {
+    if (!isOpen) return;
+    const id = setInterval(() => setHealthTick((t) => t + 1), 20000);
+    return () => clearInterval(id);
+  }, [isOpen]);
+
+  // Flush queued offline status pings when connectivity returns
+  useEffect(() => {
+    if (!isOpen || !session?.code) return;
+    const refreshPending = () => {
+      void beaconService.getPendingPingsCount(session.code).then(setPendingOfflinePings);
+    };
+    refreshPending();
+
+    const handleOnline = async () => {
+      const flushed = await beaconService.flushPendingPings(session.code);
+      refreshPending();
+      if (flushed > 0) {
+        setLocateToast(
+          language === 'bm'
+            ? `${flushed} kemaskini status disegerakkan!`
+            : `${flushed} queued status ping(s) synced!`
+        );
+        setTimeout(() => setLocateToast(null), 3000);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [isOpen, session?.code, language]);
 
   // Lock body scroll when modal is open
   useEffect(() => {
@@ -542,23 +663,24 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
     try {
       const sessionRef = doc(db, 'beacon_sessions', session.code);
       const landmark = getNearestHighlandLandmark(coords.latitude, coords.longitude);
+      const existingPing = session.members?.[memberId]?.statusPing || null;
 
       await updateDoc(sessionRef, {
-        [`members.${memberId}`]: {
-          id: memberId,
-          name: memberName || 'Highland Companion',
-          avatarColor,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          accuracy: coords.accuracy,
-          heading: coords.heading,
-          speed: coords.speed,
-          altitude: coords.altitude,
-          batteryLevel,
-          isSharing: true,
-          updatedAt: new Date().toISOString(),
-          nearestLandmark: landmark,
-        },
+        [`members.${memberId}.id`]: memberId,
+        [`members.${memberId}.name`]: memberName || 'Highland Companion',
+        [`members.${memberId}.avatarColor`]: avatarColor,
+        [`members.${memberId}.latitude`]: coords.latitude,
+        [`members.${memberId}.longitude`]: coords.longitude,
+        [`members.${memberId}.accuracy`]: coords.accuracy,
+        [`members.${memberId}.heading`]: coords.heading,
+        [`members.${memberId}.speed`]: coords.speed,
+        [`members.${memberId}.altitude`]: coords.altitude,
+        [`members.${memberId}.batteryLevel`]: batteryLevel,
+        [`members.${memberId}.isCharging`]: batteryCharging,
+        [`members.${memberId}.isSharing`]: true,
+        [`members.${memberId}.updatedAt`]: new Date().toISOString(),
+        [`members.${memberId}.nearestLandmark`]: landmark,
+        ...(existingPing ? { [`members.${memberId}.statusPing`]: existingPing } : {}),
       });
     } catch (e) {
       console.warn('Sync coordinates warning:', e);
@@ -1063,6 +1185,13 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       }).addTo(map);
 
       L.control.zoom({ position: 'bottomright' }).addTo(map);
+      map.on('click', (evt: L.LeafletMouseEvent) => {
+        if (isPickingMeetupRef.current) {
+          setPendingMeetupMapCoords({ lat: evt.latlng.lat, lng: evt.latlng.lng });
+          setIsPickingMeetupOnMap(false);
+          setShowMeetupEditor(true);
+        }
+      });
       mapInstanceRef.current = map;
     }
 
@@ -1106,6 +1235,14 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       if (assembleRingRef.current) {
         assembleRingRef.current.remove();
         assembleRingRef.current = null;
+      }
+      if (meetupMarkerRef.current) {
+        meetupMarkerRef.current.remove();
+        meetupMarkerRef.current = null;
+      }
+      if (geofenceCircleRef.current) {
+        geofenceCircleRef.current.remove();
+        geofenceCircleRef.current = null;
       }
       mapInstanceRef.current.remove();
       mapInstanceRef.current = null;
@@ -1192,31 +1329,37 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       const stale = isLocationStale(member.updatedAt);
       const isActivelySharing = member.isSharing;
       const pinColor = member.avatarColor || AVATAR_COLORS[index % AVATAR_COLORS.length].value;
+      const health = getMemberHealthStatus(member.updatedAt, language === 'bm');
+      const pingMeta = member.statusPing ? getStatusPingMeta(member.statusPing.type, language === 'bm') : null;
+      const recentPing = isRecentStatusPing(member.statusPing?.timestamp);
+      const healthDotColor =
+        health.tone === 'fresh' ? '#10b981' : health.tone === 'stale' ? '#f59e0b' : '#94a3b8';
 
-      // Unique Designated Teardrop SVG Pin Marker with Host crown
+      // Unique Designated Teardrop SVG Pin Marker with Host crown & ping pulse
       const designatedPinSvg = `
         <div class="relative flex flex-col items-center justify-center cursor-pointer group" style="transform: translate(-50%, -100%);">
           ${
-            isActivelySharing && !stale
+            recentPing && pingMeta
+              ? `<div class="absolute -bottom-1 w-12 h-12 rounded-full animate-ping opacity-75" style="background-color: ${pingMeta.hex};"></div>`
+              : isActivelySharing && !stale
               ? `<div class="absolute -bottom-1 w-8 h-8 rounded-full animate-ping opacity-60" style="background-color: ${pinColor};"></div>`
               : ''
           }
           <!-- Designated Pin SVG Marker -->
           <div class="relative transition-transform duration-200 group-hover:scale-110 drop-shadow-xl">
             <svg width="40" height="48" viewBox="0 0 40 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M20 0C8.954 0 0 8.954 0 20C0 33.5 20 48 20 48C20 48 40 33.5 40 20C40 8.954 31.046 0 20 0Z" fill="${pinColor}" stroke="${isHost ? '#fbbf24' : '#ffffff'}" stroke-width="${isHost ? '3.5' : '2.5'}"/>
+              <path d="M20 0C8.954 0 0 8.954 0 20C0 33.5 20 48 20 48C20 48 40 33.5 40 20C40 8.954 31.046 0 20 0Z" fill="${pinColor}" stroke="${recentPing && pingMeta ? pingMeta.hex : isHost ? '#fbbf24' : '#ffffff'}" stroke-width="${isHost || recentPing ? '3.5' : '2.5'}"/>
               <circle cx="20" cy="18" r="13" fill="#ffffff"/>
               <text x="20" y="22.5" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="${isHost ? '9' : '11'}" fill="${pinColor}">${isMe ? 'YOU' : isHost ? 'HOST' : '#' + pinNumber}</text>
             </svg>
           </div>
 
-          <!-- Designated Tag with Name, Pin Number & Status -->
+          <!-- Designated Tag with Name, Health Dot & Status Ping -->
           <div class="mt-1 bg-stone-900/95 backdrop-blur-md px-2 py-0.5 rounded-md border ${isHost ? 'border-amber-400/60 ring-1 ring-amber-400/30' : 'border-white/20'} text-[10px] font-mono font-bold text-white whitespace-nowrap shadow-xl flex items-center gap-1.5 z-20">
-            <span class="w-2 h-2 rounded-full" style="background-color: ${pinColor};"></span>
-            <span class="${isHost ? 'text-amber-400 font-black' : 'text-emerald-400 font-extrabold'}">${isHost ? 'Host' : 'Pin #' + pinNumber}:</span>
+            <span class="w-2 h-2 rounded-full" style="background-color: ${healthDotColor};"></span>
             <span class="max-w-[75px] truncate">${member.name}</span>
-            ${isMe ? '<span class="text-emerald-300 font-black">(You)</span>' : ''}
-            ${stale ? '<span class="text-amber-400 font-black">!</span>' : ''}
+            ${pingMeta ? `<span class="px-1 rounded text-[9px]" style="background:${pingMeta.hex}33;color:#fff;">${pingMeta.shortLabel}</span>` : ''}
+            ${member.batteryLevel != null && member.batteryLevel < 20 ? `<span class="text-rose-400 font-black">⚠${Math.round(member.batteryLevel)}%</span>` : ''}
           </div>
         </div>
       `;
@@ -1229,12 +1372,36 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       });
 
       const latLng = L.latLng(member.latitude, member.longitude);
+      const safeName = String(member.name || '').replace(/[<>&"']/g, (ch) =>
+        ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[ch] || ch)
+      );
+      const distStr = myCoords && !isMe
+        ? formatDistance(calculateHaversineDistance(myCoords.latitude, myCoords.longitude, member.latitude, member.longitude))
+        : null;
+      const popupHtml = `
+        <div style="font-family:system-ui,-apple-system,sans-serif;min-width:170px;color:#1c1917;line-height:1.35;">
+          <div style="font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span>${safeName}${isMe ? ' (You)' : ''}</span>
+            ${isHost ? '<span style="font-size:10px;background:#fef3c7;color:#92400e;padding:1px 5px;border-radius:6px;font-weight:700;">HOST</span>' : ''}
+          </div>
+          ${pingMeta ? `<div style="margin-top:4px;font-size:11px;font-weight:700;color:${pingMeta.hex};">● ${pingMeta.label}${member.statusPing?.timestamp ? ` · ${formatTimeAgo(member.statusPing.timestamp)}` : ''}</div>` : ''}
+          <div style="margin-top:5px;font-size:11px;display:flex;flex-wrap:wrap;gap:6px;color:#44403c;">
+            <span style="color:${healthDotColor};font-weight:700;">${health.label}</span>
+            ${member.batteryLevel != null ? `<span style="font-weight:700;color:${member.batteryLevel < 20 ? '#dc2626' : '#059669'};">${member.batteryLevel < 20 ? '⚠ ' : ''}${Math.round(member.batteryLevel)}%</span>` : ''}
+            ${member.accuracy ? `<span style="font-family:monospace;">±${Math.round(member.accuracy)}m</span>` : ''}
+          </div>
+          ${distStr ? `<div style="margin-top:3px;font-size:11px;color:#57534e;">Distance: <strong>${distStr}</strong></div>` : ''}
+          ${member.nearestLandmark ? `<div style="margin-top:2px;font-size:10px;color:#78716c;">${String(member.nearestLandmark).replace(/[<>&"']/g, '')}</div>` : ''}
+        </div>
+      `;
 
       if (markersRef.current[member.id]) {
         markersRef.current[member.id].setLatLng(latLng);
         markersRef.current[member.id].setIcon(customIcon);
+        markersRef.current[member.id].bindPopup(popupHtml);
       } else {
         const marker = L.marker(latLng, { icon: customIcon }).addTo(map);
+        marker.bindPopup(popupHtml);
         marker.on('click', () => {
           setSelectedCompanionId(member.id);
           map.panTo(latLng);
@@ -1242,17 +1409,18 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
         markersRef.current[member.id] = marker;
       }
 
-      // Accuracy Circle
-      if (member.accuracy && isActivelySharing) {
+      // Accuracy Circle (shown for any valid accuracy so uncertainty is visible)
+      if (member.accuracy && Number.isFinite(member.accuracy)) {
+        const r = Math.max(10, Math.round(member.accuracy));
         if (circlesRef.current[member.id]) {
           circlesRef.current[member.id].setLatLng(latLng);
-          circlesRef.current[member.id].setRadius(Math.max(10, member.accuracy));
+          circlesRef.current[member.id].setRadius(r);
         } else {
           const circle = L.circle(latLng, {
-            radius: Math.max(10, member.accuracy),
+            radius: r,
             color: pinColor,
             fillColor: pinColor,
-            fillOpacity: 0.12,
+            fillOpacity: 0.13,
             weight: 1.5,
           }).addTo(map);
           circlesRef.current[member.id] = circle;
@@ -1355,6 +1523,58 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       assembleAutoFittedRef.current = null;
     }
 
+    // Dynamic Meetup Pin (Rally Flag Marker)
+    if (meetupMarkerRef.current) {
+      meetupMarkerRef.current.remove();
+      meetupMarkerRef.current = null;
+    }
+    if (session?.meetupPin && Number.isFinite(session.meetupPin.lat) && Number.isFinite(session.meetupPin.lng)) {
+      const mp = session.meetupPin;
+      const countdown = formatMeetupCountdown(mp.targetTime, language === 'bm');
+      const safeLabel = String(mp.label || 'Meetup').replace(/[<>&"']/g, '');
+      const flagHtml = `
+        <div class="relative flex flex-col items-center cursor-pointer" style="transform: translate(-50%, -100%);">
+          <div class="w-9 h-9 rounded-2xl bg-indigo-600 border-2 border-white shadow-2xl flex items-center justify-center text-white text-base">🏁</div>
+          <div class="mt-0.5 bg-indigo-950/95 border border-indigo-400/70 text-indigo-100 px-2 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap shadow-xl">
+            ${safeLabel} · ${countdown.timeLabel}
+          </div>
+        </div>
+      `;
+      const flagIcon = L.divIcon({
+        html: flagHtml,
+        className: 'custom-meetup-flag-pin',
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      meetupMarkerRef.current = L.marker([mp.lat, mp.lng], { icon: flagIcon, zIndexOffset: 500 })
+        .addTo(map)
+        .bindPopup(
+          `<div style="font-family:system-ui,sans-serif;font-size:12px;"><strong>🏁 ${safeLabel}</strong><br/>Meet at ${countdown.timeLabel}${countdown.countdownLabel ? ` · ${countdown.countdownLabel}` : ''}</div>`
+        );
+    }
+
+    // Separation Geofence Boundary Circle (dashed amber ring)
+    if (geofenceCircleRef.current) {
+      geofenceCircleRef.current.remove();
+      geofenceCircleRef.current = null;
+    }
+    const sepRadius = session?.separationRadiusMeters;
+    const fenceAnchor = session?.meetupPin
+      ? { lat: session.meetupPin.lat, lng: session.meetupPin.lng }
+      : hostMember && Number.isFinite(hostMember.latitude) && Number.isFinite(hostMember.longitude)
+      ? { lat: hostMember.latitude, lng: hostMember.longitude }
+      : null;
+    if (sepRadius && sepRadius > 0 && fenceAnchor) {
+      geofenceCircleRef.current = L.circle([fenceAnchor.lat, fenceAnchor.lng], {
+        radius: sepRadius,
+        color: '#f59e0b',
+        fillColor: '#f59e0b',
+        fillOpacity: 0.05,
+        weight: 2,
+        dashArray: '6, 8',
+      }).addTo(map);
+    }
+
     // Cleanup departed members
     Object.keys(markersRef.current).forEach((existingId) => {
       if (!currentMemberIds.has(existingId)) {
@@ -1366,7 +1586,7 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
         }
       }
     });
-  }, [designatedMembers, myCoords, activeTab, memberId, memberName, avatarColor, session?.createdBy, session?.assembleRequest, routePoints, routeTravelMode]);
+  }, [designatedMembers, myCoords, activeTab, memberId, memberName, avatarColor, session?.createdBy, session?.assembleRequest, session?.meetupPin, session?.separationRadiusMeters, routePoints, routeTravelMode, language]);
 
   // Identify Beacon Creator / Host
   const creatorId = session?.createdBy;
@@ -1484,6 +1704,130 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
       setTogglingAssemble(false);
     }
   };
+
+  const handleSessionLocalPatch = (patch: Partial<BeaconSession>) => {
+    setSession((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const handleSendStatusPing = async (type: PartyStatusPingType) => {
+    if (!session?.code) return;
+    const ping = { type, timestamp: new Date().toISOString() };
+    const meta = getStatusPingMeta(type, language === 'bm');
+    const coordsPayload = myCoords
+      ? {
+          latitude: myCoords.latitude,
+          longitude: myCoords.longitude,
+          accuracy: myCoords.accuracy,
+          batteryLevel,
+          isCharging: batteryCharging,
+        }
+      : null;
+
+    setSession((prev) =>
+      prev && prev.members?.[memberId]
+        ? {
+            ...prev,
+            members: {
+              ...prev.members,
+              [memberId]: { ...prev.members[memberId], statusPing: ping, updatedAt: ping.timestamp },
+            },
+          }
+        : prev
+    );
+
+    const res = await beaconService.sendStatusPing(session.code, memberId, ping, coordsPayload);
+    void beaconService.getPendingPingsCount(session.code).then(setPendingOfflinePings);
+    setLocateToast(
+      res.queued
+        ? language === 'bm'
+          ? `Status "${meta.label}" disimpan luar talian`
+          : `"${meta.label}" queued offline — auto-syncs online`
+        : language === 'bm'
+        ? `Status dihantar: ${meta.label}`
+        : `Status updated: ${meta.label}`
+    );
+    setTimeout(() => setLocateToast(null), 2800);
+    return res;
+  };
+
+  const handleSaveMeetupPin = async (
+    draft: Omit<BeaconMeetupPin, 'updatedBy' | 'updatedByName' | 'updatedAt'>
+  ) => {
+    if (!session?.code) return;
+    const pin: BeaconMeetupPin = {
+      ...draft,
+      updatedBy: memberId,
+      updatedByName: memberName || 'Member',
+      updatedAt: new Date().toISOString(),
+    };
+    handleSessionLocalPatch({ meetupPin: pin });
+    setPendingMeetupMapCoords(null);
+    const res = await beaconService.setMeetupPin(session.code, pin);
+    if (mapInstanceRef.current) {
+      try {
+        mapInstanceRef.current.flyTo([pin.lat, pin.lng], 16, { animate: true });
+      } catch {}
+    }
+    setLocateToast(
+      res.synced
+        ? language === 'bm'
+          ? `Titik temu ditetapkan: ${pin.label}`
+          : `Meetup Pin set: ${pin.label}`
+        : language === 'bm'
+        ? 'Titik temu disimpan setempat (luar talian)'
+        : 'Meetup Pin saved locally (offline)'
+    );
+    setTimeout(() => setLocateToast(null), 3000);
+  };
+
+  const handleClearMeetupPin = async () => {
+    if (!session?.code) return;
+    handleSessionLocalPatch({ meetupPin: null });
+    await beaconService.setMeetupPin(session.code, null);
+    setLocateToast(language === 'bm' ? 'Titik temu dipadam.' : 'Meetup Pin removed.');
+    setTimeout(() => setLocateToast(null), 2500);
+  };
+
+  const handleChangeSeparationRadius = async (radius: number | null) => {
+    if (!session?.code || !isMeCreator) return;
+    handleSessionLocalPatch({ separationRadiusMeters: radius });
+    setDismissedStrayIds(new Set());
+    await beaconService.setSeparationRadius(session.code, radius);
+    setLocateToast(
+      radius
+        ? language === 'bm'
+          ? `Amaran pemisahan: ${radius >= 1000 ? '1km' : `${radius}m`}`
+          : `Separation Alert set to ${radius >= 1000 ? '1km' : `${radius}m`}`
+        : language === 'bm'
+        ? 'Amaran pemisahan dimatikan'
+        : 'Separation Alert turned off'
+    );
+    setTimeout(() => setLocateToast(null), 2500);
+  };
+
+  // Separation Geofence ("Stray Alert") calculation
+  const strayAlert = useMemo(() => {
+    const radius = session?.separationRadiusMeters;
+    if (!radius || radius <= 0) return null;
+    const anchor = session?.meetupPin
+      ? { lat: session.meetupPin.lat, lng: session.meetupPin.lng }
+      : creatorMember
+      ? { lat: creatorMember.latitude, lng: creatorMember.longitude }
+      : null;
+    if (!anchor) return null;
+    const tenMinutesMs = 10 * 60 * 1000;
+    let farthest: { member: BeaconMember; dist: number } | null = null;
+    for (const m of designatedMembers) {
+      if (m.id === session?.createdBy && !session?.meetupPin) continue;
+      const fixMs = new Date(m.updatedAt).getTime();
+      if (isNaN(fixMs) || Date.now() - fixMs > tenMinutesMs) continue;
+      const d = calculateHaversineDistance(anchor.lat, anchor.lng, m.latitude, m.longitude);
+      if (d > radius && !dismissedStrayIds.has(m.id)) {
+        if (!farthest || d > farthest.dist) farthest = { member: m, dist: d };
+      }
+    }
+    return farthest;
+  }, [session?.separationRadiusMeters, session?.meetupPin, session?.createdBy, creatorMember, designatedMembers, dismissedStrayIds]);
 
   // Selected companion calculations
   const companions = designatedMembers.filter((m) => m.id !== memberId);
@@ -2091,6 +2435,59 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                 </div>
               </div>
 
+              {/* One-Tap Status Ping Row (I'm OK, Heading to Meetup, Delayed, Need Help / 3s Hold SOS) */}
+              <PartyStatusPingBar
+                language={language}
+                activePingType={session?.members?.[memberId]?.statusPing?.type}
+                pendingOfflineCount={pendingOfflinePings}
+                onSendPing={(type) => void handleSendStatusPing(type)}
+                onTriggerNeedHelp={() => {
+                  setSosInitialTriggered(false);
+                  setShowSosSheet(true);
+                }}
+                onHoldSosComplete={() => {
+                  setSosInitialTriggered(true);
+                  setShowSosSheet(true);
+                }}
+              />
+
+              {strayAlert && (
+                <SeparationAlertBanner
+                  memberName={strayAlert.member.name}
+                  distanceMeters={strayAlert.dist}
+                  language={language}
+                  onLocate={() => {
+                    setActiveTab('map');
+                    if (mapInstanceRef.current) {
+                      try {
+                        mapInstanceRef.current.flyTo([strayAlert.member.latitude, strayAlert.member.longitude], 17, { animate: true });
+                      } catch {}
+                    }
+                    setSelectedCompanionId(strayAlert.member.id);
+                    setTimeout(() => markersRef.current[strayAlert.member.id]?.openPopup(), 450);
+                  }}
+                  onDismiss={() =>
+                    setDismissedStrayIds((prev) => new Set(prev).add(strayAlert.member.id))
+                  }
+                />
+              )}
+
+              {isPickingMeetupOnMap && (
+                <div className="mx-3 mt-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 border border-indigo-300 text-white text-xs font-bold flex items-center justify-between gap-2 shrink-0">
+                  <span className="truncate flex items-center gap-1.5">
+                    <Flag className="w-3.5 h-3.5 shrink-0" />
+                    {language === 'bm' ? 'Ketik di peta untuk Titik Temu' : 'Tap map to place Meetup Pin'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsPickingMeetupOnMap(false)}
+                    className="px-2 py-0.5 rounded bg-white/20 text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    {language === 'bm' ? 'Batal' : 'Cancel'}
+                  </button>
+                </div>
+              )}
+
               {memberJoinBanner && (
                 <div className="mx-3 mt-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 border border-emerald-400/60 text-white shadow flex items-center justify-between gap-2 shrink-0 text-xs font-bold">
                   <span className="truncate">
@@ -2224,6 +2621,18 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                     )}
                     <button
                       type="button"
+                      onClick={() => {
+                        setPendingMeetupMapCoords(null);
+                        setShowMeetupEditor(true);
+                      }}
+                      className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-indigo-600/95 hover:bg-indigo-500 text-white border border-indigo-300/50 flex items-center gap-1 cursor-pointer text-xs font-bold shadow-lg active:scale-95 transition-all"
+                      title={language === 'bm' ? 'Titik Temu (Rally)' : 'Set Meetup Pin'}
+                    >
+                      <Flag className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden xs:inline">{language === 'bm' ? 'Temu' : 'Meetup'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setShowLiveMapModal(true)}
                       className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-stone-950/90 hover:bg-stone-800 text-stone-100 border border-white/20 flex items-center gap-1 cursor-pointer text-xs font-bold shadow-lg active:scale-95 transition-all"
                     >
@@ -2231,6 +2640,26 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                       <span>{language === 'bm' ? 'Skrin Penuh' : 'Fullscreen'}</span>
                     </button>
                   </div>
+
+                  {/* Dynamic Meetup Pin (Rally Point) Floating Card */}
+                  {session?.meetupPin && (
+                    <MeetupPinFloatingCard
+                      meetupPin={session.meetupPin}
+                      language={language}
+                      onEdit={() => {
+                        setPendingMeetupMapCoords(null);
+                        setShowMeetupEditor(true);
+                      }}
+                      onFocusPin={() => {
+                        if (mapInstanceRef.current && session.meetupPin) {
+                          try {
+                            mapInstanceRef.current.flyTo([session.meetupPin.lat, session.meetupPin.lng], 17, { animate: true });
+                          } catch {}
+                          meetupMarkerRef.current?.openPopup();
+                        }
+                      }}
+                    />
+                  )}
 
                   {/* Compact Overlaid Host Distance & Navigation Bar inside bottom of Map */}
                   {!isMeCreator && creatorMember && (
@@ -2334,13 +2763,34 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
               {/* TAB 3: DESIGNATED PINS LIST */}
               {activeTab === 'members' && (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-xl bg-stone-950/60 border border-white/10 text-xs text-stone-300 flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>
-                      {language === 'bm'
-                        ? 'Setiap pengguna yang menyertai diberikan Designated Pin unik dengan warna dan koordinat tersendiri.'
-                        : 'Every companion who joins receives their own designated pin badge and real-time GPS tracking.'}
-                    </span>
+                  {/* Leader Separation Geofence ("Stray Alert") Toggle */}
+                  <SeparationRadiusControl
+                    value={session?.separationRadiusMeters}
+                    isLeader={isMeCreator}
+                    language={language}
+                    onChange={(r) => void handleChangeSeparationRadius(r)}
+                  />
+
+                  <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-stone-950/60 border border-white/10 text-xs text-stone-300">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="truncate">
+                        {language === 'bm'
+                          ? 'Setiap ahli mempunyai pin unik dengan status bateri & GPS.'
+                          : 'Unique designated pins with live last-seen, battery & accuracy.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingMeetupMapCoords(null);
+                        setShowMeetupEditor(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Flag className="w-3 h-3" />
+                      <span>{language === 'bm' ? 'Temu' : 'Meetup'}</span>
+                    </button>
                   </div>
 
                   <div className="space-y-2">
@@ -2348,50 +2798,95 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                       const isMe = member.id === memberId;
                       const pinNumber = index + 1;
                       const pinColor = member.avatarColor || AVATAR_COLORS[index % AVATAR_COLORS.length].value;
-                      const stale = isLocationStale(member.updatedAt);
+                      const health = getMemberHealthStatus(member.updatedAt, language === 'bm');
+                      const pingMeta = member.statusPing ? getStatusPingMeta(member.statusPing.type, language === 'bm') : null;
+                      const effectiveAcc = isMe && myCoords?.accuracy ? Math.round(myCoords.accuracy) : member.accuracy ? Math.round(member.accuracy) : null;
+                      const healthPillClass =
+                        health.tone === 'fresh'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
+                          : health.tone === 'stale'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-400/40'
+                          : 'bg-slate-700/50 text-slate-300 border-slate-500/40';
 
                       return (
                         <div
                           key={member.id}
-                          className="p-3 sm:p-3.5 rounded-xl bg-stone-800/80 border border-white/10 flex items-center justify-between gap-3 shadow-md"
+                          className="p-3 sm:p-3.5 rounded-xl bg-stone-800/80 border border-white/10 flex flex-col gap-2 shadow-md"
                         >
-                          <div className="flex items-center gap-3">
-                            {/* Designated Pin Badge */}
-                            <div
-                              className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-white text-xs shadow-md border-2 border-white/20 shrink-0"
-                              style={{ backgroundColor: pinColor }}
-                            >
-                              #{pinNumber}
-                            </div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              {/* Designated Pin Badge */}
+                              <div
+                                className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-white text-xs shadow-md border-2 border-white/20 shrink-0"
+                                style={{ backgroundColor: pinColor }}
+                              >
+                                #{pinNumber}
+                              </div>
 
-                            <div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-sm text-stone-100">{member.name}</span>
-                                {isMe && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                                    You
-                                  </span>
-                                )}
-                                {member.id === session?.createdBy && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 font-bold">
-                                    👑 Host
-                                  </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-sm text-stone-100">{member.name}</span>
+                                  {isMe && (
+                                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                      You
+                                    </span>
+                                  )}
+                                  {member.id === session?.createdBy && (
+                                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 font-bold">
+                                      👑 Host
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-stone-400 truncate">
+                                  {member.nearestLandmark || 'Cameron Highlands'}
+                                </p>
+                                {pingMeta && (
+                                  <div className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${pingMeta.badgeClass}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${pingMeta.dotColor}`} />
+                                    <span className="truncate max-w-[160px]">{pingMeta.label}</span>
+                                    {member.statusPing?.timestamp && (
+                                      <span className="opacity-75 font-mono text-[9px]">· {formatTimeAgo(member.statusPing.timestamp)}</span>
+                                    )}
+                                  </div>
                                 )}
                               </div>
-                              <p className="text-[11px] text-stone-400">
-                                {member.nearestLandmark || 'Cameron Highlands'} · {formatTimeAgo(member.updatedAt)}
-                              </p>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold ${healthPillClass}`}>
+                                {health.label}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {effectiveAcc != null && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-stone-900 border border-white/10 text-[9px] font-mono text-stone-300">
+                                    ±{effectiveAcc}m
+                                  </span>
+                                )}
+                                {member.batteryLevel !== null && member.batteryLevel !== undefined && (
+                                  <div
+                                    className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold ${
+                                      member.batteryLevel < 20
+                                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
+                                        : member.batteryLevel < 50
+                                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                    }`}
+                                  >
+                                    {member.batteryLevel < 20 ? (
+                                      <AlertTriangle className="w-2.5 h-2.5" />
+                                    ) : member.isCharging ? (
+                                      <BatteryCharging className="w-2.5 h-2.5" />
+                                    ) : (
+                                      <Battery className="w-2.5 h-2.5" />
+                                    )}
+                                    <span>{Math.round(member.batteryLevel)}%</span>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            {member.batteryLevel !== null && member.batteryLevel !== undefined && (
-                              <div className="flex items-center gap-1 text-[11px] text-stone-400 font-mono">
-                                <Battery className="w-3.5 h-3.5 text-stone-400" />
-                                <span>{member.batteryLevel}%</span>
-                              </div>
-                            )}
-
+                          <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-white/5">
                             {!isMe && member.id === session?.createdBy && (
                               <button
                                 type="button"
@@ -2409,9 +2904,12 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
                               onClick={() => {
                                 setSelectedCompanionId(member.id);
                                 setActiveTab('map');
-                                if (mapInstanceRef.current) {
-                                  mapInstanceRef.current.setView([member.latitude, member.longitude], 17, { animate: true });
-                                }
+                                setTimeout(() => {
+                                  if (mapInstanceRef.current) {
+                                    mapInstanceRef.current.setView([member.latitude, member.longitude], 17, { animate: true });
+                                  }
+                                  markersRef.current[member.id]?.openPopup();
+                                }, 180);
                               }}
                               className="px-2.5 py-1 rounded-lg bg-stone-700 hover:bg-stone-600 text-stone-200 text-xs font-semibold cursor-pointer transition-colors"
                             >
@@ -2620,9 +3118,49 @@ export const FindMyPartyModal: React.FC<FindMyPartyModalProps> = ({
           memberName={memberName || 'You'}
           avatarColor={avatarColor}
           batteryLevel={batteryLevel}
+          batteryCharging={batteryCharging}
           language={language}
+          onSessionLocalPatch={handleSessionLocalPatch}
         />
       )}
+
+      {/* Meetup Pin Editor Modal */}
+      <MeetupPinEditorModal
+        isOpen={showMeetupEditor}
+        onClose={() => {
+          setShowMeetupEditor(false);
+          setPendingMeetupMapCoords(null);
+        }}
+        language={language}
+        existingPin={session?.meetupPin}
+        myCoords={myCoords}
+        pendingMapCoords={pendingMeetupMapCoords}
+        onStartPickOnMap={() => {
+          setActiveTab('map');
+          setIsPickingMeetupOnMap(true);
+        }}
+        onSave={(draft) => void handleSaveMeetupPin(draft)}
+        onClear={() => void handleClearMeetupPin()}
+      />
+
+      {/* Hold-to-Trigger SOS + Offline SMS Fallback Sheet */}
+      <PartyHoldSosSheet
+        isOpen={showSosSheet}
+        onClose={() => {
+          setShowSosSheet(false);
+          setSosInitialTriggered(false);
+        }}
+        language={language}
+        sessionCode={session?.code}
+        userName={memberName || 'CamGo Member'}
+        myCoords={myCoords}
+        batteryLevel={batteryLevel}
+        initialTriggered={sosInitialTriggered}
+        onBroadcastNeedHelp={async () => {
+          const res = await handleSendStatusPing('need_help');
+          return res || { synced: false, queued: true };
+        }}
+      />
     </div>
   );
 };
