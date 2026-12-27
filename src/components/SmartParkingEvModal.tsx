@@ -17,6 +17,10 @@ import {
   ArrowLeft,
   ArrowRight,
   RotateCcw,
+  Download,
+  Share2,
+  Check,
+  Smartphone,
 } from 'lucide-react';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import {
@@ -279,19 +283,67 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   const [scan2PayFallbackStage, setScan2PayFallbackStage] = useState<0 | 1 | 2>(
     0
   );
+  const [posterLoadFailed, setPosterLoadFailed] = useState(false);
+  const [isSavingQr, setIsSavingQr] = useState(false);
+  const [isSharingQr, setIsSharingQr] = useState(false);
+  const [qrActionFeedback, setQrActionFeedback] = useState<{
+    message: string;
+    tone: 'success' | 'info' | 'error';
+  } | null>(null);
+  const [walletFallbackNotice, setWalletFallbackNotice] = useState<{
+    name: string;
+    storeUrl: string;
+  } | null>(null);
+  const feedbackTimerRef = React.useRef<number | null>(null);
+  const walletTimerRef = React.useRef<number | null>(null);
 
   const isBm = language === 'bm';
+
+  const showQrFeedback = (
+    message: string,
+    tone: 'success' | 'info' | 'error' = 'success'
+  ) => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    setQrActionFeedback({ message, tone });
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setQrActionFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      if (walletTimerRef.current !== null) {
+        window.clearTimeout(walletTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     return firebaseService.subscribeVisualBackgrounds((cfg) => {
       setVisualBackgrounds(cfg);
       setScan2PayFallbackStage(0);
+      setPosterLoadFailed(false);
     });
   }, []);
 
   useEffect(() => {
-    if (!showScan2PayModal) return;
+    if (!showScan2PayModal) {
+      setQrActionFeedback(null);
+      setWalletFallbackNotice(null);
+      if (walletTimerRef.current !== null) {
+        window.clearTimeout(walletTimerRef.current);
+        walletTimerRef.current = null;
+      }
+      return;
+    }
     setScan2PayFallbackStage(0);
+    setPosterLoadFailed(false);
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowScan2PayModal(false);
@@ -310,6 +362,191 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
       setOnlyBypass(false);
     }
   }, [isOpen]);
+
+  const fetchPosterBlob = async (src: string): Promise<Blob> => {
+    if (!src || posterLoadFailed) {
+      throw new Error('Poster image unavailable');
+    }
+    if (src.startsWith('data:')) {
+      const [header, base64] = src.split(',');
+      if (!base64) throw new Error('Invalid base64 image');
+      const mimeMatch = header.match(/data:([^;]+)/);
+      const mime = mimeMatch?.[1] || 'image/png';
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    }
+
+    const res = await fetch(src, { cache: 'force-cache' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    if (!blob.size) {
+      throw new Error('Empty image blob');
+    }
+    return blob;
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  };
+
+  const handleSaveQrToGallery = async (src: string) => {
+    if (isSavingQr) return;
+    setIsSavingQr(true);
+    try {
+      const blob = await fetchPosterBlob(src);
+      triggerBlobDownload(blob, 'camgo-mdch-qr-parkir.png');
+      showQrFeedback(
+        isBm
+          ? 'QR disimpan! Buka e-dompet anda untuk imbas dari galeri.'
+          : 'QR saved! Open your e-wallet to scan from gallery.',
+        'success'
+      );
+    } catch {
+      try {
+        if (!src || posterLoadFailed) throw new Error('No poster');
+        const anchor = document.createElement('a');
+        anchor.href = src;
+        anchor.download = 'camgo-mdch-qr-parkir.png';
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        showQrFeedback(
+          isBm
+            ? 'Tekan lama imej untuk simpan ke galeri.'
+            : 'Long-press the poster if download is blocked.',
+          'info'
+        );
+      } catch {
+        showQrFeedback(
+          isBm
+            ? 'Imej QR tidak tersedia buat masa ini (luar talian / ralat).'
+            : 'QR poster is unavailable right now (offline or missing).',
+          'error'
+        );
+      }
+    } finally {
+      setIsSavingQr(false);
+    }
+  };
+
+  const handleShareQrPoster = async (src: string) => {
+    if (isSharingQr) return;
+    setIsSharingQr(true);
+    const shareTitle = 'MDCH Scan2Pay QR Parkir — Cameron Highlands';
+    const shareText = isBm
+      ? 'Poster QR Parkir MDCH Cameron Highlands. Simpan dan imbas menggunakan PahangGo / Touch \'n Go / MAE.'
+      : 'MDCH Cameron Highlands QR Parking poster. Save and scan via PahangGo / Touch \'n Go / MAE.';
+
+    try {
+      const navWithShare = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+      if (typeof navWithShare.share === 'function') {
+        try {
+          const blob = await fetchPosterBlob(src);
+          const fileType = blob.type?.startsWith('image/') ? blob.type : 'image/png';
+          const ext = fileType.includes('jpeg') || fileType.includes('jpg') ? 'jpg' : 'png';
+          const file = new File([blob], `camgo-mdch-qr-parkir.${ext}`, {
+            type: fileType,
+          });
+          if (
+            typeof navWithShare.canShare === 'function' &&
+            navWithShare.canShare({ files: [file] })
+          ) {
+            await navWithShare.share({
+              title: shareTitle,
+              text: shareText,
+              files: [file],
+            });
+            showQrFeedback(
+              isBm ? 'Poster QR berjaya dikongsi!' : 'QR poster shared!',
+              'success'
+            );
+            return;
+          }
+        } catch (err) {
+          if ((err as { name?: string })?.name === 'AbortError') return;
+        }
+      }
+
+      if (src && /^https?:\/\//i.test(src) && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(src);
+        showQrFeedback(
+          isBm
+            ? 'Pautan poster QR disalin! Tampal di WhatsApp.'
+            : 'QR poster link copied! Paste it into WhatsApp.',
+          'info'
+        );
+        return;
+      }
+
+      await handleSaveQrToGallery(src);
+    } catch {
+      showQrFeedback(
+        isBm
+          ? 'Tidak dapat berkongsi QR buat masa ini.'
+          : 'Unable to share QR right now. Try Save QR to Gallery.',
+        'error'
+      );
+    } finally {
+      setIsSharingQr(false);
+    }
+  };
+
+  const handleOpenEWallet = (
+    name: string,
+    schemeUrl: string,
+    fallbackUrl: string
+  ) => {
+    setWalletFallbackNotice(null);
+    if (walletTimerRef.current !== null) {
+      window.clearTimeout(walletTimerRef.current);
+      walletTimerRef.current = null;
+    }
+
+    let leftPage = false;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        leftPage = true;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility, { once: true });
+
+    try {
+      const a = document.createElement('a');
+      a.href = schemeUrl;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => a.remove(), 120);
+    } catch {
+      // Fall through to inline fallback notice
+    }
+
+    walletTimerRef.current = window.setTimeout(() => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (!leftPage && document.visibilityState === 'visible') {
+        setWalletFallbackNotice({ name, storeUrl: fallbackUrl });
+      }
+      walletTimerRef.current = null;
+    }, 1200);
+  };
 
   const openDedicatedPage = (page: 'parking' | 'ev') => {
     setSearchQuery('');
@@ -1133,32 +1370,211 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                 onClick={() => setShowScan2PayModal(false)}
               >
                 <div
-                  className="max-w-xl w-full my-auto flex flex-col items-center justify-center gap-3"
+                  className="max-w-xl w-full my-auto flex flex-col items-center justify-center gap-3.5 pb-4"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <img
-                    src={activePosterSrc}
-                    alt="MDCH Scan2Pay Cameron Highlands QR Parkir"
-                    referrerPolicy="no-referrer"
-                    onError={() => {
-                      if (scan2PayFallbackStage < 2) {
-                        setScan2PayFallbackStage((prev) =>
-                          prev === 0 ? 1 : 2
-                        );
-                      }
-                    }}
-                    className="w-auto h-auto max-w-full max-h-[calc(100dvh-10rem)] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"
-                  />
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                    <a
-                      href={activePosterSrc}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>{isBm ? 'Buka Imej Penuh' : 'Open Full Poster'}</span>
-                    </a>
+                  {posterLoadFailed ? (
+                    <div className="w-full rounded-2xl border border-amber-500/35 bg-[#0f1f1a] p-6 text-center space-y-2">
+                      <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
+                      <p className="text-sm font-bold text-white">
+                        {isBm
+                          ? 'Poster QR tidak dapat dimuatkan'
+                          : 'QR Poster could not be loaded'}
+                      </p>
+                      <p className="text-xs text-stone-300">
+                        {isBm
+                          ? 'Semak sambungan internet anda atau cuba buka semula.'
+                          : 'Check your connection or reopen to retry loading the poster.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <img
+                      src={activePosterSrc}
+                      alt="MDCH Scan2Pay Cameron Highlands QR Parkir"
+                      referrerPolicy="no-referrer"
+                      onError={() => {
+                        if (scan2PayFallbackStage < 2) {
+                          setScan2PayFallbackStage((prev) =>
+                            prev === 0 ? 1 : 2
+                          );
+                        } else {
+                          setPosterLoadFailed(true);
+                        }
+                      }}
+                      className="w-auto h-auto max-w-full max-h-[calc(100dvh-20rem)] min-h-[200px] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"
+                    />
+                  )}
+
+                  {/* Mobile-First Scan2Pay Action Panel */}
+                  <div className="w-full rounded-2xl bg-[#0c1b15]/95 border border-white/10 p-3.5 sm:p-4 space-y-3 shadow-xl">
+                    {/* 1. Primary Action Row: Save QR + Share QR (equal-width, >=44px touch targets) */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activePosterSrc) {
+                            void handleSaveQrToGallery(activePosterSrc);
+                          }
+                        }}
+                        disabled={isSavingQr || posterLoadFailed || !activePosterSrc}
+                        className="min-h-[46px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-emerald-950/50 active:scale-[0.98] transition-all cursor-pointer"
+                      >
+                        {qrActionFeedback?.tone === 'success' && !isSavingQr ? (
+                          <Check className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Download className="w-4 h-4 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {isSavingQr
+                            ? isBm
+                              ? 'Menyimpan...'
+                              : 'Saving...'
+                            : isBm
+                            ? 'Simpan QR ke Galeri'
+                            : 'Save QR to Gallery'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activePosterSrc) {
+                            void handleShareQrPoster(activePosterSrc);
+                          }
+                        }}
+                        disabled={isSharingQr || posterLoadFailed || !activePosterSrc}
+                        className="min-h-[46px] px-3 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-cyan-950/50 active:scale-[0.98] transition-all cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          {isSharingQr
+                            ? isBm
+                              ? 'Berkongsi...'
+                              : 'Sharing...'
+                            : isBm
+                            ? 'Kongsi QR'
+                            : 'Share QR'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* 3-Second Inline Confirmation / Status Feedback */}
+                    {qrActionFeedback && (
+                      <div
+                        role="status"
+                        className={`px-3 py-2 rounded-xl border text-xs font-semibold text-center leading-snug ${
+                          qrActionFeedback.tone === 'success'
+                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                            : qrActionFeedback.tone === 'error'
+                            ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                            : 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
+                        }`}
+                      >
+                        {qrActionFeedback.message}
+                      </div>
+                    )}
+
+                    {/* 2. Subtle Helper Instruction Text */}
+                    <p className="text-[11px] sm:text-xs text-stone-300/90 text-center leading-relaxed">
+                      {isBm
+                        ? 'Simpan QR, kemudian buka e-dompet → Imbas → Muat naik dari Galeri'
+                        : 'Save QR, then open your e-wallet → Scan → Upload from Gallery'}
+                    </p>
+
+                    {/* 3. Quick-Open E-Wallet Row */}
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400 text-center">
+                        {isBm ? 'Buka E-Dompet Pantas' : 'Quick-Open E-Wallet'}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {(
+                          [
+                            {
+                              id: 'pahanggo',
+                              label: 'PahangGo',
+                              scheme: 'pahanggo://',
+                              fallback:
+                                typeof navigator !== 'undefined' &&
+                                /iPhone|iPad|iPod/i.test(navigator.userAgent)
+                                  ? 'https://apps.apple.com/my/search?term=PahangGo'
+                                  : 'https://play.google.com/store/search?q=PahangGo&c=apps',
+                              badgeClass:
+                                'bg-emerald-500/20 text-emerald-300 border-emerald-400/35',
+                            },
+                            {
+                              id: 'tng',
+                              label: "Touch 'n Go eWallet",
+                              scheme: 'tngd://',
+                              fallback:
+                                'https://www.touchngo.com.my/consumer/ewallet/',
+                              badgeClass:
+                                'bg-blue-500/20 text-blue-300 border-blue-400/35',
+                            },
+                            {
+                              id: 'mae',
+                              label: 'MAE',
+                              scheme: 'mae://',
+                              fallback:
+                                'https://www.maybank2u.com.my/maybank2u/malaysia/en/personal/services/digital_banking/mae_by_maybank2u.page',
+                              badgeClass:
+                                'bg-amber-500/20 text-amber-300 border-amber-400/35',
+                            },
+                          ] as const
+                        ).map((wallet) => (
+                          <button
+                            key={wallet.id}
+                            type="button"
+                            onClick={() =>
+                              handleOpenEWallet(
+                                wallet.label,
+                                wallet.scheme,
+                                wallet.fallback
+                              )
+                            }
+                            className="min-h-[44px] flex-1 min-w-[130px] px-3 py-2 rounded-full bg-[#132920] hover:bg-[#19362a] border border-white/15 hover:border-white/30 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+                          >
+                            <span
+                              className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${wallet.badgeClass}`}
+                            >
+                              <Smartphone className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="truncate">{wallet.label}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {walletFallbackNotice && (
+                        <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-100 flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {isBm
+                              ? `${walletFallbackNotice.name} tidak dibuka secara automatik?`
+                              : `${walletFallbackNotice.name} didn't open automatically?`}
+                          </span>
+                          <a
+                            href={walletFallbackNotice.storeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-bold text-amber-300 underline hover:text-amber-200"
+                          >
+                            <span>{isBm ? 'Buka Laman / Stor' : 'Get App / Web'}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Existing Full Poster link preserved */}
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
+                      <a
+                        href={activePosterSrc}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-cyan-200 font-semibold transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{isBm ? 'Buka Imej Penuh' : 'Open Full Poster'}</span>
+                      </a>
+                    </div>
                   </div>
                 </div>
               </div>

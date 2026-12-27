@@ -45,6 +45,7 @@ import {
   readLiveDeviceTelemetry,
   resolveBestSosCoordinates,
   subscribeDeviceTelemetry,
+  updateLastKnownMapGps,
 } from '../services/trailSafetyService';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 
@@ -174,6 +175,105 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
   const [activeTrailSession, setActiveTrailSession] = useState<TrailSafetySession | null>(() =>
     getCachedActiveTrailSession()
   );
+  const [liveGpsStatus, setLiveGpsStatus] = useState<
+    'idle' | 'locating' | 'live' | 'cached' | 'unavailable'
+  >('idle');
+  const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null);
+  const locatingRequestRef = useRef(0);
+
+  const isRealCachedGps = (fix: LastKnownMapGps | null): fix is LastKnownMapGps =>
+    Boolean(
+      fix &&
+        typeof fix.lat === 'number' &&
+        typeof fix.lng === 'number' &&
+        Number.isFinite(fix.lat) &&
+        Number.isFinite(fix.lng) &&
+        fix.source !== 'trailhead' &&
+        fix.source !== 'highland_fallback'
+    );
+
+  const refreshLiveGps = (forceFresh = false) => {
+    const reqId = ++locatingRequestRef.current;
+    const latestSession = getCachedActiveTrailSession();
+    const latestCached = getCachedLastKnownMapGps();
+    setActiveTrailSession(latestSession);
+    setCachedMapGps(latestCached);
+    setGpsErrorMsg(null);
+
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      if (isRealCachedGps(latestCached)) {
+        setCoords({ lat: latestCached.lat, lng: latestCached.lng });
+        setGpsAccuracy(latestCached.accuracy ? Math.round(latestCached.accuracy) : null);
+        setCoordSource(latestCached.source);
+        setLiveGpsStatus('cached');
+      } else {
+        setLiveGpsStatus('unavailable');
+      }
+      setGpsErrorMsg(
+        language === 'bm'
+          ? 'GPS tidak disokong pada peranti ini.'
+          : 'GPS is not supported on this device.'
+      );
+      return;
+    }
+
+    setLiveGpsStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (locatingRequestRef.current !== reqId) return;
+        const freshSession = getCachedActiveTrailSession();
+        const fix: LastKnownMapGps = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          altitude:
+            typeof pos.coords.altitude === 'number' && Number.isFinite(pos.coords.altitude)
+              ? Math.round(pos.coords.altitude)
+              : latestCached?.altitude || 0,
+          accuracy: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+          timestamp: new Date().toISOString(),
+          source: 'live_gps',
+          ...(freshSession ? { trailId: freshSession.trailId, trailName: freshSession.trailName } : {}),
+        };
+        setCoords({ lat: fix.lat, lng: fix.lng });
+        setGpsAccuracy(fix.accuracy);
+        setCoordSource('live_gps');
+        setCachedMapGps(fix);
+        setLiveGpsStatus('live');
+        setGpsErrorMsg(null);
+        void updateLastKnownMapGps(fix);
+      },
+      (err) => {
+        if (locatingRequestRef.current !== reqId) return;
+        const fallback = getCachedLastKnownMapGps();
+        if (isRealCachedGps(fallback)) {
+          setCoords({ lat: fallback.lat, lng: fallback.lng });
+          setGpsAccuracy(fallback.accuracy ? Math.round(fallback.accuracy) : null);
+          setCoordSource(fallback.source);
+          setCachedMapGps(fallback);
+          setLiveGpsStatus('cached');
+        } else {
+          setCoords(null);
+          setGpsAccuracy(null);
+          setCoordSource(null);
+          setLiveGpsStatus('unavailable');
+        }
+        setGpsErrorMsg(
+          err?.code === 1
+            ? language === 'bm'
+              ? 'Akses lokasi ditolak. Benarkan lokasi di tetapan pelayar.'
+              : 'Location permission denied. Enable location in browser settings.'
+            : language === 'bm'
+            ? 'Isyarat GPS lemah buat masa ini. Ketuk muat semula untuk cuba lagi.'
+            : 'GPS signal unavailable right now. Tap refresh to retry.'
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: forceFresh ? 0 : 15000,
+      }
+    );
+  };
 
   // Detect Web Share API capability
   useEffect(() => {
@@ -191,9 +291,11 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
       setActiveTrailSession(getCachedActiveTrailSession());
     };
     refreshTrailContext();
+    refreshLiveGps(false);
     window.addEventListener('camgo-map-gps-updated', refreshTrailContext);
     window.addEventListener('camgo-trail-session-updated', refreshTrailContext);
     return () => {
+      locatingRequestRef.current += 1;
       unsubTel();
       window.removeEventListener('camgo-map-gps-updated', refreshTrailContext);
       window.removeEventListener('camgo-trail-session-updated', refreshTrailContext);
@@ -209,6 +311,11 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
     } else {
       document.body.style.overflow = '';
       setDispatchStatus('idle');
+      setLiveGpsStatus('idle');
+      setGpsErrorMsg(null);
+      setCoords(null);
+      setGpsAccuracy(null);
+      setCoordSource(null);
       setHoldProgress(0);
       if (holdIntervalRef.current) {
         window.clearInterval(holdIntervalRef.current);
@@ -276,11 +383,12 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
     if (dispatchStatus === 'locating' || dispatchStatus === 'dispatching') return;
     setDispatchStatus('locating');
     const resolvedGps = await resolveBestSosCoordinates(5500);
+    const liveActiveSession = getCachedActiveTrailSession();
     await triggerDispatch(
       { lat: resolvedGps.lat, lng: resolvedGps.lng },
       resolvedGps.accuracy,
       resolvedGps.source,
-      resolvedGps.trailName || activeTrailSession?.trailName
+      liveActiveSession?.trailName
     );
   };
 
@@ -342,7 +450,7 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
       stranded_lost: 'STRANDED / FOREST TRAIL',
     };
 
-    const activeTrailLabel = trailNameContext || activeTrailSession?.trailName || cachedMapGps?.trailName;
+    const activeTrailLabel = trailNameContext || getCachedActiveTrailSession()?.trailName;
 
     const formattedPayload = [
       `🚨 CAMGO ${sosTypeLabels[sosType]} ALERT 🚨`,
@@ -525,12 +633,26 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
     ? buildWhatsAppUrl(activeDestinationPhone, dispatchedPayload)
     : '#';
 
-  const displayLat = coords?.lat ?? cachedMapGps?.lat ?? 4.4821;
-  const displayLng = coords?.lng ?? cachedMapGps?.lng ?? 101.3812;
-  const displayLocationName =
-    activeTrailSession?.trailName ||
-    cachedMapGps?.trailName ||
-    'Gunung Brinchang Trail area (1,440m ASL)';
+  const validCachedGps = isRealCachedGps(cachedMapGps) ? cachedMapGps : null;
+  const displayLat = coords?.lat ?? validCachedGps?.lat ?? null;
+  const displayLng = coords?.lng ?? validCachedGps?.lng ?? null;
+  const displayLocationName = activeTrailSession?.trailName
+    ? activeTrailSession.trailName
+    : liveGpsStatus === 'live'
+    ? language === 'bm'
+      ? 'Lokasi GPS Langsung'
+      : 'Live GPS Location'
+    : liveGpsStatus === 'locating'
+    ? language === 'bm'
+      ? 'Mendapatkan lokasi GPS langsung...'
+      : 'Acquiring live GPS...'
+    : validCachedGps
+    ? language === 'bm'
+      ? 'Lokasi GPS Terakhir Diketahui'
+      : 'Last Known GPS Location'
+    : language === 'bm'
+    ? 'Lokasi tidak tersedia — aktifkan GPS'
+    : 'Location unavailable — enable GPS';
 
   const openIceEditor = () => {
     setIsOpen(false);
@@ -678,36 +800,84 @@ export const EmergencySosWidget: React.FC<EmergencySosWidgetProps> = ({
 
                   {/* Location & Coordinates Readout */}
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 min-w-0">
-                      <MapPin className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <MapPin className={`w-4 h-4 shrink-0 mt-0.5 ${liveGpsStatus === 'live' ? 'text-emerald-400' : 'text-red-400'}`} />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white leading-snug">
-                          Your Location: {displayLocationName}
+                          {language === 'bm' ? 'Lokasi Anda' : 'Your Location'}: {displayLocationName}
                         </div>
-                        <div className="text-[11px] text-stone-300/90 mt-0.5 font-mono">
-                          Lat: {displayLat.toFixed(4)}° · Lon: {displayLng.toFixed(4)}° ·{' '}
-                          <span className="text-emerald-300 font-sans font-semibold">
-                            Offline-Ready
-                          </span>
+                        <div className="text-[11px] text-stone-300/90 mt-0.5 font-mono flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          {displayLat !== null && displayLng !== null ? (
+                            <>
+                              <span>
+                                Lat: {displayLat.toFixed(5)}° · Lon: {displayLng.toFixed(5)}°
+                              </span>
+                              {gpsAccuracy !== null && (
+                                <span className="text-stone-400">(±{gpsAccuracy}m)</span>
+                              )}
+                              <span
+                                className={`font-sans font-semibold ${
+                                  liveGpsStatus === 'live' ? 'text-emerald-300' : 'text-amber-300'
+                                }`}
+                              >
+                                · {liveGpsStatus === 'live'
+                                  ? language === 'bm'
+                                    ? 'GPS Langsung'
+                                    : 'Live GPS'
+                                  : language === 'bm'
+                                  ? 'Tersimpan'
+                                  : 'Cached'}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="font-sans text-amber-300">
+                              {gpsErrorMsg ||
+                                (language === 'bm'
+                                  ? 'Menunggu isyarat GPS peranti...'
+                                  : 'Waiting for device GPS signal...')}
+                            </span>
+                          )}
                         </div>
+                        {displayLat !== null && displayLng !== null && gpsErrorMsg && (
+                          <div className="text-[10px] text-amber-300/90 mt-0.5 leading-snug">
+                            {gpsErrorMsg}
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    {/* Subtle Telemetry Pill */}
-                    <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/35 border border-white/10 text-[10px] font-mono text-stone-300 shrink-0">
-                      {telemetry?.isCharging ? (
-                        <BatteryCharging className="w-3 h-3 text-emerald-400" />
-                      ) : (
-                        <Battery className="w-3 h-3 text-amber-300" />
-                      )}
-                      <span>
-                        {telemetry?.batteryPercent != null ? `${telemetry.batteryPercent}%` : 'Ready'}
-                      </span>
-                      {coordSource && (
-                        <span className="text-[9px] text-stone-400 uppercase hidden sm:inline">
-                          · {coordSource}
+                    {/* Refresh GPS + Subtle Telemetry Pill */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => refreshLiveGps(true)}
+                        disabled={liveGpsStatus === 'locating'}
+                        title={language === 'bm' ? 'Muat semula lokasi GPS' : 'Refresh live GPS location'}
+                        aria-label={language === 'bm' ? 'Muat semula lokasi GPS' : 'Refresh live GPS location'}
+                        className="p-1.5 rounded-lg bg-black/35 hover:bg-black/55 border border-white/15 text-stone-200 hover:text-white disabled:opacity-60 cursor-pointer transition-colors"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            liveGpsStatus === 'locating' ? 'animate-spin text-emerald-400' : ''
+                          }`}
+                        />
+                      </button>
+
+                      <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/35 border border-white/10 text-[10px] font-mono text-stone-300 shrink-0">
+                        {telemetry?.isCharging ? (
+                          <BatteryCharging className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Battery className="w-3 h-3 text-amber-300" />
+                        )}
+                        <span>
+                          {telemetry?.batteryPercent != null ? `${telemetry.batteryPercent}%` : 'Ready'}
                         </span>
-                      )}
+                        {coordSource && (
+                          <span className="text-[9px] text-stone-400 uppercase hidden sm:inline">
+                            · {coordSource}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 

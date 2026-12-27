@@ -40,6 +40,7 @@ export interface TrailBreadcrumbPoint {
   accuracy?: number | null;
   isQuickPing?: boolean;
   note?: string;
+  segmentBreak?: boolean;
 }
 
 export interface DeviceTelemetrySnapshot {
@@ -119,6 +120,13 @@ export interface TrailSafetySession {
   lastUpdatedAt?: string;
   lastSignalRegainedAt?: string;
   offlineGapSeconds?: number;
+  totalDistanceMeters?: number;
+  elevationGainM?: number;
+  elapsedRecordingSec?: number;
+  pausedAt?: string | null;
+  totalPausedMs?: number;
+  avgPaceMinPerKm?: number | null;
+  isPaused?: boolean;
 }
 
 export interface TrailContactNotificationResult {
@@ -610,6 +618,11 @@ export async function resolveBestSosCoordinates(
         });
       });
 
+      const activeTrailId =
+        activeSession && activeSession.status !== 'completed' ? activeSession.trailId : undefined;
+      const activeTrailName =
+        activeSession && activeSession.status !== 'completed' ? activeSession.trailName : undefined;
+
       const fix: LastKnownMapGps = {
         lat: livePos.coords.latitude,
         lng: livePos.coords.longitude,
@@ -617,8 +630,8 @@ export async function resolveBestSosCoordinates(
         accuracy: livePos.coords.accuracy ? Math.round(livePos.coords.accuracy) : null,
         timestamp: new Date().toISOString(),
         source: 'live_gps',
-        trailId: cachedMapFix?.trailId || activeSession?.trailId,
-        trailName: cachedMapFix?.trailName || activeSession?.trailName,
+        ...(activeTrailId ? { trailId: activeTrailId } : {}),
+        ...(activeTrailName ? { trailName: activeTrailName } : {}),
       };
       await updateLastKnownMapGps(fix);
       return fix;
@@ -627,15 +640,31 @@ export async function resolveBestSosCoordinates(
     }
   }
 
-  if (cachedMapFix) {
+  if (
+    cachedMapFix &&
+    cachedMapFix.source !== 'trailhead' &&
+    cachedMapFix.source !== 'highland_fallback'
+  ) {
+    const activeTrailId =
+      activeSession && activeSession.status !== 'completed' ? activeSession.trailId : undefined;
+    const activeTrailName =
+      activeSession && activeSession.status !== 'completed' ? activeSession.trailName : undefined;
+
     return {
-      ...cachedMapFix,
+      lat: cachedMapFix.lat,
+      lng: cachedMapFix.lng,
+      altitude: cachedMapFix.altitude,
+      accuracy: cachedMapFix.accuracy,
+      timestamp: cachedMapFix.timestamp,
       source: cachedMapFix.source === 'live_gps' ? 'map_watch' : cachedMapFix.source,
+      ...(activeTrailId ? { trailId: activeTrailId } : {}),
+      ...(activeTrailName ? { trailName: activeTrailName } : {}),
     };
   }
 
   if (
     activeSession &&
+    activeSession.status !== 'completed' &&
     typeof activeSession.lastKnownLat === 'number' &&
     typeof activeSession.lastKnownLng === 'number'
   ) {
@@ -666,7 +695,65 @@ export function getCachedActiveTrailSession(): TrailSafetySession | null {
   try {
     const raw = localStorage.getItem(ACTIVE_TRAIL_SESSION_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as TrailSafetySession;
+    const parsed = JSON.parse(raw) as TrailSafetySession;
+    if (
+      !parsed ||
+      parsed.status === 'completed' ||
+      (parsed.status as string) === 'safe' ||
+      parsed.isActive === false ||
+      Boolean(parsed.checkedOutAt)
+    ) {
+      return null;
+    }
+    const startedMs = parsed.startedAt ? new Date(parsed.startedAt).getTime() : 0;
+    const isFresh = startedMs > 0 && Date.now() - startedMs < 24 * 3600 * 1000;
+    if (!isFresh && parsed.status !== 'sos' && parsed.status !== 'overdue') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveActiveTrailSessionToIdb(
+  session: TrailSafetySession | null
+): Promise<void> {
+  try {
+    const idb = await getTelemetryDb();
+    if (!session) {
+      await idb.delete(STORE_TELEMETRY_STATE, 'active_trail_session');
+    } else {
+      await idb.put(STORE_TELEMETRY_STATE, {
+        key: 'active_trail_session',
+        value: session,
+      });
+    }
+  } catch {
+    // IndexedDB unavailable
+  }
+}
+
+export async function getActiveTrailSessionFromIdb(): Promise<TrailSafetySession | null> {
+  try {
+    const idb = await getTelemetryDb();
+    const rec = await idb.get(STORE_TELEMETRY_STATE, 'active_trail_session');
+    const parsed = rec?.value as TrailSafetySession | undefined;
+    if (
+      !parsed ||
+      parsed.status === 'completed' ||
+      (parsed.status as string) === 'safe' ||
+      parsed.isActive === false ||
+      Boolean(parsed.checkedOutAt)
+    ) {
+      return null;
+    }
+    const startedMs = parsed.startedAt ? new Date(parsed.startedAt).getTime() : 0;
+    const isFresh = startedMs > 0 && Date.now() - startedMs < 24 * 3600 * 1000;
+    if (!isFresh && parsed.status !== 'sos' && parsed.status !== 'overdue') {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -682,8 +769,9 @@ export function saveCachedActiveTrailSession(session: TrailSafetySession | null)
     }
     window.dispatchEvent(new CustomEvent('camgo-trail-session-updated', { detail: session }));
   } catch {
-    // ignore storage error
+    // ignore storage error (IndexedDB backup still runs below)
   }
+  void saveActiveTrailSessionToIdb(session);
 }
 
 export async function clearCachedTrailSessionAndGps(): Promise<void> {
@@ -698,6 +786,7 @@ export async function clearCachedTrailSessionAndGps(): Promise<void> {
   try {
     const idb = await getTelemetryDb();
     await idb.delete(STORE_TELEMETRY_STATE, 'last_known_map_gps');
+    await idb.delete(STORE_TELEMETRY_STATE, 'active_trail_session');
     await idb.clear(STORE_SESSION_OUTBOX);
   } catch {
     // IndexedDB unavailable
@@ -844,7 +933,17 @@ export async function syncTrailSessionToCloudOrQueue(
       delete payload.currentLocation;
     }
 
-    await setDoc(doc(db, 'safety_sessions', normalizedSession.id), payload, { merge: true });
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        setDoc(doc(db, 'safety_sessions', normalizedSession.id), payload, { merge: true }),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Firestore sync timeout')), 4000);
+        }),
+      ]);
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
 
     try {
       const idb = await getTelemetryDb();

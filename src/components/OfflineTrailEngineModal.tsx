@@ -77,6 +77,7 @@ import {
   fetchSessionPushSubscriptions,
   flushPendingTrailSessions,
   generateTrackingToken,
+  getActiveTrailSessionFromIdb,
   getCachedActiveTrailSession,
   getQueuedTrailSessionCount,
   haversineDistanceMeters,
@@ -200,6 +201,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [passportUnlocked, setPassportUnlocked] = useState(false);
   const [resumableSession, setResumableSession] = useState<TrailSafetySession | null>(null);
   const [isConfirmingResetSession, setIsConfirmingResetSession] = useState(false);
+  const [isConfirmingEndHike, setIsConfirmingEndHike] = useState(false);
+  const [isWeakGpsSignal, setIsWeakGpsSignal] = useState(false);
+  const [weakGpsAccuracy, setWeakGpsAccuracy] = useState<number | null>(null);
+  const [followMeEnabled, setFollowMeEnabled] = useState(true);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [elapsedRecordingSec, setElapsedRecordingSec] = useState(0);
 
   // Selected Trail & Weather / Offline Cache State
   const [selectedTrail, setSelectedTrail] = useState<TrailRoute>(() => CAMERON_TRAILS[0]);
@@ -240,6 +247,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const trailheadMarkerRef = useRef<L.CircleMarker | null>(null);
   const peakMarkerRef = useRef<L.CircleMarker | null>(null);
   const gpsMarkerRef = useRef<L.Marker | null>(null);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
+  const recordedStartMarkerRef = useRef<L.CircleMarker | null>(null);
   const breadcrumbLineRef = useRef<L.Polyline | null>(null);
   const backtrackGlowLineRef = useRef<L.Polyline | null>(null);
   const backtrackCoreLineRef = useRef<L.Polyline | null>(null);
@@ -300,6 +309,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     trailName: string;
     contactName: string;
     whatsappUrl: string;
+    stats?: {
+      distanceKm: string;
+      durationLabel: string;
+      avgPaceLabel: string;
+      elevationGainM: number;
+    };
   } | null>(null);
 
   // Record Trail 5-Minute Start Alert Failsafe Prompt State
@@ -391,6 +406,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   isRecordingRef.current = isRecording;
   const isFullScreenMapRef = useRef(isFullScreenMap);
   isFullScreenMapRef.current = isFullScreenMap;
+  const followMeEnabledRef = useRef(followMeEnabled);
+  followMeEnabledRef.current = followMeEnabled;
+  const recordingPausedAtRef = useRef<number | null>(null);
+  const totalPausedMsRef = useRef<number>(0);
+  const resumeNeedsSegmentBreakRef = useRef<boolean>(false);
   const isSurvivalModeRef = useRef(isSurvivalMode);
   isSurvivalModeRef.current = isSurvivalMode;
   const isOffRouteMutedRef = useRef(isOffRouteMuted);
@@ -601,21 +621,39 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
     fetchSafety();
 
-    const existingSession = getCachedActiveTrailSession();
-    const isFreshActiveSession =
-      existingSession &&
-      existingSession.status !== 'completed' &&
-      Date.now() - new Date(existingSession.startedAt).getTime() < 24 * 3600 * 1000;
+    const recoverActiveSession = async () => {
+      let existingSession = getCachedActiveTrailSession();
+      if (!existingSession) {
+        existingSession = await getActiveTrailSessionFromIdb();
+      }
+      const isFreshActiveSession =
+        existingSession &&
+        existingSession.status !== 'completed' &&
+        Date.now() - new Date(existingSession.startedAt).getTime() < 24 * 3600 * 1000;
 
-    setResumableSession(isFreshActiveSession && existingSession ? existingSession : null);
+      setResumableSession(isFreshActiveSession && existingSession ? existingSession : null);
+    };
+    void recoverActiveSession();
   }, [isOpen]);
 
-  // Live 1s clock tick for Turn-Around Time & Sunset countdown
+  // Live 1s clock tick for Turn-Around Time, Sunset countdown & active recording elapsed timer
   useEffect(() => {
     if (!isOpen || !passportUnlocked) return;
     setTurnAroundNowMs(Date.now());
     const id = window.setInterval(() => {
-      setTurnAroundNowMs(Date.now());
+      const now = Date.now();
+      setTurnAroundNowMs(now);
+      if (isRecordingRef.current && recordingPausedAtRef.current === null) {
+        const sess = activeSessionRef.current;
+        const startIso = sess?.recordingStartedAt;
+        if (startIso) {
+          const startedMs = new Date(startIso).getTime();
+          if (Number.isFinite(startedMs) && startedMs > 0) {
+            const elapsedMs = Math.max(0, now - startedMs - totalPausedMsRef.current);
+            setElapsedRecordingSec(Math.floor(elapsedMs / 1000));
+          }
+        }
+      }
     }, 1000);
     return () => window.clearInterval(id);
   }, [isOpen, passportUnlocked]);
@@ -659,7 +697,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         return;
       }
       lastCloudSyncTsRef.current = now;
-      const res = await syncTrailSessionToCloudOrQueue(updatedSession, false);
+      setIsSyncingCloud(true);
+      let res: { synced: boolean; queuedOffline: boolean };
+      try {
+        res = await syncTrailSessionToCloudOrQueue(updatedSession, false);
+      } finally {
+        setIsSyncingCloud(false);
+      }
       if (res.queuedOffline) {
         if (offlineSinceMsRef.current === null) {
           offlineSinceMsRef.current = now;
@@ -745,22 +789,18 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           : null;
       const accuracy = rawAccuracy ?? 15;
       const isAcceptableAccuracy = rawAccuracy === null || rawAccuracy <= 50;
-      const activeSessNow = activeSessionRef.current;
-      const hasExistingRealFix =
-        currentGpsRef.current.hasRealFix ||
-        Boolean(
-          activeSessNow &&
-            (activeSessNow.coordSource === 'live_gps' ||
-              activeSessNow.coordSource === 'map_watch') &&
-            isValidGpsCoord(activeSessNow.lastKnownLat, activeSessNow.lastKnownLng)
-        );
 
-      // Preserve the hiker's exact high-accuracy pin/breadcrumbs instead of overwriting with >50m noisy canopy drift
-      if (!isAcceptableAccuracy && hasExistingRealFix) {
+      // Reject any noisy GPS fix (> 50m accuracy) before updating marker or breadcrumbs
+      if (!isAcceptableAccuracy) {
+        setIsWeakGpsSignal(true);
+        setWeakGpsAccuracy(rawAccuracy);
         const telSnap = await readLiveDeviceTelemetry(accuracy);
         setTelemetry(telSnap);
         return;
       }
+
+      setIsWeakGpsSignal(false);
+      setWeakGpsAccuracy(null);
 
       const altitude =
         typeof pos.altitude === 'number' && Number.isFinite(pos.altitude)
@@ -871,26 +911,48 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         }
       }
 
-      // Update Leaflet live blue GPS dot & auto-center (paused in Black Box Survival Mode to preserve battery)
+      // Update Leaflet live pulsing GPS dot, accuracy circle & Follow-Me auto-center
       const map = mapInstanceRef.current;
       if (map && !isSurvivalModeRef.current) {
+        if (!accuracyCircleRef.current) {
+          accuracyCircleRef.current = L.circle([loc.lat, loc.lng], {
+            radius: Math.max(4, loc.accuracy || 10),
+            color: '#38bdf8',
+            weight: 1.5,
+            opacity: 0.55,
+            fillColor: '#38bdf8',
+            fillOpacity: 0.16,
+            interactive: false,
+          }).addTo(map);
+        } else {
+          accuracyCircleRef.current.setLatLng([loc.lat, loc.lng]);
+          accuracyCircleRef.current.setRadius(Math.max(4, loc.accuracy || 10));
+        }
+
         if (!gpsMarkerRef.current) {
           const blueDotIcon = L.divIcon({
             className: 'custom-gps-marker',
-            html: '<div style="width: 18px; height: 18px; background: #38bdf8; border: 3px solid #ffffff; border-radius: 50%; box-shadow: 0 0 14px rgba(56,189,248,0.95);"></div>',
-            iconSize: [18, 18],
-            iconAnchor: [9, 9],
+            html: '<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(56,189,248,0.35);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></span><div style="position:relative;width:14px;height:14px;background:#0ea5e9;border:3px solid #ffffff;border-radius:50%;box-shadow:0 0 12px rgba(56,189,248,0.95);"></div></div>',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
           });
           gpsMarkerRef.current = L.marker([loc.lat, loc.lng], { icon: blueDotIcon }).addTo(map);
         } else {
           gpsMarkerRef.current.setLatLng([loc.lat, loc.lng]);
         }
-        if (isFullScreenMapRef.current && !autoCenteredFullScreenRef.current) {
+
+        if (followMeEnabledRef.current) {
+          map.panTo([loc.lat, loc.lng], { animate: true, duration: 0.5 });
+        } else if (isFullScreenMapRef.current && !autoCenteredFullScreenRef.current) {
           autoCenteredFullScreenRef.current = true;
           map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), 15), { animate: true });
         }
       }
 
+      const activeSessForGps = activeSessionRef.current;
+      const isTrailActiveForGps = Boolean(
+        activeSessForGps && activeSessForGps.status !== 'completed'
+      );
       await updateLastKnownMapGps({
         lat: loc.lat,
         lng: loc.lng,
@@ -898,8 +960,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         accuracy: loc.accuracy,
         timestamp: new Date().toISOString(),
         source: 'map_watch',
-        trailId: trail?.id,
-        trailName: trail?.name,
+        ...(isTrailActiveForGps
+          ? {
+              trailId: activeSessForGps!.trailId || trail?.id,
+              trailName: activeSessForGps!.trailName || trail?.name,
+            }
+          : {}),
       });
 
       const liveTelemetry = await readLiveDeviceTelemetry(accuracy);
@@ -925,12 +991,34 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         const elapsedSinceLastCrumbMs = last?.timestamp
           ? Date.now() - new Date(last.timestamp).getTime()
           : 999999;
-        const minStepMeters = isRecordingRef.current ? 8 : 25;
+
+        // Teleport / multipath spike filter: reject implied speed > 20 km/h (5.56 m/s) while recording
+        const deltaSec = elapsedSinceLastCrumbMs / 1000;
+        const isResumingSegment = resumeNeedsSegmentBreakRef.current;
+        const impliedSpeedMps =
+          last && !isResumingSegment && deltaSec > 0 ? distMoved / deltaSec : 0;
+        const isTeleportSpike =
+          Boolean(last) &&
+          !isResumingSegment &&
+          !isUpgradingFromFallback &&
+          !shouldAutoPingOnOpen &&
+          deltaSec > 0 &&
+          deltaSec < 300 &&
+          impliedSpeedMps > 5.56 &&
+          distMoved > 15;
+
+        if (isTeleportSpike) {
+          // Ignore multipath bounce so distance totals & breadcrumb path stay accurate
+          return;
+        }
+
+        const minStepMeters = isRecordingRef.current ? 5 : 25;
         const shouldAppendBreadcrumb =
+          isResumingSegment ||
           isUpgradingFromFallback ||
           shouldAutoPingOnOpen ||
           distMoved >= minStepMeters ||
-          elapsedSinceLastCrumbMs >= 40000 ||
+          elapsedSinceLastCrumbMs >= 30000 ||
           prevList.length === 0;
 
         const nowIso = new Date().toISOString();
@@ -946,15 +1034,21 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           timestamp: nowIso,
           accuracy,
           isQuickPing: shouldAutoPingOnOpen || isUpgradingFromFallback,
+          ...(isResumingSegment ? { segmentBreak: true } : {}),
           note: isUpgradingFromFallback
             ? 'Live GPS Acquired'
             : shouldAutoPingOnOpen
             ? 'App Open Quick Ping'
+            : isResumingSegment
+            ? 'Resumed Recording'
             : undefined,
         };
 
         const nextList = shouldAppendBreadcrumb ? [...prevList, newPt] : prevList;
         if (shouldAppendBreadcrumb) {
+          if (isResumingSegment) {
+            resumeNeedsSegmentBreakRef.current = false;
+          }
           breadcrumbsRef.current = nextList;
           setBreadcrumbs(nextList);
           saveActiveBreadcrumbsToLocalStorage(nextList);
@@ -962,20 +1056,80 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           saveActiveBreadcrumbsToLocalStorage(nextList);
         }
 
-        if (map && !isSurvivalModeRef.current && nextList.length > 1) {
-          const latLngs = nextList.map((b) => [b.lat, b.lng] as [number, number]);
-          if (!breadcrumbLineRef.current) {
-            breadcrumbLineRef.current = L.polyline(latLngs, {
-              color: '#38bdf8',
-              weight: 4,
-              dashArray: '5 5',
-            }).addTo(map);
-          } else {
-            breadcrumbLineRef.current.setLatLngs(latLngs);
+        if (map && !isSurvivalModeRef.current && nextList.length > 0) {
+          const segments: [number, number][][] = [];
+          for (const b of nextList) {
+            if (!segments.length || b.segmentBreak) {
+              segments.push([[b.lat, b.lng]]);
+            } else {
+              segments[segments.length - 1].push([b.lat, b.lng]);
+            }
+          }
+          const drawableSegments = segments.filter((seg) => seg.length > 1);
+          if (drawableSegments.length > 0) {
+            if (!breadcrumbLineRef.current) {
+              breadcrumbLineRef.current = L.polyline(drawableSegments as any, {
+                color: '#38bdf8',
+                weight: 4,
+                opacity: 0.95,
+              }).addTo(map);
+            } else {
+              breadcrumbLineRef.current.setLatLngs(drawableSegments as any);
+            }
+          }
+          if (!recordedStartMarkerRef.current) {
+            recordedStartMarkerRef.current = L.circleMarker(
+              [nextList[0].lat, nextList[0].lng],
+              {
+                radius: 7,
+                color: '#ffffff',
+                weight: 2.5,
+                fillColor: '#10b981',
+                fillOpacity: 1,
+              }
+            )
+              .bindTooltip('Recorded Start', { direction: 'top' })
+              .addTo(map);
           }
         }
 
         if (sess && sess.status !== 'completed') {
+          let totalDist = 0;
+          let elevGain = 0;
+          for (let i = 1; i < nextList.length; i += 1) {
+            const prevPt = nextList[i - 1];
+            const curPt = nextList[i];
+            if (curPt.segmentBreak) continue;
+            totalDist += haversineDistanceMeters(
+              prevPt.lat,
+              prevPt.lng,
+              curPt.lat,
+              curPt.lng
+            );
+            if (
+              typeof prevPt.altitude === 'number' &&
+              typeof curPt.altitude === 'number' &&
+              curPt.altitude > prevPt.altitude
+            ) {
+              elevGain += curPt.altitude - prevPt.altitude;
+            }
+          }
+          const startRecMs = sess.recordingStartedAt
+            ? new Date(sess.recordingStartedAt).getTime()
+            : 0;
+          const activeElapsedSec =
+            startRecMs > 0
+              ? Math.max(
+                  0,
+                  Math.floor(
+                    ((recordingPausedAtRef.current ?? Date.now()) -
+                      startRecMs -
+                      totalPausedMsRef.current) /
+                      1000
+                  )
+                )
+              : 0;
+
           const forceCloudSync =
             isUpgradingFromFallback || shouldAutoPingOnOpen || distMoved >= 25;
           await persistSessionProgress(
@@ -985,6 +1139,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               lastKnownLat: loc.lat,
               lastKnownLng: loc.lng,
               currentAltitude: loc.altitude,
+              totalDistanceMeters: Math.round(totalDist),
+              elevationGainM: Math.round(elevGain),
+              elapsedRecordingSec: activeElapsedSec,
+              totalPausedMs: totalPausedMsRef.current,
+              isPaused: recordingPausedAtRef.current !== null,
               currentLocation: {
                 lat: loc.lat,
                 lng: loc.lng,
@@ -1054,25 +1213,58 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       }).addTo(map);
 
       mapInstanceRef.current = map;
+      map.on('dragstart', () => {
+        setFollowMeEnabled(false);
+      });
 
       const gps = currentGpsRef.current;
       if (gps.hasRealFix) {
+        accuracyCircleRef.current = L.circle([gps.lat, gps.lng], {
+          radius: Math.max(4, gps.accuracy || 10),
+          color: '#38bdf8',
+          weight: 1.5,
+          opacity: 0.55,
+          fillColor: '#38bdf8',
+          fillOpacity: 0.16,
+          interactive: false,
+        }).addTo(map);
+
         const blueDotIcon = L.divIcon({
           className: 'custom-gps-marker',
-          html: '<div style="width: 18px; height: 18px; background: #38bdf8; border: 3px solid #ffffff; border-radius: 50%; box-shadow: 0 0 14px rgba(56,189,248,0.95);"></div>',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
+          html: '<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(56,189,248,0.35);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></span><div style="position:relative;width:14px;height:14px;background:#0ea5e9;border:3px solid #ffffff;border-radius:50%;box-shadow:0 0 12px rgba(56,189,248,0.95);"></div></div>',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
         });
         gpsMarkerRef.current = L.marker([gps.lat, gps.lng], { icon: blueDotIcon }).addTo(map);
       }
 
-      if (breadcrumbs.length > 1) {
-        const latLngs = breadcrumbs.map((b) => [b.lat, b.lng] as [number, number]);
-        breadcrumbLineRef.current = L.polyline(latLngs, {
-          color: '#38bdf8',
-          weight: 4,
-          dashArray: '5 5',
-        }).addTo(map);
+      if (breadcrumbs.length > 0) {
+        recordedStartMarkerRef.current = L.circleMarker(
+          [breadcrumbs[0].lat, breadcrumbs[0].lng],
+          {
+            radius: 7,
+            color: '#ffffff',
+            weight: 2.5,
+            fillColor: '#10b981',
+            fillOpacity: 1,
+          }
+        )
+          .bindTooltip('Recorded Start', { direction: 'top' })
+          .addTo(map);
+
+        const segs: [number, number][][] = [];
+        for (const b of breadcrumbs) {
+          if (!segs.length || b.segmentBreak) segs.push([[b.lat, b.lng]]);
+          else segs[segs.length - 1].push([b.lat, b.lng]);
+        }
+        const drawable = segs.filter((s) => s.length > 1);
+        if (drawable.length > 0) {
+          breadcrumbLineRef.current = L.polyline(drawable as any, {
+            color: '#38bdf8',
+            weight: 4,
+            opacity: 0.95,
+          }).addTo(map);
+        }
       }
     }
 
@@ -1098,6 +1290,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         trailheadMarkerRef.current = null;
         peakMarkerRef.current = null;
         gpsMarkerRef.current = null;
+        accuracyCircleRef.current = null;
+        recordedStartMarkerRef.current = null;
         breadcrumbLineRef.current = null;
         backtrackGlowLineRef.current = null;
         backtrackCoreLineRef.current = null;
@@ -1106,21 +1300,41 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
   }, [isOpen, passportUnlocked]);
 
-  // Keep Leaflet breadcrumb polyline synchronized whenever breadcrumbs are restored, recorded, or reset
+  // Keep Leaflet multi-segment breadcrumb polyline & Start pin synchronized
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !passportUnlocked || isSurvivalMode) return;
 
-    if (breadcrumbs.length > 1) {
-      const latLngs = breadcrumbs.map((b) => [b.lat, b.lng] as [number, number]);
+    if (breadcrumbs.length > 0 && !recordedStartMarkerRef.current) {
+      recordedStartMarkerRef.current = L.circleMarker(
+        [breadcrumbs[0].lat, breadcrumbs[0].lng],
+        {
+          radius: 7,
+          color: '#ffffff',
+          weight: 2.5,
+          fillColor: '#10b981',
+          fillOpacity: 1,
+        }
+      )
+        .bindTooltip('Recorded Start', { direction: 'top' })
+        .addTo(map);
+    }
+
+    const segs: [number, number][][] = [];
+    for (const b of breadcrumbs) {
+      if (!segs.length || b.segmentBreak) segs.push([[b.lat, b.lng]]);
+      else segs[segs.length - 1].push([b.lat, b.lng]);
+    }
+    const drawable = segs.filter((s) => s.length > 1);
+    if (drawable.length > 0) {
       if (!breadcrumbLineRef.current) {
-        breadcrumbLineRef.current = L.polyline(latLngs, {
+        breadcrumbLineRef.current = L.polyline(drawable as any, {
           color: '#38bdf8',
           weight: 4,
-          dashArray: '5 5',
+          opacity: 0.95,
         }).addTo(map);
       } else {
-        breadcrumbLineRef.current.setLatLngs(latLngs);
+        breadcrumbLineRef.current.setLatLngs(drawable as any);
       }
     } else if (breadcrumbLineRef.current) {
       breadcrumbLineRef.current.remove();
@@ -1353,19 +1567,6 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       map.setView(fitPts[0], 15);
     }
     setTimeout(() => map.invalidateSize(), 150);
-
-    if (!currentGpsRef.current.hasRealFix && pts[0]) {
-      updateLastKnownMapGps({
-        lat: pts[0][0],
-        lng: pts[0][1],
-        altitude: selectedTrail.elevationProfile?.[0]?.altitude || 1450,
-        accuracy: null,
-        timestamp: new Date().toISOString(),
-        source: 'trailhead',
-        trailId: selectedTrail.id,
-        trailName: selectedTrail.name,
-      });
-    }
   }, [selectedTrail, passportUnlocked, isOpen]);
 
   // Combined 1-Second Safety Monitor Loop focused on Overdue Check-Out & 5-Min Start Failsafe
@@ -1682,10 +1883,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   };
 
   const handleRecenterTrailGps = () => {
+    const nextFollow = !followMeEnabled;
+    setFollowMeEnabled(nextFollow);
     const map = mapInstanceRef.current;
-    if (!map) return;
+    if (!map || !nextFollow) return;
     if (currentGpsRef.current.hasRealFix) {
-      map.setView([currentGpsRef.current.lat, currentGpsRef.current.lng], 16, { animate: true });
+      map.setView([currentGpsRef.current.lat, currentGpsRef.current.lng], Math.max(map.getZoom(), 16), { animate: true });
     } else if (selectedTrailRef.current?.coordinates?.[0]) {
       map.setView(selectedTrailRef.current.coordinates[0], 15, { animate: true });
     }
@@ -2016,43 +2219,62 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     const trimmedName = hikerName.trim();
     const trimmedContactName = emergencyContactName.trim();
     const trimmedPhone = emergencyContact.trim();
+    const phoneDigits = trimmedPhone.replace(/\D/g, '');
     const parsedHours = parseFloat(expectedHours);
     const parsedGroup = parseInt(groupSize, 10);
 
-    if (
-      !selectedTrailId ||
-      !trimmedName ||
-      !trimmedContactName ||
-      !trimmedPhone ||
-      trimmedPhone.length < 6 ||
-      !Number.isFinite(parsedGroup) ||
-      parsedGroup < 1 ||
-      !Number.isFinite(parsedHours) ||
-      parsedHours < 0.5
-    ) {
+    const missingFields: string[] = [];
+    if (!selectedTrailId) missingFields.push(language === 'bm' ? 'Laluan' : 'Trail');
+    if (!trimmedName) missingFields.push(language === 'bm' ? 'Nama Pendaki' : 'Hiker Name');
+    if (!Number.isFinite(parsedGroup) || parsedGroup < 1) {
+      missingFields.push(language === 'bm' ? 'Bilangan Ahli (min 1)' : 'Party Size (min 1)');
+    }
+    if (!trimmedContactName) {
+      missingFields.push(language === 'bm' ? 'Nama Kenalan Kecemasan' : 'Emergency Contact Name');
+    }
+    if (!trimmedPhone || phoneDigits.length < 6) {
+      missingFields.push(
+        language === 'bm' ? 'No. Telefon Kenalan Kecemasan (sah)' : 'Valid Emergency Contact Phone'
+      );
+    }
+    if (!Number.isFinite(parsedHours) || parsedHours < 0.5) {
+      missingFields.push(
+        language === 'bm' ? 'Anggaran Tempoh Pulang (min 0.5 jam)' : 'Expected Return Duration (min 0.5 hr)'
+      );
+    }
+
+    if (missingFields.length > 0) {
       setFormError(
         language === 'bm'
-          ? 'Sila pilih laluan dan lengkapkan Nama Pendaki, Nama & Nombor Telefon Kenalan Kecemasan, Saiz Kumpulan, dan Anggaran Tempoh Pulang.'
-          : 'Please select a trail and complete Hiker Name, Emergency Contact Name & Phone, Party Size, and Expected Return Duration.'
+          ? `Sila lengkapkan ruangan berikut: ${missingFields.join(', ')}.`
+          : `Please complete: ${missingFields.join(', ')}.`
       );
       return;
+    }
+
+    const chosenTrail = CAMERON_TRAILS.find((x) => x.id === selectedTrailId) || selectedTrail;
+    if (chosenTrail.id !== selectedTrail.id) {
+      setSelectedTrail(chosenTrail);
     }
 
     setIsSubmittingPassport(true);
 
     try {
       const existingCard = firebaseService.getEmergencyCard();
-      await firebaseService.saveEmergencyCard({
-        ...existingCard,
-        fullLegalName: existingCard.fullLegalName || trimmedName,
-        designatedSosNumber: trimmedPhone,
-        primaryContact: {
-          label: existingCard.primaryContact?.label || 'ICE 1',
-          name: trimmedContactName,
-          relationship: existingCard.primaryContact?.relationship || 'Emergency Contact',
-          phone: trimmedPhone,
-        },
-      });
+      // Save locally synchronously; cloud sync runs in background so slow/offline Firestore never blocks trail start
+      void firebaseService
+        .saveEmergencyCard({
+          ...existingCard,
+          fullLegalName: existingCard.fullLegalName || trimmedName,
+          designatedSosNumber: trimmedPhone,
+          primaryContact: {
+            label: existingCard.primaryContact?.label || 'ICE 1',
+            name: trimmedContactName,
+            relationship: existingCard.primaryContact?.relationship || 'Emergency Contact',
+            phone: trimmedPhone,
+          },
+        })
+        .catch(() => {});
 
       const liveTelemetry = await readLiveDeviceTelemetry(currentGps.accuracy);
       setTelemetry(liveTelemetry);
@@ -2065,6 +2287,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         source: 'live_gps' | 'map_watch' | 'trailhead';
       };
 
+      const trailheadCoord = chosenTrail.coordinates?.[0] || [4.4715, 101.3805];
+      const trailheadAlt = chosenTrail.elevationProfile?.[0]?.altitude || 1480;
+
       if (currentGpsRef.current.hasRealFix) {
         resolvedStartFix = {
           lat: currentGpsRef.current.lat,
@@ -2074,8 +2299,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           source: 'live_gps',
         };
       } else {
-        const quickGps = await resolveBestSosCoordinates(2500);
-        if (quickGps.source === 'live_gps' || quickGps.source === 'map_watch') {
+        const quickGps = await resolveBestSosCoordinates(2000).catch(() => null);
+        if (quickGps && (quickGps.source === 'live_gps' || quickGps.source === 'map_watch')) {
           resolvedStartFix = {
             lat: quickGps.lat,
             lng: quickGps.lng,
@@ -2092,9 +2317,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           });
         } else {
           resolvedStartFix = {
-            lat: selectedTrail.coordinates[0][0],
-            lng: selectedTrail.coordinates[0][1],
-            altitude: selectedTrail.elevationProfile[0]?.altitude || 1480,
+            lat: trailheadCoord[0],
+            lng: trailheadCoord[1],
+            altitude: trailheadAlt,
             accuracy: null,
             source: 'trailhead',
           };
@@ -2103,12 +2328,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
       const startCoords = resolvedStartFix;
 
-      await updateLastKnownMapGps({
+      void updateLastKnownMapGps({
         ...startCoords,
         timestamp: new Date().toISOString(),
-        trailId: selectedTrail.id,
-        trailName: selectedTrail.name,
-      });
+        trailId: chosenTrail.id,
+        trailName: chosenTrail.name,
+      }).catch(() => {});
 
       const nowMs = Date.now();
       const startedAt = new Date(nowMs).toISOString();
@@ -2124,8 +2349,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         hikerName: trimmedName,
         ...(hikerPhone.trim() ? { hikerPhone: hikerPhone.trim() } : {}),
         userEmail: currentUser?.email || 'guest-hiker@camgo.my',
-        trailId: selectedTrail.id,
-        trailName: selectedTrail.name,
+        trailId: chosenTrail.id,
+        trailName: chosenTrail.name,
         groupSize: parsedGroup,
         emergencyContactName: trimmedContactName,
         emergencyContact: trimmedPhone,
@@ -2174,9 +2399,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         lastUpdatedAt: startedAt,
       };
 
-      const syncRes = await syncTrailSessionToCloudOrQueue(newSession, true);
+      // Immediately persist locally and unlock Trail Map so zero-signal / stalled cloud never blocks starting a trail
+      saveCachedActiveTrailSession(newSession);
       lastCloudSyncTsRef.current = Date.now();
-      setPendingSyncCount(await getQueuedTrailSessionCount());
 
       isCheckingOutRef.current = false;
       setGeoWatchStopped(false);
@@ -2194,30 +2419,62 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       saveActiveBreadcrumbsToLocalStorage(newSession.breadcrumbs);
       setTimeRemainingSeconds(Math.round(parsedHours * 3600));
       setQuickPingFeedback({
-        message: syncRes.queuedOffline
-          ? language === 'bm'
-            ? 'Daftar masuk disimpan luar talian — akan disegerakkan secara automatik apabila isyarat kembali.'
-            : 'Check-in saved offline — will auto-sync to your safety link when signal reconnects.'
-          : language === 'bm'
-            ? 'Daftar masuk & lokasi GPS disegerakkan.'
-            : 'Check-in & GPS checkpoint synced.',
-        queuedOffline: syncRes.queuedOffline,
+        message:
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? language === 'bm'
+              ? 'Daftar masuk disimpan luar talian — akan disegerakkan secara automatik apabila isyarat kembali.'
+              : 'Check-in saved offline — will auto-sync to your safety link when signal reconnects.'
+            : language === 'bm'
+            ? 'Daftar masuk dimulakan & sedang menyegerak GPS...'
+            : 'Check-in started & syncing GPS checkpoint...',
+        queuedOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
       });
       setPassportUnlocked(true);
 
-      const alertRes = await sendInitialTrailCheckInAlert(newSession);
-      setInitialAlertResult(alertRes);
+      // Sync to Firestore / IndexedDB outbox in background with timeout fallback
+      void syncTrailSessionToCloudOrQueue(newSession, true)
+        .then(async (syncRes) => {
+          setPendingSyncCount(await getQueuedTrailSessionCount());
+          setQuickPingFeedback({
+            message: syncRes.queuedOffline
+              ? language === 'bm'
+                ? 'Daftar masuk disimpan luar talian — akan disegerakkan secara automatik apabila isyarat kembali.'
+                : 'Check-in saved offline — will auto-sync to your safety link when signal reconnects.'
+              : language === 'bm'
+              ? 'Daftar masuk & lokasi GPS disegerakkan.'
+              : 'Check-in & GPS checkpoint synced.',
+            queuedOffline: syncRes.queuedOffline,
+          });
+        })
+        .catch(() => {});
+
+      const fallbackMsg = buildSafeCheckInWhatsAppMessage(newSession);
+      const fallbackWhatsApp = buildWhatsAppLink(trimmedPhone, fallbackMsg);
       setIsIceCardExpandedMobile(true);
+      triggerProgrammaticDeepLink(fallbackWhatsApp, true);
+
+      void sendInitialTrailCheckInAlert(newSession)
+        .then((alertRes) => {
+          setInitialAlertResult(alertRes);
+        })
+        .catch(() => {});
+
       mintTrailStampOnEvent({
-        trailId: selectedTrail.id,
-        trailName: selectedTrail.name,
+        trailId: chosenTrail.id,
+        trailName: chosenTrail.name,
         via: 'trail_checkin',
         uid: currentUser?.uid,
-        lat: currentGps.hasRealFix ? currentGps.lat : undefined,
-        lng: currentGps.hasRealFix ? currentGps.lng : undefined,
+        lat: currentGpsRef.current.hasRealFix ? currentGpsRef.current.lat : undefined,
+        lng: currentGpsRef.current.hasRealFix ? currentGpsRef.current.lng : undefined,
       }).catch(() => {});
-      recordCheckInOrArScan(selectedTrail.id, 'trail_checkin', selectedTrail.name);
-      triggerProgrammaticDeepLink(alertRes.whatsappUrl, true);
+      recordCheckInOrArScan(chosenTrail.id, 'trail_checkin', chosenTrail.name);
+    } catch (err) {
+      console.error('[TrailEngine] Failed to start trail check-in:', err);
+      setFormError(
+        language === 'bm'
+          ? 'Gagal memulakan daftar masuk laluan. Sila cuba semula.'
+          : 'Unable to start trail check-in right now. Please try again.'
+      );
     } finally {
       setIsSubmittingPassport(false);
     }
@@ -2237,7 +2494,16 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     if (restoredBreadcrumbs.length > 0) {
       saveActiveBreadcrumbsToLocalStorage(restoredBreadcrumbs);
     }
-    setIsRecording(Boolean(resumableSession.recordingStartedAt));
+    totalPausedMsRef.current = resumableSession.totalPausedMs || 0;
+    recordingPausedAtRef.current = resumableSession.pausedAt
+      ? new Date(resumableSession.pausedAt).getTime()
+      : null;
+    if (resumableSession.elapsedRecordingSec) {
+      setElapsedRecordingSec(resumableSession.elapsedRecordingSec);
+    }
+    setIsRecording(
+      Boolean(resumableSession.recordingStartedAt) && !resumableSession.isPaused
+    );
     if (restoredBreadcrumbs[0]) {
       setPinnedStart({ lat: restoredBreadcrumbs[0].lat, lng: restoredBreadcrumbs[0].lng });
     }
@@ -2323,14 +2589,20 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     }
   };
 
-  // Record Trail Toggle -> Prompt WhatsApp/SMS Start Alert & Arm 5-Min Auto-Trigger Failsafe
+  // Record Trail Toggle -> Atomic Pause / Resume (no jump line across pauses) + Start Alert Failsafe
   const handleToggleRecording = async () => {
     if (isRecording) {
+      const pausedAtMs = Date.now();
+      recordingPausedAtRef.current = pausedAtMs;
       setIsRecording(false);
       if (activeSession) {
         await persistSessionProgress(
           {
             ...activeSession,
+            isPaused: true,
+            pausedAt: new Date(pausedAtMs).toISOString(),
+            totalPausedMs: totalPausedMsRef.current,
+            elapsedRecordingSec,
             breadcrumbs,
             updatedAt: new Date().toISOString(),
           },
@@ -2338,6 +2610,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         );
       }
       return;
+    }
+
+    const wasPaused = recordingPausedAtRef.current !== null && breadcrumbs.length > 0;
+    if (wasPaused && recordingPausedAtRef.current !== null) {
+      totalPausedMsRef.current += Math.max(0, Date.now() - recordingPausedAtRef.current);
+      recordingPausedAtRef.current = null;
+      resumeNeedsSegmentBreakRef.current = true;
     }
 
     const fix = currentGps.hasRealFix
@@ -2348,7 +2627,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           altitude: selectedTrail.elevationProfile?.[0]?.altitude || 1480,
         };
 
-    setPinnedStart({ lat: fix.lat, lng: fix.lng });
+    if (!pinnedStart) {
+      setPinnedStart({ lat: fix.lat, lng: fix.lng });
+    }
     const startPt: TrailBreadcrumbPoint = {
       lat: fix.lat,
       lng: fix.lng,
@@ -2360,8 +2641,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       }),
       timestamp: new Date().toISOString(),
       accuracy: currentGps.hasRealFix ? currentGps.accuracy : null,
+      ...(wasPaused ? { segmentBreak: true, note: 'Resumed Recording' } : {}),
     };
     const nextCrumbs = [...breadcrumbs, startPt];
+    if (wasPaused) {
+      resumeNeedsSegmentBreakRef.current = false;
+    }
     setBreadcrumbs(nextCrumbs);
     saveActiveBreadcrumbsToLocalStorage(nextCrumbs);
     setIsRecording(true);
@@ -2382,6 +2667,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       const updated: TrailSafetySession = {
         ...activeSession,
         recordingStartedAt: recIso,
+        isPaused: false,
+        pausedAt: null,
+        totalPausedMs: totalPausedMsRef.current,
         breadcrumbs: nextCrumbs,
         lastKnownLat: fix.lat,
         lastKnownLng: fix.lng,
@@ -2430,6 +2718,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       breadcrumbLineRef.current.remove();
       breadcrumbLineRef.current = null;
     }
+    if (recordedStartMarkerRef.current) {
+      recordedStartMarkerRef.current.remove();
+      recordedStartMarkerRef.current = null;
+    }
+    if (accuracyCircleRef.current) {
+      accuracyCircleRef.current.remove();
+      accuracyCircleRef.current = null;
+    }
     if (backtrackGlowLineRef.current) {
       backtrackGlowLineRef.current.remove();
       backtrackGlowLineRef.current = null;
@@ -2442,6 +2738,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       backtrackTargetMarkerRef.current.remove();
       backtrackTargetMarkerRef.current = null;
     }
+    recordingPausedAtRef.current = null;
+    totalPausedMsRef.current = 0;
+    resumeNeedsSegmentBreakRef.current = false;
+    setElapsedRecordingSec(0);
+    setIsWeakGpsSignal(false);
+    setWeakGpsAccuracy(null);
+    setIsConfirmingEndHike(false);
+    setFollowMeEnabled(true);
     setIsRecording(false);
     setBreadcrumbs([]);
     clearActiveBreadcrumbsLocalStorage();
@@ -2512,6 +2816,52 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
   const handleCheckOutSafely = async () => {
     const endingSession = activeSession || getCachedActiveTrailSession();
+    const finalCrumbs = breadcrumbsRef.current.length > 0 ? breadcrumbsRef.current : (endingSession?.breadcrumbs || []);
+
+    // Compute final hike stats (ignoring segmentBreak gaps across pauses)
+    let totalDistM = 0;
+    let elevGainM = 0;
+    for (let i = 1; i < finalCrumbs.length; i += 1) {
+      const prev = finalCrumbs[i - 1];
+      const cur = finalCrumbs[i];
+      if (cur.segmentBreak) continue;
+      totalDistM += haversineDistanceMeters(prev.lat, prev.lng, cur.lat, cur.lng);
+      if (
+        typeof prev.altitude === 'number' &&
+        typeof cur.altitude === 'number' &&
+        cur.altitude > prev.altitude
+      ) {
+        elevGainM += cur.altitude - prev.altitude;
+      }
+    }
+    const startMs = endingSession?.recordingStartedAt
+      ? new Date(endingSession.recordingStartedAt).getTime()
+      : endingSession?.startedAt
+      ? new Date(endingSession.startedAt).getTime()
+      : 0;
+    const durationSec =
+      elapsedRecordingSec > 0
+        ? elapsedRecordingSec
+        : startMs > 0
+        ? Math.max(0, Math.floor((Date.now() - startMs - totalPausedMsRef.current) / 1000))
+        : 0;
+    const distKmVal = totalDistM / 1000;
+    const avgPaceMinPerKm =
+      distKmVal >= 0.05 && durationSec > 0 ? durationSec / 60 / distKmVal : null;
+    const hrs = Math.floor(durationSec / 3600);
+    const mins = Math.floor((durationSec % 3600) / 60);
+    const secs = durationSec % 60;
+    const durationLabel =
+      hrs > 0
+        ? `${hrs}h ${mins}m`
+        : mins > 0
+        ? `${mins}m ${secs}s`
+        : `${secs}s`;
+    const avgPaceLabel = avgPaceMinPerKm
+      ? `${Math.floor(avgPaceMinPerKm)}:${String(
+          Math.round((avgPaceMinPerKm % 1) * 60)
+        ).padStart(2, '0')} /km`
+      : '—';
 
     // 1. Synchronously lock & kill all overdue/inactivity timers and stop watchPosition immediately
     isCheckingOutRef.current = true;
@@ -2538,7 +2888,17 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
     // 3. Atomically mark session completed in Firestore (or queue in IndexedDB if offline)
     if (endingSession) {
-      await markTrailSessionCheckedOut(endingSession);
+      const completedPayload: TrailSafetySession = {
+        ...endingSession,
+        breadcrumbs: finalCrumbs,
+        totalDistanceMeters: Math.round(totalDistM),
+        elevationGainM: Math.round(elevGainM),
+        elapsedRecordingSec: durationSec,
+        avgPaceMinPerKm,
+        isPaused: false,
+        pausedAt: null,
+      };
+      await markTrailSessionCheckedOut(completedPayload);
       await clearCachedTrailSessionAndGps();
       mintTrailStampOnEvent({
         trailId: endingSession.trailId || selectedTrail.id,
@@ -2557,6 +2917,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         trailName: endingSession.trailName,
         contactName: endingSession.emergencyContactName || 'Emergency Contact',
         whatsappUrl: buildSafeCheckoutWhatsAppUrl(endingSession),
+        stats: {
+          distanceKm: distKmVal.toFixed(2),
+          durationLabel,
+          avgPaceLabel,
+          elevationGainM: Math.round(elevGainM),
+        },
       });
     } else {
       await clearCachedTrailSessionAndGps();
@@ -3105,6 +3471,42 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   ? `Hantar pengesahan WhatsApp bahawa anda telah keluar dengan selamat kepada ${safeCheckoutConfirm.contactName}.`
                   : `Send a quick WhatsApp confirmation to ${safeCheckoutConfirm.contactName} letting them know you have safely exited the trail.`}
               </p>
+              {safeCheckoutConfirm.stats && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                  <div className="rounded-xl bg-black/30 border border-emerald-400/25 px-2.5 py-2 text-center">
+                    <div className="text-[10px] font-mono uppercase text-emerald-300/80">
+                      {language === 'bm' ? 'Jarak' : 'Distance'}
+                    </div>
+                    <div className="text-sm font-black text-white tabular-nums">
+                      {safeCheckoutConfirm.stats.distanceKm} km
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-black/30 border border-emerald-400/25 px-2.5 py-2 text-center">
+                    <div className="text-[10px] font-mono uppercase text-emerald-300/80">
+                      {language === 'bm' ? 'Tempoh' : 'Duration'}
+                    </div>
+                    <div className="text-sm font-black text-white tabular-nums">
+                      {safeCheckoutConfirm.stats.durationLabel}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-black/30 border border-emerald-400/25 px-2.5 py-2 text-center">
+                    <div className="text-[10px] font-mono uppercase text-emerald-300/80">
+                      {language === 'bm' ? 'Rentak Purata' : 'Avg Pace'}
+                    </div>
+                    <div className="text-sm font-black text-white tabular-nums">
+                      {safeCheckoutConfirm.stats.avgPaceLabel}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-black/30 border border-emerald-400/25 px-2.5 py-2 text-center">
+                    <div className="text-[10px] font-mono uppercase text-emerald-300/80">
+                      {language === 'bm' ? 'Ketinggian +' : 'Elev. Gain'}
+                    </div>
+                    <div className="text-sm font-black text-white tabular-nums">
+                      +{safeCheckoutConfirm.stats.elevationGainM}m
+                    </div>
+                  </div>
+                </div>
+              )}
               <a
                 href={safeCheckoutConfirm.whatsappUrl}
                 target="_blank"
@@ -3124,6 +3526,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           {/* ==================== SAFETY PASSPORT & TRAIL UNLOCK FORM ==================== */}
           {!passportUnlocked && (
             <form
+              noValidate
               onSubmit={handleSubmitSafetyPassport}
               className="p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl bg-stone-950/90 border border-emerald-500/40 shadow-xl space-y-4 animate-in fade-in duration-200"
             >
@@ -3147,7 +3550,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                         className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 cursor-pointer flex items-center justify-center gap-1.5 shadow-md"
                       >
                         <Navigation className="w-3.5 h-3.5 shrink-0" />
-                        <span>{language === 'bm' ? 'Sambung Peta Aktif' : 'Resume Active Map'}</span>
+                        <span>{language === 'bm' ? 'Sambung Mendaki' : 'Resume Hike'}</span>
                       </button>
 
                       {!isConfirmingResetSession ? (
@@ -3157,7 +3560,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                           className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-rose-500/40 text-rose-300 font-bold text-xs shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                          <span>{language === 'bm' ? 'Set Semula Peta' : 'Reset Active Map'}</span>
+                          <span>{language === 'bm' ? 'Simpan & Tamat' : 'Save & End'}</span>
                         </button>
                       ) : (
                         <div className="flex items-center gap-1.5">
@@ -3166,7 +3569,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                             onClick={handleResetActiveCachedSession}
                             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shrink-0 cursor-pointer shadow-md"
                           >
-                            {language === 'bm' ? 'Sahkan Set Semula' : 'Confirm Reset'}
+                            {language === 'bm' ? 'Sahkan Tamat' : 'Confirm End'}
                           </button>
                           <button
                             type="button"
@@ -3699,6 +4102,16 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 )}
               </div>
 
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/60 text-xs text-rose-100 font-semibold flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div className="flex items-center gap-1.5 sm:gap-2.5 w-full min-w-0">
                 <button
                   type="button"
@@ -3711,7 +4124,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                 <button
                   type="submit"
-                  disabled={isSubmittingPassport || !canSubmitPassport}
+                  disabled={isSubmittingPassport}
                   className="no-mobile-clamp flex-1 min-w-0 min-h-[46px] sm:min-h-[52px] py-2 sm:py-3.5 px-3 sm:px-5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-heading font-black text-xs sm:text-base shadow-xl shadow-emerald-950 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-[0.99]"
                 >
                   <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
@@ -3760,9 +4173,34 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                           <span className="text-[10px] font-mono font-black uppercase text-emerald-300 tracking-wider">
                             {language === 'bm' ? 'Kongsi Pautan Jejak Langsung' : 'Share Live Tracking Link'}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[9px] font-mono font-bold">
-                            {pendingSyncCount > 0 || !telemetry.isOnline ? 'Offline Queue' : 'Live Sync'}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                              !telemetry.isOnline
+                                ? 'bg-amber-500/20 text-amber-200'
+                                : isSyncingCloud || pendingSyncCount > 0
+                                ? 'bg-sky-500/20 text-sky-200'
+                                : 'bg-emerald-500/20 text-emerald-200'
+                            }`}
+                          >
+                            {!telemetry.isOnline
+                              ? language === 'bm'
+                                ? 'Luar Talian (Merakam)'
+                                : 'Offline (Recording Locally)'
+                              : isSyncingCloud || pendingSyncCount > 0
+                              ? language === 'bm'
+                                ? 'Menyegerak...'
+                                : 'Syncing'
+                              : language === 'bm'
+                              ? 'Dalam Talian'
+                              : 'Online'}
                           </span>
+                          {isWeakGpsSignal && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[9px] font-mono font-bold">
+                              {language === 'bm'
+                                ? `GPS Lemah${weakGpsAccuracy ? ` (±${weakGpsAccuracy}m)` : ''}`
+                                : `Weak GPS signal${weakGpsAccuracy ? ` (±${weakGpsAccuracy}m)` : ''}`}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] font-mono text-stone-300 truncate">
                           {liveTrackingUrl}
@@ -3820,16 +4258,39 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={handleCheckOutSafely}
-                      className="min-h-[40px] px-2 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {language === 'bm' ? 'Tamat (Selamat)' : "End Check-In (I'm Safe)"}
-                      </span>
-                    </button>
+                    {!isConfirmingEndHike ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsConfirmingEndHike(true)}
+                        className="min-h-[40px] px-2 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {language === 'bm' ? 'Tamat (Selamat)' : "End Check-In (I'm Safe)"}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsConfirmingEndHike(false);
+                            void handleCheckOutSafely();
+                          }}
+                          className="min-h-[40px] flex-1 px-2 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-[10px] sm:text-xs cursor-pointer shadow"
+                        >
+                          {language === 'bm' ? 'Tamat?' : 'End Hike?'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsConfirmingEndHike(false)}
+                          aria-label={language === 'bm' ? 'Batal' : 'Cancel'}
+                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-[10px] font-bold cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -4879,11 +5340,26 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     <button
                       type="button"
                       onClick={handleRecenterTrailGps}
-                      className="w-10 h-10 rounded-full bg-white/88 hover:bg-white border border-white/70 shadow-[0_6px_18px_rgba(0,0,0,0.14)] backdrop-blur-xl flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-                      title="Center on Current GPS"
-                      aria-label="Center on Current GPS"
+                      className={`w-10 h-10 rounded-full border shadow-[0_6px_18px_rgba(0,0,0,0.14)] backdrop-blur-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                        followMeEnabled
+                          ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+                          : 'bg-white/88 hover:bg-white border-white/70 text-[#0B663A]'
+                      }`}
+                      title={
+                        followMeEnabled
+                          ? 'Follow Me: ON (tap to pan freely)'
+                          : 'Follow Me: OFF (tap to auto-center)'
+                      }
+                      aria-label={
+                        followMeEnabled ? 'Disable Follow Me auto-center' : 'Enable Follow Me auto-center'
+                      }
+                      aria-pressed={followMeEnabled}
                     >
-                      <Navigation className="w-4 h-4 text-[#0B663A] fill-[#0B663A]" />
+                      <Navigation
+                        className={`w-4 h-4 ${
+                          followMeEnabled ? 'text-white fill-white' : 'text-[#0B663A] fill-[#0B663A]'
+                        }`}
+                      />
                     </button>
 
                     <button
