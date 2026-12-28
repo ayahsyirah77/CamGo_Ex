@@ -57,6 +57,7 @@ import { TOWNSHIP_PORTALS } from '../data/initialData';
 import { CamLogo } from './CamLogo';
 import { BUSINESS_TAXONOMY, normalizeHomestayTaxonomySubCategory } from '../data/businessTaxonomy';
 import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
+import { TrailMonitorDashboard } from './TrailMonitorDashboard';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
 import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { getFirebaseAuthHeaders } from '../utils/adminAuth';
@@ -6210,7 +6211,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {activeAdminSection === 'trails' && (
-          /* Live Hiker Trail Safety Passports & Overdue Alert Monitor */
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-mono text-stone-400">
+                Full command center view with Split 2×2 maps, weather/wind overlay, incident logging &amp; PDF/CSV reports
+              </div>
+              <a
+                href="/admin/trails-monitor"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Standalone Command View</span>
+              </a>
+            </div>
+            <TrailMonitorDashboard
+              currentUser={currentUser}
+              language={language}
+              embedded
+              onOpenStandaloneTracker={(sid) =>
+                setPreviewTrackSession({ sessionId: sid, token: null })
+              }
+            />
+          {/* Live Hiker Trail Safety Passports & Overdue Alert Monitor */}
           <div className="p-5 sm:p-6 rounded-3xl bg-stone-900/95 border border-rose-500/35 shadow-xl space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div className="flex items-center gap-3">
@@ -6397,6 +6421,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 })}
               </div>
             )}
+          </div>
           </div>
           )}
 

@@ -54,6 +54,7 @@ import { MotorbikeRentalModal } from './components/MotorbikeRentalModal';
 import { MasjidSurauModal } from './components/MasjidSurauModal';
 import { OfflineTrailEngineModal } from './components/OfflineTrailEngineModal';
 import { EmergencyContactTrackerView } from './components/EmergencyContactTrackerView';
+import { TrailMonitorDashboard } from './components/TrailMonitorDashboard';
 import { VerifiedInvoiceView } from './components/VerifiedInvoiceView';
 import { EmergencySosWidget } from './components/EmergencySosWidget';
 import { VoiceLanguageManager } from './components/VoiceLanguageManager';
@@ -249,8 +250,28 @@ function checkIsPassportRoute(): boolean {
   return pathname.startsWith('/passport');
 }
 
+function checkIsTrailsMonitorRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+  return pathname === '/admin/trails-monitor';
+}
+
 function getInitialTrailTrackParams(): { sessionId: string; token: string | null } | null {
   if (typeof window === 'undefined') return null;
+  const pathMatch = window.location.pathname.match(/^\/track\/([^/]+)\/?$/i);
+  if (pathMatch?.[1]) {
+    let decodedId = pathMatch[1];
+    try {
+      decodedId = decodeURIComponent(pathMatch[1]);
+    } catch {
+      decodedId = pathMatch[1];
+    }
+    const params = new URLSearchParams(window.location.search);
+    return {
+      sessionId: decodedId.trim(),
+      token: params.get('token')?.trim() || null,
+    };
+  }
   const params = new URLSearchParams(window.location.search);
   const trackSessionId = params.get('track')?.trim();
   if (trackSessionId) {
@@ -341,6 +362,9 @@ export default function App() {
     sessionId: string;
     token: string | null;
   } | null>(getInitialTrailTrackParams);
+  const [isTrailsMonitorRoute, setIsTrailsMonitorRoute] = useState<boolean>(
+    checkIsTrailsMonitorRoute
+  );
   const [invoiceRouteParams, setInvoiceRouteParams] = useState<{
     bookingRef: string;
     token: string;
@@ -1229,7 +1253,7 @@ export default function App() {
       handleModalClose: handleModalCloseOnBack,
     });
 
-  // Dedicated Emergency Contact Live Trail Watch view (?track=<sessionId> or ?trailTrack=<sessionId>&token=<token>)
+  // Dedicated Emergency Contact Live Trail Watch view (/track/:sessionId, ?track=<sessionId>, or ?trailTrack=<sessionId>&token=<token>)
   if (trailTrackParams?.sessionId) {
     return (
       <EmergencyContactTrackerView
@@ -1243,7 +1267,34 @@ export default function App() {
             url.searchParams.delete('track');
             url.searchParams.delete('trailTrack');
             url.searchParams.delete('token');
-            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+            const nextPath = url.pathname.toLowerCase().startsWith('/track/')
+              ? isTrailsMonitorRoute
+                ? '/admin/trails-monitor'
+                : '/'
+              : url.pathname;
+            window.history.replaceState({}, '', `${nextPath}${url.search}${url.hash}`);
+          }
+        }}
+      />
+    );
+  }
+
+  // Dedicated Admin / Jungle Guide Trail Monitor Dashboard (/admin/trails-monitor)
+  if (isTrailsMonitorRoute) {
+    return (
+      <TrailMonitorDashboard
+        currentUser={currentUser}
+        language={language}
+        onExit={() => {
+          setIsTrailsMonitorRoute(false);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/');
+          }
+        }}
+        onOpenStandaloneTracker={(sid) => {
+          setTrailTrackParams({ sessionId: sid, token: null });
+          if (typeof window !== 'undefined') {
+            window.history.pushState({}, '', `/track/${encodeURIComponent(sid)}`);
           }
         }}
       />

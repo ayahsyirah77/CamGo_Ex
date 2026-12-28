@@ -1,14 +1,26 @@
 import { openDB, IDBPDatabase } from 'idb';
 import { db, auth } from '../lib/firebase';
-import { collection, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  arrayUnion,
+  collection,
+  doc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { EmergencyCard } from '../types';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from './offlineSosQueue';
 
 export const TRAIL_TELEMETRY_DB = 'camgo_trail_telemetry_db';
-export const TRAIL_TELEMETRY_VERSION = 2;
+export const TRAIL_TELEMETRY_VERSION = 3;
 export const STORE_TELEMETRY_STATE = 'telemetry_state';
 export const STORE_SESSION_OUTBOX = 'session_sync_queue';
 export const STORE_OFFLINE_TRAIL_PACKAGES = 'offline_trail_packages';
+export const STORE_BREADCRUMB_BATCH_QUEUE = 'breadcrumb_batch_queue';
 export const LAST_KNOWN_MAP_GPS_KEY = 'camgo_last_known_map_gps_v1';
 export const ACTIVE_TRAIL_SESSION_KEY = 'camgo_active_trail_session_v1';
 
@@ -32,15 +44,37 @@ export interface LastKnownMapGps {
 }
 
 export interface TrailBreadcrumbPoint {
+  id?: string;
+  recordedAt?: number;
   lat: number;
   lng: number;
   altitude: number;
   time: string;
   timestamp: string;
   accuracy?: number | null;
+  heading?: number | null;
   isQuickPing?: boolean;
   note?: string;
   segmentBreak?: boolean;
+}
+
+export interface TrailTimelineLogEntry {
+  id: string;
+  type:
+    | 'auto_fall'
+    | 'auto_immobilized'
+    | 'rest_started'
+    | 'rest_resumed'
+    | 'rest_expired'
+    | 'battery_warning_20'
+    | 'battery_critical_10'
+    | 'manual_sos'
+    | 'batch_sync';
+  message: string;
+  at: string;
+  lat?: number;
+  lng?: number;
+  batteryLevel?: number | null;
 }
 
 export interface DeviceTelemetrySnapshot {
@@ -71,6 +105,7 @@ export interface TrailCurrentLocation {
 export interface TrailSafetySession {
   id: string;
   uid: string;
+  userId?: string;
   trackingToken: string;
   hikerName: string;
   hikerPhone?: string;
@@ -82,7 +117,25 @@ export interface TrailSafetySession {
   emergencyContact: string;
   emergencyContactPhone?: string;
   expectedHours: number;
-  status: 'active' | 'completed' | 'overdue' | 'sos';
+  status: 'active' | 'resting' | 'completed' | 'overdue' | 'sos';
+  emergencyStatus?: 'AUTO_FALL' | 'AUTO_IMMOBILIZED' | null;
+  emergencyTriggeredAt?: string | null;
+  restUntil?: string | null;
+  restReason?: string | null;
+  survivalMode?: boolean;
+  survivalModeAt?: string | null;
+  lowBatteryPulseSentAt?: string | null;
+  isCharging?: boolean | null;
+  lastHeartbeatAt?: string | null;
+  lastSyncedAt?: unknown;
+  lastKnownLocation?: {
+    lat: number;
+    lng: number;
+    accuracy: number | null;
+    heading?: number | null;
+    altitude?: number | null;
+  };
+  timelineLogs?: TrailTimelineLogEntry[];
   isActive?: boolean;
   alertArmed?: boolean;
   startedAt: string;
@@ -208,6 +261,11 @@ export function getTelemetryDb(): Promise<IDBPDatabase> {
         }
         if (!db.objectStoreNames.contains(STORE_OFFLINE_TRAIL_PACKAGES)) {
           db.createObjectStore(STORE_OFFLINE_TRAIL_PACKAGES, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(STORE_BREADCRUMB_BATCH_QUEUE)) {
+          const bStore = db.createObjectStore(STORE_BREADCRUMB_BATCH_QUEUE, { keyPath: 'id' });
+          bStore.createIndex('sessionId', 'sessionId', { unique: false });
+          bStore.createIndex('recordedAt', 'recordedAt', { unique: false });
         }
       },
     });
@@ -1791,3 +1849,373 @@ export async function markTrailSessionCheckedOut(session: TrailSafetySession): P
 
   await queueSessionForOfflineSync(completed);
 }
+
+export interface NewTrailIncidentInput {
+  category:
+    | 'minor_injury'
+    | 'medical_exhaustion'
+    | 'off_trail'
+    | 'weather_hold'
+    | 'equipment_failure'
+    | 'sos_false_alarm'
+    | 'rescue_dispatched'
+    | 'note';
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  note: string;
+  actionTaken: string;
+  guideName: string;
+}
+
+export interface StoredTrailIncident extends NewTrailIncidentInput {
+  id: string;
+  sessionId: string;
+  createdByUid?: string;
+  createdAt: string;
+}
+
+export function subscribeTrailIncidents(
+  sessionId: string,
+  callback: (incidents: StoredTrailIncident[]) => void
+): () => void {
+  if (!db || !sessionId) {
+    callback([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'safety_sessions', sessionId, 'incidents'),
+    orderBy('createdAt', 'desc')
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as Omit<StoredTrailIncident, 'id'>),
+        id: d.id,
+        sessionId,
+      })) as StoredTrailIncident[];
+      callback(list);
+    },
+    (err) => {
+      logFirestorePermissionContext(
+        err,
+        OperationType.LIST,
+        `safety_sessions/${sessionId}/incidents`
+      );
+      callback([]);
+    }
+  );
+}
+
+export async function addTrailIncident(
+  sessionId: string,
+  input: NewTrailIncidentInput
+): Promise<StoredTrailIncident> {
+  const nowIso = new Date().toISOString();
+  const id = `inc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const record: StoredTrailIncident = {
+    id,
+    sessionId,
+    category: input.category,
+    severity: input.severity,
+    note: input.note.trim(),
+    actionTaken: input.actionTaken.trim(),
+    guideName: input.guideName.trim() || auth?.currentUser?.displayName || 'Jungle Guide',
+    createdByUid: auth?.currentUser?.uid || undefined,
+    createdAt: nowIso,
+  };
+
+  if (db) {
+    await setDoc(doc(db, 'safety_sessions', sessionId, 'incidents', id), record);
+  }
+  return record;
+}
+
+export async function markRescueDispatched(
+  session: TrailSafetySession,
+  guideName: string,
+  notes = 'Rescue team dispatched to last known coordinates.'
+): Promise<StoredTrailIncident> {
+  const incident = await addTrailIncident(session.id, {
+    category: 'rescue_dispatched',
+    severity: 'critical',
+    note: notes,
+    actionTaken: 'Dispatched SAR / Bomba / Guide team',
+    guideName,
+  });
+  if (db) {
+    try {
+      await setDoc(
+        doc(db, 'safety_sessions', session.id),
+        {
+          updatedAt: new Date().toISOString(),
+          lastUpdatedAt: new Date().toISOString(),
+          alertReason: 'rescue_dispatched',
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      logFirestorePermissionContext(err, OperationType.UPDATE, `safety_sessions/${session.id}`);
+    }
+  }
+  return incident;
+}
+
+// =========================================================================
+// MODULE 4: IndexedDB Offline Batch-Sync Helper (arrayUnion, 1 Write/Flush)
+// =========================================================================
+export interface QueuedBreadcrumbRecord extends TrailBreadcrumbPoint {
+  id: string;
+  sessionId: string;
+  recordedAt: number;
+}
+
+export function buildSlimBreadcrumbPoint(
+  pt: TrailBreadcrumbPoint,
+  sessionId: string
+): QueuedBreadcrumbRecord {
+  const recordedAt =
+    typeof pt.recordedAt === 'number' && Number.isFinite(pt.recordedAt)
+      ? pt.recordedAt
+      : new Date(pt.timestamp || Date.now()).getTime();
+  const id =
+    pt.id ||
+    `${sessionId.slice(0, 6)}-${recordedAt.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  return {
+    id,
+    sessionId,
+    recordedAt,
+    lat: Number(pt.lat.toFixed(6)),
+    lng: Number(pt.lng.toFixed(6)),
+    altitude: Math.round(pt.altitude || 0),
+    time:
+      pt.time ||
+      new Date(recordedAt).toLocaleTimeString('en-MY', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }),
+    timestamp: pt.timestamp || new Date(recordedAt).toISOString(),
+    ...(typeof pt.accuracy === 'number' && Number.isFinite(pt.accuracy)
+      ? { accuracy: Math.round(pt.accuracy) }
+      : {}),
+    ...(typeof pt.heading === 'number' && Number.isFinite(pt.heading)
+      ? { heading: Math.round(pt.heading) }
+      : {}),
+    ...(pt.isQuickPing ? { isQuickPing: true } : {}),
+    ...(pt.segmentBreak ? { segmentBreak: true } : {}),
+    ...(pt.note ? { note: pt.note.slice(0, 80) } : {}),
+  };
+}
+
+export async function queueBreadcrumbForBatchSync(
+  sessionId: string,
+  pt: TrailBreadcrumbPoint
+): Promise<QueuedBreadcrumbRecord | null> {
+  if (!sessionId || !isValidGpsCoord(pt.lat, pt.lng)) return null;
+  const slim = buildSlimBreadcrumbPoint(pt, sessionId);
+  try {
+    const idb = await getTelemetryDb();
+    await idb.put(STORE_BREADCRUMB_BATCH_QUEUE, slim);
+    return slim;
+  } catch {
+    return null;
+  }
+}
+
+export async function getQueuedBreadcrumbCount(sessionId?: string): Promise<number> {
+  try {
+    const idb = await getTelemetryDb();
+    if (!sessionId) return (await idb.getAll(STORE_BREADCRUMB_BATCH_QUEUE)).length;
+    const all = (await idb.getAllFromIndex(
+      STORE_BREADCRUMB_BATCH_QUEUE,
+      'sessionId',
+      sessionId
+    )) as QueuedBreadcrumbRecord[];
+    return all.length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Flushes queued offline breadcrumbs in a single Firestore updateDoc write
+ * using arrayUnion(...batch) sorted chronologically by recordedAt.
+ * Removes ONLY successfully synced IDs from IndexedDB after updateDoc resolves.
+ */
+export async function flushBreadcrumbBatchToFirestore(
+  sessionId: string,
+  extraFields?: Record<string, unknown>
+): Promise<{ flushed: number; remaining: number; error?: string }> {
+  if (!sessionId) return { flushed: 0, remaining: 0 };
+  if (!db || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return { flushed: 0, remaining: await getQueuedBreadcrumbCount(sessionId) };
+  }
+
+  let pending: QueuedBreadcrumbRecord[] = [];
+  try {
+    const idb = await getTelemetryDb();
+    pending = (await idb.getAllFromIndex(
+      STORE_BREADCRUMB_BATCH_QUEUE,
+      'sessionId',
+      sessionId
+    )) as QueuedBreadcrumbRecord[];
+  } catch {
+    return { flushed: 0, remaining: 0 };
+  }
+
+  if (pending.length === 0 && !extraFields) {
+    return { flushed: 0, remaining: 0 };
+  }
+
+  // Sort chronologically and cap batch to keep doc safely under Firestore 1 MiB limit
+  pending.sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
+  const batch = pending.slice(0, 60);
+  const latest = batch.length > 0 ? batch[batch.length - 1] : null;
+  const nowIso = new Date().toISOString();
+
+  const slimForCloud = batch.map(({ sessionId: _sid, ...rest }) => rest);
+
+  const payload: Record<string, unknown> = {
+    ...(extraFields || {}),
+    lastHeartbeatAt: nowIso,
+    lastSyncedAt: serverTimestamp(),
+    updatedAt: nowIso,
+    lastUpdatedAt: nowIso,
+  };
+
+  if (slimForCloud.length > 0) {
+    payload.breadcrumbs = arrayUnion(...slimForCloud);
+  }
+  if (latest) {
+    payload.lastKnownLat = latest.lat;
+    payload.lastKnownLng = latest.lng;
+    payload.lastKnownCoords = `${latest.lat.toFixed(6)}, ${latest.lng.toFixed(6)}`;
+    payload.currentAltitude = latest.altitude;
+    payload.lastKnownLocation = {
+      lat: latest.lat,
+      lng: latest.lng,
+      accuracy: latest.accuracy ?? null,
+      heading: latest.heading ?? null,
+      altitude: latest.altitude ?? null,
+    };
+  }
+
+  try {
+    await updateDoc(doc(db, 'safety_sessions', sessionId), payload);
+    const idb = await getTelemetryDb();
+    const tx = idb.transaction(STORE_BREADCRUMB_BATCH_QUEUE, 'readwrite');
+    for (const item of batch) {
+      await tx.store.delete(item.id);
+    }
+    await tx.done;
+    const remaining = await getQueuedBreadcrumbCount(sessionId);
+    return { flushed: batch.length, remaining };
+  } catch (err) {
+    logFirestorePermissionContext(err, OperationType.UPDATE, `safety_sessions/${sessionId}`);
+    return {
+      flushed: 0,
+      remaining: pending.length,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export function startOfflineBreadcrumbSyncListeners(
+  getActiveSessionId: () => string | null,
+  onSynced?: (count: number) => void
+): () => void {
+  const tryFlush = () => {
+    const sid = getActiveSessionId();
+    if (!sid) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    flushBreadcrumbBatchToFirestore(sid)
+      .then((res) => {
+        if (res.flushed > 0 && onSynced) onSynced(res.flushed);
+      })
+      .catch(() => {});
+  };
+
+  const onVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      tryFlush();
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', tryFlush);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibility);
+  }
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', tryFlush);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibility);
+    }
+  };
+}
+
+export async function appendSessionTimelineEvent(
+  session: TrailSafetySession,
+  entry: Omit<TrailTimelineLogEntry, 'id' | 'at'> & { at?: string }
+): Promise<TrailTimelineLogEntry> {
+  const logEntry: TrailTimelineLogEntry = {
+    ...entry,
+    id: `tl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: entry.at || new Date().toISOString(),
+  };
+
+  if (db && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    try {
+      await updateDoc(doc(db, 'safety_sessions', session.id), {
+        timelineLogs: arrayUnion(logEntry),
+        updatedAt: logEntry.at,
+        lastUpdatedAt: logEntry.at,
+      });
+    } catch {
+      // Fallback: cached locally in session update
+    }
+  }
+  return logEntry;
+}
+
+export function buildDistressSmsUrl(params: {
+  recipientPhone: string;
+  hikerName: string;
+  trailName: string;
+  reason: string;
+  lat: number;
+  lng: number;
+  accuracy?: number | null;
+  batteryPercent?: number | null;
+}): string {
+  const cleanPhone = (params.recipientPhone || '').replace(/[^\d+]/g, '');
+  const hasCoords = isValidGpsCoord(params.lat, params.lng);
+  const mapsUrl = hasCoords
+    ? `https://maps.google.com/?q=${params.lat.toFixed(6)},${params.lng.toFixed(6)}`
+    : 'N/A';
+  const body = [
+    `🚨 CAMGO TRAIL ALERT 🚨`,
+    `Reason: ${params.reason}`,
+    `Hiker: ${params.hikerName}`,
+    `Trail: ${params.trailName}`,
+    hasCoords
+      ? `GPS: ${params.lat.toFixed(6)}, ${params.lng.toFixed(6)}${
+          params.accuracy != null ? ` (±${Math.round(params.accuracy)}m)` : ''
+        }`
+      : `GPS: Unavailable`,
+    `Map: ${mapsUrl}`,
+    params.batteryPercent != null ? `Battery: ${Math.round(params.batteryPercent)}%` : null,
+    `Time: ${new Date().toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const isIos =
+    typeof navigator !== 'undefined' && /iPad|iPhone|iPod/i.test(navigator.userAgent || '');
+  return `sms:${cleanPhone}${isIos ? '&' : '?'}body=${encodeURIComponent(body)}`;
+}
+
+

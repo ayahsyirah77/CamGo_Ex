@@ -491,7 +491,7 @@ export interface VisitorLogEntry {
   locationLabel?: string;
   userType?: 'registered' | 'anonymous';
   userId?: string;
-  userRole?: 'admin' | 'vendor' | 'user' | 'guest';
+  userRole?: 'admin' | 'vendor' | 'guide' | 'user' | 'guest';
   userName?: string;
   isUniqueNew?: boolean;
 }

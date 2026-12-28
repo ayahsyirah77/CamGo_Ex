@@ -1148,3 +1148,56 @@ img.leaflet-marker-shadow {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Live Trail Tracking Animated Breadcrumb Flow & Print Report Styles
+   ========================================================================== */
+@keyframes trailBreadcrumbDashFlow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.trail-breadcrumb-flow {
+  animation: trailBreadcrumbDashFlow 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trail-breadcrumb-flow {
+    animation: none !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .trail-print-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .trail-print-report {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: none !important;
+    box-shadow: none !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  .trail-print-report * {
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+    background: transparent !important;
+  }
+}
+

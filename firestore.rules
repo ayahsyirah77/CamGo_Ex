@@ -20,6 +20,19 @@ service cloud.firestore {
       );
     }
 
+    function isGuide() {
+      return isSignedIn() && (
+        ('role' in request.auth.token && request.auth.token.role == 'guide') ||
+        exists(/databases/$(database)/documents/guides/$(request.auth.uid)) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'guide')
+      );
+    }
+
+    function isAdminOrGuide() {
+      return isAdmin() || isGuide();
+    }
+
     function isValidUserPayload() {
       return request.resource.data.keys().size() <= 30
         && (!('preferences' in request.resource.data)
@@ -579,16 +592,30 @@ service cloud.firestore {
 
     match /safety_sessions/{sessionId} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow create, update: if isValidGuestSubmission();
-      allow delete: if isAdmin();
+      allow list: if isAdminOrGuide();
+      allow create: if isSignedIn() && (
+        ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+        ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+      );
+      allow update: if isAdminOrGuide() || (
+        isSignedIn() && (
+          ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('uid' in resource.data && resource.data.uid == request.auth.uid)
+        )
+      );
+      allow delete: if isAdminOrGuide();
       match /subscribers/{subId} {
         allow get: if true;
-        allow list: if isAdmin();
+        allow list: if isAdminOrGuide();
         allow create, update: if isValidGuestSubmission();
         allow delete: if isAdmin();
       }
-      match /{allSubpaths=**} { allow read: if isAdmin(); allow write: if isAdmin(); }
+      match /incidents/{incidentId} {
+        allow get, list: if true;
+        allow create, update: if isAdminOrGuide();
+        allow delete: if isAdmin();
+      }
+      match /{allSubpaths=**} { allow read: if isAdminOrGuide(); allow write: if isAdmin(); }
     }
 
     match /beacon_sessions/{sessionId} {

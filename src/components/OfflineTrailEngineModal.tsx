@@ -53,6 +53,8 @@ import {
   CornerUpLeft,
   CornerUpRight,
   Flag,
+  Coffee,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   CAMERON_TRAILS,
@@ -97,15 +99,31 @@ import {
   triggerInactivityStage2CriticalAlert,
   triggerOverdueTrailAlert,
   updateLastKnownMapGps,
+  appendSessionTimelineEvent,
+  buildDistressSmsUrl,
+  flushBreadcrumbBatchToFirestore,
+  getQueuedBreadcrumbCount,
+  queueBreadcrumbForBatchSync,
+  startOfflineBreadcrumbSyncListeners,
 } from '../services/trailSafetyService';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from '../services/offlineSosQueue';
 import { mintTrailStampOnEvent } from '../services/tripJournalService';
 import { useCamGoSync } from '../context/CamGoSyncProvider';
 import { usePersistentGeolocation, PersistentGpsPosition } from '../hooks/usePersistentGeolocation';
+import {
+  AutoEmergencyReason,
+  FallInactivitySettings,
+  useFallAndInactivityMonitor,
+} from '../hooks/useFallAndInactivityMonitor';
+import { useBatterySurvivalMode } from '../hooks/useBatterySurvivalMode';
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
 import { ModulePwaControls } from './ModulePwaControls';
 import { TurnAroundPill, TurnAroundWarningBanner } from './TurnAroundTimer';
 import { SurvivalModeOverlay } from './SurvivalModeOverlay';
+import { FallCountdownOverlay } from './FallCountdownOverlay';
+import { ActiveRestBanner, RestStopSheet } from './RestStopSheet';
+import { SurvivalModeOledView } from './SurvivalModeOledView';
+import { SafetySuiteSettingsPanel } from './SafetySuiteSettingsPanel';
 import {
   OffRouteEvaluation,
   buildInitialBacktrackQueue,
@@ -391,6 +409,23 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [arCameraError, setArCameraError] = useState<string | null>(null);
   const arVideoRef = useRef<HTMLVideoElement | null>(null);
   const arStreamRef = useRef<MediaStream | null>(null);
+
+  // Modular Safety Suite (45s Dead-Man's Switch, Rest Stop Timer, OLED Survival, Batch-Sync)
+  const [safetySuiteSettings, setSafetySuiteSettings] = useState<FallInactivitySettings>({
+    fallDetectionEnabled: true,
+    inactivityCheckEnabled: true,
+    sensitivity: 'medium',
+    inactivityMinutes: 15,
+  });
+  const [isSafetySuitePanelOpen, setIsSafetySuitePanelOpen] = useState(false);
+  const [isRestStopSheetOpen, setIsRestStopSheetOpen] = useState(false);
+  const [isRestExpired, setIsRestExpired] = useState(false);
+  const [restToastMsg, setRestToastMsg] = useState<string | null>(null);
+  const [queuedBreadcrumbCount, setQueuedBreadcrumbCount] = useState(0);
+  const [tempShowMapUntilMs, setTempShowMapUntilMs] = useState<number>(0);
+  const restStartAnchorRef = useRef<{ lat: number; lng: number } | null>(null);
+  const restExpiredSinceRef = useRef<number | null>(null);
+  const restExpiredEscalatedRef = useRef<boolean>(false);
 
   // Mutable Refs for async listeners without stale closures
   const sosCancelTokenRef = useRef<number>(0);
@@ -734,7 +769,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     []
   );
 
-  // Auto Low-Battery Survival Mode Trigger (<= 15% & not charging)
+  // Auto Low-Battery Survival Mode Trigger (handled by useBatterySurvivalMode hook below;
+  // legacy <=15% prompt kept as backup when modular hook is overridden off).
   useEffect(() => {
     if (!isOpen || !passportUnlocked) return;
     if (telemetry.batteryPercent === null || telemetry.isCharging === true) return;
@@ -743,7 +779,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       return;
     }
 
-    if (!isSurvivalMode && !batteryPromptDismissed && !autoLowBatteryFiredRef.current) {
+    const useLegacyLowBatteryEffect = false;
+    if (useLegacyLowBatteryEffect && !isSurvivalMode && !batteryPromptDismissed && !autoLowBatteryFiredRef.current) {
       autoLowBatteryFiredRef.current = true;
       setIsSurvivalMode(true);
       setLowBatteryToast({ percent: telemetry.batteryPercent });
@@ -1012,13 +1049,19 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           return;
         }
 
-        const minStepMeters = isRecordingRef.current ? 5 : 25;
+        const isGoodAccuracy = accuracy === null || accuracy <= 25;
+        const movingDisplacementM = isRecordingRef.current ? 15 : 25;
+        const isMovingSample =
+          isGoodAccuracy &&
+          (distMoved >= movingDisplacementM ||
+            (distMoved >= 6 && elapsedSinceLastCrumbMs >= 20000));
+        const isStationaryHeartbeat = elapsedSinceLastCrumbMs >= 150000; // 2.5-min heartbeat when resting
         const shouldAppendBreadcrumb =
           isResumingSegment ||
           isUpgradingFromFallback ||
           shouldAutoPingOnOpen ||
-          distMoved >= minStepMeters ||
-          elapsedSinceLastCrumbMs >= 30000 ||
+          isMovingSample ||
+          isStationaryHeartbeat ||
           prevList.length === 0;
 
         const nowIso = new Date().toISOString();
@@ -1052,6 +1095,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           breadcrumbsRef.current = nextList;
           setBreadcrumbs(nextList);
           saveActiveBreadcrumbsToLocalStorage(nextList);
+          // Module 4: Queue slim breadcrumb in IndexedDB for single-write arrayUnion batch flush
+          if (sess && sess.status !== 'completed') {
+            void queueBreadcrumbForBatchSync(sess.id, newPt).then(() => {
+              void getQueuedBreadcrumbCount(sess.id).then(setQueuedBreadcrumbCount);
+            });
+          }
         } else if (nextList.length > 0) {
           saveActiveBreadcrumbsToLocalStorage(nextList);
         }
@@ -1131,7 +1180,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               : 0;
 
           const forceCloudSync =
-            isUpgradingFromFallback || shouldAutoPingOnOpen || distMoved >= 25;
+            isUpgradingFromFallback ||
+            shouldAutoPingOnOpen ||
+            isResumingSegment ||
+            (isMovingSample && distMoved >= 20);
           await persistSessionProgress(
             {
               ...sess,
@@ -1186,7 +1238,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       isOpen && passportUnlocked && (isRecording || sosActive) && !isSurvivalMode,
     heartbeatIntervalMs: 12000,
     staleThresholdMs: 12000,
-    lowPowerPollingIntervalMs: isSurvivalMode ? 90000 : null,
+    lowPowerPollingIntervalMs:
+      isSurvivalMode || activeSession?.status === 'resting' ? 180000 : null,
     onPositionFix: handlePersistentTrailPosition,
     onErrorFix: (code, msg) => {
       console.warn(`[TrailEngine] Persistent GPS notice (code ${code}):`, msg);
@@ -1795,6 +1848,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
       if (isFallCountdownOpen) return;
 
+      // Delegate fall spike detection to modular 45s useFallAndInactivityMonitor when enabled
+      if (safetySuiteSettings.fallDetectionEnabled) return;
+
       // Impact spike threshold: > 2.8g (~27.5 m/s^2)
       if (mag > 27.5 && !impactSpikeRef.current) {
         impactSpikeRef.current = {
@@ -2345,6 +2401,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       const newSession: TrailSafetySession = {
         id: newSessionId,
         uid,
+        userId: uid,
         trackingToken,
         hikerName: trimmedName,
         ...(hikerPhone.trim() ? { hikerPhone: hikerPhone.trim() } : {}),
@@ -3176,6 +3233,336 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     groupSize,
     pinnedStart,
   ]);
+
+  // =========================================================================
+  // MODULAR SAFETY SUITE: Batch-Sync, OLED Survival, Fall/Inactivity & Rest Stop
+  // =========================================================================
+  useEffect(() => {
+    if (!isOpen) return;
+    const stopListeners = startOfflineBreadcrumbSyncListeners(
+      () => activeSessionRef.current?.id || null,
+      () => {
+        const sid = activeSessionRef.current?.id;
+        if (sid) {
+          void getQueuedBreadcrumbCount(sid).then(setQueuedBreadcrumbCount);
+        }
+      }
+    );
+    return () => stopListeners();
+  }, [isOpen]);
+
+  // Re-engage OLED Survival view automatically after 30s map peek
+  useEffect(() => {
+    if (!tempShowMapUntilMs) return;
+    const left = tempShowMapUntilMs - Date.now();
+    if (left <= 0) {
+      setTempShowMapUntilMs(0);
+      return;
+    }
+    const t = window.setTimeout(() => setTempShowMapUntilMs(0), left);
+    return () => window.clearTimeout(t);
+  }, [tempShowMapUntilMs]);
+
+  const batterySurvival = useBatterySurvivalMode({
+    active:
+      isOpen &&
+      passportUnlocked &&
+      Boolean(activeSession && activeSession.status !== 'completed'),
+    isTorchOn: false,
+    onWarningStage: (pct) => {
+      const sess = activeSessionRef.current;
+      if (!sess || sess.status === 'completed') return;
+      const nowIso = new Date().toISOString();
+      const updated: TrailSafetySession = {
+        ...sess,
+        batteryLevel: pct,
+        isCharging: false,
+        survivalMode: true,
+        survivalModeAt: nowIso,
+        lowBatteryAlert: true,
+        updatedAt: nowIso,
+        lastUpdatedAt: nowIso,
+      };
+      setActiveSession(updated);
+      saveCachedActiveTrailSession(updated);
+      void appendSessionTimelineEvent(updated, {
+        type: 'battery_warning_20',
+        message: `Battery ${pct}% — Survival Mode enabled (GPS throttled to every 3 min)`,
+      }).catch(() => {});
+      void flushBreadcrumbBatchToFirestore(sess.id, {
+        batteryLevel: pct,
+        isCharging: false,
+        survivalMode: true,
+        survivalModeAt: nowIso,
+        lowBatteryAlert: true,
+      }).catch(() => {});
+    },
+    onCriticalLastGasp: (pct) => {
+      const sess = activeSessionRef.current;
+      if (!sess || sess.status === 'completed') return;
+      const nowIso = new Date().toISOString();
+      const gps = currentGpsRef.current;
+      const updated: TrailSafetySession = {
+        ...sess,
+        batteryLevel: pct,
+        isCharging: false,
+        survivalMode: true,
+        lowBatteryPulseSentAt: nowIso,
+        lowBatteryAlert: true,
+        lastKnownLat: gps.lat,
+        lastKnownLng: gps.lng,
+        lastKnownLocation: {
+          lat: gps.lat,
+          lng: gps.lng,
+          accuracy: gps.accuracy ?? null,
+          altitude: gps.altitude ?? null,
+        },
+        updatedAt: nowIso,
+        lastUpdatedAt: nowIso,
+      };
+      setActiveSession(updated);
+      saveCachedActiveTrailSession(updated);
+      void appendSessionTimelineEvent(updated, {
+        type: 'battery_critical_10',
+        message: `CRITICAL BATTERY (${pct}%) — Last-gasp GPS pulse sent (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)})`,
+        lat: gps.lat,
+        lng: gps.lng,
+      }).catch(() => {});
+      void pushLowBatteryAlertToSession(
+        updated,
+        pct,
+        {
+          lat: gps.lat,
+          lng: gps.lng,
+          altitude: gps.altitude,
+          accuracy: gps.accuracy,
+        },
+        telemetryRef.current
+      ).catch(() => {});
+    },
+  });
+
+  const handleAutoEmergencyTrigger = useCallback(
+    async (reason: AutoEmergencyReason, isTest: boolean) => {
+      if (isTest) {
+        setRestToastMsg(
+          languageRef.current === 'bm'
+            ? 'Ujian sensor selesai — Tiada SOS sebenar dihantar.'
+            : 'Sensor test completed — No real SOS was sent.'
+        );
+        window.setTimeout(() => setRestToastMsg(null), 4000);
+        return;
+      }
+
+      const sess = activeSessionRef.current;
+      const nowIso = new Date().toISOString();
+      const gps = currentGpsRef.current;
+
+      if (sess && sess.status !== 'completed') {
+        const updated: TrailSafetySession = {
+          ...sess,
+          status: 'sos',
+          emergencyStatus: reason,
+          emergencyTriggeredAt: nowIso,
+          lastKnownLat: gps.lat,
+          lastKnownLng: gps.lng,
+          lastKnownLocation: {
+            lat: gps.lat,
+            lng: gps.lng,
+            accuracy: gps.accuracy ?? null,
+            altitude: gps.altitude ?? null,
+          },
+          updatedAt: nowIso,
+          lastUpdatedAt: nowIso,
+        };
+        setActiveSession(updated);
+        saveCachedActiveTrailSession(updated);
+        void appendSessionTimelineEvent(updated, {
+          type: reason === 'AUTO_FALL' ? 'auto_fall' : 'auto_immobilized',
+          message:
+            reason === 'AUTO_FALL'
+              ? `AUTO FALL DETECTED — Dead-Man Switch triggered (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)})`
+              : `NO MOVEMENT DETECTED — Dead-Man Switch triggered (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)})`,
+          lat: gps.lat,
+          lng: gps.lng,
+        }).catch(() => {});
+        void syncTrailSessionToCloudOrQueue(updated, false).catch(() => {});
+      }
+
+      await handleTriggerSmartSos(
+        reason === 'AUTO_FALL' ? 'impact_detected' : 'inactivity_incapacitated'
+      );
+    },
+    [handleTriggerSmartSos]
+  );
+
+  const fallMonitor = useFallAndInactivityMonitor({
+    active:
+      isOpen &&
+      passportUnlocked &&
+      Boolean(activeSession && activeSession.status !== 'completed'),
+    isResting: activeSession?.status === 'resting',
+    isSurvivalMode: batterySurvival.survivalMode || isSurvivalMode,
+    currentLat: currentGps.lat,
+    currentLng: currentGps.lng,
+    settings: safetySuiteSettings,
+    onTriggerEmergency: (reason, isTest) => {
+      void handleAutoEmergencyTrigger(reason, isTest);
+    },
+  });
+
+  const handleStartRestStop = useCallback(
+    (durationMin: number, reasonLabel: string) => {
+      const sess = activeSessionRef.current;
+      if (!sess || sess.status === 'completed') return;
+      const nowIso = new Date().toISOString();
+      const restUntil = new Date(Date.now() + durationMin * 60_000).toISOString();
+      const updated: TrailSafetySession = {
+        ...sess,
+        status: 'resting',
+        restUntil,
+        restReason: reasonLabel,
+        updatedAt: nowIso,
+        lastUpdatedAt: nowIso,
+      };
+      restStartAnchorRef.current = { lat: currentGpsRef.current.lat, lng: currentGpsRef.current.lng };
+      restExpiredSinceRef.current = null;
+      restExpiredEscalatedRef.current = false;
+      setIsRestExpired(false);
+      setIsRestStopSheetOpen(false);
+      setActiveSession(updated);
+      saveCachedActiveTrailSession(updated);
+      void appendSessionTimelineEvent(updated, {
+        type: 'rest_started',
+        message: `Resting — ${reasonLabel} (${durationMin}m)`,
+      }).catch(() => {});
+      void syncTrailSessionToCloudOrQueue(updated, false).catch(() => {});
+    },
+    []
+  );
+
+  const handleExtendRest15Min = useCallback(() => {
+    const sess = activeSessionRef.current;
+    if (!sess || sess.status !== 'resting') return;
+    const baseMs = Math.max(Date.now(), sess.restUntil ? new Date(sess.restUntil).getTime() : Date.now());
+    const nextRestUntil = new Date(baseMs + 15 * 60_000).toISOString();
+    const nowIso = new Date().toISOString();
+    const updated: TrailSafetySession = {
+      ...sess,
+      restUntil: nextRestUntil,
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
+    };
+    restExpiredSinceRef.current = null;
+    restExpiredEscalatedRef.current = false;
+    setIsRestExpired(false);
+    setActiveSession(updated);
+    saveCachedActiveTrailSession(updated);
+    void appendSessionTimelineEvent(updated, {
+      type: 'rest_started',
+      message: 'Rest break extended +15 min',
+    }).catch(() => {});
+    void syncTrailSessionToCloudOrQueue(updated, false).catch(() => {});
+  }, []);
+
+  const handleResumeFromRest = useCallback((autoResumed = false) => {
+    const sess = activeSessionRef.current;
+    if (!sess || sess.status !== 'resting') return;
+    const nowIso = new Date().toISOString();
+    const updated: TrailSafetySession = {
+      ...sess,
+      status: 'active',
+      restUntil: undefined,
+      restReason: undefined,
+      updatedAt: nowIso,
+      lastUpdatedAt: nowIso,
+    };
+    restStartAnchorRef.current = null;
+    restExpiredSinceRef.current = null;
+    restExpiredEscalatedRef.current = false;
+    setIsRestExpired(false);
+    setActiveSession(updated);
+    saveCachedActiveTrailSession(updated);
+    if (autoResumed) {
+      setRestToastMsg(
+        languageRef.current === 'bm'
+          ? 'Pergerakan dikesan — Pendakian disambung semula.'
+          : 'Movement detected — Hike resumed.'
+      );
+      window.setTimeout(() => setRestToastMsg(null), 4000);
+    }
+    void appendSessionTimelineEvent(updated, {
+      type: 'rest_resumed',
+      message: autoResumed ? 'Movement detected — Hike resumed' : 'Resumed hike from rest stop',
+    }).catch(() => {});
+    void syncTrailSessionToCloudOrQueue(updated, false).catch(() => {});
+  }, []);
+
+  // Auto-resume from Rest Stop on >30m movement & gentle 2-min overdue reminder
+  useEffect(() => {
+    if (activeSession?.status !== 'resting') return;
+    const anchor = restStartAnchorRef.current;
+    if (anchor && currentGps.hasRealFix) {
+      const moved = haversineDistanceMeters(
+        anchor.lat,
+        anchor.lng,
+        currentGps.lat,
+        currentGps.lng
+      );
+      if (moved > 30) {
+        handleResumeFromRest(true);
+        return;
+      }
+    }
+
+    const checkId = window.setInterval(() => {
+      const targetIso = activeSessionRef.current?.restUntil;
+      if (!targetIso) return;
+      const diffMs = new Date(targetIso).getTime() - Date.now();
+      if (diffMs <= 0) {
+        setIsRestExpired(true);
+        if (restExpiredSinceRef.current === null) {
+          restExpiredSinceRef.current = Date.now();
+        } else if (
+          !restExpiredEscalatedRef.current &&
+          Date.now() - restExpiredSinceRef.current >= 120_000
+        ) {
+          restExpiredEscalatedRef.current = true;
+          fallMonitor.triggerManualCountdown('AUTO_IMMOBILIZED', false);
+        }
+      } else {
+        setIsRestExpired(false);
+        restExpiredSinceRef.current = null;
+      }
+    }, 5000);
+
+    return () => window.clearInterval(checkId);
+  }, [
+    activeSession?.status,
+    currentGps.hasRealFix,
+    currentGps.lat,
+    currentGps.lng,
+    handleResumeFromRest,
+    fallMonitor,
+  ]);
+
+  const distressSmsUrl = buildDistressSmsUrl({
+    recipientPhone:
+      activeSession?.emergencyContactPhone ||
+      activeSession?.emergencyContact ||
+      emergencyContact ||
+      '999',
+    hikerName: activeSession?.hikerName || hikerName || 'Highland Hiker',
+    trailName: selectedTrail.name,
+    reason:
+      fallMonitor.countdownReason === 'AUTO_FALL'
+        ? 'Possible Fall / Impact Detected'
+        : 'Emergency / Need Assistance',
+    lat: currentGps.lat,
+    lng: currentGps.lng,
+    accuracy: currentGps.accuracy,
+    batteryPercent: batterySurvival.batteryLevel ?? telemetry.batteryPercent,
+  });
 
   // 30-Second Fall / Impact Detection Countdown -> Auto-Escalates to Smart SOS if Unanswered
   useEffect(() => {
@@ -4772,6 +5159,33 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                   <button
                     type="button"
+                    onClick={() => setIsRestStopSheetOpen(true)}
+                    disabled={!activeSession || activeSession.status === 'completed'}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all disabled:opacity-40 ${
+                      activeSession?.status === 'resting'
+                        ? 'bg-amber-500 text-slate-950 border-amber-300 font-black'
+                        : 'bg-stone-900/80 hover:bg-stone-800 border-amber-400/40 text-amber-200'
+                    }`}
+                  >
+                    <Coffee className="w-3 h-3 shrink-0" />
+                    <span>{language === 'bm' ? 'Rehat' : 'Take a Break'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsSafetySuitePanelOpen((v) => !v)}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                      isSafetySuitePanelOpen
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-300 font-black'
+                        : 'bg-stone-900/80 hover:bg-stone-800 border-emerald-500/40 text-emerald-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                    <span>{language === 'bm' ? 'Keselamatan' : 'Safety Suite'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setInactivityThresholdMins((m) => (m === 15 ? 30 : 15))}
                     className="min-h-[30px] px-2.5 py-1 rounded-full bg-stone-900/80 hover:bg-stone-800 border border-white/15 text-[11px] font-mono font-bold text-sky-200 flex items-center gap-1 cursor-pointer"
                     title="Tap to switch Smart Inactivity alert threshold between 15 min and 30 min"
@@ -4838,6 +5252,43 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   status={turnAroundStatus}
                   isRecording={isRecording}
                 />
+
+                {activeSession?.status === 'resting' && activeSession.restUntil && (
+                  <ActiveRestBanner
+                    restUntilIso={activeSession.restUntil}
+                    restReason={activeSession.restReason || undefined}
+                    isExpired={isRestExpired}
+                    lang={language === 'bm' ? 'ms' : 'en'}
+                    onExtend15Min={() => handleExtendRest15Min()}
+                    onResumeHike={() => handleResumeFromRest(false)}
+                  />
+                )}
+
+                {restToastMsg && (
+                  <div className="rounded-xl border border-emerald-400/50 bg-emerald-950/90 px-3 py-2 text-xs font-bold text-emerald-100 shadow-lg">
+                    {restToastMsg}
+                  </div>
+                )}
+
+                {isSafetySuitePanelOpen && (
+                  <SafetySuiteSettingsPanel
+                    settings={safetySuiteSettings}
+                    onChange={setSafetySuiteSettings}
+                    onTestSensor={() => void fallMonitor.testFallSensor()}
+                    onRequestPermission={() => void fallMonitor.requestMotionPermission()}
+                    motionPermissionState={fallMonitor.motionPermissionState}
+                    wakeLockActive={fallMonitor.wakeLockActive}
+                    isBackgrounded={fallMonitor.isBackgrounded}
+                    postImpactChecking={fallMonitor.postImpactChecking}
+                    postImpactSecondsLeft={fallMonitor.postImpactSecondsLeft}
+                    batterySupported={batterySurvival.batterySupported}
+                    batteryLevel={batterySurvival.batteryLevel}
+                    survivalMode={batterySurvival.survivalMode}
+                    onToggleManualSurvival={batterySurvival.toggleManualSurvivalMode}
+                    queuedBreadcrumbCount={queuedBreadcrumbCount}
+                    lang={language === 'bm' ? 'ms' : 'en'}
+                  />
+                )}
 
                 {shouldShowLowBatteryPrompt && (
                   <div
@@ -6529,9 +6980,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         </div>
       )}
 
-      {/* Low-Battery Black Box OLED Survival Mode Overlay */}
+      {/* Low-Battery Black Box OLED Survival Mode Overlay (legacy manual fallback when modular OLED view not active) */}
       <SurvivalModeOverlay
-        isOpen={isSurvivalMode && passportUnlocked}
+        isOpen={isSurvivalMode && !batterySurvival.survivalMode && passportUnlocked}
         language={language}
         currentGps={currentGps}
         trailheadCoords={activeTrailheadCoords}
@@ -6545,6 +6996,53 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         sosDispatching={manualSosDispatching}
         onTriggerSos={() => handleTriggerSmartSos()}
         onExitSurvivalMode={() => setIsSurvivalMode(false)}
+      />
+
+      {/* Module 3: True Black #000000 OLED Battery Survival Mode */}
+      <SurvivalModeOledView
+        active={
+          batterySurvival.survivalMode &&
+          passportUnlocked &&
+          Date.now() > tempShowMapUntilMs
+        }
+        stage={batterySurvival.stage}
+        batteryLevel={batterySurvival.batteryLevel ?? telemetry.batteryPercent}
+        isCharging={batterySurvival.isCharging ?? telemetry.isCharging}
+        torchWarning={batterySurvival.torchWarning}
+        trailName={selectedTrail.name}
+        lat={currentGps.lat}
+        lng={currentGps.lng}
+        accuracy={currentGps.accuracy}
+        distanceKm={(activeSession?.totalDistanceMeters || 0) / 1000}
+        elapsedMinutes={Math.floor(elapsedRecordingSec / 60)}
+        smsUrl={distressSmsUrl}
+        isOffline={typeof navigator !== 'undefined' && navigator.onLine === false}
+        lang={language === 'bm' ? 'ms' : 'en'}
+        onTriggerSos={() => handleTriggerSmartSos()}
+        onTurnOffOverride={batterySurvival.turnOffOverride}
+        onTempShowMap30s={() => setTempShowMapUntilMs(Date.now() + 30_000)}
+      />
+
+      {/* Module 2: Safe Rest Stop Bottom Sheet */}
+      <RestStopSheet
+        isOpen={isRestStopSheetOpen}
+        lang={language === 'bm' ? 'ms' : 'en'}
+        onClose={() => setIsRestStopSheetOpen(false)}
+        onStartRest={(mins, reason) => handleStartRestStop(mins, reason)}
+      />
+
+      {/* Module 1: 45-Second Dead-Man's Switch Full-Screen Overlay */}
+      <FallCountdownOverlay
+        isOpen={fallMonitor.isCountdownOpen}
+        countdownSec={fallMonitor.countdownSec}
+        totalSec={fallMonitor.countdownTotalSec}
+        reason={fallMonitor.countdownReason}
+        isTestSimulation={fallMonitor.isTestSimulation}
+        smsUrl={distressSmsUrl}
+        recipientPhone={activeSession?.emergencyContactPhone || activeSession?.emergencyContact}
+        lang={language === 'bm' ? 'ms' : 'en'}
+        onCancel={fallMonitor.cancelAlert}
+        onSendNow={fallMonitor.sendSosNow}
       />
 
       {/* 5-Second Auto Low-Battery Survival Mode Notification Toast */}

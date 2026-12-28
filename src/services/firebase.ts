@@ -97,7 +97,7 @@ export interface UserProfile {
   contactNumber?: string;
   isLocal?: boolean; // true = Local resident, false = Visitor / Tourist
   photoURL?: string;
-  role: 'admin' | 'user' | 'vendor';
+  role: 'admin' | 'user' | 'vendor' | 'guide';
   isBlocked?: boolean;
   bookmarks: string[];
   createdAt: string;
@@ -1202,10 +1202,12 @@ class FirebaseStorageService {
                 emailResolution.hasVendorListing ||
                 (existingProfile?.uid === fbUser.uid && existingProfile?.role === 'vendor');
 
-              const resolvedRole: 'admin' | 'user' | 'vendor' = isAdmin
+              const resolvedRole: 'admin' | 'user' | 'vendor' | 'guide' = isAdmin
                 ? 'admin'
                 : userData?.role === 'admin'
                 ? 'admin'
+                : userData?.role === 'guide'
+                ? 'guide'
                 : isVendorResolved
                 ? 'vendor'
                 : 'user';
