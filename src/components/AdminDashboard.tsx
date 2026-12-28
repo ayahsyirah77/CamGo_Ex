@@ -79,6 +79,7 @@ import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
 import { AdminSplashAudioManager } from './AdminSplashAudioManager';
 import { AdminLocalLingoManager } from './AdminLocalLingoManager';
 import { ArTargetsAdminPanel } from './ArTargetsAdminPanel';
+import { VendorDisplayCardGenerator } from './VendorDisplayCardGenerator';
 import {
   FullPageModalBackdrop,
   useResolvedModalAnimation,
@@ -140,6 +141,7 @@ import {
   ChevronRight,
   BookOpen,
   Camera,
+  Printer,
   QrCode,
   Briefcase,
 } from 'lucide-react';
@@ -3513,7 +3515,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'classifieds'
     | 'payments'
     | 'tickets'
-    | 'ar_targets';
+    | 'ar_targets'
+    | 'partner_cards';
 
   const [activeAdminSection, setActiveAdminSection] = useState<AdminSectionId>('overview');
   const [isSectionFullPage, setIsSectionFullPage] = useState<boolean>(false);
@@ -3590,6 +3593,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           iconClass: 'text-emerald-400',
           onClick: () => openAdminSection('ar_targets'),
           isActive: activeAdminSection === 'ar_targets',
+        },
+        {
+          id: 'partner_cards',
+          label: 'Print AR & QR Passport Cards',
+          subtitle: 'Printable A5/A4 partner marker & QR check-in cards',
+          icon: Printer,
+          iconClass: 'text-amber-300',
+          onClick: () => openAdminSection('partner_cards'),
+          isActive: activeAdminSection === 'partner_cards',
         },
         {
           id: 'payments',
@@ -4892,6 +4904,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeAdminSection === 'ar_targets' && isAdmin && (
             <div className="space-y-6">
               <ArTargetsAdminPanel adminUid={currentUser?.uid} lang={language} />
+            </div>
+          )}
+
+          {activeAdminSection === 'partner_cards' && isAdmin && (
+            <div className="space-y-6">
+              <VendorDisplayCardGenerator
+                places={places}
+                vendors={vendorListingsState}
+                language={language}
+              />
             </div>
           )}
 

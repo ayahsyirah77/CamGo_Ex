@@ -88,6 +88,7 @@ import {
   tripBenchmarkService,
 } from '../services/tripBenchmarkService';
 import { SuggestTripByBudgetModal } from './SuggestTripByBudgetModal';
+import { DigitalPassportBook } from './DigitalPassportBook';
 
 const EXPENSE_CATEGORY_META: Record<
   HighlandExpenseCategory,
@@ -2756,7 +2757,11 @@ export const ExpensePredictorTabView: React.FC<SharedTabProps> = ({
 // ============================================================================
 
 export const PassportRanksTabView: React.FC<
-  SharedTabProps & { onOpenRecapOrLatest?: () => void }
+  SharedTabProps & {
+    onOpenRecapOrLatest?: () => void;
+    travelerName?: string;
+    onOpenArScanner?: () => void;
+  }
 > = ({
   uid,
   language,
@@ -2764,6 +2769,8 @@ export const PassportRanksTabView: React.FC<
   passportState,
   onRefreshState,
   onOpenRecapOrLatest,
+  travelerName,
+  onOpenArScanner,
   cardSurfaceClass,
   innerTileClass,
 }) => {
@@ -2906,8 +2913,27 @@ export const PassportRanksTabView: React.FC<
   const isRanger = passportState.totalCollected >= 13;
   const isMossy = passportState.totalCollected >= 7;
 
+  const handleLaunchArScanner = () => {
+    if (onOpenArScanner) {
+      onOpenArScanner();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, document.title, '/ar-scanner');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <DigitalPassportBook
+        uid={uid}
+        travelerName={travelerName || (isBm ? 'Pengembara CamGo' : 'Highland Traveler')}
+        places={places}
+        language={language}
+        onOpenArScanner={handleLaunchArScanner}
+      />
+
       <div
         className={`rounded-3xl p-4 sm:p-6 border space-y-4 ${
           isLegend

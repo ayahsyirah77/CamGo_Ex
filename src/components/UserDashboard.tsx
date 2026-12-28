@@ -2350,6 +2350,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           {activeTab === 'passport' && (
             <PassportRanksTabView
               uid={currentUser?.uid}
+              travelerName={currentUser?.fullName || currentUser?.displayName || undefined}
               language={language}
               places={places}
               trips={journalTrips}

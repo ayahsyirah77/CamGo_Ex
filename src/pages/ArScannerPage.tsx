@@ -23,6 +23,13 @@ import {
   readCachedArStampTargets,
 } from '../services/arTargetsService';
 import { claimArStamp, ClaimArStampResult } from '../services/passportService';
+import {
+  DirectoryStamp,
+  awardDirectoryStamp,
+  buildVerifiedDirectoryCatalog,
+  generateStampSerialCode,
+} from '../services/directoryPassportService';
+import { StampDropAnimation } from '../components/DirectoryStampArtwork';
 import { useCamGoSync } from '../context/CamGoSyncProvider';
 import { Language } from '../types';
 
@@ -506,6 +513,13 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     () => readCachedArStampTargets() || AR_STAMP_TARGETS
   );
   const [adminTestMode, setAdminTestMode] = useState<boolean>(false);
+  const [saveTestStampEnabled, setSaveTestStampEnabled] = useState<boolean>(false);
+  const [directoryStampToast, setDirectoryStampToast] = useState<{
+    stamp: DirectoryStamp;
+    alreadyOwned: boolean;
+    isTestPreview: boolean;
+  } | null>(null);
+  const [alreadyCertifiedPill, setAlreadyCertifiedPill] = useState<string | null>(null);
   const [startupStage, setStartupStage] = useState<StartupStage>('checking-mind');
   const [cameraState, setCameraState] = useState<CameraState>('initializing');
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -515,7 +529,9 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
 
   const targetsRef = useRef<ArStampTarget[]>(targets);
   const adminTestModeRef = useRef<boolean>(adminTestMode);
+  const saveTestStampEnabledRef = useRef<boolean>(saveTestStampEnabled);
   const isBmRef = useRef<boolean>(isBm);
+  const qrStampHandledRef = useRef<boolean>(false);
 
   useEffect(() => {
     targetsRef.current = targets;
@@ -524,6 +540,10 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
   useEffect(() => {
     adminTestModeRef.current = adminTestMode;
   }, [adminTestMode]);
+
+  useEffect(() => {
+    saveTestStampEnabledRef.current = saveTestStampEnabled;
+  }, [saveTestStampEnabled]);
 
   useEffect(() => {
     isBmRef.current = isBm;
@@ -546,6 +566,53 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
     };
   }, []);
 
+  // Deep-link support for partner fallback QR codes: ?stamp=<directoryId>
+  useEffect(() => {
+    if (qrStampHandledRef.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const stampParam = params.get('stamp')?.trim();
+    if (!stampParam) return;
+    qrStampHandledRef.current = true;
+
+    const catalog = buildVerifiedDirectoryCatalog({ arTargets: targetsRef.current });
+    const entry = catalog.find(
+      (item) =>
+        item.directoryId === stampParam ||
+        item.directoryId.toLowerCase() === stampParam.toLowerCase()
+    );
+
+    const directoryId = entry?.directoryId || stampParam;
+    const title = entry?.title || stampParam.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    const category = entry?.category || 'attraction';
+    const area = entry?.area || 'Cameron Highlands';
+
+    awardDirectoryStamp({
+      directoryId,
+      title,
+      category,
+      area,
+      verifiedBy: 'vendor_qr',
+      arTargetIndex: entry?.arTargetIndex,
+      uid: userId || null,
+    })
+      .then((res) => {
+        setDirectoryStampToast({
+          stamp: res.stamp,
+          alreadyOwned: res.alreadyOwned,
+          isTestPreview: false,
+        });
+        if (res.alreadyOwned) {
+          setAlreadyCertifiedPill(title);
+          window.setTimeout(() => setAlreadyCertifiedPill(null), 3500);
+        } else {
+          window.dispatchEvent(new CustomEvent('camgo-passport-updated'));
+        }
+      })
+      .catch((err) => {
+        console.warn('[ArScannerPage] QR stamp auto-award failed:', err);
+      });
+  }, [userId]);
+
   const handleTargetDetected = useCallback(
     async (detectedIndex: number, fallbackTarget: ArStampTarget) => {
       const liveMatch = targetsRef.current.find((t) => t.targetIndex === detectedIndex);
@@ -555,13 +622,51 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         ? (liveMatch?.isTestMode ? liveMatch : testMatch || { ...fallbackTarget, isTestMode: true, starsReward: 0 })
         : (liveMatch || fallbackTarget);
 
-      if (activeTarget.isTestMode === true || adminTestModeRef.current) {
-        setMatched({ target: activeTarget, claimState: 'test_mode' });
-        return;
-      }
+      const directoryId = activeTarget.directoryId || activeTarget.stampId;
+      const directoryCategory = activeTarget.category || 'attraction';
+      const directoryArea = activeTarget.area || 'Cameron Highlands';
 
-      if (!userId) {
-        setMatched({ target: activeTarget, claimState: 'guest' });
+      // Admin Test Mode: preview stamp drop without touching Firestore unless explicitly enabled
+      if (activeTarget.isTestMode === true || adminTestModeRef.current) {
+        if (saveTestStampEnabledRef.current) {
+          try {
+            const saved = await awardDirectoryStamp({
+              directoryId,
+              title: activeTarget.placeName,
+              category: directoryCategory,
+              area: directoryArea,
+              verifiedBy: 'ar_marker_scan',
+              arTargetIndex: activeTarget.targetIndex,
+              uid: userId || null,
+              skipCloudSync: false,
+            });
+            setDirectoryStampToast({
+              stamp: saved.stamp,
+              alreadyOwned: saved.alreadyOwned,
+              isTestPreview: false,
+            });
+            window.dispatchEvent(new CustomEvent('camgo-passport-updated'));
+          } catch {
+            // Fall through to test preview overlay
+          }
+        } else {
+          setDirectoryStampToast({
+            stamp: {
+              id: `preview-${directoryId}`,
+              directoryId,
+              title: activeTarget.placeName,
+              category: directoryCategory,
+              area: directoryArea,
+              stampedAt: Date.now(),
+              verifiedBy: 'ar_marker_scan',
+              arTargetIndex: activeTarget.targetIndex,
+              serialCode: generateStampSerialCode(directoryId, 'ar_marker_scan'),
+            },
+            alreadyOwned: false,
+            isTestPreview: true,
+          });
+        }
+        setMatched({ target: activeTarget, claimState: 'test_mode' });
         return;
       }
 
@@ -569,11 +674,46 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
         inFlightClaimsRef.current.has(activeTarget.stampId) ||
         sessionClaimedRef.current.has(activeTarget.stampId)
       ) {
+        // Non-spamming subtle confirmation pill if already scanned this session
+        setAlreadyCertifiedPill(activeTarget.placeName);
+        window.setTimeout(() => setAlreadyCertifiedPill(null), 3000);
         return;
       }
 
       inFlightClaimsRef.current.add(activeTarget.stampId);
-      setMatched({ target: activeTarget, claimState: 'claiming' });
+      setMatched({ target: activeTarget, claimState: userId ? 'claiming' : 'guest' });
+
+      // Immediately award offline-first DirectoryStamp (IndexedDB + Firestore sync on reconnect)
+      try {
+        const dirResult = await awardDirectoryStamp({
+          directoryId,
+          title: activeTarget.placeName,
+          category: directoryCategory,
+          area: directoryArea,
+          verifiedBy: 'ar_marker_scan',
+          arTargetIndex: activeTarget.targetIndex,
+          uid: userId || null,
+        });
+        setDirectoryStampToast({
+          stamp: dirResult.stamp,
+          alreadyOwned: dirResult.alreadyOwned,
+          isTestPreview: false,
+        });
+        if (dirResult.alreadyOwned) {
+          setAlreadyCertifiedPill(activeTarget.placeName);
+          window.setTimeout(() => setAlreadyCertifiedPill(null), 3500);
+        } else {
+          window.dispatchEvent(new CustomEvent('camgo-passport-updated'));
+        }
+      } catch (dirErr) {
+        console.warn('[ArScannerPage] DirectoryStamp save warning:', dirErr);
+      }
+
+      if (!userId) {
+        sessionClaimedRef.current.add(activeTarget.stampId);
+        inFlightClaimsRef.current.delete(activeTarget.stampId);
+        return;
+      }
 
       try {
         const result = await claimArStamp(
@@ -1260,13 +1400,37 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
       </header>
 
       {adminTestMode && !matched && (
-        <div className="relative z-30 mx-3 px-3.5 py-2 rounded-xl bg-amber-950/90 border border-amber-400/50 backdrop-blur-md text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-2 text-center shadow-lg">
-          <FlaskConical className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span>
-            {isBm
-              ? 'Mod Ujian Admin Aktif — Imbasan tidak akan mengubah Pasport & Pangkat atau Direktori.'
-              : 'Admin Test Mode Active — Scans will never modify Passport & Ranks or the Directory.'}
-          </span>
+        <div className="relative z-30 mx-3 px-3.5 py-2 rounded-xl bg-amber-950/90 border border-amber-400/50 backdrop-blur-md text-[11px] font-semibold text-amber-100 flex flex-wrap items-center justify-between gap-2 shadow-lg">
+          <div className="flex items-center gap-2 min-w-0">
+            <FlaskConical className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>
+              {isBm
+                ? 'Mod Ujian Admin Aktif — Pratonton cop tanpa tulis ke Firestore kecuali diaktifkan.'
+                : 'Admin Test Mode Active — Previews stamp drop without writing to Firestore unless toggled.'}
+            </span>
+          </div>
+          <label className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-black/30 px-2.5 py-1 text-[10px] font-bold text-amber-200 cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={saveTestStampEnabled}
+              onChange={(e) => setSaveTestStampEnabled(e.target.checked)}
+              className="accent-amber-400 h-3.5 w-3.5 rounded"
+            />
+            <span>{isBm ? 'Simpan Cop Ujian' : 'Save Test Stamp'}</span>
+          </label>
+        </div>
+      )}
+
+      {alreadyCertifiedPill && !directoryStampToast && (
+        <div className="pointer-events-none fixed inset-x-0 top-20 z-[1235] flex justify-center px-4">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-[#063b2d]/95 px-3.5 py-1.5 text-xs font-bold text-emerald-100 shadow-lg backdrop-blur-md">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            <span className="truncate max-w-[260px]">
+              {isBm
+                ? `Sudah Disahkan dalam Pasport · ${alreadyCertifiedPill}`
+                : `Already Certified in Passport · ${alreadyCertifiedPill}`}
+            </span>
+          </div>
         </div>
       )}
 
@@ -1625,6 +1789,18 @@ export const ArScannerPage: React.FC<ArScannerPageProps> = ({
           </div>
         </div>
       )}
+
+      <StampDropAnimation
+        stamp={directoryStampToast?.stamp ?? null}
+        alreadyOwned={directoryStampToast?.alreadyOwned}
+        isTestPreview={directoryStampToast?.isTestPreview}
+        isBm={isBm}
+        onViewPassport={() => {
+          setDirectoryStampToast(null);
+          onOpenPassport();
+        }}
+        onDismiss={() => setDirectoryStampToast(null)}
+      />
     </div>
   );
 };

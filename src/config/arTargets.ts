@@ -1,8 +1,13 @@
 export type ArAssetType = 'glb' | 'image' | 'video' | 'default_badge';
 
+export type ArDirectoryCategory = 'attraction' | 'farm' | 'dining' | 'homestay' | 'vendor';
+
 export interface ArStampTarget {
   targetIndex: number;       // Matches index inside /ar/camgo-targets.mind
   stampId: string;           // Exact Firestore document ID in places/{placeId} (or test_* for test mode)
+  directoryId?: string;      // Matches verified directory listing ID
+  category?: ArDirectoryCategory; // Verified directory category (excludes trails & flora)
+  area?: string;             // Highland township/area (e.g., Kea Farm, Brinchang, Tanah Rata)
   placeName: string;         // English name (auto-hydrated from Firestore places for live targets)
   placeNameMs: string;       // Bahasa Malaysia name (auto-hydrated from Firestore places for live targets)
   starsReward: number;       // e.g., 1 (always 0 when isTestMode is true)
@@ -23,9 +28,12 @@ export interface ArStampTarget {
 export const ADMIN_TEST_AR_TARGETS: ArStampTarget[] = [
   {
     targetIndex: 0,
-    stampId: 'test_mossy_forest',
-    placeName: 'TEST: Mossy Forest',
-    placeNameMs: 'UJI: Hutan Berlumut',
+    stampId: 'test_boh_tea',
+    directoryId: 'boh-sungei-palas-tea-centre',
+    category: 'farm',
+    area: 'Brinchang',
+    placeName: 'TEST: BOH Tea Centre (Sungai Palas)',
+    placeNameMs: 'UJI: Pusat Teh BOH (Sungai Palas)',
     starsReward: 0,
     assetType: 'default_badge',
     assetUrl: '',
@@ -40,9 +48,12 @@ export const ADMIN_TEST_AR_TARGETS: ArStampTarget[] = [
   },
   {
     targetIndex: 1,
-    stampId: 'test_boh_tea',
-    placeName: 'TEST: BOH Tea',
-    placeNameMs: 'UJI: Ladang Teh BOH',
+    stampId: 'test_lavender_garden',
+    directoryId: 'cameron-lavender-garden',
+    category: 'attraction',
+    area: 'Tringkap',
+    placeName: 'TEST: Cameron Lavender Garden',
+    placeNameMs: 'UJI: Taman Lavender Cameron',
     starsReward: 0,
     assetType: 'default_badge',
     assetUrl: '',
@@ -57,9 +68,12 @@ export const ADMIN_TEST_AR_TARGETS: ArStampTarget[] = [
   },
   {
     targetIndex: 2,
-    stampId: 'test_strawberry',
-    placeName: 'TEST: KHM Strawberries',
-    placeNameMs: 'UJI: KHM Strawberries',
+    stampId: 'test_agro_market',
+    directoryId: 'agro-market-flower-park',
+    category: 'dining',
+    area: 'Kea Farm',
+    placeName: 'TEST: Agro Market Kea Farm',
+    placeNameMs: 'UJI: Agro Market Kea Farm',
     starsReward: 0,
     assetType: 'default_badge',
     assetUrl: '',
@@ -68,8 +82,8 @@ export const ADMIN_TEST_AR_TARGETS: ArStampTarget[] = [
     rotateAnimation: true,
     isTestMode: true,
     subtitle: 'Test Mode — No Passport Save',
-    accentColor: '#f43f5e',
-    labelColor: '#f43f5e',
+    accentColor: '#d97757',
+    labelColor: '#d97757',
     badgeLabel: 'TEST 2',
   },
 ];
@@ -77,9 +91,12 @@ export const ADMIN_TEST_AR_TARGETS: ArStampTarget[] = [
 export const AR_STAMP_TARGETS: ArStampTarget[] = [
   {
     targetIndex: 0,
-    stampId: 'mossy_forest',
-    placeName: 'Mossy Forest',
-    placeNameMs: 'Hutan Berlumut',
+    stampId: 'boh-sungei-palas-tea-centre',
+    directoryId: 'boh-sungei-palas-tea-centre',
+    category: 'farm',
+    area: 'Brinchang',
+    placeName: 'BOH Sungei Palas Tea Centre',
+    placeNameMs: 'Pusat Teh BOH Sungei Palas',
     starsReward: 1,
     assetType: 'default_badge',
     assetUrl: '',
@@ -87,16 +104,19 @@ export const AR_STAMP_TARGETS: ArStampTarget[] = [
     position: '0 0 0.1',
     rotateAnimation: true,
     isTestMode: false,
-    subtitle: 'CamGo AR Stamp',
+    subtitle: 'Verified Partner AR Stamp',
     accentColor: '#10b981',
     labelColor: '#10b981',
     badgeLabel: 'STAMP 0',
   },
   {
     targetIndex: 1,
-    stampId: 'boh_tea_sungai_palas',
-    placeName: 'BOH Tea Plantation (Sungai Palas)',
-    placeNameMs: 'Ladang Teh BOH (Sungai Palas)',
+    stampId: 'cameron-lavender-garden',
+    directoryId: 'cameron-lavender-garden',
+    category: 'attraction',
+    area: 'Tringkap',
+    placeName: 'Cameron Lavender Garden',
+    placeNameMs: 'Taman Lavender Cameron',
     starsReward: 1,
     assetType: 'default_badge',
     assetUrl: '',
@@ -104,16 +124,19 @@ export const AR_STAMP_TARGETS: ArStampTarget[] = [
     position: '0 0 0.1',
     rotateAnimation: true,
     isTestMode: false,
-    subtitle: 'CamGo AR Stamp',
+    subtitle: 'Verified Partner AR Stamp',
     accentColor: '#f59e0b',
     labelColor: '#f59e0b',
     badgeLabel: 'STAMP 1',
   },
   {
     targetIndex: 2,
-    stampId: 'tanah_rata_hub',
-    placeName: 'Tanah Rata Town',
-    placeNameMs: 'Pekan Tanah Rata',
+    stampId: 'agro-market-flower-park',
+    directoryId: 'agro-market-flower-park',
+    category: 'dining',
+    area: 'Kea Farm',
+    placeName: 'Agro Market Kea Farm',
+    placeNameMs: 'Agro Market Kea Farm',
     starsReward: 1,
     assetType: 'default_badge',
     assetUrl: '',
@@ -121,9 +144,9 @@ export const AR_STAMP_TARGETS: ArStampTarget[] = [
     position: '0 0 0.1',
     rotateAnimation: true,
     isTestMode: false,
-    subtitle: 'CamGo AR Stamp',
-    accentColor: '#38bdf8',
-    labelColor: '#38bdf8',
+    subtitle: 'Verified Partner AR Stamp',
+    accentColor: '#d97757',
+    labelColor: '#d97757',
     badgeLabel: 'STAMP 2',
   },
 ];

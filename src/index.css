@@ -1201,3 +1201,64 @@ img.leaflet-marker-shadow {
   }
 }
 
+/* ==========================================================================
+   3D Digital Passport Book & Ink Stamp Drop Animations
+   ========================================================================== */
+.passport-book-stage {
+  perspective: 1400px;
+}
+
+.passport-page-sheet {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+}
+
+@keyframes passportStampDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.65) rotate(-14deg);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(2px) scale(0.94) rotate(2deg);
+  }
+  78% {
+    transform: translateY(-2px) scale(1.03) rotate(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+.animate-stamp-drop {
+  animation: passportStampDrop 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media print {
+  .partner-card-print-root {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+  .partner-print-page {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    border: 1px solid #d1d5db !important;
+  }
+  .partner-print-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}
+
+
