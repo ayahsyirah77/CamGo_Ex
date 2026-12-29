@@ -365,6 +365,13 @@ export default function App() {
   const [isTrailsMonitorRoute, setIsTrailsMonitorRoute] = useState<boolean>(
     checkIsTrailsMonitorRoute
   );
+  useEffect(() => {
+    const syncMonitorRoute = () => {
+      setIsTrailsMonitorRoute(checkIsTrailsMonitorRoute());
+    };
+    window.addEventListener('popstate', syncMonitorRoute);
+    return () => window.removeEventListener('popstate', syncMonitorRoute);
+  }, []);
   const [invoiceRouteParams, setInvoiceRouteParams] = useState<{
     bookingRef: string;
     token: string;
@@ -2137,6 +2144,13 @@ export default function App() {
           onClose={() => setIsAdminOpen(false)}
           onRefreshData={refreshStorageData}
           onOpenVendorDashboard={handleOpenVendorPortalForAdmin}
+          onOpenStandaloneCommand={() => {
+            setIsAdminOpen(false);
+            setIsTrailsMonitorRoute(true);
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/admin/trails-monitor');
+            }
+          }}
           places={places}
           gallery={galleryItems}
           events={events}

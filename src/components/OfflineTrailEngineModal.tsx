@@ -62,6 +62,7 @@ import {
   computeRecommendedReturnHours,
 } from '../data/trailsData';
 import { Language } from '../types';
+import { HikerSafetySafeguardsBar } from './HikerSafetySafeguardsBar';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { weatherService, TrailSafetyStatus } from '../services/weather';
 import {
@@ -4527,12 +4528,32 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 </button>
               </div>
+              <HikerSafetySafeguardsBar
+                mode="prehike"
+                trail={selectedTrail}
+                currentLat={currentGps.lat}
+                currentLng={currentGps.lng}
+                hasRealGpsFix={currentGps.hasRealFix}
+                wakeLockSupported={trailWakeLockSupported}
+                wakeLockActive={trailWakeLockActive}
+                language={language}
+              />
             </form>
           )}
 
           {/* ==================== CLEANED-UP INTERACTIVE TRAIL MAP & LIVE TELEMETRY VIEW ==================== */}
           {passportUnlocked && (
             <div className="space-y-3 animate-in fade-in duration-200">
+              <HikerSafetySafeguardsBar
+                mode="active"
+                trail={selectedTrail}
+                currentLat={currentGps.lat}
+                currentLng={currentGps.lng}
+                hasRealGpsFix={currentGps.hasRealFix}
+                wakeLockSupported={trailWakeLockSupported}
+                wakeLockActive={trailWakeLockActive}
+                language={language}
+              />
               {(isRecording || sosActive || trailGpsErrorCode !== null) && (
                 <MobileTrackingHelperBanner
                   language={language}

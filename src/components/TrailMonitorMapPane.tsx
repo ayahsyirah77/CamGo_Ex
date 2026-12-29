@@ -1,18 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { BatteryWarning, CloudRain, Layers, Maximize2, Wind } from 'lucide-react';
+import {
+  BatteryWarning,
+  CloudRain,
+  Compass,
+  Crosshair,
+  Layers,
+  Maximize2,
+  Minus,
+  Plus,
+  Wind,
+} from 'lucide-react';
 import { CAMERON_TRAILS } from '../data/trailsData';
 import { TrailSafetySession } from '../services/trailSafetyService';
 import {
   MapLayerType,
   TrailCoordWeather,
   computeTrackMetrics,
-  formatDms,
   formatDurationCompact,
   getSessionBattery,
   getSessionCoords,
   getSignalHealthState,
 } from '../utils/trailTrackerUtils';
+import {
+  bearingToCompass,
+  evaluateOffTrailStatus,
+  projectDestinationPoint,
+  toDmsString,
+} from '../utils/geoFormat';
 import { Language } from '../types';
 
 interface TrailMonitorMapPaneProps {
@@ -25,16 +40,10 @@ interface TrailMonitorMapPaneProps {
   compact?: boolean;
   defaultLayer?: MapLayerType;
   weatherByCoord?: Record<string, TrailCoordWeather>;
+  isOffline?: boolean;
   language: Language;
   nowMs: number;
 }
-
-const LAYER_LABELS: Record<MapLayerType, { en: string; bm: string }> = {
-  topo: { en: 'Topo', bm: 'Topo' },
-  satellite: { en: 'Sat', bm: 'Satelit' },
-  hsk: { en: 'HSK', bm: 'HSK' },
-  weather: { en: 'Wind', bm: 'Angin' },
-};
 
 export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
   sessions,
@@ -46,11 +55,13 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
   compact = false,
   defaultLayer = 'topo',
   weatherByCoord = {},
+  isOffline = false,
   language,
   nowMs,
 }) => {
   const [layer, setLayer] = useState<MapLayerType>(defaultLayer);
-  const [layerMenuOpen, setLayerMenuOpen] = useState(false);
+  const [extraMenuOpen, setExtraMenuOpen] = useState(false);
+  const [scaleLabel, setScaleLabel] = useState('1km');
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseTileRef = useRef<L.TileLayer | null>(null);
@@ -65,17 +76,37 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
     ? weatherByCoord[`${primaryCoords.lat.toFixed(2)}_${primaryCoords.lng.toFixed(2)}`]
     : undefined;
 
+  const updateScaleLabel = (map: L.Map) => {
+    try {
+      const z = map.getZoom();
+      const centerLat = map.getCenter().lat;
+      const metersPerPx =
+        (156543.03392 * Math.cos((centerLat * Math.PI) / 180)) / Math.pow(2, z);
+      const rawMeters = metersPerPx * 80;
+      if (rawMeters >= 1000) {
+        setScaleLabel(`${Math.max(1, Math.round(rawMeters / 1000))}km`);
+      } else {
+        setScaleLabel(`${Math.max(50, Math.round(rawMeters / 50) * 50)}m`);
+      }
+    } catch {
+      setScaleLabel('1km');
+    }
+  };
+
   // Mount Leaflet instance once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const map = L.map(containerRef.current, {
-      center: [4.492, 101.388],
+      center: [4.496, 101.386],
       zoom: compact ? 13 : 12,
       zoomControl: false,
+      attributionControl: false,
     });
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
     overlayGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+
+    updateScaleLabel(map);
+    map.on('zoomend moveend', () => updateScaleLabel(map));
 
     const timer = window.setTimeout(() => map.invalidateSize(), 180);
     return () => {
@@ -98,24 +129,21 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
     }
 
     let tileUrl = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
-    let attribution = '© OpenTopoMap';
     let maxZoom = 17;
 
     if (layer === 'satellite') {
       tileUrl =
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-      attribution = '© Esri World Imagery';
       maxZoom = 18;
     } else if (layer === 'hsk' || layer === 'weather') {
       tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-      attribution = '© OpenStreetMap';
       maxZoom = 18;
     }
 
-    baseTileRef.current = L.tileLayer(tileUrl, { attribution, maxZoom }).addTo(map);
+    baseTileRef.current = L.tileLayer(tileUrl, { maxZoom }).addTo(map);
   }, [layer]);
 
-  // Render trails, animated breadcrumbs, gap segments, weather hazard rings, and hiker markers
+  // Render trails, off-trail geofence highlights, breadcrumbs, dead-zone vector arrow & markers
   useEffect(() => {
     const map = mapRef.current;
     const group = overlayGroupRef.current;
@@ -124,19 +152,18 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
     group.clearLayers();
     const boundsPoints: [number, number][] = [];
 
-    // Draw Cameron Highlands HSK / MGP reference trails (stronger when HSK layer active)
-    const showAllTrails = layer === 'hsk' || sessions.length > 1;
+    const showAllTrails = layer === 'hsk' || sessions.length !== 1;
     CAMERON_TRAILS.forEach((trail) => {
+      if (trail.isAdminTest && !sessions.some((s) => s.trailId === trail.id)) return;
       const matchesActive = sessions.some((s) => s.trailId === trail.id);
       if (!showAllTrails && !matchesActive) return;
       if (trail.coordinates.length > 1) {
         L.polyline(trail.coordinates, {
           color: layer === 'hsk' ? '#34d399' : trail.color || '#10b981',
-          weight: layer === 'hsk' ? (matchesActive ? 5 : 3.5) : 3,
-          opacity: layer === 'hsk' ? 0.92 : matchesActive ? 0.72 : 0.35,
-          dashArray: layer === 'hsk' ? undefined : '4 6',
+          weight: layer === 'hsk' ? (matchesActive ? 5 : 3.5) : matchesActive ? 3.5 : 2.5,
+          opacity: layer === 'hsk' ? 0.92 : matchesActive ? 0.85 : 0.45,
         })
-          .bindTooltip(`${trail.name} (${trail.difficulty})`, { sticky: true })
+          .bindTooltip(`${trail.name} (${trail.maxElevationM}m)`, { sticky: true })
           .addTo(group);
       }
     });
@@ -148,16 +175,40 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
       const metrics = computeTrackMetrics(sess, nowMs);
       const isSelected = selectedSessionId === sess.id;
 
+      const trail = CAMERON_TRAILS.find(
+        (t) =>
+          t.id === sess.trailId ||
+          (sess.trailName && t.name.toLowerCase() === sess.trailName.toLowerCase())
+      );
+      const geofence = evaluateOffTrailStatus(
+        trail?.coordinates,
+        sess.breadcrumbs || [],
+        lat,
+        lng,
+        50,
+        3 * 60 * 1000
+      );
+
+      const movementState = geofence.isOffTrail
+        ? 'Off-Trail'
+        : sess.status === 'resting'
+        ? 'Resting'
+        : metrics.avgSpeedKmh !== null && metrics.avgSpeedKmh > 0.4
+        ? 'Moving'
+        : 'Stationary';
+
       const pinColor =
-        health.level === 'lost'
+        sess.status === 'sos' || health.level === 'lost'
           ? '#f43f5e'
+          : geofence.isOffTrail
+          ? '#f97316'
           : health.level === 'weak'
           ? '#f59e0b'
           : health.level === 'completed'
           ? '#6ee7b7'
           : '#10b981';
 
-      // Weather overlay radar/hazard ring if Weather layer active
+      // Optional weather hazard ring
       const wx = weatherByCoord[`${lat.toFixed(2)}_${lng.toFixed(2)}`];
       if (layer === 'weather' && wx) {
         L.circle([lat, lng], {
@@ -169,13 +220,13 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
           fillOpacity: wx.hasHazardWarning ? 0.22 : 0.12,
         })
           .bindTooltip(
-            `${wx.conditionEn} · ${wx.tempC}°C · Wind ${wx.windSpeedKmh} km/h ${wx.windCardinal} · Rain ${wx.rainProbabilityPct}%`,
+            `${wx.conditionEn} · ${wx.tempC}°C · Wind ${wx.windSpeedKmh} km/h ${wx.windCardinal}`,
             { sticky: true }
           )
           .addTo(group);
       }
 
-      // Draw animated breadcrumb segments & signal gap lines
+      // Breadcrumb segments & signal gap lines
       metrics.segments.forEach((seg) => {
         if (seg.points.length < 2) return;
         if (seg.isGap) {
@@ -185,24 +236,85 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
             opacity: 0.9,
             dashArray: '7 7',
           })
-            .bindTooltip(`Gap (${formatDurationCompact(seg.gapSeconds)})`, { sticky: true })
+            .bindTooltip(`Signal Gap (${formatDurationCompact(seg.gapSeconds)})`, {
+              sticky: true,
+            })
             .addTo(group);
         } else {
           L.polyline(seg.points, {
             color: pinColor,
             weight: isSelected ? 4.5 : 3.5,
-            opacity: 0.9,
+            opacity: 0.92,
           }).addTo(group);
           L.polyline(seg.points, {
             color: '#ecfdf5',
-            weight: 2,
+            weight: 1.8,
             opacity: 0.85,
             dashArray: '5 11',
-            className: 'trail-breadcrumb-flow',
           }).addTo(group);
         }
         seg.points.forEach((p) => boundsPoints.push(p));
       });
+
+      // Dead-Zone "Expected Return" Vector when signal weak or lost
+      if (health.level === 'weak' || health.level === 'lost') {
+        const headingDeg =
+          typeof sess.lastKnownLocation?.heading === 'number' &&
+          Number.isFinite(sess.lastKnownLocation.heading)
+            ? sess.lastKnownLocation.heading
+            : typeof metrics.headingDeg === 'number' && Number.isFinite(metrics.headingDeg)
+            ? metrics.headingDeg
+            : null;
+
+        if (headingDeg !== null) {
+          const vectorLenM = health.level === 'lost' ? 650 : 400;
+          const projectedEnd = projectDestinationPoint(lat, lng, headingDeg, vectorLenM);
+          const estExitMin = Math.max(8, Math.round(vectorLenM / 45)); // ~2.7 km/h highland ridge pace
+
+          // Last strong-signal anchor ring
+          L.circleMarker([lat, lng], {
+            radius: 10,
+            color: '#fbbf24',
+            weight: 2,
+            dashArray: '3 3',
+            fillOpacity: 0,
+          })
+            .bindTooltip(
+              `Last Strong Signal · ${health.ageTextEn}`,
+              { direction: 'top' }
+            )
+            .addTo(group);
+
+          // Dashed heading projection vector
+          L.polyline([[lat, lng], projectedEnd], {
+            color: '#fbbf24',
+            weight: 2.5,
+            dashArray: '6 6',
+            opacity: 0.95,
+          })
+            .bindTooltip(
+              `Dead-Zone Heading Vector: ${Math.round(headingDeg)}° ${bearingToCompass(
+                headingDeg
+              )} · Est. exit ~${estExitMin}m`,
+              { sticky: true }
+            )
+            .addTo(group);
+
+          // Arrowhead marker at projected point
+          const arrowIcon = L.divIcon({
+            className: 'deadzone-vector-arrow',
+            html: `<div style="transform:rotate(${Math.round(
+              headingDeg
+            )}deg);color:#fbbf24;font-size:16px;font-weight:900;text-shadow:0 0 6px rgba(0,0,0,0.9);line-height:1;">▲</div>`,
+            iconSize: [16, 16],
+            iconAnchor: [8, 8],
+          });
+          L.marker(projectedEnd, { icon: arrowIcon })
+            .bindTooltip(`Est. Dead-Zone Exit (~${estExitMin} min)`, { direction: 'top' })
+            .addTo(group);
+          boundsPoints.push(projectedEnd);
+        }
+      }
 
       // Accuracy circle
       const acc =
@@ -210,22 +322,24 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
           ? Math.max(10, Math.round(sess.telemetry.gpsAccuracy))
           : 25;
       L.circle([lat, lng], {
-        radius: acc,
+        radius: geofence.isOffTrail ? Math.max(acc, 55) : acc,
         color: pinColor,
         weight: 1.5,
-        opacity: 0.7,
+        opacity: 0.72,
         fillColor: pinColor,
-        fillOpacity: 0.15,
+        fillOpacity: geofence.isOffTrail ? 0.22 : 0.14,
       }).addTo(group);
 
-      // Pulsing marker
+      // Pulsing hiker marker
       const size = isSelected ? 28 : 22;
       const icon = L.divIcon({
         className: 'trail-monitor-pin',
         html: `<div style="position:relative;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;">
           <span style="position:absolute;inset:0;border-radius:9999px;background:${pinColor};opacity:${
-          health.level === 'lost' ? 0.55 : 0.35
-        };animation:ping ${health.level === 'lost' ? '1.1s' : '1.8s'} cubic-bezier(0,0,0.2,1) infinite;"></span>
+          health.level === 'lost' || sess.status === 'sos' ? 0.6 : 0.35
+        };animation:ping ${
+          health.level === 'lost' || sess.status === 'sos' ? '1.1s' : '1.9s'
+        } cubic-bezier(0,0,0.2,1) infinite;"></span>
           <span style="width:${isSelected ? 16 : 13}px;height:${
           isSelected ? 16 : 13
         }px;border-radius:9999px;background:${pinColor};border:2.5px solid #fff;box-shadow:0 0 12px ${pinColor};"></span>
@@ -234,17 +348,31 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
         iconAnchor: [size / 2, size / 2],
       });
 
+      const accText =
+        typeof sess.telemetry?.gpsAccuracy === 'number'
+          ? `±${Math.round(sess.telemetry.gpsAccuracy)}m`
+          : 'N/A';
+      const batLabel =
+        bat !== null
+          ? `${bat}%${sess.survivalMode ? ' (Survival)' : ''}`
+          : sess.survivalMode
+          ? 'Survival'
+          : 'N/A';
+
       const marker = L.marker([lat, lng], { icon }).addTo(group);
       marker.bindPopup(
-        `<div style="font-size:11px;line-height:1.45;min-width:170px;">
-          <div style="font-weight:800;color:#fff;">${sess.hikerName} (Pax ${sess.groupSize || 1})</div>
-          <div style="color:#6ee7b7;font-weight:600;">${sess.trailName}</div>
-          <div style="margin-top:4px;font-family:monospace;color:#d6d3d1;">
+        `<div style="font-size:11px;line-height:1.5;min-width:190px;">
+          <div style="font-weight:800;color:#061411;">${sess.hikerName} (Pax ${sess.groupSize || 1})</div>
+          <div style="color:#047857;font-weight:700;">${sess.trailName}</div>
+          <div style="margin-top:4px;font-family:monospace;color:#1f2937;">
             Status: <strong style="color:${pinColor};">${health.labelEn}</strong><br/>
+            State: <strong>${movementState}</strong>${
+          geofence.deviationMeters !== null ? ` (${Math.round(geofence.deviationMeters)}m from trail)` : ''
+        }<br/>
             Ping: ${health.ageTextEn}<br/>
-            Bat: ${bat !== null ? `${bat}%` : 'N/A'} · Alt: ${Math.round(sess.currentAltitude || 1450)}m<br/>
-            DD: ${lat.toFixed(5)}, ${lng.toFixed(5)}<br/>
-            DMS: ${formatDms(lat, lng)}
+            GPS Acc: ${accText} · Alt: ${Math.round(sess.currentAltitude || 1450)}m<br/>
+            Battery: ${batLabel}<br/>
+            DMS: ${toDmsString(lat, lng)}
           </div>
         </div>`
       );
@@ -259,16 +387,37 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
       if (boundsPoints.length === 1) {
         map.setView(boundsPoints[0], compact ? 14 : 15, { animate: false });
       } else {
-        map.fitBounds(boundsPoints, { padding: [34, 34], maxZoom: 15, animate: false });
+        map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 15, animate: false });
       }
     }
   }, [sessions, selectedSessionId, layer, weatherByCoord, nowMs, compact, onSelectSession]);
 
+  const handleRecenter = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (sessions.length > 0) {
+      const pts = sessions.map((s) => {
+        const c = getSessionCoords(s);
+        return [c.lat, c.lng] as [number, number];
+      });
+      if (pts.length === 1) {
+        map.setView(pts[0], 15, { animate: true });
+      } else {
+        map.fitBounds(pts, { padding: [38, 38], maxZoom: 15, animate: true });
+      }
+    } else {
+      map.setView([4.496, 101.386], 12, { animate: true });
+    }
+  };
+
+  const baseLayerAttribution =
+    layer === 'satellite' ? '© Esri Imagery' : layer === 'topo' ? '© OpenTopoMap' : '© OpenStreetMap';
+
   return (
-    <div className="relative flex flex-col w-full h-full rounded-2xl overflow-hidden border border-white/10 bg-stone-900">
-      {/* Compact Header (used especially in 2x2 Split View) */}
+    <div className="relative flex flex-col w-full h-full rounded-[20px] overflow-hidden border border-[#1a3a31] bg-[#0c1f1a] shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
+      {/* Compact Header (Split 2x2 or Focus mode) */}
       {(title || primarySession) && (
-        <div className="px-3 py-2 bg-[#07110d]/95 border-b border-white/10 flex items-center justify-between gap-2 text-xs z-20">
+        <div className="px-3 py-2 bg-[#081713]/95 border-b border-[#1a3a31] flex items-center justify-between gap-2 text-xs z-20">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 font-bold text-white truncate">
               {primaryHealth && (
@@ -284,7 +433,7 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
               )}
               <span className="truncate">{title || primarySession?.hikerName}</span>
             </div>
-            <div className="text-[10px] font-mono text-stone-400 truncate flex items-center gap-2">
+            <div className="text-[10px] font-mono text-emerald-100/60 truncate flex items-center gap-2">
               <span className="truncate">{subtitle || primarySession?.trailName}</span>
               {primaryHealth && (
                 <span
@@ -302,7 +451,7 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
               {primaryBat !== null && (
                 <span
                   className={`inline-flex items-center gap-0.5 ${
-                    primaryBat < 20 ? 'text-rose-300 font-bold' : 'text-stone-300'
+                    primaryBat < 20 ? 'text-orange-300 font-bold' : 'text-stone-300'
                   }`}
                 >
                   {primaryBat < 20 && <BatteryWarning className="w-3 h-3" />}
@@ -315,7 +464,7 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
             <button
               type="button"
               onClick={() => onExpandFocus(primarySession.id)}
-              className="p-1.5 rounded-lg bg-stone-800 hover:bg-emerald-600 text-stone-200 hover:text-white cursor-pointer shrink-0 transition-colors"
+              className="p-1.5 rounded-lg bg-[#102923] hover:bg-emerald-600 text-emerald-100 hover:text-white cursor-pointer shrink-0 transition-colors"
               title={language === 'bm' ? 'Fokus Kumpulan' : 'Focus Group'}
             >
               <Maximize2 className="w-3.5 h-3.5" />
@@ -328,59 +477,130 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
       <div className="relative flex-1 min-h-[240px]">
         <div ref={containerRef} className="absolute inset-0 w-full h-full z-10" />
 
-        {/* Per-Map Layer Switcher */}
-        <div className="absolute top-2.5 right-2.5 z-20 flex flex-col items-end gap-1">
-          <button
-            type="button"
-            onClick={() => setLayerMenuOpen((v) => !v)}
-            className="px-2.5 py-1.5 rounded-xl bg-[#08130f]/90 hover:bg-[#0e221b] border border-white/15 text-[10px] font-mono font-bold text-stone-100 flex items-center gap-1 shadow-lg backdrop-blur-md cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{language === 'bm' ? LAYER_LABELS[layer].bm : LAYER_LABELS[layer].en}</span>
-          </button>
-          {layerMenuOpen && (
-            <div className="p-1 rounded-xl bg-[#08130f]/95 border border-white/15 shadow-2xl flex flex-col gap-0.5 text-[10px] font-mono min-w-[116px]">
-              {(['topo', 'satellite', 'hsk', 'weather'] as MapLayerType[]).map((key) => (
+        {/* Floating Top-Right Segmented Topo | Satellite Toggle (matching mockup) */}
+        <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5">
+          <div className="inline-flex items-center p-1 rounded-xl bg-[#0b1f1a]/92 border border-[#1d4439] shadow-xl backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => setLayer('topo')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                layer === 'topo'
+                  ? 'bg-[#174639] text-emerald-300 shadow-inner'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Topo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayer('satellite')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                layer === 'satellite'
+                  ? 'bg-[#174639] text-emerald-300 shadow-inner'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <span>{language === 'bm' ? 'Satelit' : 'Satellite'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExtraMenuOpen((v) => !v)}
+              className={`ml-0.5 px-1.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                layer === 'hsk' || layer === 'weather'
+                  ? 'bg-emerald-500/25 text-emerald-200'
+                  : 'text-emerald-100/50 hover:text-white'
+              }`}
+              title="More map layers (HSK / Wind)"
+            >
+              <Compass className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {extraMenuOpen && (
+            <div className="p-1 rounded-xl bg-[#0b1f1a]/95 border border-[#1d4439] shadow-2xl flex flex-col gap-0.5 text-[10px] font-mono min-w-[122px]">
+              {(
+                [
+                  { id: 'topo', label: 'OpenTopoMap' },
+                  { id: 'satellite', label: 'Esri Satellite' },
+                  { id: 'hsk', label: 'HSK / MGP Trail' },
+                  { id: 'weather', label: 'Weather / Wind' },
+                ] as { id: MapLayerType; label: string }[]
+              ).map((opt) => (
                 <button
-                  key={key}
+                  key={opt.id}
                   type="button"
                   onClick={() => {
-                    setLayer(key);
-                    setLayerMenuOpen(false);
+                    setLayer(opt.id);
+                    setExtraMenuOpen(false);
                   }}
                   className={`px-2.5 py-1.5 rounded-lg text-left cursor-pointer transition-colors ${
-                    layer === key
-                      ? 'bg-emerald-600/30 text-emerald-200 font-bold'
-                      : 'text-stone-300 hover:bg-white/10'
+                    layer === opt.id
+                      ? 'bg-emerald-500/25 text-emerald-200 font-bold'
+                      : 'text-emerald-100/75 hover:bg-white/5'
                   }`}
                 >
-                  {key === 'topo'
-                    ? 'Topographic'
-                    : key === 'satellite'
-                    ? 'Satellite'
-                    : key === 'hsk'
-                    ? 'HSK / MGP Trail'
-                    : 'Weather / Wind'}
+                  {opt.label}
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Live Weather Badge when Weather layer enabled or single pane */}
-        {(layer === 'weather' || primaryWeather) && primaryWeather && (
-          <div className="absolute bottom-2.5 left-2.5 z-20 px-2.5 py-1.5 rounded-xl bg-[#08130f]/90 border border-white/15 text-[10px] font-mono text-stone-100 flex items-center gap-2 backdrop-blur-md shadow-lg">
-            <CloudRain className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+        {/* Floating Bottom-Right Zoom +/- & Circular GPS Re-Center (matching mockup) */}
+        <div className="absolute bottom-9 right-3 z-20 flex flex-col items-center gap-2">
+          <div className="flex flex-col rounded-xl overflow-hidden bg-[#0b1f1a]/92 border border-[#1d4439] shadow-xl backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomIn()}
+              className="w-9 h-9 flex items-center justify-center text-white hover:bg-[#174639] border-b border-[#1d4439] cursor-pointer"
+              aria-label="Zoom in"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomOut()}
+              className="w-9 h-9 flex items-center justify-center text-white hover:bg-[#174639] cursor-pointer"
+              aria-label="Zoom out"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="w-9 h-9 rounded-full bg-[#0b1f1a]/92 hover:bg-[#174639] border border-[#1d4439] text-white flex items-center justify-center shadow-xl backdrop-blur-md cursor-pointer"
+            aria-label="Re-center map"
+            title={language === 'bm' ? 'Pusatkan Peta' : 'Re-center on Active Hikers'}
+          >
+            <Crosshair className="w-4 h-4 text-emerald-300" />
+          </button>
+        </div>
+
+        {/* Optional Weather Chip (bottom-left above status bar) */}
+        {primaryWeather && (
+          <div className="absolute bottom-9 left-3 z-20 px-2.5 py-1 rounded-lg bg-[#0b1f1a]/90 border border-[#1d4439] text-[10px] font-mono text-emerald-50 flex items-center gap-2 backdrop-blur-md shadow-lg">
+            <CloudRain className="w-3 h-3 text-sky-300 shrink-0" />
             <span>{primaryWeather.tempC}°C</span>
             <span className="flex items-center gap-0.5 text-emerald-300">
               <Wind className="w-3 h-3" />
               {primaryWeather.windSpeedKmh} {primaryWeather.windCardinal}
             </span>
-            {primaryWeather.hasHazardWarning && (
-              <span className="px-1 rounded bg-amber-500/25 text-amber-200 font-black">!</span>
-            )}
           </div>
         )}
+
+        {/* Bottom Map Status Bar (matching mockup) */}
+        <div className="absolute bottom-1.5 left-2 right-2 z-20 flex items-center justify-between gap-2 pointer-events-none text-[10px] font-mono">
+          <div className="px-2 py-0.5 rounded bg-[#081713]/90 border border-[#1a3a31] text-emerald-100/75 truncate">
+            Leaflet | {baseLayerAttribution} |{' '}
+            <span className={isOffline ? 'text-amber-300 font-bold' : 'text-emerald-400 font-bold'}>
+              Live GPS Sync: {isOffline ? 'OFFLINE' : 'OK'}
+            </span>
+          </div>
+          <div className="px-2 py-0.5 rounded bg-[#081713]/90 border border-[#1a3a31] text-emerald-100/90 shrink-0">
+            Scale: {scaleLabel}
+          </div>
+        </div>
       </div>
     </div>
   );

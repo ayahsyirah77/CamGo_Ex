@@ -60,7 +60,7 @@ import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { TrailMonitorDashboard } from './TrailMonitorDashboard';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
 import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
-import { getFirebaseAuthHeaders } from '../utils/adminAuth';
+import { getFirebaseAuthHeaders, isAllowedAdminEmail } from '../utils/adminAuth';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
@@ -152,6 +152,7 @@ interface AdminDashboardProps {
   onClose: () => void;
   onRefreshData: () => void;
   onOpenVendorDashboard?: (vendorId?: string) => void;
+  onOpenStandaloneCommand?: () => void;
   places: Place[];
   gallery: GalleryItem[];
   events: EventNotification[];
@@ -226,11 +227,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onClose,
   onRefreshData,
   onOpenVendorDashboard,
+  onOpenStandaloneCommand,
   places,
   gallery,
 }) => {
   const { surfaceAnimClass } = useResolvedModalAnimation(true);
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin =
+    currentUser?.role === 'admin' || isAllowedAdminEmail(currentUser?.email);
   const [liveUsers, setLiveUsers] = useState<any[]>([]);
   const [selectedUserForView, setSelectedUserForView] = useState<any | null>(null);
 
@@ -6240,9 +6243,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
               <a
                 href="/admin/trails-monitor"
+                onClick={(e) => {
+                  if (
+                    onOpenStandaloneCommand &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.shiftKey &&
+                    !e.altKey &&
+                    e.button === 0
+                  ) {
+                    e.preventDefault();
+                    onOpenStandaloneCommand();
+                  }
+                }}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Open Standalone Command View</span>
@@ -6252,6 +6268,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               currentUser={currentUser}
               language={language}
               embedded
+              authorizedByParent={isAdmin}
               onOpenStandaloneTracker={(sid) =>
                 setPreviewTrackSession({ sessionId: sid, token: null })
               }

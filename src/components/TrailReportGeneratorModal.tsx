@@ -26,9 +26,14 @@ import {
   getSessionCoords,
   getSignalHealthState,
 } from '../utils/trailTrackerUtils';
+import {
+  SarExtendedSession,
+  exportForestryManifestCsv,
+  maskIcLast4,
+} from '../utils/sarExport';
 import { Language } from '../types';
 
-export type TrailReportType = 'rescue' | 'individual' | 'operations';
+export type TrailReportType = 'rescue' | 'individual' | 'operations' | 'manifest';
 
 interface TrailReportGeneratorModalProps {
   isOpen: boolean;
@@ -120,7 +125,9 @@ export const TrailReportGeneratorModal: React.FC<TrailReportGeneratorModalProps>
   };
 
   const handleDownloadCsv = () => {
-    if (reportType === 'operations') {
+    if (reportType === 'manifest') {
+      exportForestryManifestCsv(sessions as SarExtendedSession[]);
+    } else if (reportType === 'operations') {
       exportOperationsCsv(sessions);
     } else if (targetSession && targetMetrics) {
       exportSessionCsv(targetSession, targetMetrics, targetIncidents);
@@ -172,9 +179,10 @@ export const TrailReportGeneratorModal: React.FC<TrailReportGeneratorModalProps>
             <option value="rescue">Active Rescue / Emergency Brief</option>
             <option value="individual">Individual Hike Summary / Post-Hike Log</option>
             <option value="operations">Daily / Shift Trail Operations Report</option>
+            <option value="manifest">Forestry Manifest (HSK / Permit Check)</option>
           </select>
 
-          {reportType !== 'operations' && sessions.length > 0 && (
+          {reportType !== 'operations' && reportType !== 'manifest' && sessions.length > 0 && (
             <select
               value={targetSession?.id || ''}
               onChange={(e) => setSelectedId(e.target.value)}
@@ -202,6 +210,8 @@ export const TrailReportGeneratorModal: React.FC<TrailReportGeneratorModalProps>
                     ? 'Active Rescue / Emergency Brief'
                     : reportType === 'individual'
                     ? 'Individual Hike Summary Log'
+                    : reportType === 'manifest'
+                    ? 'Forestry Department Manifest (HSK)'
                     : 'Daily / Shift Trail Operations Report'}
                 </h2>
               </div>
@@ -211,7 +221,84 @@ export const TrailReportGeneratorModal: React.FC<TrailReportGeneratorModalProps>
               </div>
             </div>
 
-            {reportType === 'operations' ? (
+            {reportType === 'manifest' ? (
+              <div className="space-y-3">
+                <div className="text-[11px] text-emerald-200/80 bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-3 py-2">
+                  Active groups manifest for Jabatan Perhutanan / HSK checks. IC &amp; Passport values are masked to last 4 digits only.
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse font-mono text-[10px]">
+                    <thead>
+                      <tr className="border-b border-white/15 text-stone-400">
+                        <th className="py-2 pr-2">Group Lead (Pax)</th>
+                        <th className="py-2 pr-2">Trail</th>
+                        <th className="py-2 pr-2">Entry / Exit</th>
+                        <th className="py-2 pr-2">Permit Status</th>
+                        <th className="py-2 pr-2">IC (Masked)</th>
+                        <th className="py-2 pr-2">Emergency Contact</th>
+                        <th className="py-2">Vehicle Plate</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sessions.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-stone-400 font-sans">
+                            No active hiker groups to include in Forestry Manifest.
+                          </td>
+                        </tr>
+                      ) : (
+                        sessions.map((s) => {
+                          const ext = s as SarExtendedSession;
+                          const entryStr = s.startedAt
+                            ? new Date(s.startedAt).toLocaleTimeString('en-MY', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : '—';
+                          const exitStr = s.expectedReturnAt
+                            ? new Date(s.expectedReturnAt).toLocaleTimeString('en-MY', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : 'ACTIVE';
+                          const permitLabel =
+                            ext.permitStatus ||
+                            (/irau|siku|mossy/i.test(s.trailName || '')
+                              ? 'HSK Req.'
+                              : 'Check-In');
+                          return (
+                            <tr key={s.id} className="border-b border-white/5">
+                              <td className="py-2 pr-2 font-sans font-bold text-white">
+                                {s.hikerName} ({s.groupSize || 1})
+                              </td>
+                              <td className="py-2 pr-2 font-sans text-emerald-300">
+                                {s.trailName}
+                              </td>
+                              <td className="py-2 pr-2 whitespace-nowrap">
+                                {entryStr} → {exitStr}
+                              </td>
+                              <td className="py-2 pr-2 text-amber-200">{permitLabel}</td>
+                              <td className="py-2 pr-2">
+                                {ext.icMasked
+                                  ? maskIcLast4(ext.icMasked)
+                                  : maskIcLast4(ext.icNumber)}
+                              </td>
+                              <td className="py-2 pr-2">
+                                {s.emergencyContactName || 'N/A'} (
+                                {s.emergencyContactPhone || s.emergencyContact || 'N/A'})
+                              </td>
+                              <td className="py-2 text-stone-200">
+                                {ext.vehiclePlate || '—'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : reportType === 'operations' ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono text-center">
                   <div className="p-3 rounded-xl bg-stone-900 border border-white/10">
@@ -407,6 +494,14 @@ export const TrailReportGeneratorModal: React.FC<TrailReportGeneratorModalProps>
 
         {/* Export Action Footer */}
         <div className="no-print px-5 py-3.5 bg-stone-950/95 border-t border-white/10 flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => exportForestryManifestCsv(sessions as SarExtendedSession[])}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-teal-900/70 hover:bg-teal-800 border border-teal-400/40 text-xs font-bold text-teal-100 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Forestry Manifest</span>
+          </button>
           <button
             type="button"
             onClick={handleDownloadCsv}
