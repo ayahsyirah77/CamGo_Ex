@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
@@ -88,7 +88,7 @@ import {
   buildSarDispatchScript,
   buildSarWhatsAppUrl as buildSarDispatchWhatsAppUrl,
 } from '../utils/sarDispatch';
-import { evaluateOverdueTransition } from '../../functions/overdueWatchdog';
+import { evaluateOverdueTransition } from '../utils/overdueWatchdog';
 import { TrailMonitorMapPane } from './TrailMonitorMapPane';
 import {
   TrailReportGeneratorModal,
@@ -949,8 +949,8 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   isSosActive ? 'text-rose-200 font-bold' : 'text-emerald-100/60'
                 }`}
               >
-                <span>{isSosActive ? `ALERT · ${summary.sos} SOS` : 'Normal Status'}</span>
-                <span>·</span>
+                <span>{isSosActive ? `ALERT Â· ${summary.sos} SOS` : 'Normal Status'}</span>
+                <span>Â·</span>
                 <span className="inline-flex items-center gap-0.5">
                   <Users className="w-2.5 h-2.5" />
                   {summary.total} Active
@@ -1000,7 +1000,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 </span>
                 <span className="text-[10px] font-mono text-emerald-400/90 truncate">
                   {activeRidgePoint.isOverallDefault
-                    ? `Overall · ${activeRidgePoint.label} (~${activeRidgePoint.elevationM.toLocaleString()}m)`
+                    ? `Overall Â· ${activeRidgePoint.label} (~${activeRidgePoint.elevationM.toLocaleString()}m)`
                     : `${activeRidgePoint.label} (${activeRidgePoint.elevationM.toLocaleString()}m)`}
                 </span>
               </div>
@@ -1035,10 +1035,10 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   <span>Temp</span>
                 </div>
                 <div className="text-base font-black text-white leading-none tabular-nums">
-                  {ridgeWeather ? `${ridgeWeather.tempC}°C` : '—'}
+                  {ridgeWeather ? `${ridgeWeather.tempC}Â°C` : 'â€”'}
                 </div>
                 <div className="text-[10px] text-emerald-100/60 truncate">
-                  {ridgeWeather ? `Feels ${ridgeWeather.feelsLikeC}°C` : 'Loading...'}
+                  {ridgeWeather ? `Feels ${ridgeWeather.feelsLikeC}Â°C` : 'Loading...'}
                 </div>
               </div>
 
@@ -1051,7 +1051,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 <div className="text-sm font-black text-white leading-none tabular-nums whitespace-nowrap">
                   {ridgeWeather
                     ? `${ridgeWeather.windSpeedKmh} km/h ${ridgeWeather.windCardinal}`
-                    : '—'}
+                    : 'â€”'}
                 </div>
                 <div className="text-[10px] text-emerald-100/60 truncate">
                   {ridgeWeather ? `Gusts ${ridgeWeather.windGustsKmh} km/h` : 'Loading...'}
@@ -1065,7 +1065,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   <span>Humidity</span>
                 </div>
                 <div className="text-base font-black text-white leading-none tabular-nums">
-                  {ridgeWeather ? `${ridgeWeather.humidityPct}%` : '—'}
+                  {ridgeWeather ? `${ridgeWeather.humidityPct}%` : 'â€”'}
                 </div>
                 <div className="text-[10px] text-emerald-100/60 truncate">
                   {ridgeWeather && ridgeWeather.humidityPct >= 90 ? 'Saturated Mist' : 'Highland Air'}
@@ -1079,7 +1079,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   <span>Visibility</span>
                 </div>
                 <div className="text-base font-black text-white leading-none tabular-nums">
-                  {ridgeWeather ? `${ridgeWeather.visibilityKm.toFixed(1)} km` : '—'}
+                  {ridgeWeather ? `${ridgeWeather.visibilityKm.toFixed(1)} km` : 'â€”'}
                 </div>
                 <div className="text-[10px] text-emerald-100/60 truncate">
                   {ridgeWeather
@@ -1099,7 +1099,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 <div className="text-sm font-black text-white leading-none tabular-nums">
                   {ridgeWeather
                     ? `${ridgeWeather.pressureHpa} hPa ${ridgeWeather.pressureTrendSymbol}`
-                    : '—'}
+                    : 'â€”'}
                 </div>
                 <div className="text-[10px] text-emerald-100/60 truncate">
                   {ridgeWeather
@@ -1119,7 +1119,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   <span>Rain / Precip</span>
                 </div>
                 <div className="text-base font-black text-white leading-none tabular-nums">
-                  {ridgeWeather ? `${ridgeWeather.rainProbabilityPct}%` : '—'}
+                  {ridgeWeather ? `${ridgeWeather.rainProbabilityPct}%` : 'â€”'}
                 </div>
                 <div className="text-[10px] text-emerald-100/60 truncate">
                   {ridgeWeather
@@ -1153,7 +1153,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   </span>
                 </div>
                 <div className="text-[10px] font-mono opacity-85 truncate">
-                  {(language === 'bm' ? advisory.reasonsBm : advisory.reasonsEn).join(' · ')}
+                  {(language === 'bm' ? advisory.reasonsBm : advisory.reasonsEn).join(' Â· ')}
                 </div>
               </div>
             )}
@@ -1245,7 +1245,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   [
                     { key: 'overview', icon: MapIcon, label: 'All Trails Map' },
                     { key: 'focus', icon: MapPin, label: 'Single Focus' },
-                    { key: 'split', icon: Grid2x2, label: 'Split 2×2' },
+                    { key: 'split', icon: Grid2x2, label: 'Split 2Ã—2' },
                   ] as const
                 ).map((opt) => {
                   const Icon = opt.icon;
@@ -1393,7 +1393,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                     : 'Stationary';
                   const acc =
                     typeof sess.telemetry?.gpsAccuracy === 'number'
-                      ? `±${Math.round(sess.telemetry.gpsAccuracy)}m`
+                      ? `Â±${Math.round(sess.telemetry.gpsAccuracy)}m`
                       : 'N/A';
                   const mapsUrl = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
                   const waUrl = buildWhatsAppGroupLeadUrl(sess);
@@ -1613,7 +1613,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-emerald-100/60">
                       <span>
-                        {trail.distanceKm} km · {trail.difficulty} · {trail.estDurationHrs}
+                        {trail.distanceKm} km Â· {trail.difficulty} Â· {trail.estDurationHrs}
                       </span>
                       <span className={count > 0 ? 'text-emerald-400 font-bold' : ''}>
                         {count} active
@@ -1656,7 +1656,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-white">
-                        {INCIDENT_CATEGORY_META[inc.category]?.labelEn || inc.category} ·{' '}
+                        {INCIDENT_CATEGORY_META[inc.category]?.labelEn || inc.category} Â·{' '}
                         <span className="text-emerald-300">{inc.hikerName}</span>
                       </span>
                       <span className="text-[10px] font-mono text-emerald-100/50">
@@ -1669,7 +1669,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                     <div className="text-emerald-100/75">{inc.note}</div>
                     {inc.actionTaken && (
                       <div className="text-[11px] font-mono text-emerald-400">
-                        Action: {inc.actionTaken} — {inc.guideName}
+                        Action: {inc.actionTaken} â€” {inc.guideName}
                       </div>
                     )}
                   </div>
@@ -1773,7 +1773,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
         )}
       </div>
 
-      {/* Fixed 5-Tab Bottom Navigation Bar (Standalone Mode — matching mockup) */}
+      {/* Fixed 5-Tab Bottom Navigation Bar (Standalone Mode â€” matching mockup) */}
       {!embedded && (
         <nav className="fixed bottom-0 inset-x-0 z-50 h-16 bg-[#071511]/95 backdrop-blur-lg border-t border-[#1a3a31] flex items-center justify-around px-2">
           {(
@@ -1977,18 +1977,18 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 <div className="p-3 rounded-xl bg-[#0c1f1a] border border-[#1a3a31] space-y-1">
                   <div className="text-[10px] text-emerald-100/50 uppercase">Telemetry</div>
                   <div>
-                    Alt: {Math.round(sarDetailSession.currentAltitude || 1450)}m · Acc:{' '}
+                    Alt: {Math.round(sarDetailSession.currentAltitude || 1450)}m Â· Acc:{' '}
                     {sarDetailSession.telemetry?.gpsAccuracy != null
-                      ? `±${Math.round(sarDetailSession.telemetry.gpsAccuracy)}m`
+                      ? `Â±${Math.round(sarDetailSession.telemetry.gpsAccuracy)}m`
                       : 'N/A'}
                   </div>
                   <div>
-                    Bat: {bat ?? 'N/A'}% · Ping: {health.ageTextEn}
+                    Bat: {bat ?? 'N/A'}% Â· Ping: {health.ageTextEn}
                   </div>
                   <div>
                     Heading:{' '}
                     {typeof sarDetailSession.lastKnownLocation?.heading === 'number'
-                      ? `${Math.round(sarDetailSession.lastKnownLocation.heading)}° ${bearingToCompass(
+                      ? `${Math.round(sarDetailSession.lastKnownLocation.heading)}Â° ${bearingToCompass(
                           sarDetailSession.lastKnownLocation.heading
                         )}`
                       : 'N/A'}
@@ -2003,12 +2003,12 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 </div>
                 <div>
                   <strong className="text-emerald-300">Medical / Allergies:</strong>{' '}
-                  {[ext.medicalConditions, ext.allergies].filter(Boolean).join(' · ') ||
+                  {[ext.medicalConditions, ext.allergies].filter(Boolean).join(' Â· ') ||
                     'None reported'}
                 </div>
                 <div>
                   <strong className="text-emerald-300">Permit / Vehicle / IC:</strong>{' '}
-                  {ext.permitStatus || 'Verify HSK'} · {ext.vehiclePlate || 'No plate'} ·{' '}
+                  {ext.permitStatus || 'Verify HSK'} Â· {ext.vehiclePlate || 'No plate'} Â·{' '}
                   {ext.icMasked ? maskIcLast4(ext.icMasked) : maskIcLast4(ext.icNumber)}
                 </div>
               </div>
@@ -2274,7 +2274,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-black text-white">
                 <AlertTriangle className="w-4 h-4 text-amber-400" />
-                <span>Log Incident — {incidentTarget.hikerName}</span>
+                <span>Log Incident â€” {incidentTarget.hikerName}</span>
               </div>
               <button
                 type="button"
