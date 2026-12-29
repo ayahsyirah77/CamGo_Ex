@@ -1,7 +1,7 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import { Type } from '@google/genai';
-import { runCamGoAI, stripBase64DataUrlPrefix } from '../api/aiRouter';
+import { runCamGoAI, stripBase64DataUrlPrefix } from '../api/_aiRouter';
 
 export type HazardCategory =
   | 'landslide'
@@ -70,7 +70,7 @@ const FT59_MILESTONES: Array<{ km: number; lat: number; lng: number; label: stri
   { km: 22, lat: 4.2690, lng: 101.3070, label: 'Batu 14 Orang Asli Settlement (FT59)' },
   { km: 30, lat: 4.3040, lng: 101.3185, label: 'Batu 19 Approach (FT59)' },
   { km: 35, lat: 4.3260, lng: 101.3260, label: 'Lata Iskandar Waterfall (FT59)' },
-  { km: 43, lat: 4.3652, lng: 101.3484, label: 'KM 43 Jalan Tapah–Ringlet (FT59)' },
+  { km: 43, lat: 4.3652, lng: 101.3484, label: 'KM 43 Jalan Tapahâ€“Ringlet (FT59)' },
   { km: 48, lat: 4.3895, lng: 101.3665, label: 'Lembah Bertam Approach (FT59)' },
   { km: 55, lat: 4.4147, lng: 101.3820, label: 'Ringlet Town (FT59)' },
   { km: 60, lat: 4.4425, lng: 101.3792, label: 'Habu / Cameron Valley (FT59)' },
@@ -80,7 +80,7 @@ const FT59_MILESTONES: Array<{ km: number; lat: number; lng: number; label: stri
 // Ordered milestone waypoints along Federal Route 185 (Simpang Pulai -> Pos Slim -> Blue Valley -> Kg Raja)
 const FT185_MILESTONES: Array<{ km: number; lat: number; lng: number; label: string }> = [
   { km: 18, lat: 4.5852, lng: 101.2680, label: 'Pos Slim (FT185)' },
-  { km: 28, lat: 4.5820, lng: 101.3120, label: 'Pos Terisu / Perak–Pahang Border (FT185)' },
+  { km: 28, lat: 4.5820, lng: 101.3120, label: 'Pos Terisu / Perakâ€“Pahang Border (FT185)' },
   { km: 38, lat: 4.5888, lng: 101.4215, label: 'Blue Valley (FT185)' },
   { km: 44, lat: 4.5683, lng: 101.4087, label: 'Kampung Raja (FT185)' },
 ];
@@ -152,7 +152,7 @@ const LANDMARK_GEO_INDEX: Array<{
     lat: 4.3260,
     lng: 101.3260,
     corridor: 'tapah_ft59',
-    normalizedLabel: 'Lata Iskandar (FT59 Tapah–Ringlet)',
+    normalizedLabel: 'Lata Iskandar (FT59 Tapahâ€“Ringlet)',
   },
   {
     keywords: ['habu'],
@@ -180,7 +180,7 @@ const LANDMARK_GEO_INDEX: Array<{
     lat: 4.3510,
     lng: 101.5280,
     corridor: 'sungai_koyan_ft102',
-    normalizedLabel: 'Jalan Ringlet – Sungai Koyan (FT102)',
+    normalizedLabel: 'Jalan Ringlet â€“ Sungai Koyan (FT102)',
   },
   {
     keywords: ['tringkap', 'lavender'],
@@ -215,14 +215,14 @@ const LANDMARK_GEO_INDEX: Array<{
     lat: 4.5820,
     lng: 101.3120,
     corridor: 'simpang_pulai_ft185',
-    normalizedLabel: 'Jalan Simpang Pulai – Cameron Highlands (FT185)',
+    normalizedLabel: 'Jalan Simpang Pulai â€“ Cameron Highlands (FT185)',
   },
   {
     keywords: ['tapah', 'ft59', 'ft059', 'ft 59'],
     lat: 4.3652,
     lng: 101.3484,
     corridor: 'tapah_ft59',
-    normalizedLabel: 'Jalan Tapah – Ringlet (FT59)',
+    normalizedLabel: 'Jalan Tapah â€“ Ringlet (FT59)',
   },
 ];
 

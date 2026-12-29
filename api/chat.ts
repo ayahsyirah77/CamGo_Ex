@@ -1,5 +1,5 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { runCamGoAI, isRateLimitError } from './aiRouter.js';
+﻿import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { runCamGoAI, isRateLimitError } from './_aiRouter.js';
 import { applyApiSecurityHeaders, checkRateLimit, getClientIp, safePublicError } from './_security.js';
 
 function parseJsonBody(req: VercelRequest): Record<string, any> {
@@ -222,23 +222,23 @@ async function fetchOpenMeteoWeatherSummary(language: 'en' | 'bm'): Promise<stri
 
     if (isBm) {
       const details = [
-        `Suhu: ${temp}°C`,
+        `Suhu: ${temp}Â°C`,
         `Keadaan: ${condition}`,
         humidity !== null ? `Kelembapan: ${humidity}%` : '',
         `Hujan semasa: ${rain} mm`,
         wind !== null ? `Angin: ${wind} km/j` : '',
       ].filter(Boolean);
-      return `**Cuaca Semasa Cameron Highlands (${mytTime} MYT — Open-Meteo):**\n${details.join(' · ')}`;
+      return `**Cuaca Semasa Cameron Highlands (${mytTime} MYT â€” Open-Meteo):**\n${details.join(' Â· ')}`;
     }
 
     const details = [
-      `Temp: ${temp}°C`,
+      `Temp: ${temp}Â°C`,
       `Condition: ${condition}`,
       humidity !== null ? `Humidity: ${humidity}%` : '',
       `Rain: ${rain} mm`,
       wind !== null ? `Wind: ${wind} km/h` : '',
     ].filter(Boolean);
-    return `**Live Cameron Highlands Weather (${mytTime} MYT — Open-Meteo):**\n${details.join(' · ')}`;
+    return `**Live Cameron Highlands Weather (${mytTime} MYT â€” Open-Meteo):**\n${details.join(' Â· ')}`;
   } catch {
     return '';
   } finally {
@@ -256,7 +256,7 @@ function extractDirectoryLines(directoryText: string): string[] {
     .filter((line) => {
       if (line.length < 4) return false;
       if (skipHeaderRegex.test(line)) return false;
-      return /^\d+\.\s+|^[-*•]\s+/.test(line) || /\[.+\]/.test(line) || /⭐|\/5|newly listed/i.test(line);
+      return /^\d+\.\s+|^[-*â€¢]\s+/.test(line) || /\[.+\]/.test(line) || /â­|\/5|newly listed/i.test(line);
     });
 }
 
@@ -454,8 +454,8 @@ export async function buildLocalFallbackReply(
   };
 
   const quotaNote = isBm
-    ? '_Nota: Kuota AI penuh sementara waktu — jawapan dijana daripada direktori tempatan CamGo & cuaca langsung Open-Meteo. Sembang AI penuh akan disambung semula apabila kuota ditetapkan semula._'
-    : '_Note: Full AI chat quota is temporarily reached — showing live Open-Meteo weather & verified CamGo Directory data. Full AI responses will resume once the quota resets._';
+    ? '_Nota: Kuota AI penuh sementara waktu â€” jawapan dijana daripada direktori tempatan CamGo & cuaca langsung Open-Meteo. Sembang AI penuh akan disambung semula apabila kuota ditetapkan semula._'
+    : '_Note: Full AI chat quota is temporarily reached â€” showing live Open-Meteo weather & verified CamGo Directory data. Full AI responses will resume once the quota resets._';
 
   const allLines = extractDirectoryLines(directoryText);
 
@@ -493,8 +493,8 @@ export async function buildLocalFallbackReply(
     } else if (allLines.length > 0) {
       const topThree = allLines.slice(0, 3);
       const heading = isBm
-        ? '**Tiada padanan tepat ditemui — berikut 3 senarai teratas Direktori CamGo:**'
-        : '**No exact keyword match found — here are the top 3 verified CamGo Directory entries:**';
+        ? '**Tiada padanan tepat ditemui â€” berikut 3 senarai teratas Direktori CamGo:**'
+        : '**No exact keyword match found â€” here are the top 3 verified CamGo Directory entries:**';
       parts.push(`${heading}\n${topThree.join('\n')}`);
     } else {
       parts.push(
@@ -630,7 +630,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .map((entry, idx) => {
               const ratingSummary =
                 entry.reviewsCount === 0
-                  ? 'Newly Listed (0 reviews — no star rating yet)'
+                  ? 'Newly Listed (0 reviews â€” no star rating yet)'
                   : `Avg ${entry.averageRating}/5 | WeightedScore ${entry.weightedScore} | ${entry.reviewsCount} reviews (${entry.confidenceLabel})`;
               const metaParts = [
                 entry.subCategory || entry.category,
@@ -643,7 +643,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                   ? ` | Review highlights: ${entry.highlights.join(' / ')}`
                   : '';
               const descLine = entry.description ? ` | Summary: ${entry.description}` : '';
-              return `${idx + 1}. ${entry.name} [${metaParts.join(' · ')}] — ${ratingSummary}${highlightLine}${descLine}`;
+              return `${idx + 1}. ${entry.name} [${metaParts.join(' Â· ')}] â€” ${ratingSummary}${highlightLine}${descLine}`;
             })
             .join('\n')
         : cleanClientDirectoryContext ||
@@ -671,10 +671,10 @@ CORE WORKFLOW & ANTI-BIAS RANKING LOGIC:
 2. When recommending places (e.g., best places to visit, eat, cafes, stays, mosques/suraus), prioritize matching places from highest to lowest Weighted Score.
 3. NEVER fabricate ratings, reviews, ticket prices, or places that are not in the directory list below.
 4. If the directory list is empty or has no matching entries, honestly state that no admin-added listings match yet.
-5. For any entry with 0 reviews, explicitly label it "Newly Listed" (never show a star rating). For entries with 1–4 reviews, explicitly mention "Low Review Count".
+5. For any entry with 0 reviews, explicitly label it "Newly Listed" (never show a star rating). For entries with 1â€“4 reviews, explicitly mention "Low Review Count".
 
 REQUIRED RESPONSE FORMAT (when recommending directory places):
-1. **[Place Name]** — ⭐ [Average Rating]/5 ([Total Reviews] reviews)
+1. **[Place Name]** â€” â­ [Average Rating]/5 ([Total Reviews] reviews)
    - *Highlight:* A brief 1-sentence summary of what users praise most based on stored reviews (or mention why it is Newly Listed if 0 reviews).
 (Omit the star rating and write "Newly Listed (0 reviews)" when reviewsCount is 0.)
 
@@ -686,7 +686,7 @@ ${directoryContext}
 ${rankingSummarySection}
 OFFICIAL EMERGENCY & ROAD SAFETY REFERENCE (NOT directory listings):
 - Emergency Services: Dial 999, Hospital Sultanah Hajah Kalsom (+60 5-491 1866), IPD Cameron Highlands (+60 5-491 1222), Bomba CH (+60 5-491 1444), JKR CH (+60 5-491 1040).
-- Highways: FT185 Simpang Pulai (wider, smoother), FT59 Tapah (narrow, winding), FT102 Sungai Koyan (from Kuantan/East Coast), FT185 Lojing–Gua Musang (from Kelantan).
+- Highways: FT185 Simpang Pulai (wider, smoother), FT59 Tapah (narrow, winding), FT102 Sungai Koyan (from Kuantan/East Coast), FT185 Lojingâ€“Gua Musang (from Kelantan).
 
 LIVE WEB SEARCH (Google Search Grounding):
 - When enabled, use live web search for real-time weather forecasts (if needed beyond the live feed above), local news, landslides, JKR/MDCH road closures, and factual questions not covered by the CamGo Directory. Do NOT invent CamGo Directory ratings from web results.

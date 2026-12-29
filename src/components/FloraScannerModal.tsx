@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Camera,
   Upload,
@@ -677,7 +677,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
             <div className="text-xs text-emerald-200 font-medium">
               <span className="italic font-semibold">{r.scientificName}</span>
               {r.family && r.family !== 'Unknown' && (
-                <span className="text-stone-400"> Â· {r.family}</span>
+                <span className="text-stone-400"> Ã‚Â· {r.family}</span>
               )}
             </div>
 
@@ -748,7 +748,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
       aria-modal="true"
       aria-label={isBm ? 'Pengimbas Flora AI CamGo' : 'CamGo AI Flora Scanner'}
     >
-      <FullPageModalBackdrop modalId="flora" />
+      <FullPageModalBackdrop modalId="global" />
 
       <div className="relative z-10 w-full h-[100dvh] flex flex-col min-h-0 overflow-hidden">
         {/* Compact Sticky Top App Bar */}
@@ -778,7 +778,7 @@ export const FloraScannerModal: React.FC<FloraScannerModalProps> = ({
                 ) : (
                   <span className="inline-flex items-center gap-1 text-amber-300">
                     <WifiOff className="w-3 h-3" />
-                    <span>{isBm ? 'Luar Talian Â· Mod Giliran' : 'Offline Â· Queue Mode'}</span>
+                    <span>{isBm ? 'Luar Talian Ã‚Â· Mod Giliran' : 'Offline Ã‚Â· Queue Mode'}</span>
                   </span>
                 )}
               </div>
