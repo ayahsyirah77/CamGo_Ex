@@ -626,6 +626,12 @@ service cloud.firestore {
       match /{allSubpaths=**} { allow read, write: if isAdmin(); }
     }
 
+    match /trail_condition_pins/{trailId} {
+      allow get, list: if true;
+      allow create, update: if isSignedIn();
+      allow delete: if isAdminOrGuide();
+    }
+
     // 7D. Push Subscriptions & Scoped Notifications (No Public Token/PII Scraping)
     match /push_subscriptions/{subId} {
       allow read, update, delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);

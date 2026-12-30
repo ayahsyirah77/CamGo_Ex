@@ -25,6 +25,7 @@ export interface SarDispatchInput {
   batteryPct?: number | null;
   survivalMode?: boolean;
   alertNote?: string | null;
+  checklistSummary?: string | null;
 }
 
 /**
@@ -132,6 +133,9 @@ export function buildSarDispatchScript(
       `WARIS (ICE): ${emergencyContact}`,
       `BATERI: ${batteryText}${survivalFlag}`,
     ];
+    if (d.checklistSummary && d.checklistSummary.trim()) {
+      lines.push(`KELENGKAPAN & PERMIT: ${d.checklistSummary.trim()}`);
+    }
     if (alertNote) {
       lines.push(`NOTA AMARAN: ${alertNote}`);
     }
@@ -154,6 +158,9 @@ export function buildSarDispatchScript(
     `EMERGENCY CONTACT (ICE): ${emergencyContact}`,
     `BATTERY: ${batteryText}${survivalFlag}`,
   ];
+  if (d.checklistSummary && d.checklistSummary.trim()) {
+    lines.push(`PERMIT & GEAR: ${d.checklistSummary.trim()}`);
+  }
   if (alertNote) {
     lines.push(`ALERT NOTE: ${alertNote}`);
   }

@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { EmergencyCard } from '../types';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from './offlineSosQueue';
+import type { PreHikeChecklistData, PairedBuddyRecord } from '../utils/trailExtrasDb';
 
 export const TRAIL_TELEMETRY_DB = 'camgo_trail_telemetry_db';
 export const TRAIL_TELEMETRY_VERSION = 3;
@@ -180,6 +181,8 @@ export interface TrailSafetySession {
   totalPausedMs?: number;
   avgPaceMinPerKm?: number | null;
   isPaused?: boolean;
+  preHikeChecklist?: PreHikeChecklistData | null;
+  buddyRelays?: PairedBuddyRecord[];
 }
 
 export interface TrailContactNotificationResult {

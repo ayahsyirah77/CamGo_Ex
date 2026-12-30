@@ -40,6 +40,7 @@ export interface RidgeWeatherData {
   pressureTrendSymbol: '↑' | '→' | '↓';
   rainProbabilityPct: number;
   precipitationMmH: number;
+  precipitation24hMm?: number;
   weatherCode: number;
   conditionEn: string;
   conditionBm: string;
@@ -273,6 +274,22 @@ function cacheKeyForPoint(point: RidgePoint): string {
 }
 
 /**
+ * Synchronously reads the most relevant cached RidgeWeatherData from localStorage
+ * without triggering any network request (for offline mud-risk & exposure gauges).
+ */
+export function readCachedRidgeWeather(trailIdOrName?: string | null): RidgeWeatherData | null {
+  const cache = readWeatherCache();
+  const point = getHighestRidgePointForTrail(trailIdOrName);
+  const direct = cache[cacheKeyForPoint(point)];
+  if (direct) return direct;
+  const fallbackAll = cache[cacheKeyForPoint(RIDGE_FALLBACK_POINTS.all)];
+  if (fallbackAll) return fallbackAll;
+  const entries = Object.values(cache);
+  if (!entries.length) return null;
+  return entries.sort((a, b) => (b.fetchedAtMs || 0) - (a.fetchedAtMs || 0))[0] || null;
+}
+
+/**
  * Fetches elevation-aware ridge weather from Open-Meteo (zero API key) with
  * offline localStorage fallback and 30-min stale flagging.
  */
@@ -312,7 +329,8 @@ export async function fetchRidgeWeather(
       elevation: String(Math.round(point.elevationM)),
       current:
         'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
-      hourly: 'visibility,precipitation_probability,surface_pressure',
+      hourly: 'visibility,precipitation_probability,surface_pressure,precipitation',
+      past_days: '1',
       forecast_days: '1',
       timezone: 'Asia/Kuala_Lumpur',
     });
@@ -331,6 +349,9 @@ export async function fetchRidgeWeather(
       : [];
     const hourlyPressure: number[] = Array.isArray(json?.hourly?.surface_pressure)
       ? json.hourly.surface_pressure
+      : [];
+    const hourlyPrecipMm: number[] = Array.isArray(json?.hourly?.precipitation)
+      ? json.hourly.precipitation
       : [];
 
     // Locate current hour index in hourly series
@@ -415,6 +436,19 @@ export async function fetchRidgeWeather(
       feelsLikeC,
     });
 
+    // Sum trailing 24 hours of precipitation (mm) up to current hour index
+    let precipitation24hMm = 0;
+    if (hourlyPrecipMm.length > 0) {
+      const startIdx = Math.max(0, hourIdx - 23);
+      for (let i = startIdx; i <= hourIdx && i < hourlyPrecipMm.length; i++) {
+        const v = Number(hourlyPrecipMm[i]);
+        if (Number.isFinite(v) && v > 0) precipitation24hMm += v;
+      }
+      precipitation24hMm = Number(precipitation24hMm.toFixed(1));
+    } else {
+      precipitation24hMm = Number((precipitationMmH * 2).toFixed(1));
+    }
+
     const result: RidgeWeatherData = {
       point,
       tempC,
@@ -432,6 +466,7 @@ export async function fetchRidgeWeather(
       pressureTrendSymbol,
       rainProbabilityPct,
       precipitationMmH,
+      precipitation24hMm,
       weatherCode,
       conditionEn: wmo.en,
       conditionBm: wmo.bm,

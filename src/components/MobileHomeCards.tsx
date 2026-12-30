@@ -28,6 +28,7 @@ import {
   CarTaxiFront,
   Ticket,
   Star,
+  Route,
 } from 'lucide-react';
 import {
   MobileHomeCard,
@@ -511,7 +512,75 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
             </div>
           </div>
 
-          {/* Ticket & Attraction Matrix Card (directly below Interactive Maps on mobile) */}
+          {/* Itinerary Card (directly below Interactive Maps on mobile) */}
+          <div
+            onClick={() => (itineraryCard ? handleCardClick(itineraryCard) : onOpenItinerary())}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (itineraryCard) handleCardClick(itineraryCard);
+                else onOpenItinerary();
+              }
+            }}
+            className="relative rounded-2xl overflow-hidden border border-teal-500/40 bg-[#0c1b15] shadow-xl p-3.5 flex items-center justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
+          >
+            <div className="absolute inset-0 z-0">
+              <img
+                src={safeSrc(
+                  visualBackgrounds.exploreItineraryBgUrl ||
+                    (itineraryCard?.imageUrl &&
+                    itineraryCard.imageUrl !==
+                      'https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=600&q=80'
+                      ? itineraryCard.imageUrl
+                      : undefined),
+                  'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=80'
+                )}
+                alt={itineraryCard?.title || 'Itinerary'}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-full h-full object-cover opacity-30 group-hover:scale-105 transition-transform duration-500"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-stone-950/95 via-stone-950/80 to-teal-950/65" />
+            </div>
+
+            <div className="relative z-10 flex items-center gap-3 min-w-0 pr-2">
+              <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-400/35 text-teal-300 flex items-center justify-center shrink-0">
+                <Route className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-teal-300 uppercase tracking-wide">
+                  <span>
+                    {language === 'bm' &&
+                    (!(itineraryCard?.badge || itineraryCard?.tag) ||
+                      (itineraryCard?.badge || itineraryCard?.tag) === 'Trip Planner')
+                      ? 'Perancang Percutian'
+                      : itineraryCard?.badge || itineraryCard?.tag || 'Trip Planner'}
+                  </span>
+                </span>
+                <h3 className="text-sm font-extrabold text-white tracking-tight truncate">
+                  {language === 'bm' &&
+                  (!itineraryCard?.title || itineraryCard.title === 'Plan Your Trip')
+                    ? 'Jadual Perjalanan'
+                    : itineraryCard?.title || 'Itinerary'}
+                </h3>
+                <p className="text-[11px] text-stone-300 truncate">
+                  {language === 'bm'
+                    ? 'Susun laluan tanah tinggi & anggaran masa'
+                    : 'Build your highland route & stop timings'}
+                </p>
+              </div>
+            </div>
+
+            <div className="relative z-10 p-2 rounded-xl bg-teal-600/90 text-white shadow-md group-hover:scale-110 transition-transform shrink-0">
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </div>
+
+          {/* Ticket & Attraction Matrix Card (below Itinerary on mobile) */}
           <div
             onClick={() =>
               onOpenTickets

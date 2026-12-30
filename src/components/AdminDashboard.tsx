@@ -62,6 +62,7 @@ import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sec
 import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { getFirebaseAuthHeaders, isAllowedAdminEmail } from '../utils/adminAuth';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
+import { AdminMobileCommandSheet } from './AdminMobileCommandSheet';
 import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
@@ -4046,10 +4047,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <>
       <div className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-slate-950 ${surfaceAnimClass}`}>
         <FullPageModalBackdrop modalId="admin" />
-        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto">
+        <div className={`relative z-10 flex-1 min-h-0 ${!isSectionFullPage ? 'overflow-hidden md:overflow-y-auto' : 'overflow-y-auto'}`}>
         {!isSectionFullPage ? (
-          <div className="min-h-full flex flex-col items-center justify-start p-3 sm:p-6 py-6 sm:py-10" onClick={onClose}>
-            <div className="w-full max-w-7xl space-y-5 pb-12 relative shrink-0" onClick={(e) => e.stopPropagation()}>
+          <>
+            <AdminMobileCommandSheet
+              isAdmin={isAdmin}
+              stats={stats}
+              recentActivities={recentActivities}
+              counts={{
+                trails: trailSafetySessions.length,
+                overdueTrails: overdueTrailCount,
+                ticker: unifiedTickerRows.length,
+                incidents: activeIncidentCount,
+                users: liveUsers.length,
+                vendors: vendorListingsState.length,
+                pendingVendors: pendingVendorCount,
+                places: places.length,
+                stays: accommodationListings.length,
+                bikes: motorbikePartners.length,
+                townships: 9,
+                gallery: gallery.length,
+                tickets: farmTickets.length,
+                jobs: classifiedJobs.length,
+                visitors: visitorStats.totalVisits,
+              }}
+              onOpenSection={(section) => openAdminSection(section as typeof activeAdminSection)}
+              onOpenVendorDashboard={
+                onOpenVendorDashboard
+                  ? () => {
+                      setVendorListingsState(firebaseService.syncAllAdminStaysToVendors());
+                      onOpenVendorDashboard();
+                    }
+                  : undefined
+              }
+              onExportSync={handleExportData}
+              onSignInAdmin={() => {
+                void firebaseService.signInWithGoogle(true).then(() => onRefreshData());
+              }}
+              onExitAdmin={() => {
+                void (async () => {
+                  if (auth) await auth.signOut();
+                  onClose();
+                })();
+              }}
+              onClose={onClose}
+              onOpenHomeCards={() => setShowHomeCardsModal(true)}
+              onOpenParkingManager={() => setShowParkingManagerModal(true)}
+              onAddPlace={handleOpenAddPlace}
+              onAddGallery={handleOpenAddGallery}
+              onAddEvent={() => setShowAddEventModal(true)}
+              onAddUser={() => setShowAddUserModal(true)}
+            />
+            <div className="hidden md:flex min-h-full flex-col items-center justify-start p-3 sm:p-6 py-6 sm:py-10" onClick={onClose}>
+              <div className="w-full max-w-7xl space-y-5 pb-12 relative shrink-0" onClick={(e) => e.stopPropagation()}>
 
               {/* Top Navbar */}
               <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-3xl glass-panel bg-stone-900/90 border border-emerald-500/30">
@@ -4218,6 +4268,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
           </div>
+          </>
         ) : (
           <div className="fixed inset-0 z-[55] bg-stone-950 flex flex-col overflow-hidden">
             {/* Full-Page Tool Header */}

@@ -63,6 +63,18 @@ import {
 } from '../data/trailsData';
 import { Language } from '../types';
 import { HikerSafetySafeguardsBar } from './HikerSafetySafeguardsBar';
+import { ActiveHikeSafetySuite } from './trails/ActiveHikeSafetySuite';
+import { PreHikeChecklistModal } from './trails/PreHikeChecklistModal';
+import {
+  HikeSummaryCardData,
+  HikeSummaryCardModal,
+} from './trails/HikeSummaryCardModal';
+import { evaluateTrailMudRisk } from '../utils/trailRisk';
+import { readCachedRidgeWeather } from '../services/ridgeWeather';
+import {
+  PreHikeChecklistData,
+  loadPreHikeChecklistLocal,
+} from '../utils/trailExtrasDb';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { weatherService, TrailSafetyStatus } from '../services/weather';
 import {
@@ -334,7 +346,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       avgPaceLabel: string;
       elevationGainM: number;
     };
+    summaryData?: HikeSummaryCardData;
   } | null>(null);
+  const [preHikeChecklistDraft, setPreHikeChecklistDraft] =
+    useState<PreHikeChecklistData | null>(() => loadPreHikeChecklistLocal('prehike_draft'));
+  const [showPreHikeChecklistModal, setShowPreHikeChecklistModal] = useState(false);
+  const [showSummaryCardModal, setShowSummaryCardModal] = useState(false);
 
   // Record Trail 5-Minute Start Alert Failsafe Prompt State
   const [showStartPromptModal, setShowStartPromptModal] = useState(false);
@@ -2453,6 +2470,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           },
         ],
         telemetry: liveTelemetry,
+        preHikeChecklist: preHikeChecklistDraft || loadPreHikeChecklistLocal('prehike_draft'),
         updatedAt: startedAt,
         lastUpdatedAt: startedAt,
       };
@@ -2971,6 +2989,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         'trail_checkin',
         endingSession.trailName || selectedTrail.name
       );
+      const summaryWeather = readCachedRidgeWeather(endingSession.trailId || selectedTrail.id);
+      const summaryTrail =
+        CAMERON_TRAILS.find((t) => t.id === (endingSession.trailId || selectedTrail.id)) ||
+        selectedTrail;
+      const summaryRisk = evaluateTrailMudRisk(
+        summaryWeather?.precipitation24hMm ?? 0,
+        endingSession.trailName || selectedTrail.name
+      );
       setSafeCheckoutConfirm({
         trailName: endingSession.trailName,
         contactName: endingSession.emergencyContactName || 'Emergency Contact',
@@ -2980,6 +3006,24 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           durationLabel,
           avgPaceLabel,
           elevationGainM: Math.round(elevGainM),
+        },
+        summaryData: {
+          trailName: endingSession.trailName || selectedTrail.name,
+          distanceKm: distKmVal.toFixed(2),
+          elapsedLabel: durationLabel,
+          maxElevationM: Math.round(
+            finalCrumbs.reduce(
+              (m, p) => (typeof p.altitude === 'number' && p.altitude > m ? p.altitude : m),
+              summaryTrail.maxElevationM || 1500
+            )
+          ),
+          completionDateLabel: new Date().toLocaleDateString('en-MY', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+          risk: summaryRisk,
+          breadcrumbs: finalCrumbs.map((p) => ({ lat: p.lat, lng: p.lng })),
         },
       });
     } else {
@@ -3895,19 +3939,39 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   </div>
                 </div>
               )}
-              <a
-                href={safeCheckoutConfirm.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs shadow-lg"
-              >
-                <ExternalLink className="w-4 h-4 shrink-0" />
-                <span>
-                  {language === 'bm'
-                    ? 'Hantar WhatsApp Saya Selamat Keluar'
-                    : 'Send "I Safely Exited" via WhatsApp'}
-                </span>
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={safeCheckoutConfirm.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs shadow-lg"
+                >
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                  <span>
+                    {language === 'bm'
+                      ? 'Hantar WhatsApp Saya Selamat Keluar'
+                      : 'Send "I Safely Exited" via WhatsApp'}
+                  </span>
+                </a>
+                {safeCheckoutConfirm.summaryData && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSummaryCardModal(true)}
+                    className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[#0c1f1a] hover:bg-[#102923] border border-emerald-400/50 text-emerald-200 font-extrabold text-xs cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {language === 'bm' ? 'Kad Ringkasan PNG' : 'Share Summary Card'}
+                    </span>
+                  </button>
+                )}
+              </div>
+              <HikeSummaryCardModal
+                isOpen={showSummaryCardModal}
+                onClose={() => setShowSummaryCardModal(false)}
+                data={safeCheckoutConfirm.summaryData || null}
+                language={language}
+              />
             </div>
           )}
 
@@ -4275,8 +4339,52 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     <div className="text-[10px] text-stone-400">
                       {selectedTrail.trailheadName} → {selectedTrail.peakName || 'Finish'}
                     </div>
+                    {(() => {
+                      const cachedW = readCachedRidgeWeather(selectedTrail.id);
+                      const mudRisk = evaluateTrailMudRisk(
+                        cachedW?.precipitation24hMm ?? 0,
+                        selectedTrail.name
+                      );
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[9.5px] font-mono font-bold ${mudRisk.badgeClasses}`}
+                            title={language === 'bm' ? mudRisk.adviceBm : mudRisk.adviceEn}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${mudRisk.dotColorClass}`} />
+                            <span>
+                              24h Rain {mudRisk.rawRainfallMm}mm ·{' '}
+                              {language === 'bm' ? mudRisk.labelBm : mudRisk.labelEn}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowPreHikeChecklistModal(true)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[9.5px] font-bold cursor-pointer"
+                          >
+                            <span>
+                              {preHikeChecklistDraft && !preHikeChecklistDraft.skipped
+                                ? language === 'bm'
+                                  ? 'Permit & Gear Disimpan ✓'
+                                  : 'Permit & Gear Saved ✓'
+                                : language === 'bm'
+                                ? '+ Permit & Gear'
+                                : '+ Permit & Gear Check'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
+                <PreHikeChecklistModal
+                  isOpen={showPreHikeChecklistModal}
+                  onClose={() => setShowPreHikeChecklistModal(false)}
+                  onComplete={(data) => setPreHikeChecklistDraft(data)}
+                  sessionKey="prehike_draft"
+                  initialBatteryPct={telemetry.batteryPercent}
+                  language={language}
+                />
               </div>
 
               {/* Required Check-In Fields — Clean Single-Column Stack on Mobile, 2-Column on Desktop */}
@@ -4553,6 +4661,42 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 wakeLockSupported={trailWakeLockSupported}
                 wakeLockActive={trailWakeLockActive}
                 language={language}
+              />
+              <ActiveHikeSafetySuite
+                trail={selectedTrail}
+                sessionId={activeSession?.id || `local_${selectedTrail.id}`}
+                hikerName={activeSession?.hikerName || hikerName || 'Hiker'}
+                hikeStartIso={activeSession?.recordingStartedAt || activeSession?.startedAt || null}
+                estDurationHours={
+                  activeSession?.expectedHours ||
+                  parseFloat(computeRecommendedReturnHours(selectedTrail.estDurationHrs)) ||
+                  2.5
+                }
+                elapsedRecordingSec={elapsedRecordingSec}
+                currentLat={currentGps.lat}
+                currentLng={currentGps.lng}
+                currentAltitudeM={currentGps.altitude}
+                accuracyM={currentGps.accuracy}
+                hasRealGpsFix={currentGps.hasRealFix}
+                batteryPct={telemetry.batteryPercent}
+                distanceTraveledKm={
+                  breadcrumbs.length > 1
+                    ? breadcrumbs.reduce((acc, pt, i) => {
+                        if (i === 0 || pt.segmentBreak) return acc;
+                        const prev = breadcrumbs[i - 1];
+                        return acc + haversineDistanceMeters(prev.lat, prev.lng, pt.lat, pt.lng) / 1000;
+                      }, 0)
+                    : 0
+                }
+                language={language}
+                onChecklistUpdated={(data) => {
+                  setPreHikeChecklistDraft(data);
+                  if (activeSession) {
+                    const updated = { ...activeSession, preHikeChecklist: data };
+                    setActiveSession(updated);
+                    saveCachedActiveTrailSession(updated);
+                  }
+                }}
               />
               {(isRecording || sosActive || trailGpsErrorCode !== null) && (
                 <MobileTrackingHelperBanner
