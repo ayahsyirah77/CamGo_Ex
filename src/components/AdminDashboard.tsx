@@ -62,7 +62,7 @@ import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sec
 import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
 import { getFirebaseAuthHeaders, isAllowedAdminEmail } from '../utils/adminAuth';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
-import { AdminMobileCommandSheet } from './AdminMobileCommandSheet';
+import { AdminMobileCommandSheet, CommandTabId } from './AdminMobileCommandSheet';
 import { formatPriceDisplay, hasPriceValue, normalizePriceInput, parseRateValue } from '../utils/priceRange';
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
 import { FarmTicketMatrixModal } from './FarmTicketMatrixModal';
@@ -3494,7 +3494,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const renderModal = (node: React.ReactNode) => createPortal(node, document.body);
+  const renderModal = (node: React.ReactNode) =>
+    createPortal(
+      <div className="contents" onClick={(e) => e.stopPropagation()}>
+        {node}
+      </div>,
+      document.body
+    );
 
   type AdminSectionId =
     | 'overview'
@@ -3524,11 +3530,142 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [activeAdminSection, setActiveAdminSection] = useState<AdminSectionId>('overview');
   const [isSectionFullPage, setIsSectionFullPage] = useState<boolean>(false);
+  const [mobileCommandTab, setMobileCommandTab] = useState<CommandTabId>('safety');
 
   const openAdminSection = (sectionId: AdminSectionId) => {
     setActiveAdminSection(sectionId);
     setIsSectionFullPage(true);
   };
+
+  /**
+   * Centralized child modal / sub-page close helper.
+   * Always closes only the topmost open child modal or full-page workspace
+   * and keeps the parent Admin Control Room and active tab preserved.
+   */
+  const handleCloseSubModal = React.useCallback((): boolean => {
+    if (previewTrackSession) {
+      setPreviewTrackSession(null);
+      return true;
+    }
+    if (pendingDeleteTickerAlert) {
+      setPendingDeleteTickerAlert(null);
+      return true;
+    }
+    if (selectedHazardModal) {
+      setSelectedHazardModal(null);
+      return true;
+    }
+    if (editingTickerAlert) {
+      setEditingTickerAlert(null);
+      return true;
+    }
+    if (selectedUserForView) {
+      setSelectedUserForView(null);
+      return true;
+    }
+    if (selectedAccomForImageEdit) {
+      setSelectedAccomForImageEdit(null);
+      return true;
+    }
+    if (showAddAccomModal) {
+      setShowAddAccomModal(false);
+      setSelectedAccomForEdit(null);
+      return true;
+    }
+    if (showBikePartnerModal) {
+      setShowBikePartnerModal(false);
+      setSelectedBikePartnerForEdit(null);
+      return true;
+    }
+    if (showFarmMatrixModal) {
+      setShowFarmMatrixModal(false);
+      return true;
+    }
+    if (showFarmTicketModal) {
+      setShowFarmTicketModal(false);
+      setEditingTicketId(null);
+      return true;
+    }
+    if (showParkingManagerModal) {
+      setShowParkingManagerModal(false);
+      return true;
+    }
+    if (showHomeCardsModal) {
+      setShowHomeCardsModal(false);
+      setEditingCard(null);
+      return true;
+    }
+    if (showTownshipModal) {
+      setShowTownshipModal(false);
+      return true;
+    }
+    if (showExportModal) {
+      setShowExportModal(false);
+      return true;
+    }
+    if (showCustomBroadcastModal) {
+      setShowCustomBroadcastModal(false);
+      return true;
+    }
+    if (showAddUserModal) {
+      setShowAddUserModal(false);
+      return true;
+    }
+    if (showAddEventModal) {
+      setShowAddEventModal(false);
+      return true;
+    }
+    if (showGalleryModal) {
+      setShowGalleryModal(false);
+      setEditingGalleryId(null);
+      return true;
+    }
+    if (showAddPlaceModal) {
+      setShowAddPlaceModal(false);
+      setEditingPlaceId(null);
+      return true;
+    }
+    if (isSectionFullPage) {
+      setIsSectionFullPage(false);
+      return true;
+    }
+    return false;
+  }, [
+    editingTickerAlert,
+    isSectionFullPage,
+    pendingDeleteTickerAlert,
+    previewTrackSession,
+    selectedAccomForImageEdit,
+    selectedHazardModal,
+    selectedUserForView,
+    showAddAccomModal,
+    showAddEventModal,
+    showAddPlaceModal,
+    showAddUserModal,
+    showBikePartnerModal,
+    showCustomBroadcastModal,
+    showExportModal,
+    showFarmMatrixModal,
+    showFarmTicketModal,
+    showGalleryModal,
+    showHomeCardsModal,
+    showParkingManagerModal,
+    showTownshipModal,
+  ]);
+
+  // Capture Escape so child modals/sub-pages close strictly one level at a time
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const handled = handleCloseSubModal();
+      if (handled) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [handleCloseSubModal]);
 
   const pendingVendorCount = vendorListingsState.filter((v) => v.verificationStatus === 'pending').length;
   const activeIncidentCount = communityHazards.filter((h) => h.status !== 'cleared' && h.active !== false).length;
@@ -4052,6 +4189,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <>
             <AdminMobileCommandSheet
               isAdmin={isAdmin}
+              activeTab={mobileCommandTab}
+              onChangeTab={setMobileCommandTab}
               stats={stats}
               recentActivities={recentActivities}
               counts={{
@@ -4098,7 +4237,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onAddEvent={() => setShowAddEventModal(true)}
               onAddUser={() => setShowAddUserModal(true)}
             />
-            <div className="hidden md:flex min-h-full flex-col items-center justify-start p-3 sm:p-6 py-6 sm:py-10" onClick={onClose}>
+            <div
+              className="hidden md:flex min-h-full flex-col items-center justify-start p-3 sm:p-6 py-6 sm:py-10"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) onClose();
+              }}
+            >
               <div className="w-full max-w-7xl space-y-5 pb-12 relative shrink-0" onClick={(e) => e.stopPropagation()}>
 
               {/* Top Navbar */}
@@ -4276,7 +4420,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={() => setIsSectionFullPage(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseSubModal();
+                  }}
                   className="px-3 py-2 rounded-xl bg-[#10241c] hover:bg-[#173328] text-emerald-300 border border-white/15 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -4308,9 +4455,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseSubModal();
+                  }}
                   className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-                  aria-label="Close Admin"
+                  aria-label="Back to Admin Control Room"
+                  title="Back to Admin Control Room"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -6104,7 +6255,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </h5>
                   <button
                     type="button"
-                    onClick={() => setShowCustomBroadcastModal(false)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowCustomBroadcastModal(false);
+                    }}
                     className="text-stone-400 hover:text-white"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -10714,7 +10868,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         renderModal(
           <div
             className="fixed inset-0 z-[130] flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 overflow-y-auto"
-            onClick={() => setShowFarmTicketModal(false)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowFarmTicketModal(false);
+            }}
           >
             <div
               className="w-full max-w-6xl rounded-3xl bg-stone-900 border border-rose-500/40 shadow-2xl flex flex-col max-h-[95vh] relative"
@@ -10736,7 +10893,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowFarmTicketModal(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowFarmTicketModal(false);
+                  }}
                   className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -11246,7 +11406,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
                 <button
-                  onClick={() => setShowParkingManagerModal(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowParkingManagerModal(false);
+                  }}
                   className="p-2 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -11394,7 +11557,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         renderModal(
           <div
             className="fixed inset-0 z-[130] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 overflow-y-auto"
-            onClick={() => setSelectedUserForView(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedUserForView(null);
+            }}
           >
             <div
               className="w-full max-w-lg rounded-3xl bg-stone-900 border border-purple-500/40 shadow-2xl p-6 space-y-6 relative"
@@ -12408,7 +12574,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         renderModal(
           <div
             className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200"
-            onClick={() => setSelectedHazardModal(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedHazardModal(null);
+            }}
           >
             <div
               className="w-full max-w-xl rounded-3xl bg-stone-900 border-2 border-emerald-500/40 shadow-2xl text-stone-100 overflow-hidden relative"
@@ -12563,7 +12732,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         renderModal(
           <div
             className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
-            onClick={() => setEditingTickerAlert(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setEditingTickerAlert(null);
+            }}
           >
             <form
               onSubmit={handleSaveTickerAlertEdit}

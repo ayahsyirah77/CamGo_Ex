@@ -388,6 +388,7 @@ export default function App() {
   const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
   const [isVendorPortalOpen, setIsVendorPortalOpen] = useState<boolean>(checkIsVendorRoute);
+  const returnToAdminFromVendorRef = useRef<boolean>(false);
   const [targetVendorIdForPortal, setTargetVendorIdForPortal] = useState<string | null>(
     getInitialVendorIdFromRoute
   );
@@ -557,6 +558,7 @@ export default function App() {
     if (activeUser && activeUser.role === 'user') {
       return;
     }
+    returnToAdminFromVendorRef.current = true;
     setTargetVendorIdForPortal(vendorId && typeof vendorId === 'string' ? vendorId : null);
     setIsUserDashboardOpen(false);
     setIsAccommodationModalOpen(false);
@@ -1098,6 +1100,10 @@ export default function App() {
     }
     if (isVendorPortalOpen) {
       setIsVendorPortalOpen(false);
+      if (returnToAdminFromVendorRef.current) {
+        returnToAdminFromVendorRef.current = false;
+        setIsAdminOpen(true);
+      }
       return true;
     }
     if (isFarmMatrixOpen) {
@@ -2018,6 +2024,10 @@ export default function App() {
             setTargetVendorIdForPortal(null);
             if (typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/vendor')) {
               window.history.replaceState({}, '', '/');
+            }
+            if (returnToAdminFromVendorRef.current) {
+              returnToAdminFromVendorRef.current = false;
+              setIsAdminOpen(true);
             }
             refreshStorageData();
           }}

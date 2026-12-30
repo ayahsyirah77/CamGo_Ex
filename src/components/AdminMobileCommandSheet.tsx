@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -53,6 +53,8 @@ export interface CommandSheetTile {
 
 export interface AdminMobileCommandSheetProps {
   isAdmin: boolean;
+  activeTab?: CommandTabId;
+  onChangeTab?: (tab: CommandTabId) => void;
   stats: {
     totalUsers: number;
     pageViews: number;
@@ -101,6 +103,8 @@ const TAB_DEFS: Array<{ id: CommandTabId; label: string }> = [
 
 export const AdminMobileCommandSheet: React.FC<AdminMobileCommandSheetProps> = ({
   isAdmin,
+  activeTab: controlledTab,
+  onChangeTab,
   stats,
   recentActivities,
   counts,
@@ -117,11 +121,36 @@ export const AdminMobileCommandSheet: React.FC<AdminMobileCommandSheetProps> = (
   onAddEvent,
   onAddUser,
 }) => {
-  const [activeTab, setActiveTab] = useState<CommandTabId>('safety');
+  const [internalTab, setInternalTab] = useState<CommandTabId>('safety');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: CommandTabId) => {
+    setInternalTab(tab);
+    onChangeTab?.(tab);
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [feedSheetOpen, setFeedSheetOpen] = useState(false);
   const [createSheetOpen, setCreateSheetOpen] = useState(false);
+
+  // Capture Escape when a mobile bottom sheet or inline search is open so parent Admin stays open
+  useEffect(() => {
+    if (!feedSheetOpen && !createSheetOpen && !searchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (createSheetOpen) {
+        setCreateSheetOpen(false);
+      } else if (feedSheetOpen) {
+        setFeedSheetOpen(false);
+      } else if (searchOpen) {
+        setSearchOpen(false);
+        setQuery('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [createSheetOpen, feedSheetOpen, searchOpen]);
 
   const hasSafetyAlert =
     counts.overdueTrails > 0 || counts.incidents > 0 || counts.ticker > 0;
@@ -748,7 +777,10 @@ export const AdminMobileCommandSheet: React.FC<AdminMobileCommandSheetProps> = (
       {feedSheetOpen && (
         <div
           className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-[2px] flex items-end"
-          onClick={() => setFeedSheetOpen(false)}
+          onClick={(e) => {
+            e.stopPropagation();
+            setFeedSheetOpen(false);
+          }}
         >
           <div
             className="w-full max-h-[70dvh] rounded-t-3xl bg-[#071410] border-t border-emerald-500/35 p-4 flex flex-col gap-3 shadow-2xl"
@@ -761,7 +793,10 @@ export const AdminMobileCommandSheet: React.FC<AdminMobileCommandSheetProps> = (
               </div>
               <button
                 type="button"
-                onClick={() => setFeedSheetOpen(false)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFeedSheetOpen(false);
+                }}
                 className="min-w-[34px] min-h-[34px] rounded-xl bg-white/5 text-stone-300 flex items-center justify-center cursor-pointer"
                 aria-label="Close activity feed"
               >
@@ -796,7 +831,10 @@ export const AdminMobileCommandSheet: React.FC<AdminMobileCommandSheetProps> = (
       {createSheetOpen && (
         <div
           className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-[2px] flex items-end"
-          onClick={() => setCreateSheetOpen(false)}
+          onClick={(e) => {
+            e.stopPropagation();
+            setCreateSheetOpen(false);
+          }}
         >
           <div
             className="w-full rounded-t-3xl bg-[#071410] border-t border-emerald-500/35 p-4 space-y-3 shadow-2xl"
@@ -809,7 +847,10 @@ export const AdminMobileCommandSheet: React.FC<AdminMobileCommandSheetProps> = (
               </div>
               <button
                 type="button"
-                onClick={() => setCreateSheetOpen(false)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCreateSheetOpen(false);
+                }}
                 className="min-w-[34px] min-h-[34px] rounded-xl bg-white/5 text-stone-300 flex items-center justify-center cursor-pointer"
                 aria-label="Close create menu"
               >
