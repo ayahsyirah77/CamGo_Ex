@@ -170,6 +170,7 @@ import {
   FullPageModalBackdrop,
   useResolvedModalAnimation,
 } from './ModalBackdropShell';
+import { exportHighlandTrailsGuidePdf } from '../utils/trailsGuidePdf';
 
 interface OfflineTrailEngineModalProps {
   isOpen: boolean;
@@ -250,6 +251,19 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [isFullScreenMap, setIsFullScreenMap] = useState(false);
   const [isSafetyBriefOpen, setIsSafetyBriefOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const [isExportingGuidePdf, setIsExportingGuidePdf] = useState(false);
+
+  const handleDownloadPdfGuide = useCallback(async () => {
+    if (isExportingGuidePdf) return;
+    setIsExportingGuidePdf(true);
+    try {
+      await exportHighlandTrailsGuidePdf({ language });
+    } catch (err) {
+      console.error('[OfflineTrailEngineModal] Failed to export PDF guide:', err);
+    } finally {
+      setIsExportingGuidePdf(false);
+    }
+  }, [isExportingGuidePdf, language]);
 
   // Utility Tool Modals & Image-2 Compass / Coordinate Overlay State
   const [isCompassModalOpen, setIsCompassModalOpen] = useState(false);
@@ -3811,6 +3825,25 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadPdfGuide}
+                disabled={isExportingGuidePdf}
+                aria-label={language === 'bm' ? 'Muat Turun Panduan PDF' : 'Download PDF Guide'}
+                title={language === 'bm' ? 'Muat Turun Panduan PDF' : 'Download PDF Guide'}
+                className="min-h-[38px] px-2.5 rounded-full bg-[#10241c] hover:bg-[#173328] disabled:opacity-60 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {isExportingGuidePdf
+                    ? language === 'bm'
+                      ? 'Menjana…'
+                      : 'Exporting…'
+                    : language === 'bm'
+                      ? 'Panduan PDF'
+                      : 'PDF Guide'}
+                </span>
+              </button>
               <ModulePwaControls
                 moduleName="trails"
                 language={language}
@@ -4094,108 +4127,23 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   : 'No registration or email required. Your check-in record, Quick Ping locations, and overdue return timer save locally even with zero signal and auto-sync when cellular data reconnects, giving your Emergency Contact a live tracking link.'}
               </p>
 
-              {/* Download Black & White PDF Manual Button */}
+              {/* Download PDF Field Guide & Technical Reference Button */}
               <div className="pt-1 pb-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    import('jspdf').then(({ jsPDF }) => {
-                      const doc = new jsPDF({ format: 'a4', unit: 'mm' });
-                      const pageWidth = doc.internal.pageSize.getWidth();
-                      let y = 15;
-
-                      doc.setTextColor(0, 0, 0);
-                      doc.setFont('Helvetica', 'bold');
-                      doc.setFontSize(16);
-                      doc.text('CAMGO HIGHLAND TRAILS SAFETY MANUAL', pageWidth / 2, y, { align: 'center' });
-                      y += 8;
-
-                      doc.setFont('Helvetica', 'normal');
-                      doc.setFontSize(10);
-                      doc.text('Official Information, Description, Guide & Technology Stack', pageWidth / 2, y, { align: 'center' });
-                      y += 6;
-
-                      doc.setLineWidth(0.4);
-                      doc.line(15, y, pageWidth - 15, y);
-                      y += 8;
-
-                      const addParagraph = (text: string) => {
-                        const lines = doc.splitTextToSize(text, pageWidth - 30);
-                        for (const line of lines) {
-                          if (y > 280) {
-                            doc.addPage();
-                            y = 15;
-                          }
-                          doc.text(line, 15, y);
-                          y += 5;
-                        }
-                        y += 2;
-                      };
-
-                      doc.setFont('Helvetica', 'bold');
-                      doc.setFontSize(11);
-                      doc.text('1. Why Highland Trails is Useful & Problem Solved', 15, y);
-                      y += 6;
-                      doc.setFont('Helvetica', 'normal');
-                      doc.setFontSize(10);
-                      addParagraph(
-                        'Cameron Highlands features dense Permanent Forest Reserves (HSK) with rugged terrain, rapidly changing microclimates, and frequent zero-signal cellular dead zones. CamGo Highland Trails solves hiker disorientation, delayed emergency rescues, and signal loss by functioning entirely offline-first.'
-                      );
-                      addParagraph(
-                        'Key Benefits: (a) Instant Check-In & 5-Min Start Failsafe: Automatically notifies family via WhatsApp or SMS; (b) Offline GPS Breadcrumbs & Quick Ping: Stores coordinates locally without signal and auto-syncs when reconnected; (c) Emergency Contact Live Watch: Provides a secure read-only tracking link (?track=sessionId) showing live GPS, altitude, and phone battery; (d) Hardware Safeguards: Off-trail haptic warnings, fall detection, smart inactivity monitors, and hardware torch/Morse SOS strobe.'
-                      );
-
-                      doc.setFont('Helvetica', 'bold');
-                      doc.setFontSize(11);
-                      doc.text('2. Trail Information, Description & Guide', 15, y);
-                      y += 6;
-                      doc.setFont('Helvetica', 'normal');
-                      doc.setFontSize(10);
-                      addParagraph(
-                        'Step 1 - Passport Check-In: Select your trail (e.g. Gunung Irau, Brinchang, Siku), enter hiker name, group size, and emergency contact phone.'
-                      );
-                      addParagraph(
-                        'Step 2 - Start Safe Check-In: Generates your live tracking session in Cloud Firestore, triggers an immediate pre-filled WhatsApp alert, and arms the 5-minute start failsafe.'
-                      );
-                      addParagraph(
-                        'Step 3 - Active Hike HUD & Tools: Monitor countdown timers, check sunrise/sunset times, use Quick Ping at summits/junctions, and trigger Smart SOS or Check-Out safely upon exit.'
-                      );
-
-                      doc.setFont('Helvetica', 'bold');
-                      doc.setFontSize(11);
-                      doc.text('3. Complete List of Tools, Tech & Hardware Used', 15, y);
-                      y += 6;
-                      doc.setFont('Helvetica', 'normal');
-                      doc.setFontSize(10);
-                      addParagraph(
-                        '- Frontend: React 19, TypeScript, Tailwind CSS, Leaflet Maps, OpenTopoMap tiles.');
-                      addParagraph(
-                        '- Backend & Database: Firebase Firestore (real-time live tracking sessions) + IndexedDB & localStorage (offline-first breadcrumb queue).');
-                      addParagraph(
-                        '- Hardware & Browser APIs: Web MediaStreamTrack Torch API (LED flashlight + Morse SOS strobe), Screen-Beacon Fallback (iOS Safari pure white / pulsing strobe overlay), DeviceOrientationEvent (live magnetic compass dial), DeviceMotionEvent (impact spike fall detection & micro-movement resting analysis), Navigator.vibrate (haptic turn cues & off-trail buzz), and Battery Status API (OLED Black Box Survival Mode at <=15% battery).');
-                      addParagraph(
-                        '- Security & Compliance: Strict role-based Firestore rules, token-secured public live watch pages, and Pahang Forestry (HSK) & Malim Gunung (MGP) guide ratio guidelines.');
-
-                      doc.setFont('Helvetica', 'bold');
-                      doc.setFontSize(11);
-                      doc.text('4. Emergency Protocols & SOS Escalation', 15, y);
-                      y += 6;
-                      doc.setFont('Helvetica', 'normal');
-                      doc.setFontSize(10);
-                      addParagraph(
-                        'If a hiker becomes overdue past their expected return time, or triggers manual/automatic SOS (including fall detection or zero-motion inactivity), CamGo dispatches priority WhatsApp and SMS alerts to the designated emergency contact with precise GPS coordinates, altitude, battery status, and a 1-tap Google Maps link.'
-                      );
-
-                      doc.save('CamGo-Highland-Trails-Safety-Manual.pdf');
-                    });
-                  }}
-                  className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-stone-100 border border-stone-700 font-bold text-xs flex items-center justify-center gap-2 shadow cursor-pointer active:scale-95 transition-all"
+                  onClick={handleDownloadPdfGuide}
+                  disabled={isExportingGuidePdf}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-emerald-950/75 hover:bg-emerald-900/75 disabled:opacity-60 text-emerald-100 border border-emerald-500/45 font-bold text-xs flex items-center justify-center gap-2 shadow cursor-pointer active:scale-95 transition-all"
                 >
-                  <FileText className="w-4 h-4 text-amber-300 shrink-0" />
+                  <Download className="w-4 h-4 text-emerald-300 shrink-0" />
                   <span>
-                    {language === 'bm'
-                      ? 'Muat Turun Manual & Spesifikasi PDF (Hitam Putih)'
-                      : 'Download Highland Trails PDF Manual (B&W)'}
+                    {isExportingGuidePdf
+                      ? language === 'bm'
+                        ? 'Menjana Panduan PDF A4…'
+                        : 'Generating A4 PDF Guide…'
+                      : language === 'bm'
+                        ? 'Muat Turun Panduan PDF (Luar Talian)'
+                        : 'Download PDF Guide'}
                   </span>
                 </button>
               </div>

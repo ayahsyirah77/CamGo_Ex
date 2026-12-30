@@ -479,7 +479,15 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
           {/* Interactive Maps Card */}
           <div
             onClick={() => onOpenMap()}
-            className="relative rounded-2xl overflow-hidden border border-emerald-500/40 bg-[#0c1b15] shadow-xl p-3.5 flex items-center justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenMap();
+              }
+            }}
+            className="relative rounded-2xl overflow-hidden border border-emerald-500/35 bg-[#0c1b15] shadow-xl p-3.5 flex items-center justify-between cursor-pointer active:scale-[0.98] transition-all group select-none"
           >
             <div className="absolute inset-0 z-0">
               <img
@@ -489,25 +497,34 @@ export const MobileHomeCards: React.FC<MobileHomeCardsProps> = ({
                 )}
                 alt="Highland Interactive Map"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover opacity-35 group-hover:scale-105 transition-transform duration-500"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-full h-full object-cover opacity-30 group-hover:scale-105 transition-transform duration-500"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-stone-950/95 via-stone-950/75 to-emerald-950/60" />
+              <div className="absolute inset-0 bg-gradient-to-r from-stone-950/95 via-stone-950/80 to-emerald-950/65" />
             </div>
 
-            <div className="relative z-10 space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
-                <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
-                <span>Highland Map</span>
+            <div className="relative z-10 flex items-center gap-3 min-w-0 pr-2">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <MapPin className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-extrabold text-white tracking-tight">
-                {language === 'bm' ? 'Peta Interaktif & Navigasi' : 'Interactive Maps'}
-              </h3>
-              <p className="text-[11px] text-stone-300">
-                {language === 'bm' ? 'Terokai 9 pekan & denai secara langsung' : 'Explore 9 townships, live traffic flow & trails'}
-              </p>
+              <div className="min-w-0 space-y-0.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-300 uppercase tracking-wide">
+                  <span>{language === 'bm' ? 'Peta Tanah Tinggi' : 'Highland Map'}</span>
+                </span>
+                <h3 className="text-sm font-extrabold text-white tracking-tight truncate">
+                  {language === 'bm' ? 'Peta Interaktif & Navigasi' : 'Interactive Maps'}
+                </h3>
+                <p className="text-[11px] text-stone-300 truncate">
+                  {language === 'bm'
+                    ? 'Terokai 9 pekan & denai secara langsung'
+                    : 'Explore 9 townships, live traffic flow & trails'}
+                </p>
+              </div>
             </div>
 
-            <div className="relative z-10 p-2 rounded-xl bg-emerald-600 text-white shadow-md group-hover:scale-110 transition-transform">
+            <div className="relative z-10 p-2 rounded-xl bg-emerald-600/90 text-white shadow-md group-hover:scale-110 transition-transform shrink-0">
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>
