@@ -93,7 +93,7 @@ import {
   formatChecklistSummary,
   loadPreHikeChecklistLocal,
 } from '../utils/trailExtrasDb';
-import { evaluateOverdueTransition } from '../utils/overdueWatchdog';
+import { evaluateOverdueTransition } from '../../functions/overdueWatchdog';
 import { TrailMonitorMapPane } from './TrailMonitorMapPane';
 import {
   TrailReportGeneratorModal,
@@ -244,7 +244,6 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedTrailFilter, setSelectedTrailFilter] = useState<string>('all');
   const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null);
-  const [trailDropdownOpen, setTrailDropdownOpen] = useState(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyRescueId, setBusyRescueId] = useState<string | null>(null);
@@ -382,11 +381,110 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     return () => unsubs.forEach((fn) => fn());
   }, [isAuthorized, urgentSessionIdsKey]);
 
-  // Elevation-aware Live Ridge Weather (re-fetches when selected trail changes)
-  const activeRidgePoint = useMemo(
-    () => getHighestRidgePointForTrail(selectedTrailFilter),
-    [selectedTrailFilter]
+  // Helper: stable trail grouping key (trailId -> trailName -> "Unassigned Trail")
+  const getSessionTrailKey = (s: TrailSafetySession): string =>
+    (s.trailId && s.trailId.trim()) ||
+    (s.trailName && s.trailName.trim()) ||
+    'Unassigned Trail';
+
+  // Dynamic Active Trails aggregation (zero extra Firestore reads)
+  const activeTrailOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        trailKey: string;
+        trailId: string;
+        trailName: string;
+        totalCount: number;
+        overdueCount: number;
+        sosCount: number;
+        fallCount: number;
+        alertCount: number;
+      }
+    >();
+
+    sessions.forEach((s) => {
+      const key = getSessionTrailKey(s);
+      const matchedCatalog = s.trailId
+        ? CAMERON_TRAILS.find((t) => t.id === s.trailId)
+        : undefined;
+      const displayName =
+        (s.trailName && s.trailName.trim()) ||
+        matchedCatalog?.name ||
+        (key === 'Unassigned Trail' ? 'Unassigned Trail' : key);
+
+      const entry =
+        map.get(key) || {
+          trailKey: key,
+          trailId: (s.trailId && s.trailId.trim()) || '',
+          trailName: displayName,
+          totalCount: 0,
+          overdueCount: 0,
+          sosCount: 0,
+          fallCount: 0,
+          alertCount: 0,
+        };
+
+      entry.totalCount += 1;
+
+      const isOverdueState =
+        s.status === 'overdue' ||
+        getSignalHealthState(s, nowMs).level === 'lost';
+      const isFallState =
+        s.emergencyStatus === 'AUTO_FALL' ||
+        s.emergencyStatus === 'AUTO_IMMOBILIZED';
+      const isSosState = s.status === 'sos';
+
+      if (isOverdueState) entry.overdueCount += 1;
+      if (isSosState) entry.sosCount += 1;
+      if (isFallState) entry.fallCount += 1;
+      if (isOverdueState || isSosState || isFallState) {
+        entry.alertCount += 1;
+      }
+
+      map.set(key, entry);
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      // Alerted trails first
+      if ((a.alertCount > 0) !== (b.alertCount > 0)) {
+        return a.alertCount > 0 ? -1 : 1;
+      }
+      if (a.alertCount !== b.alertCount) {
+        return b.alertCount - a.alertCount;
+      }
+      // Then highest active count descending
+      if (a.totalCount !== b.totalCount) {
+        return b.totalCount - a.totalCount;
+      }
+      // Then alphabetical by trail name
+      return a.trailName.localeCompare(b.trailName);
+    });
+  }, [sessions, nowMs]);
+
+  const selectedTrailOption = useMemo(
+    () => activeTrailOptions.find((opt) => opt.trailKey === selectedTrailFilter) || null,
+    [activeTrailOptions, selectedTrailFilter]
   );
+
+  // Auto-reset selection if the chosen trail drops to 0 active check-ins
+  useEffect(() => {
+    if (selectedTrailFilter === 'all') return;
+    const stillActive = activeTrailOptions.some((opt) => opt.trailKey === selectedTrailFilter);
+    if (!stillActive) {
+      setSelectedTrailFilter('all');
+    }
+  }, [activeTrailOptions, selectedTrailFilter]);
+
+  // Elevation-aware Live Ridge Weather (re-fetches when selected trail changes)
+  const activeRidgePoint = useMemo(() => {
+    if (selectedTrailFilter === 'all' || !selectedTrailOption) {
+      return getHighestRidgePointForTrail('all');
+    }
+    return getHighestRidgePointForTrail(
+      selectedTrailOption.trailId || selectedTrailOption.trailName
+    );
+  }, [selectedTrailFilter, selectedTrailOption]);
 
   const refreshRidgeWeather = async (force = false) => {
     setRidgeLoading(true);
@@ -467,22 +565,15 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     return out;
   }, [sessions]);
 
-  const groupedByTrail = useMemo(() => {
-    const map = new Map<string, TrailSafetySession[]>();
-    sessions.forEach((s) => {
-      const key = s.trailName || 'Unnamed Trail';
-      const arr = map.get(key) || [];
-      arr.push(s);
-      map.set(key, arr);
-    });
-    return Array.from(map.entries()).map(([trailName, list]) => {
-      const sorted = list
-        .slice()
-        .sort((a, b) => getSessionUrgencyRank(a, nowMs) - getSessionUrgencyRank(b, nowMs));
-      const worstHealth = sorted[0] ? getSignalHealthState(sorted[0], nowMs).level : 'live';
-      return { trailName, sessions: sorted, worstHealth };
-    });
-  }, [sessions, nowMs]);
+  const formatTrailOptionLabel = (opt: (typeof activeTrailOptions)[number]): string => {
+    const base = `${opt.trailName} — ${opt.totalCount} active`;
+    if (opt.alertCount <= 0) return base;
+    const parts: string[] = [];
+    if (opt.overdueCount > 0) parts.push(`${opt.overdueCount} overdue`);
+    if (opt.sosCount > 0) parts.push(`${opt.sosCount} SOS`);
+    if (opt.fallCount > 0) parts.push(`${opt.fallCount} fall`);
+    return `\u26A0 ${base} (${parts.join(', ')})`;
+  };
 
   const summary = useMemo(() => {
     let sos = 0;
@@ -516,7 +607,9 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
   const filteredSessions = useMemo(() => {
     return sessions
       .filter((s) => {
-        if (selectedTrailFilter !== 'all' && s.trailName !== selectedTrailFilter) return false;
+        if (selectedTrailFilter !== 'all' && getSessionTrailKey(s) !== selectedTrailFilter) {
+          return false;
+        }
         if (statusFilter === 'all') return true;
         const h = getSignalHealthState(s, nowMs);
         const b = getSessionBattery(s);
@@ -1167,7 +1260,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
             {ridgeWeather && (() => {
               const mudRisk = evaluateTrailMudRisk(
                 ridgeWeather.precipitation24hMm ?? 0,
-                selectedTrailFilter === 'all' ? null : selectedTrailFilter
+                selectedTrailOption ? selectedTrailOption.trailName : null
               );
               return (
                 <div
@@ -1193,79 +1286,55 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
         {activeNavTab === 'monitor' && (
           <>
             {/* Trail Selector Row + 3-Icon View Switcher (matching mockup) */}
-            <div className="flex items-center justify-between gap-2.5">
-              <div className="relative min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setTrailDropdownOpen((v) => !v)}
-                  className="h-10 px-3.5 rounded-xl bg-[#0c1f1a] hover:bg-[#102923] border border-[#1a3a31] text-xs font-bold text-white flex items-center gap-2 cursor-pointer max-w-[235px] sm:max-w-[300px]"
+            <div className="flex flex-wrap sm:flex-nowrap items-end sm:items-center justify-between gap-2.5">
+              <div className="flex flex-col gap-1 min-w-0 flex-1 sm:max-w-[360px]">
+                <label
+                  htmlFor="active-trail-filter-select"
+                  className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-200/70 px-0.5 flex items-center gap-1.5"
                 >
-                  <Users className="w-4 h-4 text-emerald-100/60 shrink-0" />
-                  <span className="truncate">
-                    {selectedTrailFilter === 'all'
-                      ? `All Trails (${summary.total} active)`
-                      : selectedTrailFilter}
-                  </span>
-                  <ChevronDown className="w-4 h-4 text-emerald-100/60 shrink-0" />
-                </button>
-                {trailDropdownOpen && (
-                  <div className="absolute left-0 mt-1.5 z-40 w-72 max-h-80 overflow-y-auto rounded-2xl bg-[#091914] border border-[#1d4439] shadow-2xl p-2 space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedTrailFilter('all');
-                        setTrailDropdownOpen(false);
-                      }}
-                      className={`w-full px-3 py-2 rounded-xl text-left text-xs font-bold flex items-center justify-between cursor-pointer ${
-                        selectedTrailFilter === 'all'
-                          ? 'bg-[#174639] text-emerald-200'
-                          : 'text-stone-200 hover:bg-white/5'
-                      }`}
-                    >
-                      <span>All Active Trails</span>
-                      <span className="font-mono text-[10px]">{summary.total}</span>
-                    </button>
-                    {groupedByTrail.map((group) => (
-                      <button
-                        key={group.trailName}
-                        type="button"
-                        onClick={() => {
-                          setSelectedTrailFilter(group.trailName);
-                          setTrailDropdownOpen(false);
-                        }}
-                        className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-white hover:bg-white/5 flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <span className="truncate">{group.trailName}</span>
-                        <span className="font-mono text-[10px] text-emerald-300 shrink-0">
-                          {group.sessions.length}
-                        </span>
-                      </button>
-                    ))}
-                    <div className="pt-1 mt-1 border-t border-[#1a3a31] text-[10px] font-mono text-emerald-100/45 px-2">
-                      Select ridge peak for weather:
-                    </div>
-                    {['trail-14', 'trail-1', 'trail-7', 'trail-10', 'trail-15'].map((tid) => {
-                      const t = CAMERON_TRAILS.find((item) => item.id === tid);
-                      if (!t) return null;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedTrailFilter(t.name);
-                            setTrailDropdownOpen(false);
-                          }}
-                          className="w-full px-3 py-1 rounded-lg text-left text-[11px] text-emerald-100/75 hover:bg-white/5 flex items-center justify-between cursor-pointer"
-                        >
-                          <span className="truncate">{t.peakName || t.name}</span>
-                          <span className="font-mono text-[10px] text-emerald-400">
-                            {t.maxElevationM}m
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                  <Users className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span>Filter by Active Trail</span>
+                </label>
+                <div className="relative">
+                  <select
+                    id="active-trail-filter-select"
+                    aria-label="Filter by Active Trail"
+                    value={activeTrailOptions.length === 0 ? '' : selectedTrailFilter}
+                    disabled={activeTrailOptions.length === 0}
+                    onChange={(e) => setSelectedTrailFilter(e.target.value || 'all')}
+                    className={`w-full h-10 pl-3.5 pr-9 rounded-xl border text-xs font-bold appearance-none transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/50 ${
+                      activeTrailOptions.length === 0
+                        ? 'bg-[#091713] border-[#163028] text-emerald-100/40 cursor-not-allowed'
+                        : selectedTrailOption && selectedTrailOption.alertCount > 0
+                          ? 'bg-[#1a1315] border-rose-500/60 text-rose-100 hover:border-rose-400 cursor-pointer'
+                          : 'bg-[#0c1f1a] border-[#21473c] text-white hover:border-emerald-500/60 cursor-pointer'
+                    }`}
+                  >
+                    {activeTrailOptions.length === 0 ? (
+                      <option value="">No active trail check-ins</option>
+                    ) : (
+                      <>
+                        <option value="all" className="bg-[#091914] text-white">
+                          All Active Trails ({sessions.length})
+                        </option>
+                        {activeTrailOptions.map((opt) => (
+                          <option
+                            key={opt.trailKey}
+                            value={opt.trailKey}
+                            className={
+                              opt.alertCount > 0
+                                ? 'bg-[#1a1013] text-rose-200'
+                                : 'bg-[#091914] text-white'
+                            }
+                          >
+                            {formatTrailOptionLabel(opt)}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-emerald-200/70 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
 
               {/* 3-Icon Segmented View Switcher */}
@@ -1359,6 +1428,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   isOffline={isOffline}
                   language={language}
                   nowMs={nowMs}
+                  fitTriggerKey={selectedTrailFilter}
                 />
               </div>
             )}

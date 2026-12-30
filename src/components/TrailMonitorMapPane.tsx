@@ -43,6 +43,7 @@ interface TrailMonitorMapPaneProps {
   isOffline?: boolean;
   language: Language;
   nowMs: number;
+  fitTriggerKey?: string;
 }
 
 export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
@@ -58,6 +59,7 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
   isOffline = false,
   language,
   nowMs,
+  fitTriggerKey,
 }) => {
   const [layer, setLayer] = useState<MapLayerType>(defaultLayer);
   const [extraMenuOpen, setExtraMenuOpen] = useState(false);
@@ -67,6 +69,7 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
   const baseTileRef = useRef<L.TileLayer | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
   const hasFitRef = useRef(false);
+  const lastFitKeyRef = useRef<string | undefined>(fitTriggerKey);
 
   const primarySession = sessions.length === 1 ? sessions[0] : null;
   const primaryHealth = primarySession ? getSignalHealthState(primarySession, nowMs) : null;
@@ -382,15 +385,21 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
       boundsPoints.push([lat, lng]);
     });
 
-    if (boundsPoints.length > 0 && !hasFitRef.current) {
+    const triggerChanged = fitTriggerKey !== lastFitKeyRef.current;
+    if (boundsPoints.length > 0 && (!hasFitRef.current || triggerChanged)) {
+      const shouldAnimate = hasFitRef.current;
       hasFitRef.current = true;
+      lastFitKeyRef.current = fitTriggerKey;
       if (boundsPoints.length === 1) {
-        map.setView(boundsPoints[0], compact ? 14 : 15, { animate: false });
+        map.setView(boundsPoints[0], compact ? 14 : 15, { animate: shouldAnimate });
       } else {
-        map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 15, animate: false });
+        map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 15, animate: shouldAnimate });
       }
+    } else if (triggerChanged) {
+      lastFitKeyRef.current = fitTriggerKey;
+      map.setView([4.496, 101.386], 12, { animate: true });
     }
-  }, [sessions, selectedSessionId, layer, weatherByCoord, nowMs, compact, onSelectSession]);
+  }, [sessions, selectedSessionId, layer, weatherByCoord, nowMs, compact, onSelectSession, fitTriggerKey]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
