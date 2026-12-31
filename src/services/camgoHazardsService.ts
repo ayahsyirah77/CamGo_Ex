@@ -20,6 +20,7 @@ import {
   parseHazardExpiryTimestampMs,
 } from '../utils/highlandLogic';
 import { getFirebaseAuthHeaders } from '../utils/adminAuth';
+import { extractHazardImages } from '../utils/safeMedia';
 
 export { CLEARED_VOTE_EXPIRY_THRESHOLD, applyHazardConsensusVote };
 
@@ -159,6 +160,9 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
   const timestampIso =
     coerceTimestampIso(raw.timestamp) || reportedAtIso || createdAtIso || updatedAtIso || new Date().toISOString();
 
+  const normalizedImages = extractHazardImages(raw);
+  const primaryImageUrl = normalizedImages[0];
+
   return {
     ...raw,
     id: id || raw.id,
@@ -184,6 +188,8 @@ function normalizeHazardRecord(raw: any, id?: string): CamgoHazard {
     active: raw.active !== undefined ? Boolean(raw.active) : status === 'active',
     stillThereVotes: typeof raw.stillThereVotes === 'number' ? raw.stillThereVotes : 0,
     clearedVotes: typeof raw.clearedVotes === 'number' ? raw.clearedVotes : 0,
+    ...(primaryImageUrl ? { imageUrl: primaryImageUrl } : {}),
+    ...(normalizedImages.length > 1 || Array.isArray(raw.images) ? { images: normalizedImages } : {}),
     ...(reportedAtIso ? { reportedAt: reportedAtIso } : {}),
     ...(createdAtIso ? { createdAt: createdAtIso } : {}),
     ...(updatedAtIso ? { updatedAt: updatedAtIso } : {}),

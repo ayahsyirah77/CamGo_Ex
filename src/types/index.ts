@@ -460,6 +460,9 @@ export interface CamgoHazard {
   stillThereVotes: number;
   clearedVotes: number;
   imageUrl?: string;
+  photoUrl?: string;
+  image?: string;
+  images?: string[];
   author?: string;
   isProvisional?: boolean;
   baselineSpeedKmh?: number;

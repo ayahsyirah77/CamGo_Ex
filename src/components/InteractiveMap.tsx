@@ -16,7 +16,8 @@ import {
   getTodayDaySchedule,
   getTodayDayName,
 } from '../utils/highlandLogic';
-import { safeSrc, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { safeSrc, DEFAULT_PLACE_IMAGE, extractHazardImages } from '../utils/safeMedia';
+import { HazardPhotoGallery } from './HazardPhotoGallery';
 import { getSubCategoryLabel } from './DirectorySection';
 import { voiceLocalizationService } from '../services/voiceLocalizationService';
 import { normalizeNavigationText, navigationTtsService } from '../services/navigationTtsService';
@@ -560,6 +561,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const [activeCamgoHazards, setActiveCamgoHazards] = useState<CamgoHazard[]>([]);
   const [telemetryAnomalies, setTelemetryAnomalies] = useState<CamgoHazard[]>([]);
   const [selectedHazardModal, setSelectedHazardModal] = useState<CamgoHazard | null>(null);
+  const [hazardLightboxTriggerIndex, setHazardLightboxTriggerIndex] = useState<number | null>(null);
   const [aiIncidentForecast, setAiIncidentForecast] = useState<{
     hazardId: string;
     forecast: string;
@@ -3538,11 +3540,23 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     );
   };
 
-  const focusHazardOnMap = (hazard: CamgoHazard) => {
+  const focusHazardOnMap = (hazard: CamgoHazard, openLightboxIndex: number | null = null) => {
     const resolved = resolveHazardCoords(hazard);
-    const normalizedHazard: CamgoHazard = { ...hazard, lat: resolved.lat, lng: resolved.lng };
+    const cachedMatch = combinedHazardsRef.current.find((h) => h.id === hazard.id);
+    const incomingImages = extractHazardImages(hazard);
+    const cachedImages = cachedMatch ? extractHazardImages(cachedMatch) : [];
+    const mergedImages = incomingImages.length > 0 ? incomingImages : cachedImages;
+    const normalizedHazard: CamgoHazard = {
+      ...(cachedMatch || {}),
+      ...hazard,
+      lat: resolved.lat,
+      lng: resolved.lng,
+      ...(mergedImages[0] ? { imageUrl: mergedImages[0] } : {}),
+      ...(mergedImages.length > 1 ? { images: mergedImages } : {}),
+    };
     setIsTrafficOverlayActive(true);
     setSelectedHazardModal(normalizedHazard);
+    setHazardLightboxTriggerIndex(openLightboxIndex);
     triggerAiFlowForecast(normalizedHazard);
 
     if (mapInstanceRef.current) {
@@ -3605,11 +3619,11 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       }
     };
     const handleHazardInspectBridge = (e: Event) => {
-      const hazardId = (e as CustomEvent<{ id: string }>).detail?.id;
-      if (!hazardId) return;
-      const target = combinedHazardsRef.current.find((h) => h.id === hazardId);
+      const detail = (e as CustomEvent<{ id: string; openLightbox?: boolean }>).detail;
+      if (!detail?.id) return;
+      const target = combinedHazardsRef.current.find((h) => h.id === detail.id);
       if (target) {
-        focusHazardOnMapRef.current(target);
+        focusHazardOnMapRef.current(target, detail.openLightbox ? 0 : null);
       }
     };
     window.addEventListener('camgo-vote-hazard', handleHazardVoteBridge);
@@ -3787,11 +3801,16 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               : ''
           }
 
-          ${
-            hazard.imageUrl && safeHttpHref(hazard.imageUrl)
-              ? `<div style="margin: 6px 0 8px 0; border-radius: 8px; overflow: hidden; max-height: 120px; border: 1px solid #cbd5e1;"><img src="${escapeHtml(hazard.imageUrl)}" alt="Visual Evidence" style="width: 100%; height: 110px; object-fit: cover; display: block;" /></div>`
-              : ''
-          }
+          ${(() => {
+            const popupImages = extractHazardImages(hazard);
+            const primaryPopupImage = popupImages[0];
+            if (!primaryPopupImage) return '';
+            const countBadge =
+              popupImages.length > 1
+                ? `<span style="position:absolute;top:6px;left:6px;background:rgba(0,0,0,0.72);color:#fff;font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;">${popupImages.length} photos</span>`
+                : '';
+            return `<button type="button" onclick="window.dispatchEvent(new CustomEvent('camgo-inspect-hazard', { detail: { id: '${escapeHtml(hazard.id)}', openLightbox: true } }))" style="position:relative;display:block;width:100%;padding:0;margin:6px 0 8px 0;border-radius:8px;overflow:hidden;max-height:130px;border:1px solid #cbd5e1;background:#0f172a;cursor:zoom-in;" title="Tap to expand photo"><img src="${escapeHtml(primaryPopupImage)}" alt="Report photo" style="width:100%;height:118px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />${countBadge}</button>`;
+          })()}
 
           <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 8px; margin-bottom: 8px;">
             <div style="display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; color: #475569; margin-bottom: 4px;">
@@ -8463,10 +8482,10 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       {selectedHazardModal && (
         <div className="fixed inset-x-2.5 bottom-2.5 sm:inset-x-auto sm:bottom-4 sm:left-4 z-[145] pointer-events-none flex justify-start">
           <div
-            className="pointer-events-auto w-full sm:w-[410px] max-h-[60vh] sm:max-h-[76vh] overflow-y-auto rounded-2xl bg-stone-950/95 backdrop-blur-xl border border-rose-500/45 shadow-2xl p-4 text-stone-100 space-y-3 animate-in slide-in-from-bottom-4 duration-200"
+            className="pointer-events-auto w-full sm:w-[410px] max-h-[68vh] sm:max-h-[78vh] overflow-y-auto rounded-2xl bg-stone-950/95 backdrop-blur-xl border border-rose-500/45 shadow-2xl p-4 pt-3 text-stone-100 space-y-3 animate-in slide-in-from-bottom-4 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="sticky -top-3 z-10 -mx-4 px-4 pt-3 pb-2 bg-stone-950/95 backdrop-blur-xl border-b border-white/10 flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-300">
@@ -8503,11 +8522,29 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                     {resolveHazardCoords(selectedHazardModal).lng.toFixed(4)})
                   </span>
                 </div>
+                {(selectedHazardModal.reportedAt || selectedHazardModal.timestamp) && (
+                  <div className="text-[10px] text-stone-400 font-mono mt-0.5">
+                    {(() => {
+                      const rawTs = selectedHazardModal.reportedAt || selectedHazardModal.timestamp;
+                      const parsed = new Date(rawTs);
+                      if (!Number.isFinite(parsed.getTime())) return null;
+                      return parsed.toLocaleString(language === 'bm' ? 'ms-MY' : 'en-MY', {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                        hour12: true,
+                      });
+                    })()}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   stopAllVoiceAlerts();
+                  setHazardLightboxTriggerIndex(null);
                   setSelectedHazardModal(null);
                   onClearFocusedHazard?.();
                 }}
@@ -8517,6 +8554,19 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* Uploaded Report Photo(s) with Loading Skeleton, Error Fallback & Fullscreen Lightbox */}
+            <HazardPhotoGallery
+              images={extractHazardImages(selectedHazardModal)}
+              altTitle={
+                language === 'bm'
+                  ? selectedHazardModal.titleMs || selectedHazardModal.titleBm || selectedHazardModal.title
+                  : selectedHazardModal.titleEn || selectedHazardModal.title
+              }
+              language={language}
+              initialLightboxIndex={hazardLightboxTriggerIndex}
+              onLightboxClose={() => setHazardLightboxTriggerIndex(null)}
+            />
 
             <p className="text-xs text-stone-300 leading-relaxed">
               {language === 'bm'

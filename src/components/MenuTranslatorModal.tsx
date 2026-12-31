@@ -29,6 +29,11 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
+import {
+  getTranslatorQuotaStatus,
+  recordSuccessfulTranslatorScan,
+  TranslatorQuotaStatus,
+} from '../utils/translatorQuota';
 
 interface MenuTranslatorModalProps {
   isOpen: boolean;
@@ -105,17 +110,18 @@ interface BoxDimensions {
 const MAX_CAPTURE_DIM = 1024;
 const CAPTURE_JPEG_QUALITY = 0.75;
 const LIVE_CAPTURE_MAX_DIM = 720;
-const LIVE_CAPTURE_QUALITY = 0.7;
-const TRANSLATE_FETCH_TIMEOUT_MS = 20000;
-const LIVE_SCAN_COOLDOWN_MS = 3500; // 3.5s cooldown after completed scan
-const RATE_LIMIT_BACKOFF_MS = 10000; // 10s backoff after 429
+const LIVE_CAPTURE_QUALITY = 0.65;
+const TRANSLATE_FETCH_TIMEOUT_MS = 16000;
+const LIVE_SCAN_COOLDOWN_MS = 1500; // 1.5s throttle cooldown after completed scan
+const RATE_LIMIT_BACKOFF_MS = 15000; // 15s pause after HTTP 429
 const BUSY_BACKOFF_MS = 6000; // 6s gentle retry after 503/504 high demand
-const MOTION_POLL_MS = 450;
+const MOTION_POLL_MS = 175; // 2 polls x 175ms = 350ms stability window
 const SAMPLE_W = 64;
 const SAMPLE_H = 36;
 const MOTION_JITTER_THRESHOLD = 0.16; // tolerates handheld micro-tremor without resetting stability
+const SIGNIFICANT_MOVE_THRESHOLD = 0.28; // aborts stale scan & clears old overlays on clear signboard shift
 const SCENE_CHANGE_THRESHOLD = 0.055; // triggers fresh scan on distinct scene/menu shift
-const REQUIRED_STEADY_POLLS = 2; // requires ~0.6s-0.9s steady frame before scanning
+const REQUIRED_STEADY_POLLS = 2; // ~350ms stability window before scanning
 const HISTORY_STORAGE_KEY = 'camgo_translator_history_v1';
 const MAX_RECENT_HISTORY = 16;
 
@@ -222,6 +228,71 @@ function captureVideoJpegFrame(
   if (!ctx) return null;
 
   ctx.drawImage(video, 0, 0, targetW, targetH);
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  const base64 = stripDataUrlPrefix(dataUrl);
+  if (!base64) return null;
+
+  const approxBytes = Math.round((base64.length * 3) / 4);
+  return {
+    base64,
+    dataUrl,
+    mimeType: 'image/jpeg',
+    sizeKb: Math.max(1, Math.round(approxBytes / 1024)),
+    width: targetW,
+    height: targetH,
+  };
+}
+
+/**
+ * Capture ONLY the visible viewfinder Region of Interest (ROI) matching CSS `object-cover`,
+ * resized to max width 720px and JPEG quality 0.65 so Gemini coordinates map 1:1 to screen overlay.
+ */
+function captureVideoRoiJpegFrame(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement,
+  containerW: number,
+  containerH: number,
+  maxWidth = LIVE_CAPTURE_MAX_DIM,
+  quality = LIVE_CAPTURE_QUALITY
+): CompressedImagePayload | null {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (video.readyState < 2 || vw <= 0 || vh <= 0) return null;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = vw;
+  let sh = vh;
+
+  if (containerW > 0 && containerH > 0) {
+    const videoAspect = vw / vh;
+    const containerAspect = containerW / containerH;
+    if (videoAspect > containerAspect) {
+      sh = vh;
+      sw = Math.max(1, vh * containerAspect);
+      sx = (vw - sw) / 2;
+    } else if (containerAspect > videoAspect) {
+      sw = vw;
+      sh = Math.max(1, vw / containerAspect);
+      sy = (vh - sh) / 2;
+    }
+  }
+
+  let targetW = sw;
+  let targetH = sh;
+  if (targetW > maxWidth) {
+    targetH = Math.max(1, Math.round((sh * maxWidth) / sw));
+    targetW = maxWidth;
+  }
+  targetW = Math.max(1, Math.round(targetW));
+  targetH = Math.max(1, Math.round(targetH));
+
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
   const base64 = stripDataUrlPrefix(dataUrl);
   if (!base64) return null;
@@ -357,6 +428,10 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
   const [selectedRegion, setSelectedRegion] = useState<TextRegionOverlay | null>(null);
   const [viewportDims, setViewportDims] = useState<BoxDimensions>({ width: 0, height: 0 });
   const [videoDims, setVideoDims] = useState<BoxDimensions>({ width: 640, height: 480 });
+  const [quotaStatus, setQuotaStatus] = useState<TranslatorQuotaStatus>(() =>
+    getTranslatorQuotaStatus()
+  );
+  const [isOverlayFading, setIsOverlayFading] = useState(false);
 
   // Pinned & Recent history state
   const [historyItems, setHistoryItems] = useState<TranslationHistoryItem[]>(() =>
@@ -734,11 +809,22 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       setCooldownNowMs(now);
       if (now >= cooldownUntilMs) {
         setCooldownUntilMs(0);
+        setQuotaStatus(getTranslatorQuotaStatus(now));
         window.clearInterval(id);
       }
     }, 500);
     return () => window.clearInterval(id);
   }, [cooldownUntilMs]);
+
+  // Keep rolling 60s quota countdown refreshed while active
+  useEffect(() => {
+    if (!isOpen) return;
+    setQuotaStatus(getTranslatorQuotaStatus());
+    const id = window.setInterval(() => {
+      setQuotaStatus(getTranslatorQuotaStatus());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isOpen]);
 
   // Measure live viewfinder container dimensions for accurate AR overlay mapping
   useEffect(() => {
@@ -776,6 +862,35 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             ? 'Anda sedang luar talian. Sambungkan internet dan cuba semula, atau semak sejarah tersimpan.'
             : 'You appear to be offline. Reconnect to translate new photos, or open Saved History.',
         });
+        return false;
+      }
+
+      // Client-side localStorage quota check (zero Firestore reads/writes)
+      const qCheck = getTranslatorQuotaStatus();
+      setQuotaStatus(qCheck);
+      if (qCheck.isDailyLimitReached) {
+        setIsAutoScanPaused(true);
+        setErrorState({
+          isRateLimit: true,
+          message: isBm
+            ? `Had imbasan percuma harian (${qCheck.dailyCap}/${qCheck.dailyCap}) telah dicapai. Ia akan diset semula esok.`
+            : `Daily free limit reached (${qCheck.dailyCap}/${qCheck.dailyCap} scans). Resets tomorrow — Freeze Frame & Clear remain available.`,
+        });
+        return false;
+      }
+      if (qCheck.isMinuteLimitReached) {
+        const waitUntil = Date.now() + qCheck.minuteCooldownSeconds * 1000;
+        rateLimitUntilRef.current = waitUntil;
+        setCooldownUntilMs(waitUntil);
+        setCooldownNowMs(Date.now());
+        if (!isAutoLive) {
+          setErrorState({
+            isRateLimit: true,
+            message: isBm
+              ? `Berehat sebentar… imbasan seterusnya dalam ${qCheck.minuteCooldownSeconds}s`
+              : `Cooling down… next scan in ${qCheck.minuteCooldownSeconds}s`,
+          });
+        }
         return false;
       }
 
@@ -833,14 +948,12 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
             rateLimitUntilRef.current = backoffUntil;
             setCooldownUntilMs(backoffUntil);
             setCooldownNowMs(Date.now());
-            if (!isAutoLive) {
-              setErrorState({
-                isRateLimit: true,
-                message: isBm
-                  ? 'Had permintaan AI sedang sibuk (429). Berehat 10 saat sebelum imbasan seterusnya...'
-                  : 'AI translation quota busy (429). Cooling down for 10 seconds before next scan...',
-              });
-            }
+            setErrorState({
+              isRateLimit: true,
+              message: isBm
+                ? 'Had permintaan AI sibuk (429). Auto-imbas dijeda 15 saat sebelum cuba semula...'
+                : 'Translation limit reached (429). Auto-scan paused for 15s before retrying...',
+            });
             return false;
           }
 
@@ -895,8 +1008,12 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
           model: data.model,
         };
 
+        // Increment quota ONLY on actual successful outgoing API scan response
+        setQuotaStatus(recordSuccessfulTranslatorScan());
+
         if (scanType === 'photo' || hasReadableText) {
           setResult(nextResult);
+          setIsOverlayFading(false);
           setSelectedRegion(null);
           if (hasReadableText) {
             recordTranslationHistory(nextResult);
@@ -1014,17 +1131,20 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         const sig = sampleVideoLuma(video, sampleCanvasRef.current);
         if (!sig && !force) return;
 
-        const payload = captureVideoJpegFrame(
+        const containerRect = viewportContainerRef.current?.getBoundingClientRect();
+        const payload = captureVideoRoiJpegFrame(
           video,
           captureCanvasRef.current,
+          containerRect?.width || viewportDims.width,
+          containerRect?.height || viewportDims.height,
           LIVE_CAPTURE_MAX_DIM,
           LIVE_CAPTURE_QUALITY
         );
         if (!payload) return;
 
         setVideoDims({
-          width: video.videoWidth || payload.width,
-          height: video.videoHeight || payload.height,
+          width: payload.width,
+          height: payload.height,
         });
 
         const scanSucceeded = await sendTranslateRequest(
@@ -1108,6 +1228,28 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
       const motionDiff = computeLumaDiff(currentSig, prevPollSigRef.current);
       prevPollSigRef.current = currentSig;
 
+      // Abort stale in-flight scan & clear overlays when the camera moves significantly to a new signboard
+      if (motionDiff > SIGNIFICANT_MOVE_THRESHOLD) {
+        if (activeTranslateAbortRef.current) {
+          try {
+            activeTranslateAbortRef.current.abort();
+          } catch {
+            // ignore abort error
+          }
+          activeTranslateAbortRef.current = null;
+          scanGenerationRef.current += 1;
+          isScanningRef.current = false;
+          setIsTranslating(false);
+        }
+        steadyCountRef.current = 0;
+        lastScannedSigRef.current = null;
+        setMotionState('moving');
+        setIsOverlayFading(true);
+        setResult(null);
+        setSelectedRegion(null);
+        return;
+      }
+
       // Natural handheld micro-tremor (<= 0.16) keeps stability intact
       if (motionDiff > MOTION_JITTER_THRESHOLD) {
         steadyCountRef.current = 0;
@@ -1122,7 +1264,19 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         return;
       }
 
-      // Enforce 3.5s cooldown AFTER previous scan completed
+      // Enforce daily & rolling per-minute client quota before initiating auto-scan
+      const liveQuota = getTranslatorQuotaStatus(now);
+      if (liveQuota.isDailyLimitReached) {
+        setQuotaStatus(liveQuota);
+        setIsAutoScanPaused(true);
+        return;
+      }
+      if (liveQuota.isMinuteLimitReached) {
+        setQuotaStatus(liveQuota);
+        return;
+      }
+
+      // Enforce 1.5s throttle cooldown AFTER previous scan completed
       if (lastCompletedAtRef.current > 0 && now - lastCompletedAtRef.current < LIVE_SCAN_COOLDOWN_MS) {
         return;
       }
@@ -1164,15 +1318,30 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     const video = videoRef.current;
     if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
       if (!captureCanvasRef.current) captureCanvasRef.current = document.createElement('canvas');
-      const snap = captureVideoJpegFrame(
+      const rect = viewportContainerRef.current?.getBoundingClientRect();
+      const snap = captureVideoRoiJpegFrame(
         video,
         captureCanvasRef.current,
-        MAX_CAPTURE_DIM,
-        CAPTURE_JPEG_QUALITY
+        rect?.width || viewportDims.width,
+        rect?.height || viewportDims.height,
+        LIVE_CAPTURE_MAX_DIM,
+        0.72
       );
       if (snap) {
         setFrozenFrameUrl(snap.dataUrl);
       }
+    }
+    // Immediately abort any background scan when freezing frame
+    if (activeTranslateAbortRef.current) {
+      try {
+        activeTranslateAbortRef.current.abort();
+      } catch {
+        // ignore abort error
+      }
+      activeTranslateAbortRef.current = null;
+      scanGenerationRef.current += 1;
+      isScanningRef.current = false;
+      setIsTranslating(false);
     }
     setIsFrozen(true);
   };
@@ -1185,6 +1354,17 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
     }
     setIsAutoScanPaused((prev) => {
       const next = !prev;
+      if (next && activeTranslateAbortRef.current) {
+        try {
+          activeTranslateAbortRef.current.abort();
+        } catch {
+          // ignore abort error
+        }
+        activeTranslateAbortRef.current = null;
+        scanGenerationRef.current += 1;
+        isScanningRef.current = false;
+        setIsTranslating(false);
+      }
       if (!next) {
         lastCompletedAtRef.current = 0;
         prevPollSigRef.current = null;
@@ -1446,24 +1626,40 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
         tone: 'blocked',
       };
     }
+    if (quotaStatus.isDailyLimitReached) {
+      return {
+        label: isBm
+          ? `Had harian dicapai (${quotaStatus.dailyCap}/${quotaStatus.dailyCap}) — set semula esok`
+          : `Daily limit reached (${quotaStatus.dailyCap}/${quotaStatus.dailyCap}) — resets tomorrow`,
+        tone: 'blocked',
+      };
+    }
     if (isFrozen) {
       return {
-        label: isBm ? 'Dibekukan' : 'Frozen',
+        label: isBm ? 'Bingkai Dibekukan' : 'Frame Frozen',
         tone: 'frozen',
+      };
+    }
+    if (isRateLimitCooling) {
+      return {
+        label: isBm
+          ? `Berehat sebentar… imbasan seterusnya dalam ${cooldownSecs}s`
+          : `Cooling down… next scan in ${cooldownSecs}s`,
+        tone: 'cooling',
+      };
+    }
+    if (quotaStatus.isMinuteLimitReached) {
+      return {
+        label: isBm
+          ? `Berehat sebentar… imbasan seterusnya dalam ${quotaStatus.minuteCooldownSeconds}s`
+          : `Cooling down… next scan in ${quotaStatus.minuteCooldownSeconds}s`,
+        tone: 'cooling',
       };
     }
     if (isAutoScanPaused) {
       return {
         label: isBm ? 'Dijeda' : 'Paused',
         tone: 'paused',
-      };
-    }
-    if (isRateLimitCooling) {
-      return {
-        label: isBm
-          ? `Menunggu had laju (429)... ${cooldownSecs}s`
-          : `Cooling down (429)... ${cooldownSecs}s`,
-        tone: 'cooling',
       };
     }
     if (isTranslating || motionState === 'translating') {
@@ -1501,53 +1697,52 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
 
   const renderArOverlays = (
     regions: TextRegionOverlay[],
-    mediaRect: { left: number; top: number; width: number; height: number }
+    mediaRect: { left: number; top: number; width: number; height: number },
+    isLiveRoi = false
   ) => {
     if (!showArOverlay || regions.length === 0 || mediaRect.width <= 0 || mediaRect.height <= 0) {
       return null;
     }
 
     return (
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-10">
+      <div
+        className={`absolute inset-0 pointer-events-none overflow-hidden z-10 transition-opacity duration-200 ${
+          isOverlayFading ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
         {regions.map((region, idx) => {
-          const left = mediaRect.left + (region.xmin / 1000) * mediaRect.width;
-          const top = mediaRect.top + (region.ymin / 1000) * mediaRect.height;
-          const width = Math.max(44, ((region.xmax - region.xmin) / 1000) * mediaRect.width);
-          const height = Math.max(22, ((region.ymax - region.ymin) / 1000) * mediaRect.height);
-
-          if (
-            left + width < 0 ||
-            top + height < 0 ||
-            left > viewportDims.width ||
-            top > viewportDims.height
-          ) {
-            return null;
-          }
-
-          const fontSize = Math.max(10, Math.min(16, Math.round(height * 0.52)));
           const isSelected = selectedRegion === region;
-
-          const badgeMinW = Math.min(viewportDims.width - 20, Math.max(width, 96));
-          const badgeMaxW = Math.min(viewportDims.width - 16, Math.max(width + 110, 240));
-          const clampedLeft = Math.max(8, Math.min(viewportDims.width - badgeMinW - 8, left));
+          const styleObj: React.CSSProperties = isLiveRoi
+            ? {
+                left: `${Math.max(1, Math.min(92, region.xmin / 10))}%`,
+                top: `${Math.max(2, Math.min(90, region.ymin / 10))}%`,
+                maxWidth: `${Math.max(28, Math.min(94, 100 - region.xmin / 10 - 2))}%`,
+              }
+            : (() => {
+                const left = mediaRect.left + (region.xmin / 1000) * mediaRect.width;
+                const top = mediaRect.top + (region.ymin / 1000) * mediaRect.height;
+                const width = Math.max(44, ((region.xmax - region.xmin) / 1000) * mediaRect.width);
+                const badgeMinW = Math.min(viewportDims.width - 20, Math.max(width, 96));
+                const badgeMaxW = Math.min(viewportDims.width - 16, Math.max(width + 110, 240));
+                const clampedLeft = Math.max(8, Math.min(viewportDims.width - badgeMinW - 8, left));
+                return {
+                  left: `${clampedLeft}px`,
+                  top: `${Math.max(4, Math.min(viewportDims.height - 28, top))}px`,
+                  minWidth: `${badgeMinW}px`,
+                  maxWidth: `${badgeMaxW}px`,
+                };
+              })();
 
           return (
             <button
               key={`${region.xmin}-${region.ymin}-${idx}`}
               type="button"
               onClick={() => setSelectedRegion(isSelected ? null : region)}
-              style={{
-                left: `${clampedLeft}px`,
-                top: `${Math.max(4, Math.min(viewportDims.height - height - 8, top))}px`,
-                minWidth: `${badgeMinW}px`,
-                maxWidth: `${badgeMaxW}px`,
-                minHeight: `${height}px`,
-                fontSize: `${fontSize}px`,
-              }}
-              className={`pointer-events-auto absolute px-2.5 py-1 rounded-md backdrop-blur-md text-left font-semibold leading-snug shadow-[0_4px_16px_rgba(0,0,0,0.75)] transition-all duration-200 cursor-pointer flex items-center ${
+              style={styleObj}
+              className={`pointer-events-auto absolute rounded px-1.5 py-0.5 text-sm leading-snug text-left shadow transition-all duration-200 cursor-pointer ${
                 isSelected
-                  ? 'bg-teal-600/95 border-2 border-white text-white z-30 scale-[1.02]'
-                  : 'bg-stone-950/88 hover:bg-stone-900/95 border border-teal-400/75 text-white z-20'
+                  ? 'bg-teal-600/95 ring-2 ring-white text-white z-30 font-semibold'
+                  : 'bg-black/75 hover:bg-black/90 text-white z-20 font-medium'
               }`}
               title={region.original || undefined}
             >
@@ -2017,8 +2212,26 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               />
             )}
 
-            {/* Direct On-Screen AR Translation Overlays */}
-            {cameraStatus === 'ready' && result?.regions && renderArOverlays(result.regions, liveMediaRect)}
+            {/* Direct On-Screen AR Translation Overlays (1:1 ROI matched) */}
+            {cameraStatus === 'ready' &&
+              result?.regions &&
+              result.regions.length > 0 &&
+              renderArOverlays(result.regions, liveMediaRect, true)}
+
+            {/* Fallback Floating Subtitle Card when bounding boxes are missing */}
+            {cameraStatus === 'ready' &&
+              showArOverlay &&
+              result?.hasText &&
+              (!result.regions || result.regions.length === 0) &&
+              result.translatedText && (
+                <div className="absolute bottom-3 left-3 right-3 z-20 pointer-events-none flex justify-center">
+                  <div className="max-w-lg w-full rounded-xl bg-black/80 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-center shadow-2xl">
+                    <p className="text-sm font-semibold text-white leading-snug whitespace-pre-wrap break-words">
+                      {result.translatedText}
+                    </p>
+                  </div>
+                </div>
+              )}
 
             {/* Viewfinder Corner Framing Guide */}
             {cameraStatus === 'ready' && !frozenFrameUrl && (
@@ -2030,35 +2243,52 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
               </div>
             )}
 
-            {/* Top Viewfinder HUD: Live Status Badge & Action Controls */}
+            {/* Top Viewfinder HUD: Live Status Badge, Quota Pill & Action Controls */}
             <div className="absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-              <div
-                className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold shadow-lg max-w-full ${
-                  liveBadge.tone === 'blocked'
-                    ? 'bg-rose-950/90 border-rose-400/60 text-rose-200'
-                    : liveBadge.tone === 'cooling'
-                      ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
-                      : liveBadge.tone === 'frozen'
-                        ? 'bg-amber-950/85 border-amber-400/60 text-amber-200'
-                        : liveBadge.tone === 'paused'
-                          ? 'bg-stone-900/90 border-white/25 text-stone-200'
-                          : liveBadge.tone === 'scanning'
-                            ? 'bg-teal-950/85 border-teal-400/60 text-teal-200'
-                            : 'bg-stone-950/85 border-emerald-400/50 text-emerald-200'
-                }`}
-              >
-                {liveBadge.tone === 'blocked' ? (
-                  <CameraOff className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                ) : liveBadge.tone === 'scanning' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-300 shrink-0" />
-                ) : liveBadge.tone === 'frozen' || liveBadge.tone === 'paused' ? (
-                  <Pause className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                ) : liveBadge.tone === 'cooling' ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                ) : (
-                  <ScanText className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                )}
-                <span className="whitespace-normal break-words leading-snug">{liveBadge.label}</span>
+              <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+                <div
+                  className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md border text-xs font-bold shadow-lg max-w-full ${
+                    liveBadge.tone === 'blocked'
+                      ? 'bg-rose-950/90 border-rose-400/60 text-rose-200'
+                      : liveBadge.tone === 'cooling'
+                        ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                        : liveBadge.tone === 'frozen'
+                          ? 'bg-amber-950/85 border-amber-400/60 text-amber-200'
+                          : liveBadge.tone === 'paused'
+                            ? 'bg-stone-900/90 border-white/25 text-stone-200'
+                            : liveBadge.tone === 'scanning'
+                              ? 'bg-teal-950/85 border-teal-400/60 text-teal-200'
+                              : 'bg-stone-950/85 border-emerald-400/50 text-emerald-200'
+                  }`}
+                >
+                  {liveBadge.tone === 'blocked' ? (
+                    <CameraOff className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                  ) : liveBadge.tone === 'scanning' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-300 shrink-0" />
+                  ) : liveBadge.tone === 'frozen' || liveBadge.tone === 'paused' ? (
+                    <Pause className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  ) : liveBadge.tone === 'cooling' ? (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  ) : (
+                    <ScanText className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  )}
+                  <span className="whitespace-normal break-words leading-snug">{liveBadge.label}</span>
+                </div>
+
+                {/* Subtle client-side daily scan quota badge */}
+                <div
+                  className={`pointer-events-auto inline-flex items-center px-2.5 py-1 rounded-xl backdrop-blur-md border text-[11px] font-mono font-bold tabular-nums shadow ${
+                    quotaStatus.isDailyLimitReached
+                      ? 'bg-rose-950/85 border-rose-500/50 text-rose-200'
+                      : quotaStatus.remainingToday <= 8
+                        ? 'bg-amber-950/85 border-amber-500/45 text-amber-200'
+                        : 'bg-black/65 border-white/15 text-stone-200'
+                  }`}
+                  title="Local daily free scan quota (no Firestore reads/writes)"
+                >
+                  {quotaStatus.remainingToday}/{quotaStatus.dailyCap}{' '}
+                  {isBm ? 'imbasan hari ini' : 'scans left today'}
+                </div>
               </div>
 
               {cameraStatus === 'ready' && (
@@ -2131,12 +2361,12 @@ export const MenuTranslatorModal: React.FC<MenuTranslatorModalProps> = ({
                     {isFrozen ? (
                       <>
                         <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>{isBm ? 'Sambung Viewfinder' : 'Resume Viewfinder'}</span>
+                        <span>{isBm ? 'Sambung Langsung' : 'Resume Live'}</span>
                       </>
                     ) : (
                       <>
                         <Pause className="w-3.5 h-3.5 fill-current" />
-                        <span>{isBm ? 'Bekukan Viewfinder' : 'Freeze Viewfinder'}</span>
+                        <span>{isBm ? 'Beku Bingkai' : 'Freeze Frame'}</span>
                       </>
                     )}
                   </button>

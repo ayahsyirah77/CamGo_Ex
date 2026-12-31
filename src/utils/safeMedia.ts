@@ -99,3 +99,37 @@ export function openSafeExternalUrl(value?: string | null): boolean {
   return true;
 }
 
+/**
+ * Extracts deduplicated, validated image URLs from a hazard/report record.
+ * Supports `imageUrl`, `photoUrl`, `image`, and `images[]` (string or `{ url }` objects),
+ * including safe `https:`, `http:`, `blob:`, relative paths, and raster `data:image/*;base64,...` URIs.
+ */
+export function extractHazardImages(record: unknown): string[] {
+  if (!record || typeof record !== 'object') return [];
+  const obj = record as Record<string, unknown>;
+  const candidates: unknown[] = [obj.imageUrl, obj.photoUrl, obj.image];
+
+  if (Array.isArray(obj.images)) {
+    for (const entry of obj.images) {
+      if (typeof entry === 'string') {
+        candidates.push(entry);
+      } else if (entry && typeof entry === 'object') {
+        const entryObj = entry as Record<string, unknown>;
+        candidates.push(entryObj.url ?? entryObj.imageUrl ?? entryObj.photoUrl ?? entryObj.src);
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    const safe = safeSrc(raw);
+    if (!safe || seen.has(safe)) continue;
+    seen.add(safe);
+    result.push(safe);
+  }
+  return result;
+}
+
+

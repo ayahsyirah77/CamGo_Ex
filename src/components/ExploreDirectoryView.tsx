@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -38,6 +38,7 @@ import { safeSrc } from '../utils/safeMedia';
 import { FullPageModalBackdrop, useResolvedModalAnimation } from './ModalBackdropShell';
 import { firebaseService } from '../services/firebase';
 import { getSubCategoryLabel } from './DirectorySection';
+import { searchDirectoryPlaces } from '../utils/directorySearch';
 import { ScrollableCapsuleBar } from './ScrollableCapsuleBar';
 import { OperationalStatusBadges } from './OperationalStatusBadges';
 import { PlaceRatingWidget } from './PlaceRatingWidget';
@@ -418,6 +419,10 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
   const [activeSubFilter, setActiveSubFilter] = useState<string>('all');
   const [categoryTownshipFilter, setCategoryTownshipFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
+  const [isAutocompleteOpen, setIsAutocompleteOpen] = useState<boolean>(false);
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   const [activeDetailPlace, setActiveDetailPlace] = useState<Place | null>(null);
   const [reviewRatingInput, setReviewRatingInput] = useState<number>(5);
   const [reviewAuthorInput, setReviewAuthorInput] = useState<string>('');
@@ -527,23 +532,91 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
     [townshipCategoryKey]
   );
 
-  const searchFilteredPlaces = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return places;
-    return places.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.nameBm && p.nameBm.toLowerCase().includes(q)) ||
-        p.township.toLowerCase().includes(q) ||
-        (p.location && p.location.toLowerCase().includes(q)) ||
-        p.description.toLowerCase().includes(q) ||
-        (p.descriptionBm && p.descriptionBm.toLowerCase().includes(q)) ||
-        (p.subCategory && getSubCategoryLabel(p.subCategory).toLowerCase().includes(q)) ||
-        (p.contact && p.contact.toLowerCase().includes(q)) ||
-        (p.priceRange && p.priceRange.toLowerCase().includes(q)) ||
-        (p.tags && p.tags.some((t) => t.toLowerCase().includes(q)))
+  // 220ms debounce for smooth mobile typing
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setDebouncedQuery('');
+      setHighlightedIndex(-1);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(trimmed);
+      setHighlightedIndex(-1);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Close autocomplete on outside click / tap
+  useEffect(() => {
+    if (!isAutocompleteOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setIsAutocompleteOpen(false);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [isAutocompleteOpen]);
+
+  const searchablePlaces = useMemo(
+    () =>
+      places.map((p) => ({
+        ...p,
+        subCategoryLabel: p.subCategory ? getSubCategoryLabel(p.subCategory) : '',
+      })),
+    [places]
+  );
+
+  const directorySearchResult = useMemo(
+    () => searchDirectoryPlaces(searchablePlaces, debouncedQuery),
+    [searchablePlaces, debouncedQuery]
+  );
+
+  const searchFilteredPlaces: Place[] = directorySearchResult.items;
+  const autocompleteMatches = useMemo(
+    () => directorySearchResult.matches.slice(0, 8),
+    [directorySearchResult.matches]
+  );
+
+  const handleSelectSuggestion = (place: Place) => {
+    setSearchQuery(place.name);
+    setDebouncedQuery(place.name);
+    setIsAutocompleteOpen(false);
+    setHighlightedIndex(-1);
+    setActiveDetailPlace(place);
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setDebouncedQuery('');
+    setIsAutocompleteOpen(false);
+    setHighlightedIndex(-1);
+  };
+
+  const renderHighlightedName = (text: string, rawTerm: string): React.ReactNode => {
+    const q = rawTerm.trim();
+    if (!q) return text;
+    const idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx === -1) return text;
+    return (
+      <>
+        {text.slice(0, idx)}
+        <mark className="bg-emerald-500/25 text-emerald-200 font-extrabold rounded px-0.5">
+          {text.slice(idx, idx + q.length)}
+        </mark>
+        {text.slice(idx + q.length)}
+      </>
     );
-  }, [places, searchQuery]);
+  };
 
   const matchesExploreCategory = (p: Place, def: ExploreCategoryDef) => {
     if (def.mainCategories.includes(p.category)) return true;
@@ -1008,15 +1081,56 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
           </h2>
         </div>
 
-        {/* Search Box (Visible in Main Discover & Category Directory views) */}
+        {/* Search Box with Autocomplete Dropdown (Visible in Main Discover & Category Directory views) */}
         {topTab === 'discover' && (subView === 'main' || subView === 'category_detail') && (
-          <div className="max-w-5xl mx-auto">
+          <div ref={searchContainerRef} className="relative max-w-5xl mx-auto z-40">
             <div className="flex items-center gap-2 bg-stone-900/95 border border-white/15 shadow-sm focus-within:border-emerald-400 rounded-2xl px-3.5 py-2.5 transition-all">
               <Search className="w-4 h-4 text-stone-400 shrink-0" />
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => {
+                  if (searchQuery.trim().length > 0) setIsAutocompleteOpen(true);
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  setIsAutocompleteOpen(val.trim().length > 0);
+                  setHighlightedIndex(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    if (isAutocompleteOpen) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsAutocompleteOpen(false);
+                      setHighlightedIndex(-1);
+                    }
+                    return;
+                  }
+                  if (!isAutocompleteOpen || autocompleteMatches.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightedIndex((prev) =>
+                      prev < autocompleteMatches.length - 1 ? prev + 1 : 0
+                    );
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightedIndex((prev) =>
+                      prev > 0 ? prev - 1 : autocompleteMatches.length - 1
+                    );
+                  } else if (e.key === 'Enter' && highlightedIndex >= 0) {
+                    const target = autocompleteMatches[highlightedIndex];
+                    if (target) {
+                      e.preventDefault();
+                      handleSelectSuggestion(target.item);
+                    }
+                  }
+                }}
+                role="combobox"
+                aria-expanded={isAutocompleteOpen && debouncedQuery.trim().length > 0}
+                aria-autocomplete="list"
+                aria-controls="directory-search-suggestions"
                 placeholder={
                   isBm
                     ? 'Cari kafe, stimbot, ladang, inap desa atau pekan...'
@@ -1027,7 +1141,7 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
+                  onClick={handleClearSearch}
                   className="p-1 text-stone-400 hover:text-white cursor-pointer"
                   aria-label="Clear search"
                 >
@@ -1035,6 +1149,85 @@ export const ExploreDirectoryView: React.FC<ExploreDirectoryViewProps> = ({
                 </button>
               )}
             </div>
+
+            {isAutocompleteOpen && debouncedQuery.trim().length > 0 && (
+              <div
+                id="directory-search-suggestions"
+                role="listbox"
+                className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl bg-stone-950/98 backdrop-blur-xl border border-emerald-500/35 shadow-2xl overflow-hidden max-h-[60vh] overflow-y-auto"
+              >
+                {directorySearchResult.helperLine && (
+                  <div className="px-3.5 py-2 bg-emerald-950/55 border-b border-emerald-500/20 flex items-center justify-between gap-2 text-[11px] text-emerald-200">
+                    <span className="truncate">
+                      {isBm
+                        ? directorySearchResult.helperLine.labelBm
+                        : directorySearchResult.helperLine.label}
+                    </span>
+                    {directorySearchResult.helperLine.kind === 'fuzzy' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fix = directorySearchResult.helperLine!.suggestedTerm;
+                          setSearchQuery(fix);
+                          setDebouncedQuery(fix);
+                        }}
+                        className="shrink-0 font-bold text-emerald-300 hover:text-white underline cursor-pointer"
+                      >
+                        {isBm ? 'Guna' : 'Use'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {autocompleteMatches.length === 0 ? (
+                  <div className="px-4 py-4 text-center text-xs text-stone-300">
+                    {isBm
+                      ? `Tiada tempat sepadan ditemui untuk '${debouncedQuery}'`
+                      : `No matching places found for '${debouncedQuery}'`}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-white/5">
+                    {autocompleteMatches.map((match, idx) => {
+                      const p = match.item;
+                      const isActive = idx === highlightedIndex;
+                      const displayName = isBm && p.nameBm ? p.nameBm : p.name;
+                      const catLabel = p.subCategory
+                        ? getSubCategoryLabel(p.subCategory)
+                        : p.category;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          onMouseEnter={() => setHighlightedIndex(idx)}
+                          onClick={() => handleSelectSuggestion(p)}
+                          className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                            isActive ? 'bg-emerald-500/15' : 'hover:bg-white/5'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                              {renderHighlightedName(
+                                displayName,
+                                match.correction || debouncedQuery
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[11px] text-stone-400 truncate">
+                              <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                              <span className="truncate">{p.township}</span>
+                            </div>
+                          </div>
+                          <span className="shrink-0 px-2 py-0.5 rounded-lg bg-stone-900 border border-white/10 text-[10px] font-semibold text-emerald-300 whitespace-nowrap max-w-[140px] truncate">
+                            {catLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </header>
