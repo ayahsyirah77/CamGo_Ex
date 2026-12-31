@@ -9,6 +9,11 @@ if (typeof window !== 'undefined') {
 import { Place, Township, MainCategory, Language, PlaceReview, CamgoHazard, TrafficAlert } from '../types';
 import { firebaseService } from '../services/firebase';
 import { TOWNSHIP_PORTALS } from '../data/initialData';
+import {
+  HIGHLAND_JUNCTIONS,
+  HIGHLAND_ROAD_POLYLINES,
+  joinRoadSegments,
+} from '../data/highlandRoadPolylines';
 import { getTranslation } from '../services/i18n';
 import { geminiService, TrafficAnalysisResult } from '../services/gemini';
 import {
@@ -300,13 +305,13 @@ export const CONGESTION_HOTSPOTS: CongestionHotspotPoint[] = [
   {
     id: 'hotspot-blue-valley',
     name: 'Blue Valley – Kampung Raja Merge',
-    corridor: 'FT 185 x FT 102 Junction',
-    coords: [4.5683, 101.4087],
+    corridor: 'FT 185 x FT 59 Junction',
+    coords: HIGHLAND_JUNCTIONS.blueValleyJunction,
     severity: 'moderate',
     color: '#f59e0b',
     speedKmh: 32,
     delayMins: 5,
-    cause: 'Convergence of traffic from Ipoh and Gua Musang routes.',
+    cause: 'Convergence of traffic from Ipoh (FT185) and Gua Musang / Lojing routes.',
     bypassTip: 'Exercise caution and switch on fog headlights during afternoon mist.',
   },
   {
@@ -649,6 +654,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
   // Corridor Polyline Highlight State
   const corridorLayerRef = useRef<L.Polyline | null>(null);
+  const corridorRouteCacheRef = useRef<Record<string, [number, number][]>>({});
+  const corridorRequestIdRef = useRef<number>(0);
 
   // Smart Traffic & Predictive Flow Layer States
   const trafficOverlayLayerRef = useRef<L.LayerGroup | null>(null);
@@ -1282,64 +1289,176 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     return lang === 'bm' ? `~${hrs}j ${mins}m jalan kaki` : `~${hrs}h ${mins}m walk`;
   };
 
-  const CORRIDOR_POLYLINES: Record<string, { coords: [number, number][]; color: string; name: string }> = {
+  // Build road-snapped Blue Valley Junction -> Kampung Raja approach leg (no straight-line shortcuts)
+  const BLUE_VALLEY_TO_KG_RAJA_LEG: [number, number][] = (() => {
+    const bvSeg = HIGHLAND_ROAD_POLYLINES['ft185-blue-valley'] || [];
+    const jct = HIGHLAND_JUNCTIONS.blueValleyJunction;
+    const jctIdx = bvSeg.findIndex(
+      (pt) => Math.abs(pt[0] - jct[0]) < 1e-4 && Math.abs(pt[1] - jct[1]) < 1e-4
+    );
+    const slice = jctIdx >= 0 ? bvSeg.slice(0, jctIdx + 1) : bvSeg;
+    return slice.slice().reverse();
+  })();
+
+  const CORRIDOR_POLYLINES: Record<
+    string,
+    {
+      coords: [number, number][];
+      color: string;
+      name: string;
+      routingWaypoints: { lat: number; lng: number }[];
+    }
+  > = {
     'simpang-pulai': {
       name: 'Simpang Pulai Corridor (FT 185)',
       color: '#10b981',
-      coords: [
-        [4.542, 101.128],
-        [4.560, 101.220],
-        [4.582, 101.312],
-        [4.568, 101.408],
-        [4.490, 101.389],
+      coords: joinRoadSegments(
+        HIGHLAND_ROAD_POLYLINES['ft185-flatland'],
+        HIGHLAND_ROAD_POLYLINES['ft185-pos-slim'],
+        BLUE_VALLEY_TO_KG_RAJA_LEG
+      ),
+      routingWaypoints: [
+        { lat: 4.54068, lng: 101.12902 },
+        { lat: HIGHLAND_JUNCTIONS.blueValleyJunction[0], lng: HIGHLAND_JUNCTIONS.blueValleyJunction[1] },
+        { lat: HIGHLAND_JUNCTIONS.kampungRaja[0], lng: HIGHLAND_JUNCTIONS.kampungRaja[1] },
       ],
     },
     'tapah': {
       name: 'Tapah Corridor (FT 59)',
       color: '#f59e0b',
-      coords: [
-        [4.202, 101.261],
-        [4.280, 101.295],
-        [4.331, 101.328],
-        [4.414, 101.382],
-        [4.471, 101.380],
+      coords: joinRoadSegments(
+        HIGHLAND_ROAD_POLYLINES['ft59-tapah-lowland'],
+        HIGHLAND_ROAD_POLYLINES['ft59-lata-iskandar-approach'],
+        HIGHLAND_ROAD_POLYLINES['ft59-lata-iskandar-choke'],
+        HIGHLAND_ROAD_POLYLINES['ft59-ascent-ringlet'],
+        HIGHLAND_ROAD_POLYLINES['central-ringlet-tanah-rata']
+      ),
+      routingWaypoints: [
+        { lat: 4.20190, lng: 101.26148 },
+        { lat: 4.32840, lng: 101.33000 },
+        { lat: HIGHLAND_JUNCTIONS.ringlet[0], lng: HIGHLAND_JUNCTIONS.ringlet[1] },
+        { lat: HIGHLAND_JUNCTIONS.tanahRata[0], lng: HIGHLAND_JUNCTIONS.tanahRata[1] },
       ],
     },
     'sungai-koyan': {
       name: 'Sungai Koyan / Gua Musang Corridor (FT 102)',
       color: '#06b6d4',
-      coords: [
-        [4.215, 101.815],
-        [4.320, 101.650],
-        [4.351, 101.528],
-        [4.414, 101.382],
-        [4.471, 101.380],
+      coords: joinRoadSegments(
+        HIGHLAND_ROAD_POLYLINES['ft102-csr-expressway'],
+        HIGHLAND_ROAD_POLYLINES['ft102-mountain-sweep'],
+        HIGHLAND_ROAD_POLYLINES['central-ringlet-tanah-rata']
+      ),
+      routingWaypoints: [
+        { lat: 4.21563, lng: 101.81469 },
+        { lat: 4.35500, lng: 101.52400 },
+        { lat: HIGHLAND_JUNCTIONS.lembahBertam[0], lng: HIGHLAND_JUNCTIONS.lembahBertam[1] },
+        { lat: HIGHLAND_JUNCTIONS.ringlet[0], lng: HIGHLAND_JUNCTIONS.ringlet[1] },
+        { lat: HIGHLAND_JUNCTIONS.tanahRata[0], lng: HIGHLAND_JUNCTIONS.tanahRata[1] },
       ],
     },
+    'blue-valley-gua-musang': {
+      name: 'Blue Valley – Lojing – Gua Musang (FT 185)',
+      color: '#10b981',
+      coords: HIGHLAND_ROAD_POLYLINES['ft185-lojing-gua-musang'],
+      routingWaypoints: [
+        { lat: HIGHLAND_JUNCTIONS.blueValleyJunction[0], lng: HIGHLAND_JUNCTIONS.blueValleyJunction[1] },
+        { lat: HIGHLAND_JUNCTIONS.guaMusang[0], lng: HIGHLAND_JUNCTIONS.guaMusang[1] },
+      ],
+    },
+  };
+
+  const fetchLiveCorridorPolyline = async (
+    corridorId: string,
+    waypoints: { lat: number; lng: number }[]
+  ): Promise<[number, number][] | null> => {
+    if (waypoints.length < 2) return null;
+    if (corridorRouteCacheRef.current[corridorId]) {
+      return corridorRouteCacheRef.current[corridorId];
+    }
+
+    try {
+      const apiKey =
+        (typeof window !== 'undefined' ? localStorage.getItem('tomtom_api_key') : '') ||
+        (import.meta.env.VITE_TOMTOM_API_KEY as string) ||
+        '';
+      if (apiKey.trim().length > 10) {
+        const locs = waypoints.map((w) => `${w.lat},${w.lng}`).join(':');
+        const ttUrl = `https://api.tomtom.com/routing/1/calculateRoute/${locs}/json?key=${encodeURIComponent(apiKey.trim())}&routeType=fastest&travelMode=car`;
+        const ttRes = await fetch(ttUrl);
+        if (ttRes.ok) {
+          const ttData = await ttRes.json();
+          const legs: any[] = ttData?.routes?.[0]?.legs || [];
+          const pts: [number, number][] = [];
+          legs.forEach((leg) => {
+            (leg?.points || []).forEach((p: any) => {
+              if (Number.isFinite(p?.latitude) && Number.isFinite(p?.longitude)) {
+                pts.push([p.latitude, p.longitude]);
+              }
+            });
+          });
+          if (pts.length > 10) {
+            corridorRouteCacheRef.current[corridorId] = pts;
+            return pts;
+          }
+        }
+      }
+    } catch {
+      // Fall through to OSRM live road geometry
+    }
+
+    try {
+      const coordsQuery = waypoints.map((w) => `${w.lng},${w.lat}`).join(';');
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordsQuery}?overview=full&geometries=geojson`;
+      const res = await fetch(osrmUrl);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const raw: [number, number][] = data?.routes?.[0]?.geometry?.coordinates || [];
+      if (raw.length > 10) {
+        const leafletPts: [number, number][] = raw.map((c) => [c[1], c[0]]);
+        corridorRouteCacheRef.current[corridorId] = leafletPts;
+        return leafletPts;
+      }
+    } catch {
+      // Retain bundled road-snapped highland polyline
+    }
+    return null;
   };
 
   const handleSelectCorridorOnMap = (corridorId: string) => {
     if (!mapInstanceRef.current) return;
     const map = mapInstanceRef.current;
+    const requestId = ++corridorRequestIdRef.current;
 
     if (corridorLayerRef.current) {
       map.removeLayer(corridorLayerRef.current);
       corridorLayerRef.current = null;
     }
 
-    const corridorData = CORRIDOR_POLYLINES[corridorId] || CORRIDOR_POLYLINES['simpang-pulai'];
-    if (corridorData) {
-      const polyline = L.polyline(corridorData.coords, {
-        color: corridorData.color,
-        weight: 6,
-        opacity: 0.9,
-      }).addTo(map);
+    const resolvedKey = CORRIDOR_POLYLINES[corridorId] ? corridorId : 'simpang-pulai';
+    const corridorData = CORRIDOR_POLYLINES[resolvedKey];
+    if (!corridorData) return;
 
-      corridorLayerRef.current = polyline;
+    const initialCoords = corridorRouteCacheRef.current[resolvedKey] || corridorData.coords;
+    const polyline = L.polyline(initialCoords, {
+      color: corridorData.color,
+      weight: 6,
+      opacity: 0.9,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(map);
 
-      map.fitBounds(polyline.getBounds(), {
-        padding: [50, 50],
-        maxZoom: 12,
+    corridorLayerRef.current = polyline;
+
+    map.fitBounds(polyline.getBounds(), {
+      padding: [50, 50],
+      maxZoom: 12,
+    });
+
+    if (!corridorRouteCacheRef.current[resolvedKey]) {
+      fetchLiveCorridorPolyline(resolvedKey, corridorData.routingWaypoints).then((liveCoords) => {
+        if (!liveCoords || corridorRequestIdRef.current !== requestId) return;
+        if (!mapInstanceRef.current || !corridorLayerRef.current) return;
+        corridorLayerRef.current.setLatLngs(liveCoords);
       });
     }
   };
@@ -1355,10 +1474,10 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       type: 'corridor' as const,
       corridorId: 'simpang-pulai' as const,
       title: 'Simpang Pulai Corridor (FT 185)',
-      subtitle: 'Ipoh / Simpang Pulai Toll -> Kampung Raja (Gentle slope, dual lanes)',
+      subtitle: 'Ipoh / Simpang Pulai -> Pos Slim -> Blue Valley -> Kampung Raja',
       badge: 'FT 185',
       color: 'text-emerald-400',
-      coords: [4.582, 101.312] as [number, number],
+      coords: [4.5829, 101.3321] as [number, number],
       zoom: 11,
     },
     {
@@ -1842,31 +1961,15 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         return;
       }
 
-      // 3. Fallback: Direct Line Path
-      const fallbackCoords: [number, number][] = [
-        [origin.lat, origin.lng],
-        [destination.lat, destination.lng],
-      ];
-
-      renderRouteOnMap(
-        {
-          originName: origin.name,
-          originCoords: [origin.lat, origin.lng],
-          destinationName: destination.name,
-          destinationCoords: [destination.lat, destination.lng],
-          distanceKm: Number((Math.hypot(destination.lat - origin.lat, destination.lng - origin.lng) * 111).toFixed(1)),
-          durationMins: 18,
-          steps: [
-            { instruction: `Head towards ${destination.name}`, distanceMeters: 5000, durationSecs: 600, icon: '⬆️' },
-            { instruction: `Arrive at ${destination.name}`, distanceMeters: 0, durationSecs: 0, icon: '🏁' },
-          ],
-          coordinates: fallbackCoords,
-        },
-        map
+      // 3. Do NOT draw fake straight-line roads across mountain terrain when offline/unavailable
+      setRouteError(
+        language === 'bm'
+          ? 'Tidak dapat memuatkan laluan jalan sebenar buat masa ini. Sila cuba semula apabila sambungan tersedia.'
+          : 'Unable to load road-snapped route geometry right now. Please retry when your connection is available.'
       );
     } catch (err: any) {
-      console.warn('[InteractiveMap] Route fetch fallback:', err);
-      setRouteError(err.message || 'Displaying direct route path.');
+      console.warn('[InteractiveMap] Route fetch error:', err);
+      setRouteError(err.message || 'Unable to calculate road-snapped route.');
     } finally {
       setIsCalculatingRoute(false);
     }

@@ -6,6 +6,7 @@ import {
   IntraHighlandIncidentAdvisory,
 } from './cameronTrafficModel';
 import { deduplicateHazards } from './camgoHazardsService';
+import { HIGHLAND_JUNCTIONS, HIGHLAND_ROAD_POLYLINES } from '../data/highlandRoadPolylines';
 
 function normalizeHazardCorridorToSegmentCorridor(corridor?: string): string | null {
   const raw = String(corridor || '').toLowerCase().trim();
@@ -859,10 +860,13 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
     corridor: 'simpang-pulai',
     roadClass: 'expressway',
     freeFlowSpeedKmh: 68,
-    probeLat: 4.5820,
-    probeLng: 101.3120,
-    routeOrigin: { lat: 4.5852, lng: 101.2680 },
-    routeDest: { lat: 4.5683, lng: 101.4087 },
+    probeLat: 4.5829,
+    probeLng: 101.3321,
+    routeOrigin: { lat: 4.54068, lng: 101.12902 },
+    routeDest: {
+      lat: HIGHLAND_JUNCTIONS.blueValleyJunction[0],
+      lng: HIGHLAND_JUNCTIONS.blueValleyJunction[1],
+    },
   },
   {
     id: 'telemetry-kampung-raja-kea-farm',
@@ -870,10 +874,16 @@ export const HIGHLAND_TELEMETRY_CORRIDORS: TelemetryCorridorMonitorSpec[] = [
     corridor: 'central',
     roadClass: 'mountain_pass',
     freeFlowSpeedKmh: 54,
-    probeLat: 4.5360,
-    probeLng: 101.4180,
-    routeOrigin: { lat: 4.5683, lng: 101.4087 },
-    routeDest: { lat: 4.5028, lng: 101.4072 },
+    probeLat: 4.54576,
+    probeLng: 101.41741,
+    routeOrigin: {
+      lat: HIGHLAND_JUNCTIONS.kampungRaja[0],
+      lng: HIGHLAND_JUNCTIONS.kampungRaja[1],
+    },
+    routeDest: {
+      lat: HIGHLAND_JUNCTIONS.keaFarm[0],
+      lng: HIGHLAND_JUNCTIONS.keaFarm[1],
+    },
   },
 ];
 
@@ -1173,12 +1183,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 0,
     confidence: 0.91,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.542, 101.128],
-      [4.549, 101.165],
-      [4.555, 101.198],
-      [4.560, 101.220],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft185-flatland'],
     advisory: 'Wide dual-lane expressway approach. Historical free-flow profile stable.',
   },
   {
@@ -1194,18 +1199,12 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 6,
     confidence: 0.88,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.560, 101.220],
-      [4.571, 101.265],
-      [4.582, 101.312],
-      [4.578, 101.355],
-      [4.572, 101.395],
-    ],
-    advisory: 'Moderate climb behind agricultural lorries; use designated passing lanes.',
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft185-pos-slim'],
+    advisory: 'Moderate climb behind agricultural lorries along real FT185 switchbacks to Blue Valley Junction.',
   },
   {
     id: 'ft185-blue-valley',
-    name: 'FT 185 Blue Valley to Kampung Raja',
+    name: 'FT 59 / FT 185 Kampung Raja to Blue Valley',
     corridor: 'simpang-pulai',
     roadClass: 'expressway',
     freeFlowSpeedKmh: 60,
@@ -1216,12 +1215,24 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 1,
     confidence: 0.87,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.572, 101.395],
-      [4.5683, 101.4087],
-      [4.560, 101.412],
-    ],
-    advisory: 'Paved highland straight into northern tea valleys.',
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft185-blue-valley'],
+    advisory: 'Continuous FT59 northbound link from Kampung Raja to Blue Valley FT185 junction and valley spur.',
+  },
+  {
+    id: 'ft185-lojing-gua-musang',
+    name: 'FT 185 Blue Valley – Lojing – Gua Musang',
+    corridor: 'simpang-pulai',
+    roadClass: 'expressway',
+    freeFlowSpeedKmh: 84,
+    color: '#10b981',
+    speedKmh: 76,
+    condition: 'clear',
+    statusLabel: 'Free Flow',
+    delayMins: 0,
+    confidence: 0.88,
+    dataSource: 'historical_predictive',
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft185-lojing-gua-musang'],
+    advisory: 'Second East-West Highway (FT185) connecting Blue Valley Junction via Lojing to Gua Musang, Kelantan (~100 km). Watch for mist and heavy lorries near Lojing.',
   },
 
   // --- FT 59 Tapah Gateway ---
@@ -1238,11 +1249,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 0,
     confidence: 0.90,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.202, 101.261],
-      [4.240, 101.275],
-      [4.280, 101.295],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft59-tapah-lowland'],
     advisory: 'NSE Exit 132 connection to foothills. Smooth weekday flow.',
   },
   {
@@ -1258,11 +1265,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 7,
     confidence: 0.86,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.280, 101.295],
-      [4.305, 101.310],
-      [4.325, 101.322],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft59-lata-iskandar-approach'],
     advisory: '300+ tight hairpin turns. Expect slower afternoon & weekend ascent speeds.',
   },
   {
@@ -1278,11 +1281,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 16,
     confidence: 0.85,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.325, 101.322],
-      [4.331, 101.328],
-      [4.340, 101.338],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft59-lata-iskandar-choke'],
     advisory: 'Roadside fruit stalls and waterfall stops compress single-lane throughput.',
   },
   {
@@ -1298,12 +1297,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 8,
     confidence: 0.86,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.340, 101.338],
-      [4.375, 101.355],
-      [4.400, 101.370],
-      [4.4147, 101.3820],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft59-ascent-ringlet'],
     advisory: 'Narrow mountain climb ascending into southern Ringlet basin.',
   },
 
@@ -1321,16 +1315,12 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 0,
     confidence: 0.92,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.215, 101.815],
-      [4.260, 101.750],
-      [4.320, 101.650],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft102-csr-expressway'],
     advisory: 'Modern dual-carriageway with consistently clear historical travel speeds.',
   },
   {
     id: 'ft102-mountain-sweep',
-    name: 'FT 102 Pos Betau to Ringlet Mountain Sweep',
+    name: 'FT 102 Pos Betau & Lembah Bertam to Ringlet',
     corridor: 'sungai-koyan',
     roadClass: 'expressway',
     freeFlowSpeedKmh: 72,
@@ -1341,14 +1331,8 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 2,
     confidence: 0.89,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.320, 101.650],
-      [4.345, 101.580],
-      [4.351, 101.528],
-      [4.380, 101.450],
-      [4.4147, 101.3820],
-    ],
-    advisory: 'Wide-radius sweeping curves with lowest historical weekend delay.',
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft102-mountain-sweep'],
+    advisory: 'Wide-radius sweeping curves via Lembah Bertam into Ringlet with lowest historical weekend delay.',
   },
 
   // --- Highland Central Valley Spine (FT 59 Intra-Highland) ---
@@ -1365,13 +1349,8 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 0,
     confidence: 0.88,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4147, 101.3820],
-      [4.435, 101.379],
-      [4.455, 101.381],
-      [4.4715, 101.3805],
-    ],
-    advisory: 'Steady valley traffic approaching Tanah Rata municipal center.',
+    coordinates: HIGHLAND_ROAD_POLYLINES['central-ringlet-tanah-rata'],
+    advisory: 'Steady valley traffic via Habu approaching Tanah Rata municipal center.',
   },
   {
     id: 'central-tanah-rata-town',
@@ -1386,11 +1365,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 10,
     confidence: 0.90,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4715, 101.3805],
-      [4.478, 101.382],
-      [4.4815, 101.3855],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['central-tanah-rata-town'],
     advisory: 'Commercial core traffic around bus terminal, taxi ranks, and cafés.',
   },
   {
@@ -1406,11 +1381,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 14,
     confidence: 0.89,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4815, 101.3855],
-      [4.486, 101.387],
-      [4.4905, 101.3892],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['central-golden-hills-brinchang'],
     advisory: 'Golden Hills residential link & Brinchang town turn-off delays during peak hours. (Pasar Malam has moved to Tapak Bazar MDCH Kea Farm.)',
   },
   {
@@ -1426,13 +1397,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 24,
     confidence: 0.87,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4905, 101.3892],
-      [4.496, 101.398],
-      [4.500, 101.403],
-      [4.5028, 101.4072],
-      [4.506, 101.412],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['central-kea-farm-gridlock'],
     advisory: 'Highland market bottleneck; predictive curve slows sharply 10:00 AM–5:00 PM on weekends.',
   },
   {
@@ -1448,12 +1413,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 4,
     confidence: 0.85,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.506, 101.412],
-      [4.5126, 101.4258],
-      [4.530, 101.422],
-      [4.5458, 101.4172],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['central-kea-tringkap'],
     advisory: 'Agro-market traffic disperses north along vegetable valley bends.',
   },
   {
@@ -1469,12 +1429,8 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 1,
     confidence: 0.86,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.5458, 101.4172],
-      [4.558, 101.413],
-      [4.5683, 101.4087],
-    ],
-    advisory: 'Smooth route linking Northern Highlands to Simpang Pulai exit.',
+    coordinates: HIGHLAND_ROAD_POLYLINES['central-terla-raja'],
+    advisory: 'Smooth route linking Northern Highlands to Blue Valley / Simpang Pulai exit.',
   },
 
   // --- Rural Highland Plantation & Interior Stretches (Sparse Live Probe Fallback Coverage) ---
@@ -1553,11 +1509,7 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 1,
     confidence: 0.85,
     dataSource: 'historical_predictive',
-    coordinates: [
-      [4.4480, 101.3810],
-      [4.4515, 101.3925],
-      [4.4552, 101.4050],
-    ],
+    coordinates: HIGHLAND_ROAD_POLYLINES['interior-habu-plantation'],
     advisory: 'Local estate spur (not a through-bypass between Ringlet and Tanah Rata).',
   },
 ];
@@ -1575,6 +1527,7 @@ const SEGMENT_TO_LIVE_ALERT_ID: Record<string, string> = {
   'ft185-flatland': 'alert-simpang-pulai-pos-slim',
   'ft185-pos-slim': 'alert-simpang-pulai-pos-slim',
   'ft185-blue-valley': 'alert-blue-valley-merge',
+  'ft185-lojing-gua-musang': 'alert-blue-valley-merge',
   'central-kea-tringkap': 'alert-kampung-raja-kea-farm',
   'central-terla-raja': 'alert-kampung-raja-kea-farm',
   'ft102-csr-expressway': 'alert-sg-koyan-csr',
@@ -1594,7 +1547,7 @@ export const ALERT_TO_SEGMENT_IDS: Record<string, string[]> = {
   ],
   'alert-simpang-pulai-pos-slim': ['ft185-pos-slim', 'ft185-flatland'],
   'alert-sg-koyan-csr': ['ft102-mountain-sweep', 'ft102-csr-expressway'],
-  'alert-blue-valley-merge': ['ft185-blue-valley'],
+  'alert-blue-valley-merge': ['ft185-blue-valley', 'ft185-lojing-gua-musang'],
 };
 
 /**
@@ -2331,7 +2284,7 @@ export function buildSyncedGatewayUpdatesFromSegments(
   const sp = summarize(['ft185-flatland', 'ft185-pos-slim']);
   const tp = summarize(['ft59-lata-iskandar-choke', 'ft59-lata-iskandar-approach', 'ft59-ascent-ringlet']);
   const sk = summarize(['ft102-mountain-sweep', 'ft102-csr-expressway']);
-  const bv = summarize(['ft185-blue-valley', 'central-terla-raja']);
+  const bv = summarize(['ft185-blue-valley', 'ft185-lojing-gua-musang', 'central-terla-raja']);
 
   return {
     ...existing,
