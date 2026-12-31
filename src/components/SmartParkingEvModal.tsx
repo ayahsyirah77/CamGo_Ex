@@ -30,6 +30,11 @@ import {
 } from '../services/firebase';
 import { safeSrc } from '../utils/safeMedia';
 import bundledScan2PayPoster from '../assets/images/scan2pay_qr.jpeg';
+import {
+  EWALLET_APP_LINKS,
+  EWalletAppConfig,
+  getEWalletLaunchTarget,
+} from '../utils/appLinks';
 
 export interface ParkingEvHub {
   id: string;
@@ -510,16 +515,23 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
   };
 
   const handleOpenEWallet = (
-    name: string,
-    schemeUrl: string,
-    fallbackUrl: string
+    wallet: EWalletAppConfig,
+    e?: React.MouseEvent<HTMLAnchorElement>
   ) => {
+    const target = getEWalletLaunchTarget(wallet);
     setWalletFallbackNotice(null);
     if (walletTimerRef.current !== null) {
       window.clearTimeout(walletTimerRef.current);
       walletTimerRef.current = null;
     }
 
+    // Desktop & iOS use native anchor navigation (target="_blank" rel="noopener noreferrer")
+    if (target.platform !== 'android') {
+      return;
+    }
+
+    // Android: trigger intent:// package launch and keep an inline Play Store fallback notice if blocked
+    e?.preventDefault();
     let leftPage = false;
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
@@ -530,7 +542,7 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
 
     try {
       const a = document.createElement('a');
-      a.href = schemeUrl;
+      a.href = target.href;
       a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
@@ -542,7 +554,7 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
     walletTimerRef.current = window.setTimeout(() => {
       document.removeEventListener('visibilitychange', onVisibility);
       if (!leftPage && document.visibilityState === 'visible') {
-        setWalletFallbackNotice({ name, storeUrl: fallbackUrl });
+        setWalletFallbackNotice({ name: wallet.label, storeUrl: target.fallbackUrl });
       }
       walletTimerRef.current = null;
     }, 1200);
@@ -1487,60 +1499,26 @@ export const SmartParkingEvModal: React.FC<SmartParkingEvModalProps> = ({
                         {isBm ? 'Buka E-Dompet Pantas' : 'Quick-Open E-Wallet'}
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2">
-                        {(
-                          [
-                            {
-                              id: 'pahanggo',
-                              label: 'PahangGo',
-                              scheme: 'pahanggo://',
-                              fallback:
-                                typeof navigator !== 'undefined' &&
-                                /iPhone|iPad|iPod/i.test(navigator.userAgent)
-                                  ? 'https://apps.apple.com/my/search?term=PahangGo'
-                                  : 'https://play.google.com/store/search?q=PahangGo&c=apps',
-                              badgeClass:
-                                'bg-emerald-500/20 text-emerald-300 border-emerald-400/35',
-                            },
-                            {
-                              id: 'tng',
-                              label: "Touch 'n Go eWallet",
-                              scheme: 'tngd://',
-                              fallback:
-                                'https://www.touchngo.com.my/consumer/ewallet/',
-                              badgeClass:
-                                'bg-blue-500/20 text-blue-300 border-blue-400/35',
-                            },
-                            {
-                              id: 'mae',
-                              label: 'MAE',
-                              scheme: 'mae://',
-                              fallback:
-                                'https://www.maybank2u.com.my/maybank2u/malaysia/en/personal/services/digital_banking/mae_by_maybank2u.page',
-                              badgeClass:
-                                'bg-amber-500/20 text-amber-300 border-amber-400/35',
-                            },
-                          ] as const
-                        ).map((wallet) => (
-                          <button
-                            key={wallet.id}
-                            type="button"
-                            onClick={() =>
-                              handleOpenEWallet(
-                                wallet.label,
-                                wallet.scheme,
-                                wallet.fallback
-                              )
-                            }
-                            className="min-h-[44px] flex-1 min-w-[130px] px-3 py-2 rounded-full bg-[#132920] hover:bg-[#19362a] border border-white/15 hover:border-white/30 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
-                          >
-                            <span
-                              className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${wallet.badgeClass}`}
+                        {EWALLET_APP_LINKS.map((wallet) => {
+                          const target = getEWalletLaunchTarget(wallet);
+                          return (
+                            <a
+                              key={wallet.id}
+                              href={target.href}
+                              target={target.openInNewTab ? '_blank' : undefined}
+                              rel={target.openInNewTab ? 'noopener noreferrer' : undefined}
+                              onClick={(e) => handleOpenEWallet(wallet, e)}
+                              className="min-h-[44px] flex-1 min-w-[130px] px-3 py-2 rounded-full bg-[#132920] hover:bg-[#19362a] border border-white/15 hover:border-white/30 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
                             >
-                              <Smartphone className="w-3.5 h-3.5" />
-                            </span>
-                            <span className="truncate">{wallet.label}</span>
-                          </button>
-                        ))}
+                              <span
+                                className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${wallet.badgeClass}`}
+                              >
+                                <Smartphone className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="truncate">{wallet.label}</span>
+                            </a>
+                          );
+                        })}
                       </div>
 
                       {walletFallbackNotice && (
