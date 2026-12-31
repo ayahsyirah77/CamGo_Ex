@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import L from 'leaflet';
 import {
   Camera,
@@ -60,7 +60,10 @@ import {
   CAMERON_TRAILS,
   TrailRoute,
   computeRecommendedReturnHours,
+  resolveTrailWithCurrentLocation,
 } from '../data/trailsData';
+import { auth } from '../lib/firebase';
+import { isAllowedAdminEmail, isStrictAdminUser } from '../utils/adminAuth';
 import { Language } from '../types';
 import { HikerSafetySafeguardsBar } from './HikerSafetySafeguardsBar';
 import { ActiveHikeSafetySuite } from './trails/ActiveHikeSafetySuite';
@@ -240,9 +243,31 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [elapsedRecordingSec, setElapsedRecordingSec] = useState(0);
 
+  // Strictly restrict all isAdminTest demo trails to authenticated Admin accounts only
+  const isStrictAdmin = useMemo(
+    () => isStrictAdminUser(currentUser) || isAllowedAdminEmail(auth?.currentUser?.email),
+    [currentUser, isOpen]
+  );
+
+  const availableTrails = useMemo(
+    () => (isStrictAdmin ? CAMERON_TRAILS : CAMERON_TRAILS.filter((t) => !t.isAdminTest)),
+    [isStrictAdmin]
+  );
+
   // Selected Trail & Weather / Offline Cache State
-  const [selectedTrail, setSelectedTrail] = useState<TrailRoute>(() => CAMERON_TRAILS[0]);
+  const [selectedTrail, setSelectedTrail] = useState<TrailRoute>(
+    () => CAMERON_TRAILS.find((t) => !t.isAdminTest) || CAMERON_TRAILS[0]
+  );
   const [selectedTrailId, setSelectedTrailId] = useState<string>('');
+
+  // Ensure non-admin users can never remain on an admin-only demo trail
+  useEffect(() => {
+    if (!isStrictAdmin && selectedTrail.isAdminTest) {
+      const fallback = CAMERON_TRAILS.find((t) => !t.isAdminTest) || CAMERON_TRAILS[0];
+      setSelectedTrail(fallback);
+      setSelectedTrailId('');
+    }
+  }, [isStrictAdmin, selectedTrail.isAdminTest]);
   const [isPreDownloading, setIsPreDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(100);
   const [cacheVerified, setCacheVerified] = useState(false);
@@ -1595,10 +1620,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       peakMarkerRef.current = null;
     }
 
-    const color = TRAIL_COLORS[selectedTrail.number] || selectedTrail.color || '#10b981';
-    const pts = selectedTrail.coordinates;
+    const activeTrail = resolveTrailWithCurrentLocation(
+      selectedTrail,
+      currentGps.hasRealFix ? [currentGps.lat, currentGps.lng] : null
+    );
+    const color = TRAIL_COLORS[activeTrail.number] || activeTrail.color || '#10b981';
+    const pts = activeTrail.coordinates;
 
-    if ((selectedTrail.hasVerifiedGpx || selectedTrail.isAdminTest) && pts.length > 1) {
+    if ((activeTrail.hasVerifiedGpx || activeTrail.isAdminTest) && pts.length > 1) {
       const poly = L.polyline(pts, {
         color,
         weight: 5,
@@ -1616,7 +1645,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         fillColor: '#10b981',
         fillOpacity: 1,
       })
-        .bindTooltip(`Start: ${selectedTrail.trailheadName}`, {
+        .bindTooltip(`Start: ${activeTrail.trailheadName}`, {
           direction: 'bottom',
           permanent: true,
         })
@@ -1624,7 +1653,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     }
 
     // Clean End / Summit Trailhead Pin
-    const peakCoord = selectedTrail.peakCoordinates || pts[pts.length - 1];
+    const peakCoord = activeTrail.peakCoordinates || pts[pts.length - 1];
     if (peakCoord) {
       peakMarkerRef.current = L.circleMarker(peakCoord, {
         radius: 8,
@@ -1634,7 +1663,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         fillOpacity: 1,
       })
         .bindTooltip(
-          `End: ${selectedTrail.peakName || selectedTrail.name} (${selectedTrail.maxElevationM}m)`,
+          `End: ${activeTrail.peakName || activeTrail.name} (${activeTrail.maxElevationM}m)`,
           {
             direction: 'top',
             permanent: true,
@@ -1652,7 +1681,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       map.setView(fitPts[0], 15);
     }
     setTimeout(() => map.invalidateSize(), 150);
-  }, [selectedTrail, passportUnlocked, isOpen]);
+  }, [selectedTrail, passportUnlocked, isOpen, currentGps.hasRealFix, currentGps.lat, currentGps.lng]);
 
   // Combined 1-Second Safety Monitor Loop focused on Overdue Check-Out & 5-Min Start Failsafe
   useEffect(() => {
@@ -2340,8 +2369,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       return;
     }
 
-    const chosenTrail = CAMERON_TRAILS.find((x) => x.id === selectedTrailId) || selectedTrail;
-    if (chosenTrail.id !== selectedTrail.id) {
+    const baseChosenTrail = availableTrails.find((x) => x.id === selectedTrailId) || selectedTrail;
+    const chosenTrail = resolveTrailWithCurrentLocation(
+      baseChosenTrail,
+      currentGps.hasRealFix ? [currentGps.lat, currentGps.lng] : null
+    );
+    if (chosenTrail.id !== selectedTrail.id || chosenTrail.dynamicStartFromCurrentLocation) {
       setSelectedTrail(chosenTrail);
     }
 
@@ -4254,9 +4287,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   onChange={(e) => {
                     const val = e.target.value;
                     setSelectedTrailId(val);
-                    const t = CAMERON_TRAILS.find((x) => x.id === val);
+                    const t = availableTrails.find((x) => x.id === val);
                     if (t) {
-                      setSelectedTrail(t);
+                      setSelectedTrail(
+                        resolveTrailWithCurrentLocation(
+                          t,
+                          currentGps.hasRealFix ? [currentGps.lat, currentGps.lng] : null
+                        )
+                      );
                       setExpectedHours(computeRecommendedReturnHours(t.estDurationHrs));
                     }
                   }}
@@ -4265,7 +4303,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   <option value="">
                     {language === 'bm' ? '-- Pilih laluan anda --' : '-- Choose your hiking trail --'}
                   </option>
-                  {CAMERON_TRAILS.map((t) => (
+                  {availableTrails.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} — {t.difficulty} ({t.distanceKm}km • {t.estDurationHrs})
                     </option>
@@ -5198,14 +5236,19 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                     <div className="col-span-2 sm:col-span-4 pt-1 border-t border-white/10">
                       <label className="block text-[10px] font-mono uppercase text-stone-400 mb-1">
-                        Active Route / [Admin Test] Preview
+                        {isStrictAdmin ? 'Active Route / [Admin Demo] Preview' : 'Active Route'}
                       </label>
                       <select
                         value={selectedTrail.id}
                         onChange={(e) => {
-                          const t = CAMERON_TRAILS.find((x) => x.id === e.target.value);
+                          const t = availableTrails.find((x) => x.id === e.target.value);
                           if (t) {
-                            setSelectedTrail(t);
+                            setSelectedTrail(
+                              resolveTrailWithCurrentLocation(
+                                t,
+                                currentGps.hasRealFix ? [currentGps.lat, currentGps.lng] : null
+                              )
+                            );
                             setSelectedTrailId(t.id);
                             offRouteConsecutiveCountRef.current = 0;
                             offRouteChimedRef.current = false;
@@ -5215,7 +5258,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                         }}
                         className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900 border border-emerald-500/35 text-xs font-semibold text-white focus:outline-none focus:border-emerald-400 cursor-pointer"
                       >
-                        {CAMERON_TRAILS.map((t) => (
+                        {availableTrails.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name} ({t.distanceKm}km)
                           </option>
@@ -5872,14 +5915,19 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                       <div className="pt-1.5 mt-1 border-t border-white/10 px-1">
                         <label className="block text-[9px] font-mono uppercase text-stone-400 mb-1">
-                          Route / [Admin Test]
+                          {isStrictAdmin ? 'Route / [Admin Demo]' : 'Route'}
                         </label>
                         <select
                           value={selectedTrail.id}
                           onChange={(e) => {
-                            const t = CAMERON_TRAILS.find((x) => x.id === e.target.value);
+                            const t = availableTrails.find((x) => x.id === e.target.value);
                             if (t) {
-                              setSelectedTrail(t);
+                              setSelectedTrail(
+                                resolveTrailWithCurrentLocation(
+                                  t,
+                                  currentGps.hasRealFix ? [currentGps.lat, currentGps.lng] : null
+                                )
+                              );
                               setSelectedTrailId(t.id);
                               offRouteConsecutiveCountRef.current = 0;
                               offRouteChimedRef.current = false;
@@ -5889,7 +5937,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                           }}
                           className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-stone-900 border border-emerald-500/35 text-[11px] font-semibold text-white focus:outline-none cursor-pointer"
                         >
-                          {CAMERON_TRAILS.map((t) => (
+                          {availableTrails.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.name} ({t.distanceKm}km)
                             </option>

@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { UserProfile } from '../services/firebase';
-import { isAllowedAdminEmail } from '../utils/adminAuth';
+import { isAllowedAdminEmail, isStrictAdminUser } from '../utils/adminAuth';
 import { CAMERON_TRAILS } from '../data/trailsData';
 import {
   StoredTrailIncident,
@@ -93,7 +93,7 @@ import {
   formatChecklistSummary,
   loadPreHikeChecklistLocal,
 } from '../utils/trailExtrasDb';
-import { evaluateOverdueTransition } from '../utils/overdueWatchdog';
+import { evaluateOverdueTransition } from '../../functions/overdueWatchdog';
 import { TrailMonitorMapPane } from './TrailMonitorMapPane';
 import {
   TrailReportGeneratorModal,
@@ -148,6 +148,15 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
   onOpenStandaloneTracker,
 }) => {
   const directAuthorized = authorizedByParent || isProfileAuthorizedForCommand(currentUser);
+  // Demo/test trails are strictly visible to Admin accounts only (never non-admin guides or travelers)
+  const isStrictAdmin = useMemo(
+    () => isStrictAdminUser(currentUser) || isAllowedAdminEmail(auth?.currentUser?.email),
+    [currentUser]
+  );
+  const visibleTrails = useMemo(
+    () => (isStrictAdmin ? CAMERON_TRAILS : CAMERON_TRAILS.filter((t) => !t.isAdminTest)),
+    [isStrictAdmin]
+  );
 
   // Resilient auth-hydration check so neither Admin Workspace nor cold /admin/trails-monitor loads flash Restricted Access
   const [authResolved, setAuthResolved] = useState<boolean>(() => directAuthorized);
@@ -730,7 +739,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     setRegSaving(true);
     try {
       const trail =
-        CAMERON_TRAILS.find((t) => t.id === regTrailId) || CAMERON_TRAILS[0];
+        visibleTrails.find((t) => t.id === regTrailId) || visibleTrails[0] || CAMERON_TRAILS[0];
       const startCoord = trail.coordinates[0] || [4.5184, 101.3838];
       const nowIso = new Date().toISOString();
       const expectedReturnAt = new Date(
@@ -1690,7 +1699,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {CAMERON_TRAILS.filter((t) => !t.isAdminTest).map((trail) => {
+              {visibleTrails.map((trail) => {
                 const count = sessions.filter(
                   (s) => s.trailId === trail.id || s.trailName === trail.name
                 ).length;
@@ -1702,10 +1711,21 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                       setSelectedTrailFilter(trail.name);
                       setActiveNavTab('monitor');
                     }}
-                    className="p-3.5 rounded-2xl bg-[#0c1f1a] hover:bg-[#102923] border border-[#1a3a31] text-left space-y-1 cursor-pointer transition-colors"
+                    className={`p-3.5 rounded-2xl border text-left space-y-1 cursor-pointer transition-colors ${
+                      trail.isAdminTest
+                        ? 'bg-sky-950/35 hover:bg-sky-900/40 border-sky-500/40'
+                        : 'bg-[#0c1f1a] hover:bg-[#102923] border-[#1a3a31]'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white truncate">{trail.name}</span>
+                      <span className="text-xs font-bold text-white truncate flex items-center gap-1.5 min-w-0">
+                        {trail.isAdminTest && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-mono font-bold text-sky-300 shrink-0">
+                            ADMIN ONLY
+                          </span>
+                        )}
+                        <span className="truncate">{trail.name}</span>
+                      </span>
                       <span className="px-2 py-0.5 rounded-full bg-[#0e2620] border border-[#1d4439] text-[10px] font-mono text-emerald-300 shrink-0">
                         {trail.maxElevationM}m
                       </span>
@@ -2232,7 +2252,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 onChange={(e) => setRegTrailId(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-[#0c1f1a] border border-[#1a3a31] text-white"
               >
-                {CAMERON_TRAILS.filter((t) => !t.isAdminTest).map((t) => (
+                {visibleTrails.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>

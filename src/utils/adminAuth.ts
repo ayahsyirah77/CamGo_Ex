@@ -33,6 +33,23 @@ export function isAllowedAdminEmail(email?: string | null): boolean {
   return getAllowedAdminEmails().includes(normalized);
 }
 
+const STRICT_ADMIN_ROLES = new Set(['admin', 'super_admin', 'superadmin']);
+
+/**
+ * Strictly checks whether a user profile belongs to an administrator account
+ * (explicit admin role or allowlisted admin email). Never grants access to
+ * guests, regular travelers, vendors, or non-admin guides.
+ */
+export function isStrictAdminUser(
+  user?: { role?: string | null; email?: string | null } | null
+): boolean {
+  if (!user) return false;
+  if (typeof user.role === 'string' && STRICT_ADMIN_ROLES.has(user.role.trim().toLowerCase())) {
+    return true;
+  }
+  return isAllowedAdminEmail(user.email);
+}
+
 /**
  * Checks whether the current runtime is an AI Studio iframe preview host.
  */

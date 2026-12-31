@@ -392,6 +392,56 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [pendingOcrQueue, setPendingOcrQueue] = useState<PendingReceiptOcr[]>([]);
   const [recapTrip, setRecapTrip] = useState<TripCapsule | null>(null);
 
+  const isSettingsView = activeTab === 'profile';
+
+  const handleCloseSettings = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setActiveTab('dashboard');
+  };
+
+  const handleHeaderClose = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (activeWidgetOverlay) {
+      setActiveWidgetOverlay(null);
+      return;
+    }
+    if (isSettingsView) {
+      handleCloseSettings(e);
+      return;
+    }
+    onClose();
+  };
+
+  // Safe Escape key hierarchy: sub-modal -> widget overlay -> Settings -> User Dashboard
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (recapTrip) {
+        e.preventDefault();
+        e.stopPropagation();
+        setRecapTrip(null);
+        return;
+      }
+      if (activeWidgetOverlay) {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveWidgetOverlay(null);
+        return;
+      }
+      if (activeTab === 'profile') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveTab('dashboard');
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [recapTrip, activeWidgetOverlay, activeTab, onClose]);
+
   const refreshJournalAndPassportState = () => {
     setJournalTrips(loadTripsLocal(currentUser?.uid));
     setPassportCloudState(loadPassportStateLocal(currentUser?.uid));
@@ -1424,8 +1474,25 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
               <button
                 type="button"
-                onClick={onClose}
-                aria-label="Close Dashboard"
+                onClick={handleHeaderClose}
+                aria-label={
+                  isSettingsView
+                    ? isBm
+                      ? 'Tutup Tetapan & Kembali ke Papan Pemuka'
+                      : 'Close Settings & Return to Dashboard'
+                    : isBm
+                    ? 'Tutup Papan Pemuka'
+                    : 'Close Dashboard'
+                }
+                title={
+                  isSettingsView
+                    ? isBm
+                      ? 'Kembali ke Papan Pemuka Utama'
+                      : 'Back to Main Dashboard'
+                    : isBm
+                    ? 'Tutup Papan Pemuka'
+                    : 'Close Dashboard'
+                }
                 className="h-9 w-9 sm:h-10 sm:w-10 rounded-full bg-[#10241c] hover:bg-[#173328] text-stone-200 hover:text-white border border-white/15 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1693,16 +1760,38 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               onSubmit={handleSaveProfile}
               className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 shadow-xl ${cardSurfaceClass}`}
             >
-              <div className="border-b border-white/10 pb-3">
-                <h4 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white flex items-center gap-2">
-                  <User className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
-                </h4>
-                <p className={`hidden sm:block text-xs mt-0.5 ${mutedTextClass}`}>
-                  {isBm
-                    ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
-                    : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
-                </p>
+              <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={handleCloseSettings}
+                    aria-label={isBm ? 'Kembali ke Papan Pemuka Utama' : 'Back to Dashboard'}
+                    title={isBm ? 'Kembali ke Papan Pemuka Utama' : 'Back to Dashboard'}
+                    className="mt-0.5 h-8 w-8 rounded-full bg-stone-800/90 hover:bg-stone-700 text-stone-200 hover:text-white border border-white/10 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0">
+                    <h4 className="no-mobile-clamp text-sm sm:text-base font-heading font-extrabold text-white flex items-center gap-2">
+                      <User className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>{isBm ? 'Profil & Tetapan Paparan' : 'Profile Photo, Address & Theme'}</span>
+                    </h4>
+                    <p className={`hidden sm:block text-xs mt-0.5 ${mutedTextClass}`}>
+                      {isBm
+                        ? 'Kemas kini foto profil, jenis pengguna serta pilihan Mod Gelap atau Mod Malam.'
+                        : 'Manage avatar, visitor/local address details, and Dark vs Night display mode.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseSettings}
+                  aria-label={isBm ? 'Tutup Tetapan' : 'Close Settings'}
+                  title={isBm ? 'Tutup Tetapan' : 'Close Settings'}
+                  className="h-8 w-8 rounded-full bg-stone-800/90 hover:bg-stone-700 text-stone-200 hover:text-white border border-white/10 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
               {/* Single-Line Compact Display Appearance Toggle */}
@@ -2405,7 +2494,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={() => setActiveWidgetOverlay(null)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveWidgetOverlay(null);
+                  }}
                   className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   aria-label={isBm ? 'Kembali' : 'Back'}
                 >
@@ -2432,7 +2524,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
               <button
                 type="button"
-                onClick={() => setActiveWidgetOverlay(null)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveWidgetOverlay(null);
+                }}
                 className="min-h-[40px] min-w-[40px] rounded-full bg-[#10241c] hover:bg-[#173328] border border-white/15 text-stone-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 aria-label={isBm ? 'Tutup' : 'Close'}
               >
