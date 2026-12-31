@@ -93,7 +93,7 @@ import {
   formatChecklistSummary,
   loadPreHikeChecklistLocal,
 } from '../utils/trailExtrasDb';
-import { evaluateOverdueTransition } from '../utils/overdueWatchdog';
+import { evaluateOverdueTransition } from '../../functions/overdueWatchdog';
 import { TrailMonitorMapPane } from './TrailMonitorMapPane';
 import {
   TrailReportGeneratorModal,

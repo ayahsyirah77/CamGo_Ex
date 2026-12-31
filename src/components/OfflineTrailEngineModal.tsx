@@ -78,6 +78,15 @@ import {
   PreHikeChecklistData,
   loadPreHikeChecklistLocal,
 } from '../utils/trailExtrasDb';
+import {
+  SavedEmergencyContact,
+  isContactPickerSupported,
+  loadSavedTrailContacts,
+  normalizeContactPhone,
+  pickEmergencyContact,
+  removeSavedTrailContact,
+  saveTrailContact,
+} from '../utils/contactPicker';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { weatherService, TrailSafetyStatus } from '../services/weather';
 import {
@@ -371,6 +380,96 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [expectedHours, setExpectedHours] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmittingPassport, setIsSubmittingPassport] = useState(false);
+
+  // Client-side Contact Picker & Saved Emergency Contacts (localStorage only, zero Firestore writes)
+  const [savedTrailContacts, setSavedTrailContacts] = useState<SavedEmergencyContact[]>(() =>
+    loadSavedTrailContacts()
+  );
+  const [contactPickerSupported, setContactPickerSupported] = useState(false);
+  const [isContactPopoverOpen, setIsContactPopoverOpen] = useState(false);
+  const [contactPickerNote, setContactPickerNote] = useState<string | null>(null);
+  const [multiPhoneChoices, setMultiPhoneChoices] = useState<{
+    name?: string;
+    phones: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    isContactPickerSupported().then((supported) => {
+      if (active) setContactPickerSupported(supported);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const applyEmergencyContactChoice = useCallback(
+    (phone: string, name?: string) => {
+      const normalized = normalizeContactPhone(phone);
+      if (normalized) {
+        setEmergencyContact(normalized);
+      }
+      if (name && name.trim()) {
+        setEmergencyContactName((prev) => (prev.trim() ? prev : name.trim()));
+      }
+      setMultiPhoneChoices(null);
+      setIsContactPopoverOpen(false);
+      setContactPickerNote(null);
+    },
+    []
+  );
+
+  const handleBrowseContacts = async () => {
+    setContactPickerNote(null);
+    setMultiPhoneChoices(null);
+    const result = await pickEmergencyContact();
+
+    if (result.status === 'cancelled') {
+      // Silent cancellation — never show an error banner
+      return;
+    }
+
+    if (result.status === 'unsupported' || result.status === 'blocked') {
+      const latestSaved = loadSavedTrailContacts();
+      setSavedTrailContacts(latestSaved);
+      if (latestSaved.length > 0) {
+        setIsContactPopoverOpen(true);
+      }
+      setContactPickerNote(
+        language === 'bm'
+          ? result.status === 'blocked'
+            ? 'Pelayar menyekat capaian kenalan (cth. mod iframe). Pilih daripada Kenalan Tersimpan atau taip nombor secara manual.'
+            : 'Pemilih kenalan tidak disokong pada pelayar ini (cth. Safari iOS / desktop). Guna Kenalan Tersimpan atau taip nombor secara manual.'
+          : result.status === 'blocked'
+          ? 'Contact browsing is blocked in this browser view (e.g. iframe). Pick from Saved Contacts or type the number manually.'
+          : 'Native contact browsing isn’t available on this browser (e.g. iOS Safari / desktop). Use Saved Contacts or type the number manually.'
+      );
+      return;
+    }
+
+    if (result.status === 'empty') {
+      if (result.name) {
+        setEmergencyContactName((prev) => (prev.trim() ? prev : result.name!.trim()));
+      }
+      setContactPickerNote(
+        language === 'bm'
+          ? 'Kenalan yang dipilih tiada nombor telefon yang sah. Sila taip secara manual.'
+          : 'The selected contact has no valid phone number. Please enter it manually.'
+      );
+      return;
+    }
+
+    if (result.phones.length === 1) {
+      applyEmergencyContactChoice(result.phones[0], result.name);
+      return;
+    }
+
+    // Multiple phone numbers returned: let the hiker pick which one to fill
+    if (result.name) {
+      setEmergencyContactName((prev) => (prev.trim() ? prev : result.name!.trim()));
+    }
+    setMultiPhoneChoices({ name: result.name, phones: result.phones });
+  };
 
   const [activeSession, setActiveSession] = useState<TrailSafetySession | null>(null);
   const [timeRemainingSeconds, setTimeRemainingSeconds] = useState<number>(0);
@@ -2381,6 +2480,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     setIsSubmittingPassport(true);
 
     try {
+      // Save contact locally for future quick-pick (client-side localStorage only, zero Firestore writes)
+      setSavedTrailContacts(saveTrailContact(trimmedContactName, trimmedPhone));
+
       const existingCard = firebaseService.getEmergencyCard();
       // Save locally synchronously; cloud sync runs in background so slow/offline Firestore never blocks trail start
       void firebaseService
@@ -4420,17 +4522,211 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-stone-300 mb-1">
-                    {language === 'bm' ? 'No. Telefon Kenalan Kecemasan *' : 'Emergency Contact Phone *'}
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={emergencyContact}
-                    onChange={(e) => setEmergencyContact(e.target.value)}
-                    placeholder={language === 'bm' ? 'Cth: +60123456789' : 'e.g., +60123456789'}
-                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white font-semibold text-sm focus:outline-none focus:border-emerald-400"
-                  />
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label
+                      htmlFor="camgo-emergency-contact-phone"
+                      className="block text-[11px] font-bold uppercase text-stone-300"
+                    >
+                      {language === 'bm' ? 'No. Telefon Kenalan Kecemasan *' : 'Emergency Contact Phone *'}
+                    </label>
+                    {savedTrailContacts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsContactPopoverOpen((open) => !open)}
+                        className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-300 hover:text-emerald-200 cursor-pointer transition-colors"
+                      >
+                        <span>
+                          {language === 'bm'
+                            ? `Tersimpan (${savedTrailContacts.length})`
+                            : `Saved Contacts (${savedTrailContacts.length})`}
+                        </span>
+                        <ChevronDown
+                          className={`w-3 h-3 transition-transform ${
+                            isContactPopoverOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="camgo-emergency-contact-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      required
+                      value={emergencyContact}
+                      onChange={(e) => {
+                        setEmergencyContact(e.target.value);
+                        if (multiPhoneChoices) setMultiPhoneChoices(null);
+                      }}
+                      placeholder={language === 'bm' ? 'Cth: +60123456789' : 'e.g., +60123456789'}
+                      className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-stone-900 border border-white/15 text-white font-semibold text-sm focus:outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleBrowseContacts}
+                      title={
+                        contactPickerSupported
+                          ? language === 'bm'
+                            ? 'Pilih daripada buku kenalan telefon'
+                            : 'Pick from device contacts'
+                          : language === 'bm'
+                          ? 'Pilih kenalan tersimpan atau semak sokongan kenalan'
+                          : 'Open contacts / saved contacts'
+                      }
+                      aria-label={language === 'bm' ? 'Cari Kenalan' : 'Browse Contacts'}
+                      className="min-h-[46px] px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/45 text-emerald-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Users className="w-4 h-4 shrink-0" />
+                      <span className="hidden sm:inline">
+                        {language === 'bm' ? 'Pilih Kenalan' : 'Browse Contacts'}
+                      </span>
+                      <span className="sm:hidden">
+                        {language === 'bm' ? 'Kenalan' : 'Contacts'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Multi-number picker when a contact has more than one phone number */}
+                  {multiPhoneChoices && multiPhoneChoices.phones.length > 1 && (
+                    <div className="mt-2 rounded-xl bg-stone-950/95 border border-emerald-500/40 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-emerald-300">
+                          {language === 'bm'
+                            ? `Pilih nombor untuk ${multiPhoneChoices.name || 'kenalan'}:`
+                            : `Choose a number for ${multiPhoneChoices.name || 'contact'}:`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMultiPhoneChoices(null)}
+                          className="p-0.5 text-stone-400 hover:text-white cursor-pointer"
+                          aria-label={language === 'bm' ? 'Tutup pilihan nombor' : 'Close number picker'}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {multiPhoneChoices.phones.map((num) => (
+                          <button
+                            key={num}
+                            type="button"
+                            onClick={() =>
+                              applyEmergencyContactChoice(num, multiPhoneChoices.name)
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/40 text-xs font-mono font-bold text-white cursor-pointer transition-colors"
+                          >
+                            {num}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Saved Contacts quick-pick chips / popover (localStorage fallback & shortcut) */}
+                  {savedTrailContacts.length > 0 && isContactPopoverOpen && (
+                    <div className="mt-2 rounded-xl bg-stone-950/95 border border-white/15 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-mono uppercase font-bold text-stone-300">
+                          {language === 'bm' ? 'Kenalan Kecemasan Tersimpan' : 'Saved Emergency Contacts'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsContactPopoverOpen(false)}
+                          className="p-0.5 text-stone-400 hover:text-white cursor-pointer"
+                          aria-label={language === 'bm' ? 'Tutup kenalan tersimpan' : 'Close saved contacts'}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {savedTrailContacts.map((c) => {
+                          const isSelected =
+                            normalizeContactPhone(emergencyContact) ===
+                            normalizeContactPhone(c.phone);
+                          return (
+                            <div
+                              key={c.phone}
+                              className={`inline-flex items-center gap-1 rounded-lg border pl-2.5 pr-1 py-1 text-[11px] transition-colors ${
+                                isSelected
+                                  ? 'bg-emerald-600/25 border-emerald-400/60 text-emerald-100'
+                                  : 'bg-stone-900 border-white/15 text-stone-200 hover:border-emerald-400/40'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => applyEmergencyContactChoice(c.phone, c.name)}
+                                className="inline-flex items-center gap-1.5 cursor-pointer text-left"
+                              >
+                                {isSelected && <Check className="w-3 h-3 text-emerald-300 shrink-0" />}
+                                <span className="font-bold truncate max-w-[110px]">
+                                  {c.name || (language === 'bm' ? 'Kenalan' : 'Contact')}
+                                </span>
+                                <span className="font-mono text-[10px] text-stone-400">
+                                  {c.phone}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSavedTrailContacts(removeSavedTrailContact(c.phone));
+                                }}
+                                aria-label={
+                                  language === 'bm'
+                                    ? `Padam ${c.name || c.phone}`
+                                    : `Remove ${c.name || c.phone}`
+                                }
+                                className="p-0.5 rounded text-stone-500 hover:text-rose-300 cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick-pick chips directly visible on unsupported browsers when saved contacts exist */}
+                  {!contactPickerSupported &&
+                    savedTrailContacts.length > 0 &&
+                    !isContactPopoverOpen && (
+                      <div className="mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">
+                          {language === 'bm' ? 'Pantas:' : 'Quick:'}
+                        </span>
+                        {savedTrailContacts.slice(0, 3).map((c) => (
+                          <button
+                            key={`chip-${c.phone}`}
+                            type="button"
+                            onClick={() => applyEmergencyContactChoice(c.phone, c.name)}
+                            className="px-2 py-0.5 rounded-full bg-stone-900 hover:bg-emerald-950/60 border border-white/15 hover:border-emerald-400/40 text-[10.5px] font-semibold text-stone-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                          >
+                            {c.name ? `${c.name} · ` : ''}
+                            <span className="font-mono text-stone-400">{c.phone}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Brief, non-blocking helper note for unsupported / blocked / empty contact pick */}
+                  {contactPickerNote && (
+                    <div className="mt-1.5 flex items-start justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <Info className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                        <span>{contactPickerNote}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setContactPickerNote(null)}
+                        aria-label={language === 'bm' ? 'Tutup nota' : 'Dismiss note'}
+                        className="p-0.5 text-amber-300/80 hover:text-white cursor-pointer shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>
