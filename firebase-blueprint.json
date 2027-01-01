@@ -261,7 +261,7 @@
         "emergencyContact": { "type": "string" },
         "emergencyContactPhone": { "type": "string" },
         "expectedHours": { "type": "number" },
-        "status": { "type": "string", "enum": ["active", "overdue", "sos", "completed"] },
+        "status": { "type": "string", "enum": ["active", "resting", "returning", "motion_alert", "pre_alert", "overdue", "sos", "completed"] },
         "trackingToken": { "type": "string" },
         "manualStartAlertSent": { "type": "boolean" },
         "autoStartAlertSent": { "type": "boolean" },
@@ -537,6 +537,77 @@
         "timestamp",
         "timestampMs"
       ]
+    },
+    "TrailSession": {
+      "title": "TrailSession",
+      "description": "Highland Trails tracking session document mirroring safety_sessions with beacons, dynamic ETA, inactivity state, and alert flags",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "hikerName": { "type": "string" },
+        "trailId": { "type": "string" },
+        "trailName": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "resting", "returning", "motion_alert", "pre_alert", "overdue", "sos", "completed"] },
+        "startBeacon": { "type": ["object", "null"] },
+        "arrivalRecord": { "type": ["object", "null"] },
+        "checkoutBeacon": { "type": ["object", "null"] },
+        "currentEta": { "type": ["string", "null"] },
+        "returnEta": { "type": ["string", "null"] },
+        "lastPingAt": { "type": ["string", "null"] },
+        "inactivityState": { "type": "string", "enum": ["active", "resting", "prompting", "pre_alert", "silent_destination", "returning"] },
+        "alertFlags": { "type": "object" },
+        "batteryPercent": { "type": ["number", "null"] },
+        "isOnline": { "type": "boolean" }
+      },
+      "required": ["sessionId", "status"]
+    },
+    "TrailPing": {
+      "title": "TrailPing",
+      "description": "Individual GPS coordinate ping recorded under trailSessions/{sessionId}/pings/{pingId}",
+      "type": "object",
+      "properties": {
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracy": { "type": ["number", "null"] },
+        "altitude": { "type": ["number", "null"] },
+        "speed": { "type": ["number", "null"] },
+        "heading": { "type": ["number", "null"] },
+        "recordedAt": { "type": "string" },
+        "recordedAtMs": { "type": "number" },
+        "source": { "type": "string", "enum": ["gps", "cached"] }
+      },
+      "required": ["lat", "lng", "recordedAt", "recordedAtMs", "source"]
+    },
+    "TrailMotionEvent": {
+      "title": "TrailMotionEvent",
+      "description": "Accelerometer hard drop, extreme slip, inactivity check-in prompt, pre-alert, or resumed event",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["hard_drop", "extreme_slip", "inactivity_prompt", "pre_alert", "resumed"] },
+        "magnitude": { "type": "number" },
+        "timestamp": { "type": "string" },
+        "timestampMs": { "type": "number" },
+        "acked": { "type": "boolean" }
+      },
+      "required": ["type", "magnitude", "timestamp", "timestampMs", "acked"]
+    },
+    "TrailIncidentReport": {
+      "title": "TrailIncidentReport",
+      "description": "Saved SAR & Emergency Contact incident report snapshot with GeoJSON/GPX-ready track and offline gap windows",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "generatedAt": { "type": "string" },
+        "generatedBy": { "type": "string" },
+        "status": { "type": "string" },
+        "pingCount": { "type": "number" },
+        "offlineWindows": { "type": "array" },
+        "motionAlerts": { "type": "array" },
+        "accuracyNotes": { "type": "string" }
+      },
+      "required": ["id", "sessionId", "generatedAt", "pingCount"]
     }
   },
   "firestore": {
@@ -627,6 +698,22 @@
     "safety_sessions/{sessionId}": {
       "schema": { "$ref": "SafetySession" },
       "description": "Active hiker safety passport sessions, GPS breadcrumbs, telemetry & overdue status"
+    },
+    "trailSessions/{sessionId}": {
+      "schema": { "$ref": "TrailSession" },
+      "description": "Highland Trails tracking session shadow documents with beacons, dynamic ETA, inactivity state & alert flags"
+    },
+    "trailSessions/{sessionId}/pings/{pingId}": {
+      "schema": { "$ref": "TrailPing" },
+      "description": "Ordered GPS ping subcollection buffered offline in IndexedDB and flushed in batches"
+    },
+    "trailSessions/{sessionId}/motionEvents/{eventId}": {
+      "schema": { "$ref": "TrailMotionEvent" },
+      "description": "Motion alert, hard drop, extreme slip, inactivity prompt, pre-alert, and recovery event log"
+    },
+    "trailIncidentReports/{reportId}": {
+      "schema": { "$ref": "TrailIncidentReport" },
+      "description": "Persisted SAR & Emergency Contact incident report snapshots"
     },
     "app_settings/{settingId}": {
       "schema": { "$ref": "ModalThemesConfig" },

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { CAMERON_TRAILS } from '../data/trailsData';
 import { TrailSafetySession } from '../services/trailSafetyService';
+import { classifyTrailHikerStatus } from '../services/trailTrackingStore';
 import {
   MapLayerType,
   TrailCoordWeather,
@@ -192,24 +193,23 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
         3 * 60 * 1000
       );
 
-      const movementState = geofence.isOffTrail
-        ? 'Off-Trail'
-        : sess.status === 'resting'
-        ? 'Resting'
-        : metrics.avgSpeedKmh !== null && metrics.avgSpeedKmh > 0.4
-        ? 'Moving'
-        : 'Stationary';
+      const classified = classifyTrailHikerStatus({
+        status: sess.status,
+        isActive: sess.isActive,
+        checkedOutAt: sess.checkedOutAt,
+        emergencyStatus: sess.emergencyStatus,
+        alertFlags: sess.alertFlags,
+        inactivityState: sess.inactivityState,
+        isOnline: sess.telemetry?.isOnline,
+        gpsAccuracy: sess.telemetry?.gpsAccuracy ?? null,
+        lastPingAgeSec: health.ageSeconds,
+        isOffTrail: geofence.isOffTrail,
+        isAtDestination: sess.isAtDestination,
+        isReturning: sess.isReturning,
+      });
 
-      const pinColor =
-        sess.status === 'sos' || health.level === 'lost'
-          ? '#f43f5e'
-          : geofence.isOffTrail
-          ? '#f97316'
-          : health.level === 'weak'
-          ? '#f59e0b'
-          : health.level === 'completed'
-          ? '#6ee7b7'
-          : '#10b981';
+      const movementState = classified.labelEn;
+      const pinColor = classified.colorHex;
 
       // Optional weather hazard ring
       const wx = weatherByCoord[`${lat.toFixed(2)}_${lng.toFixed(2)}`];
@@ -362,19 +362,24 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
           ? 'Survival'
           : 'N/A';
 
+      const etaLine = sess.returnEta
+        ? `<br/>Return ETA: <strong>${new Date(sess.returnEta).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}</strong>`
+        : sess.currentEta
+        ? `<br/>ETA: <strong>${new Date(sess.currentEta).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}</strong>`
+        : '';
+
       const marker = L.marker([lat, lng], { icon }).addTo(group);
       marker.bindPopup(
-        `<div style="font-size:11px;line-height:1.5;min-width:190px;">
+        `<div style="font-size:11px;line-height:1.5;min-width:195px;">
           <div style="font-weight:800;color:#061411;">${sess.hikerName} (Pax ${sess.groupSize || 1})</div>
           <div style="color:#047857;font-weight:700;">${sess.trailName}</div>
           <div style="margin-top:4px;font-family:monospace;color:#1f2937;">
-            Status: <strong style="color:${pinColor};">${health.labelEn}</strong><br/>
-            State: <strong>${movementState}</strong>${
+            Status: <strong style="color:${pinColor};">${classified.labelEn}</strong>${
           geofence.deviationMeters !== null ? ` (${Math.round(geofence.deviationMeters)}m from trail)` : ''
         }<br/>
-            Ping: ${health.ageTextEn}<br/>
+            Ping: ${health.ageTextEn}${classified.isCriticalRed ? ' · <strong style="color:#dc2626;">LAST KNOWN</strong>' : ''}<br/>
             GPS Acc: ${accText} · Alt: ${Math.round(sess.currentAltitude || 1450)}m<br/>
-            Battery: ${batLabel}<br/>
+            Battery: ${batLabel}${etaLine}<br/>
             DMS: ${toDmsString(lat, lng)}
           </div>
         </div>`
@@ -383,6 +388,40 @@ export const TrailMonitorMapPane: React.FC<TrailMonitorMapPaneProps> = ({
         marker.on('click', () => onSelectSession(sess.id));
       }
       boundsPoints.push([lat, lng]);
+
+      // Persistent Destination Arrival Marker
+      if (sess.arrivalRecord && Number.isFinite(sess.arrivalRecord.lat) && Number.isFinite(sess.arrivalRecord.lng)) {
+        const arrIcon = L.divIcon({
+          className: 'arrival-beacon-pin',
+          html: `<div style="padding:2px 6px;border-radius:9999px;background:#0d9488;color:#fff;border:2px solid #fff;font-size:9px;font-weight:900;box-shadow:0 2px 8px rgba(0,0,0,0.45);white-space:nowrap;">🏁 Arrived</div>`,
+          iconSize: [68, 20],
+          iconAnchor: [34, 10],
+        });
+        L.marker([sess.arrivalRecord.lat, sess.arrivalRecord.lng], { icon: arrIcon })
+          .bindTooltip(
+            `Destination Arrival · ${sess.hikerName} · ${new Date(sess.arrivalRecord.arrivedAt).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}`,
+            { direction: 'top' }
+          )
+          .addTo(group);
+        boundsPoints.push([sess.arrivalRecord.lat, sess.arrivalRecord.lng]);
+      }
+
+      // Persistent Safe Checkout Beacon Marker
+      if (sess.checkoutBeacon && Number.isFinite(sess.checkoutBeacon.lat) && Number.isFinite(sess.checkoutBeacon.lng)) {
+        const cbIcon = L.divIcon({
+          className: 'checkout-beacon-pin',
+          html: `<div style="padding:2px 7px;border-radius:9999px;background:#059669;color:#fff;border:2px solid #fff;font-size:9px;font-weight:900;box-shadow:0 2px 10px rgba(5,150,105,0.65);white-space:nowrap;">✓ Checkout Beacon</div>`,
+          iconSize: [104, 20],
+          iconAnchor: [52, 10],
+        });
+        L.marker([sess.checkoutBeacon.lat, sess.checkoutBeacon.lng], { icon: cbIcon })
+          .bindTooltip(
+            `Safe Checkout Beacon · ${sess.hikerName} · ${new Date(sess.checkoutBeacon.recordedAt).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}${sess.checkoutBeacon.accuracy ? ` (±${Math.round(sess.checkoutBeacon.accuracy)}m)` : ''}`,
+            { direction: 'top' }
+          )
+          .addTo(group);
+        boundsPoints.push([sess.checkoutBeacon.lat, sess.checkoutBeacon.lng]);
+      }
     });
 
     const triggerChanged = fitTriggerKey !== lastFitKeyRef.current;

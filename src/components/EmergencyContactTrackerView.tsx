@@ -24,7 +24,9 @@ import {
   MapPin,
   Mountain,
   Navigation,
+  Pause,
   PhoneCall,
+  Play,
   Radio,
   RefreshCw,
   ShieldAlert,
@@ -45,6 +47,7 @@ import {
   playStillnessWarningTone,
   subscribeTrailIncidents,
 } from '../services/trailSafetyService';
+import { classifyTrailHikerStatus } from '../services/trailTrackingStore';
 import {
   TrailCoordWeather,
   buildTimelineEvents,
@@ -174,6 +177,8 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(true);
   const [signalToast, setSignalToast] = useState<string | null>(null);
+  const [isReplaying, setIsReplaying] = useState(false);
+  const [replayIndex, setReplayIndex] = useState<number>(0);
 
   const inAppBrowserInfo = useMemo(() => detectRestrictedInAppBrowser(), []);
 
@@ -184,6 +189,9 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
   const trailLineRef = useRef<L.Polyline | null>(null);
   const startMarkerRef = useRef<L.CircleMarker | null>(null);
   const endMarkerRef = useRef<L.CircleMarker | null>(null);
+  const arrivalMarkerRef = useRef<L.Marker | null>(null);
+  const checkoutBeaconMarkerRef = useRef<L.Marker | null>(null);
+  const replayMarkerRef = useRef<L.CircleMarker | null>(null);
   const footprintLineRef = useRef<L.Polyline | null>(null);
   const footprintFlowLinesRef = useRef<L.Polyline[]>([]);
   const footprintGapLinesRef = useRef<L.Polyline[]>([]);
@@ -463,10 +471,74 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     [session, nowMs]
   );
 
+  const classifiedStatus = useMemo(
+    () =>
+      session
+        ? classifyTrailHikerStatus({
+            status: session.status,
+            isActive: session.isActive,
+            checkedOutAt: session.checkedOutAt,
+            emergencyStatus: session.emergencyStatus,
+            alertFlags: session.alertFlags,
+            inactivityState: session.inactivityState,
+            isOnline: session.telemetry?.isOnline,
+            gpsAccuracy,
+            lastPingAgeSec: staleSeconds,
+            isAtDestination: session.isAtDestination,
+            isReturning: session.isReturning,
+          })
+        : null,
+    [session, gpsAccuracy, staleSeconds]
+  );
+
   const trackMetrics = useMemo(
     () => (session ? computeTrackMetrics(session, nowMs) : null),
     [session, nowMs]
   );
+
+  // Track replay interval (steps smoothly along recorded breadcrumbs)
+  useEffect(() => {
+    if (!isReplaying || crumbs.length < 2) return;
+    const id = window.setInterval(() => {
+      setReplayIndex((prev) => {
+        if (prev + 1 >= crumbs.length) {
+          setIsReplaying(false);
+          return crumbs.length - 1;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(id);
+  }, [isReplaying, crumbs.length]);
+
+  // Render replay cursor marker on map when scrubbing or playing back
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || crumbs.length === 0 || (!isReplaying && replayIndex === 0)) {
+      if (replayMarkerRef.current) {
+        replayMarkerRef.current.remove();
+        replayMarkerRef.current = null;
+      }
+      return;
+    }
+    const safeIdx = Math.min(Math.max(0, replayIndex), crumbs.length - 1);
+    const pt = crumbs[safeIdx];
+    if (!pt) return;
+    if (!replayMarkerRef.current) {
+      replayMarkerRef.current = L.circleMarker([pt.lat, pt.lng], {
+        radius: 9,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#f59e0b',
+        fillOpacity: 1,
+      }).addTo(map);
+    } else {
+      replayMarkerRef.current.setLatLng([pt.lat, pt.lng]);
+    }
+    if (isReplaying) {
+      map.panTo([pt.lat, pt.lng], { animate: true, duration: 0.4 });
+    }
+  }, [isReplaying, replayIndex, crumbs]);
 
   const timelineEvents = useMemo(
     () => (session ? buildTimelineEvents(session, incidents) : []),
@@ -1028,13 +1100,13 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     }
 
     if (typeof liveLat === 'number' && typeof liveLng === 'number') {
-      const circleColor = isEmergencyAlertActive
+      const circleColor = classifiedStatus?.isCriticalRed
+        ? '#dc2626'
+        : isEmergencyAlertActive
         ? '#f43f5e'
         : isSignalPaused
-        ? '#f59e0b'
-        : isCompleted
-        ? '#10b981'
-        : '#38bdf8';
+        ? '#dc2626'
+        : classifiedStatus?.colorHex || (isCompleted ? '#10b981' : '#38bdf8');
 
       const accuracyMeters =
         typeof gpsAccuracy === 'number' && Number.isFinite(gpsAccuracy)
@@ -1069,9 +1141,69 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
       if (!hasInitialCenteredRef.current) {
         hasInitialCenteredRef.current = true;
         map.setView([liveLat, liveLng], 15, { animate: false });
-      } else if (autoCenter) {
+      } else if (autoCenter && !isReplaying) {
         map.panTo([liveLat, liveLng], { animate: true });
       }
+    }
+
+    // Persistent Destination Arrival Marker
+    if (arrivalMarkerRef.current) {
+      arrivalMarkerRef.current.remove();
+      arrivalMarkerRef.current = null;
+    }
+    if (
+      session.arrivalRecord &&
+      Number.isFinite(session.arrivalRecord.lat) &&
+      Number.isFinite(session.arrivalRecord.lng)
+    ) {
+      const arrIcon = L.divIcon({
+        className: 'arrival-beacon-marker',
+        html: '<div style="padding:2px 6px;border-radius:9999px;background:#0d9488;color:#fff;border:2px solid #fff;font-size:10px;font-weight:800;box-shadow:0 2px 10px rgba(0,0,0,0.45);white-space:nowrap;">🏁 Arrived</div>',
+        iconSize: [72, 22],
+        iconAnchor: [36, 11],
+      });
+      arrivalMarkerRef.current = L.marker(
+        [session.arrivalRecord.lat, session.arrivalRecord.lng],
+        { icon: arrIcon }
+      )
+        .bindTooltip(
+          `Destination Arrived · ${new Date(session.arrivalRecord.arrivedAt).toLocaleTimeString('en-MY', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`,
+          { direction: 'top' }
+        )
+        .addTo(map);
+    }
+
+    // Persistent Safe Checkout Beacon Marker
+    if (checkoutBeaconMarkerRef.current) {
+      checkoutBeaconMarkerRef.current.remove();
+      checkoutBeaconMarkerRef.current = null;
+    }
+    if (
+      session.checkoutBeacon &&
+      Number.isFinite(session.checkoutBeacon.lat) &&
+      Number.isFinite(session.checkoutBeacon.lng)
+    ) {
+      const cbIcon = L.divIcon({
+        className: 'checkout-beacon-marker',
+        html: '<div style="padding:2px 7px;border-radius:9999px;background:#059669;color:#fff;border:2px solid #fff;font-size:10px;font-weight:900;box-shadow:0 4px 12px rgba(5,150,105,0.65);white-space:nowrap;">✓ Checkout Beacon</div>',
+        iconSize: [112, 22],
+        iconAnchor: [56, 11],
+      });
+      checkoutBeaconMarkerRef.current = L.marker(
+        [session.checkoutBeacon.lat, session.checkoutBeacon.lng],
+        { icon: cbIcon }
+      )
+        .bindTooltip(
+          `Safe Checkout Beacon · ${new Date(session.checkoutBeacon.recordedAt).toLocaleTimeString('en-MY', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`,
+          { direction: 'top' }
+        )
+        .addTo(map);
     }
   }, [
     session,
@@ -1084,6 +1216,8 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     isEmergencyAlertActive,
     isSignalPaused,
     isCompleted,
+    classifiedStatus,
+    isReplaying,
   ]);
 
   const copyTextSafely = async (text: string): Promise<boolean> => {
@@ -1535,14 +1669,70 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
               </div>
             )}
 
-            {/* Safe Checkout Banner */}
-            {isCompleted && (
-              <div className="p-3 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-100 flex items-center gap-2.5 text-xs">
-                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-                <span className="font-bold">
-                  {session.hikerName} {language === 'bm' ? 'telah keluar dengan selamat' : 'checked out safely'}
-                  {completedTimeLabel ? ` (${completedTimeLabel})` : ''}.
-                </span>
+            {/* Safe Checkout & Destination Arrival Summary Card */}
+            {(isCompleted || session.arrivalRecord || session.checkoutBeacon) && (
+              <div className="p-3 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-100 space-y-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="font-bold">
+                    {isCompleted
+                      ? `${session.hikerName} ${language === 'bm' ? 'telah keluar dengan selamat' : 'checked out safely'}${completedTimeLabel ? ` (${completedTimeLabel})` : ''}.`
+                      : `${language === 'bm' ? 'Rekod ketibaan destinasi direkodkan' : 'Destination arrival logged'}.`}
+                  </span>
+                </div>
+                {session.arrivalRecord && (
+                  <div className="text-[11px] font-mono text-teal-200/95 bg-teal-950/50 rounded-xl px-2.5 py-1.5 border border-teal-500/30">
+                    Arrival: {new Date(session.arrivalRecord.arrivedAt).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })} ·{' '}
+                    {session.arrivalRecord.outboundPingCount} pts · {(session.arrivalRecord.outboundDistanceMeters / 1000).toFixed(2)} km
+                  </div>
+                )}
+                {session.checkoutBeacon && (
+                  <div className="text-[11px] font-mono text-emerald-200/95 bg-emerald-950/50 rounded-xl px-2.5 py-1.5 border border-emerald-500/30">
+                    Checkout Beacon: {session.checkoutBeacon.lat.toFixed(5)}, {session.checkoutBeacon.lng.toFixed(5)}
+                    {session.checkoutBeacon.accuracy ? ` (±${Math.round(session.checkoutBeacon.accuracy)}m)` : ''}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Track Replay Scrubber (visible whenever >= 2 breadcrumbs recorded) */}
+            {crumbs.length >= 2 && (
+              <div className="p-3 rounded-2xl bg-stone-900/90 border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="text-amber-300 font-bold uppercase tracking-wider">
+                    {language === 'bm' ? 'Main Semula Laluan' : 'Track Replay'}
+                  </span>
+                  <span className="text-stone-300 tabular-nums">
+                    {Math.min(replayIndex + 1, crumbs.length)} / {crumbs.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isReplaying && replayIndex >= crumbs.length - 1) {
+                        setReplayIndex(0);
+                      }
+                      setIsReplaying((v) => !v);
+                    }}
+                    className="h-9 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {isReplaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    <span>{isReplaying ? 'Pause' : 'Replay'}</span>
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, crumbs.length - 1)}
+                    value={Math.min(replayIndex, Math.max(0, crumbs.length - 1))}
+                    onChange={(e) => {
+                      setIsReplaying(false);
+                      setReplayIndex(Number(e.target.value));
+                    }}
+                    className="flex-1 accent-amber-400"
+                    aria-label="Replay breadcrumb position"
+                  />
+                </div>
               </div>
             )}
 
@@ -1663,9 +1853,21 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
                   </div>
                 </div>
                 <div className="text-right font-mono text-[11px] shrink-0">
-                  <div className="text-stone-400 text-[10px]">ETA</div>
+                  <div className="text-stone-400 text-[10px]">
+                    {session.returnEta ? 'Return ETA' : 'ETA'}
+                  </div>
                   <div className="text-white font-bold">
-                    {Number.isFinite(expectedReturnMs)
+                    {session.returnEta
+                      ? new Date(session.returnEta).toLocaleTimeString('en-MY', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : session.currentEta
+                      ? new Date(session.currentEta).toLocaleTimeString('en-MY', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : Number.isFinite(expectedReturnMs)
                       ? new Date(expectedReturnMs).toLocaleTimeString('en-MY', {
                           hour: '2-digit',
                           minute: '2-digit',

@@ -15,6 +15,13 @@ import {
 import { EmergencyCard } from '../types';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from './offlineSosQueue';
 import type { PreHikeChecklistData, PairedBuddyRecord } from '../utils/trailExtrasDb';
+import {
+  BeaconSnapshot,
+  DestinationArrivalRecord,
+  TrailAlertFlags,
+  TrailInactivityState,
+  syncTrailSessionShadowDoc,
+} from './trailTrackingStore';
 
 export const TRAIL_TELEMETRY_DB = 'camgo_trail_telemetry_db';
 export const TRAIL_TELEMETRY_VERSION = 3;
@@ -118,9 +125,28 @@ export interface TrailSafetySession {
   emergencyContact: string;
   emergencyContactPhone?: string;
   expectedHours: number;
-  status: 'active' | 'resting' | 'completed' | 'overdue' | 'sos';
+  status:
+    | 'active'
+    | 'resting'
+    | 'completed'
+    | 'overdue'
+    | 'sos'
+    | 'motion_alert'
+    | 'pre_alert'
+    | 'returning';
   emergencyStatus?: 'AUTO_FALL' | 'AUTO_IMMOBILIZED' | null;
   emergencyTriggeredAt?: string | null;
+  checkoutBeacon?: BeaconSnapshot | null;
+  arrivalRecord?: DestinationArrivalRecord | null;
+  lastPingAt?: string | null;
+  currentEta?: string | null;
+  returnEta?: string | null;
+  inactivityState?: TrailInactivityState | null;
+  inactivityAlertAt?: string | null;
+  alertFlags?: Partial<TrailAlertFlags> | null;
+  isAtDestination?: boolean;
+  isReturning?: boolean;
+  motionAlertType?: 'hard_drop' | 'extreme_slip' | null;
   restUntil?: string | null;
   restReason?: string | null;
   survivalMode?: boolean;
@@ -1801,8 +1827,26 @@ export async function pushLowBatteryAlertToSession(
   return nextSession;
 }
 
-export async function markTrailSessionCheckedOut(session: TrailSafetySession): Promise<void> {
+export async function markTrailSessionCheckedOut(
+  session: TrailSafetySession,
+  checkoutBeacon?: BeaconSnapshot | null
+): Promise<void> {
   const nowIso = new Date().toISOString();
+  const resolvedBeacon: BeaconSnapshot | null =
+    checkoutBeacon ||
+    (isValidGpsCoord(session.lastKnownLat, session.lastKnownLng)
+      ? {
+          lat: session.lastKnownLat,
+          lng: session.lastKnownLng,
+          altitude: session.currentAltitude ?? session.currentLocation?.altitude ?? null,
+          accuracy: session.telemetry?.gpsAccuracy ?? session.currentLocation?.accuracy ?? null,
+          batteryPercent: session.telemetry?.batteryPercent ?? session.batteryLevel ?? null,
+          isOnline: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+          status: 'safe_checkout',
+          recordedAt: nowIso,
+        }
+      : null);
+
   const completed: TrailSafetySession = syncTrailSessionDerivedFields(
     {
       ...session,
@@ -1812,6 +1856,7 @@ export async function markTrailSessionCheckedOut(session: TrailSafetySession): P
       overdueAlertSent: true,
       checkedOutAt: nowIso,
       completedAt: nowIso,
+      checkoutBeacon: resolvedBeacon,
       updatedAt: nowIso,
       lastUpdatedAt: nowIso,
     },
@@ -1832,11 +1877,25 @@ export async function markTrailSessionCheckedOut(session: TrailSafetySession): P
           overdueAlertSent: true,
           checkedOutAt: nowIso,
           completedAt: serverTimestamp(),
+          ...(resolvedBeacon ? { checkoutBeacon: resolvedBeacon } : {}),
+          ...(session.arrivalRecord ? { arrivalRecord: session.arrivalRecord } : {}),
           updatedAt: nowIso,
           lastUpdatedAt: nowIso,
         },
         { merge: true }
       );
+      void syncTrailSessionShadowDoc(session.id, {
+        userId: session.userId || session.uid,
+        hikerName: session.hikerName,
+        trailId: session.trailId,
+        trailName: session.trailName,
+        status: 'completed',
+        checkoutBeacon: resolvedBeacon,
+        arrivalRecord: session.arrivalRecord ?? null,
+        lastPingAt: resolvedBeacon?.recordedAt || session.lastPingAt || nowIso,
+        batteryPercent: resolvedBeacon?.batteryPercent ?? session.batteryLevel ?? null,
+        isOnline: true,
+      });
       try {
         const idb = await getTelemetryDb();
         await idb.delete(STORE_SESSION_OUTBOX, session.id);

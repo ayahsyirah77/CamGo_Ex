@@ -131,6 +131,21 @@ import {
   queueBreadcrumbForBatchSync,
   startOfflineBreadcrumbSyncListeners,
 } from '../services/trailSafetyService';
+import {
+  BeaconSnapshot,
+  DestinationArrivalRecord,
+  DynamicEtaResult,
+  EXTREME_GPS_OUTLIER_M,
+  WEAK_GPS_ACCURACY_M,
+  bufferTrailPingLocal,
+  classifyTrailHikerStatus,
+  computeDynamicTrailEta,
+  dispatchImmediateTrailAlert,
+  evaluateDestinationAndReturnTrip,
+  flushPendingTrailTrackingData,
+  recordAndSyncMotionEvent,
+  syncTrailSessionShadowDoc,
+} from '../services/trailTrackingStore';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from '../services/offlineSosQueue';
 import { mintTrailStampOnEvent } from '../services/tripJournalService';
 import { useCamGoSync } from '../context/CamGoSyncProvider';
@@ -332,6 +347,15 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const backtrackGlowLineRef = useRef<L.Polyline | null>(null);
   const backtrackCoreLineRef = useRef<L.Polyline | null>(null);
   const backtrackTargetMarkerRef = useRef<L.CircleMarker | null>(null);
+  const checkoutBeaconMarkerRef = useRef<L.Marker | null>(null);
+  const arrivalBeaconMarkerRef = useRef<L.Marker | null>(null);
+  const markerAnimFrameRef = useRef<number | null>(null);
+  const markerRenderedLatLngRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastDistFromDestRef = useRef<number | null>(null);
+  const lastStepMotionAtRef = useRef<number>(0);
+  const [liveDynamicEta, setLiveDynamicEta] = useState<DynamicEtaResult | null>(null);
+  const [lastCheckoutBeacon, setLastCheckoutBeacon] = useState<BeaconSnapshot | null>(null);
+  const [lastMotionNotice, setLastMotionNotice] = useState<string | null>(null);
 
   // Live GPS & Breadcrumb State
   const [isRecording, setIsRecording] = useState(false);
@@ -981,10 +1005,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           ? Math.round(pos.accuracy)
           : null;
       const accuracy = rawAccuracy ?? 15;
-      const isAcceptableAccuracy = rawAccuracy === null || rawAccuracy <= 50;
 
-      // Reject any noisy GPS fix (> 50m accuracy) before updating marker or breadcrumbs
-      if (!isAcceptableAccuracy) {
+      // Reject only extreme canopy outliers (> 160m). Weak fixes (46m–160m) are kept so the
+      // live pin never freezes on the initial coordinate under dense Cameron Highlands canopy.
+      if (rawAccuracy !== null && rawAccuracy > EXTREME_GPS_OUTLIER_M) {
         setIsWeakGpsSignal(true);
         setWeakGpsAccuracy(rawAccuracy);
         const telSnap = await readLiveDeviceTelemetry(accuracy);
@@ -992,8 +1016,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         return;
       }
 
-      setIsWeakGpsSignal(false);
-      setWeakGpsAccuracy(null);
+      const isWeakFix = rawAccuracy !== null && rawAccuracy > WEAK_GPS_ACCURACY_M;
+      setIsWeakGpsSignal(isWeakFix);
+      setWeakGpsAccuracy(isWeakFix ? rawAccuracy : null);
 
       const altitude =
         typeof pos.altitude === 'number' && Number.isFinite(pos.altitude)
@@ -1104,34 +1129,89 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         }
       }
 
-      // Update Leaflet live pulsing GPS dot, accuracy circle & Follow-Me auto-center
+      // Update Leaflet live pulsing GPS dot (smooth requestAnimationFrame interpolation),
+      // accuracy circle & RED color when offline/critical alert
       const map = mapInstanceRef.current;
+      const isDeviceOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      const liveSessForPin = activeSessionRef.current;
+      const isCriticalPin =
+        isDeviceOffline ||
+        liveSessForPin?.status === 'sos' ||
+        liveSessForPin?.status === 'motion_alert' ||
+        liveSessForPin?.status === 'pre_alert' ||
+        Boolean(liveSessForPin?.alertFlags?.hardDrop || liveSessForPin?.alertFlags?.extremeSlip);
+      const pinColor = isCriticalPin
+        ? '#dc2626'
+        : isWeakFix
+        ? '#f59e0b'
+        : liveSessForPin?.isReturning || liveSessForPin?.status === 'returning'
+        ? '#38bdf8'
+        : '#0ea5e9';
+      const pinGlow = isCriticalPin
+        ? 'rgba(220,38,38,0.45)'
+        : isWeakFix
+        ? 'rgba(245,158,11,0.4)'
+        : 'rgba(56,189,248,0.35)';
+
       if (map && !isSurvivalModeRef.current) {
         if (!accuracyCircleRef.current) {
           accuracyCircleRef.current = L.circle([loc.lat, loc.lng], {
             radius: Math.max(4, loc.accuracy || 10),
-            color: '#38bdf8',
+            color: pinColor,
             weight: 1.5,
             opacity: 0.55,
-            fillColor: '#38bdf8',
+            fillColor: pinColor,
             fillOpacity: 0.16,
             interactive: false,
           }).addTo(map);
         } else {
           accuracyCircleRef.current.setLatLng([loc.lat, loc.lng]);
           accuracyCircleRef.current.setRadius(Math.max(4, loc.accuracy || 10));
+          accuracyCircleRef.current.setStyle({ color: pinColor, fillColor: pinColor });
         }
 
+        const dotIcon = L.divIcon({
+          className: 'custom-gps-marker',
+          html: `<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:${pinGlow};animation:ping 1.6s cubic-bezier(0,0,0.2,1) infinite;"></span><div style="position:relative;width:14px;height:14px;background:${pinColor};border:3px solid #ffffff;border-radius:50%;box-shadow:0 0 12px ${pinColor};"></div></div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        });
+
         if (!gpsMarkerRef.current) {
-          const blueDotIcon = L.divIcon({
-            className: 'custom-gps-marker',
-            html: '<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(56,189,248,0.35);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></span><div style="position:relative;width:14px;height:14px;background:#0ea5e9;border:3px solid #ffffff;border-radius:50%;box-shadow:0 0 12px rgba(56,189,248,0.95);"></div></div>',
-            iconSize: [24, 24],
-            iconAnchor: [12, 12],
-          });
-          gpsMarkerRef.current = L.marker([loc.lat, loc.lng], { icon: blueDotIcon }).addTo(map);
+          gpsMarkerRef.current = L.marker([loc.lat, loc.lng], { icon: dotIcon }).addTo(map);
+          markerRenderedLatLngRef.current = { lat: loc.lat, lng: loc.lng };
         } else {
-          gpsMarkerRef.current.setLatLng([loc.lat, loc.lng]);
+          gpsMarkerRef.current.setIcon(dotIcon);
+          const startPos = markerRenderedLatLngRef.current || { lat: loc.lat, lng: loc.lng };
+          const moveM = haversineMeters(startPos.lat, startPos.lng, loc.lat, loc.lng);
+          if (markerAnimFrameRef.current !== null) {
+            window.cancelAnimationFrame(markerAnimFrameRef.current);
+            markerAnimFrameRef.current = null;
+          }
+          if (moveM > 0.5 && moveM < 250 && typeof window.requestAnimationFrame === 'function') {
+            const animStart = performance.now();
+            const durationMs = 650;
+            const dLat = loc.lat - startPos.lat;
+            const dLng = loc.lng - startPos.lng;
+            const step = (nowTs: number) => {
+              const t = Math.min(1, (nowTs - animStart) / durationMs);
+              const eased = 1 - Math.pow(1 - t, 3);
+              const nextLat = startPos.lat + dLat * eased;
+              const nextLng = startPos.lng + dLng * eased;
+              gpsMarkerRef.current?.setLatLng([nextLat, nextLng]);
+              markerRenderedLatLngRef.current = { lat: nextLat, lng: nextLng };
+              if (t < 1) {
+                markerAnimFrameRef.current = window.requestAnimationFrame(step);
+              } else {
+                markerAnimFrameRef.current = null;
+              }
+            };
+            markerAnimFrameRef.current = window.requestAnimationFrame(step);
+          } else {
+            gpsMarkerRef.current.setLatLng([loc.lat, loc.lng]);
+            markerRenderedLatLngRef.current = { lat: loc.lat, lng: loc.lng };
+          }
         }
 
         if (followMeEnabledRef.current) {
@@ -1205,12 +1285,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           return;
         }
 
-        const isGoodAccuracy = accuracy === null || accuracy <= 25;
-        const movingDisplacementM = isRecordingRef.current ? 15 : 25;
+        const isGoodAccuracy = accuracy === null || accuracy <= WEAK_GPS_ACCURACY_M;
+        const movingDisplacementM = isRecordingRef.current ? 10 : 20;
         const isMovingSample =
-          isGoodAccuracy &&
-          (distMoved >= movingDisplacementM ||
-            (distMoved >= 6 && elapsedSinceLastCrumbMs >= 20000));
+          (isGoodAccuracy && distMoved >= movingDisplacementM) ||
+          (distMoved >= 6 && elapsedSinceLastCrumbMs >= 18000);
         const isStationaryHeartbeat = elapsedSinceLastCrumbMs >= 150000; // 2.5-min heartbeat when resting
         const shouldAppendBreadcrumb =
           isResumingSegment ||
@@ -1240,6 +1319,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             ? 'App Open Quick Ping'
             : isResumingSegment
             ? 'Resumed Recording'
+            : isWeakFix
+            ? `Weak canopy fix (±${accuracy}m)`
             : undefined,
         };
 
@@ -1251,10 +1332,28 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           breadcrumbsRef.current = nextList;
           setBreadcrumbs(nextList);
           saveActiveBreadcrumbsToLocalStorage(nextList);
-          // Module 4: Queue slim breadcrumb in IndexedDB for single-write arrayUnion batch flush
+          // Module 4: Queue slim breadcrumb in IndexedDB + subcollection ping buffer
           if (sess && sess.status !== 'completed') {
             void queueBreadcrumbForBatchSync(sess.id, newPt).then(() => {
               void getQueuedBreadcrumbCount(sess.id).then(setQueuedBreadcrumbCount);
+            });
+            const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+            void bufferTrailPingLocal({
+              sessionId: sess.id,
+              lat: loc.lat,
+              lng: loc.lng,
+              accuracy,
+              altitude: loc.altitude,
+              speed: typeof pos.speed === 'number' && Number.isFinite(pos.speed) ? pos.speed : null,
+              heading: typeof pos.heading === 'number' && Number.isFinite(pos.heading) ? pos.heading : null,
+              recordedAt: nowIso,
+              source: isOnlineNow ? 'gps' : 'cached',
+              batteryPercent: liveTelemetry.batteryPercent,
+              isOnline: isOnlineNow,
+            }).then(() => {
+              if (isOnlineNow) {
+                void flushPendingTrailTrackingData(sess.id);
+              }
             });
           }
         } else if (nextList.length > 0) {
@@ -1335,42 +1434,172 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 )
               : 0;
 
-          const forceCloudSync =
-            isUpgradingFromFallback ||
-            shouldAutoPingOnOpen ||
-            isResumingSegment ||
-            (isMovingSample && distMoved >= 20);
-          await persistSessionProgress(
-            {
-              ...sess,
-              lastKnownCoords: `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`,
-              lastKnownLat: loc.lat,
-              lastKnownLng: loc.lng,
-              currentAltitude: loc.altitude,
-              totalDistanceMeters: Math.round(totalDist),
-              elevationGainM: Math.round(elevGain),
-              elapsedRecordingSec: activeElapsedSec,
-              totalPausedMs: totalPausedMsRef.current,
-              isPaused: recordingPausedAtRef.current !== null,
-              currentLocation: {
+          // Compute dynamic ETA + Destination Arrival Silent Monitoring + Return-Trip Detection
+          const trailStart = trail?.coordinates?.[0] || (nextList[0] ? [nextList[0].lat, nextList[0].lng] : null);
+          const trailDest =
+            trail?.peakCoordinates ||
+            (trail?.coordinates?.length ? trail.coordinates[trail.coordinates.length - 1] : null);
+          let nextArrivalRecord: DestinationArrivalRecord | null | undefined = sess.arrivalRecord;
+          let nextIsAtDestination = Boolean(sess.isAtDestination);
+          let nextIsReturning = Boolean(sess.isReturning);
+          let nextStatus = sess.status;
+          let nextInactivityState = sess.inactivityState || 'active';
+
+          if (trailStart && trailDest) {
+            const retEval = evaluateDestinationAndReturnTrip({
+              currentLat: loc.lat,
+              currentLng: loc.lng,
+              startLat: trailStart[0],
+              startLng: trailStart[1],
+              destLat: trailDest[0],
+              destLng: trailDest[1],
+              alreadyArrived: nextIsAtDestination,
+              headingDeg: typeof pos.heading === 'number' ? pos.heading : null,
+              speedMps: typeof pos.speed === 'number' ? pos.speed : impliedSpeedMps,
+              hasStepMotion: Date.now() - lastStepMotionAtRef.current < 45_000,
+              prevDistanceFromDestM: lastDistFromDestRef.current,
+            });
+            lastDistFromDestRef.current = retEval.distanceToDestinationM;
+
+            if (retEval.atDestination && !nextIsAtDestination) {
+              nextIsAtDestination = true;
+              nextInactivityState = 'silent_destination';
+              nextArrivalRecord = {
                 lat: loc.lat,
                 lng: loc.lng,
                 altitude: loc.altitude,
                 accuracy,
-                batteryLevel: liveTelemetry.batteryPercent,
-              },
-              coordSource: 'map_watch',
-              lastQuickPingAt:
-                shouldAutoPingOnOpen || isUpgradingFromFallback
-                  ? nowIso
-                  : sess.lastQuickPingAt,
-              breadcrumbs: nextList,
-              telemetry: liveTelemetry,
-              updatedAt: nowIso,
-              lastUpdatedAt: nowIso,
+                arrivedAt: nowIso,
+                destinationName: trail?.peakName || trail?.name || sess.trailName,
+                outboundPingCount: nextList.length,
+                outboundDistanceMeters: Math.round(totalDist),
+                outboundTrack: nextList.slice(-200).map((b) => ({
+                  lat: b.lat,
+                  lng: b.lng,
+                  altitude: b.altitude,
+                  timestamp: b.timestamp,
+                })),
+              };
+              if (map && !isSurvivalModeRef.current && !arrivalBeaconMarkerRef.current) {
+                const arrIcon = L.divIcon({
+                  className: 'arrival-beacon-pin',
+                  html: '<div style="padding:2px 6px;border-radius:9999px;background:#0d9488;color:#fff;border:2px solid #fff;font-size:10px;font-weight:800;box-shadow:0 2px 10px rgba(0,0,0,0.45);white-space:nowrap;">🏁 Arrived</div>',
+                  iconSize: [72, 22],
+                  iconAnchor: [36, 11],
+                });
+                arrivalBeaconMarkerRef.current = L.marker([loc.lat, loc.lng], { icon: arrIcon })
+                  .bindTooltip(`Destination arrived ${new Date(nowIso).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}`, { direction: 'top' })
+                  .addTo(map);
+              }
+            }
+
+            if (nextIsAtDestination && !nextIsReturning && retEval.returningDetected) {
+              nextIsReturning = true;
+              nextStatus = 'returning';
+              nextInactivityState = 'returning';
+            }
+          }
+
+          const targetForEta = nextIsReturning ? trailStart : trailDest;
+          const etaResult = targetForEta
+            ? computeDynamicTrailEta({
+                currentLat: loc.lat,
+                currentLng: loc.lng,
+                targetLat: targetForEta[0],
+                targetLng: targetForEta[1],
+                recentSpeedMps:
+                  typeof pos.speed === 'number' && Number.isFinite(pos.speed) && pos.speed > 0.25
+                    ? pos.speed
+                    : impliedSpeedMps > 0.25 && impliedSpeedMps < 2.2
+                    ? impliedSpeedMps
+                    : null,
+                direction: nextIsReturning ? 'return' : 'outbound',
+              })
+            : null;
+          if (etaResult) {
+            setLiveDynamicEta(etaResult);
+          }
+
+          const nextAlertFlags = {
+            ...(sess.alertFlags || {
+              hardDrop: false,
+              extremeSlip: false,
+              preAlert: false,
+              inactivityPrompt: false,
+              offTrail: false,
+              weakSignal: false,
+              offlineCritical: false,
+            }),
+            weakSignal: isWeakFix,
+            offlineCritical: typeof navigator !== 'undefined' && navigator.onLine === false,
+          };
+
+          const forceCloudSync =
+            isUpgradingFromFallback ||
+            shouldAutoPingOnOpen ||
+            isResumingSegment ||
+            (nextIsAtDestination && !sess.isAtDestination) ||
+            (nextIsReturning && !sess.isReturning) ||
+            (isMovingSample && distMoved >= 20);
+
+          const nextSessionPayload: TrailSafetySession = {
+            ...sess,
+            status: nextStatus,
+            lastKnownCoords: `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`,
+            lastKnownLat: loc.lat,
+            lastKnownLng: loc.lng,
+            currentAltitude: loc.altitude,
+            totalDistanceMeters: Math.round(totalDist),
+            elevationGainM: Math.round(elevGain),
+            elapsedRecordingSec: activeElapsedSec,
+            totalPausedMs: totalPausedMsRef.current,
+            isPaused: recordingPausedAtRef.current !== null,
+            currentLocation: {
+              lat: loc.lat,
+              lng: loc.lng,
+              altitude: loc.altitude,
+              accuracy,
+              batteryLevel: liveTelemetry.batteryPercent,
             },
-            forceCloudSync
-          );
+            coordSource: 'map_watch',
+            lastPingAt: nowIso,
+            currentEta: etaResult && !nextIsReturning ? etaResult.etaIso : sess.currentEta ?? null,
+            returnEta: etaResult && nextIsReturning ? etaResult.etaIso : sess.returnEta ?? null,
+            isAtDestination: nextIsAtDestination,
+            isReturning: nextIsReturning,
+            arrivalRecord: nextArrivalRecord ?? null,
+            inactivityState: nextInactivityState,
+            alertFlags: nextAlertFlags,
+            lastQuickPingAt:
+              shouldAutoPingOnOpen || isUpgradingFromFallback
+                ? nowIso
+                : sess.lastQuickPingAt,
+            breadcrumbs: nextList,
+            telemetry: liveTelemetry,
+            updatedAt: nowIso,
+            lastUpdatedAt: nowIso,
+          };
+
+          await persistSessionProgress(nextSessionPayload, forceCloudSync);
+          if (forceCloudSync) {
+            void syncTrailSessionShadowDoc(sess.id, {
+              userId: sess.userId || sess.uid || null,
+              hikerName: sess.hikerName,
+              trailId: sess.trailId,
+              trailName: sess.trailName,
+              status: nextSessionPayload.status,
+              lastPingAt: nowIso,
+              currentEta: nextSessionPayload.currentEta ?? null,
+              returnEta: nextSessionPayload.returnEta ?? null,
+              inactivityState: nextInactivityState,
+              alertFlags: nextAlertFlags,
+              arrivalRecord: nextArrivalRecord ?? null,
+              batteryPercent: liveTelemetry.batteryPercent,
+              isOnline: liveTelemetry.isOnline,
+              emergencyContactName: sess.emergencyContactName,
+              emergencyContactPhone: sess.emergencyContactPhone || sess.emergencyContact,
+            });
+          }
         }
       }
     },
@@ -1505,6 +1734,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         backtrackGlowLineRef.current = null;
         backtrackCoreLineRef.current = null;
         backtrackTargetMarkerRef.current = null;
+        checkoutBeaconMarkerRef.current = null;
+        arrivalBeaconMarkerRef.current = null;
+        if (markerAnimFrameRef.current !== null) {
+          window.cancelAnimationFrame(markerAnimFrameRef.current);
+          markerAnimFrameRef.current = null;
+        }
+        markerRenderedLatLngRef.current = null;
       }
     };
   }, [isOpen, passportUnlocked]);
@@ -3112,7 +3348,60 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     resetTrailUiSessionState();
 
     // 3. Atomically mark session completed in Firestore (or queue in IndexedDB if offline)
+    //    and drop a persistent Safe Checkout / Destination Beacon on the map.
     if (endingSession) {
+      const lastCrumbPt = finalCrumbs[finalCrumbs.length - 1];
+      const beaconLat = currentGps.hasRealFix
+        ? currentGps.lat
+        : lastCrumbPt?.lat ?? endingSession.lastKnownLat ?? 0;
+      const beaconLng = currentGps.hasRealFix
+        ? currentGps.lng
+        : lastCrumbPt?.lng ?? endingSession.lastKnownLng ?? 0;
+      const checkoutBeacon: BeaconSnapshot | null =
+        isValidGpsCoord(beaconLat, beaconLng)
+          ? {
+              lat: beaconLat,
+              lng: beaconLng,
+              altitude: currentGps.hasRealFix
+                ? currentGps.altitude
+                : lastCrumbPt?.altitude ?? endingSession.currentAltitude ?? null,
+              accuracy: currentGps.hasRealFix
+                ? currentGps.accuracy
+                : lastCrumbPt?.accuracy ?? telemetry.gpsAccuracy ?? null,
+              batteryPercent: telemetry.batteryPercent ?? null,
+              isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
+              status: 'safe_checkout',
+              recordedAt: new Date().toISOString(),
+            }
+          : null;
+
+      if (checkoutBeacon) {
+        setLastCheckoutBeacon(checkoutBeacon);
+        if (mapInstanceRef.current) {
+          if (checkoutBeaconMarkerRef.current) {
+            checkoutBeaconMarkerRef.current.remove();
+          }
+          const cbIcon = L.divIcon({
+            className: 'checkout-beacon-marker',
+            html: '<div style="padding:3px 7px;border-radius:9999px;background:#059669;color:#fff;border:2px solid #fff;font-size:10px;font-weight:900;box-shadow:0 4px 12px rgba(5,150,105,0.6);white-space:nowrap;">✓ Checkout Beacon</div>',
+            iconSize: [112, 24],
+            iconAnchor: [56, 12],
+          });
+          checkoutBeaconMarkerRef.current = L.marker(
+            [checkoutBeacon.lat, checkoutBeacon.lng],
+            { icon: cbIcon }
+          )
+            .bindTooltip(
+              `Safe Checkout Beacon · ${new Date(checkoutBeacon.recordedAt).toLocaleTimeString('en-MY', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}${checkoutBeacon.accuracy ? ` (±${checkoutBeacon.accuracy}m)` : ''}`,
+              { direction: 'top' }
+            )
+            .addTo(mapInstanceRef.current);
+        }
+      }
+
       const completedPayload: TrailSafetySession = {
         ...endingSession,
         breadcrumbs: finalCrumbs,
@@ -3122,8 +3411,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         avgPaceMinPerKm,
         isPaused: false,
         pausedAt: null,
+        checkoutBeacon,
       };
-      await markTrailSessionCheckedOut(completedPayload);
+      await markTrailSessionCheckedOut(completedPayload, checkoutBeacon);
+      await flushPendingTrailTrackingData(endingSession.id).catch(() => {});
       await clearCachedTrailSessionAndGps();
       mintTrailStampOnEvent({
         trailId: endingSession.trailId || selectedTrail.id,
@@ -3596,6 +3887,9 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       passportUnlocked &&
       Boolean(activeSession && activeSession.status !== 'completed'),
     isResting: activeSession?.status === 'resting',
+    isSilentDestination: Boolean(
+      activeSession?.isAtDestination && !activeSession?.isReturning
+    ),
     isSurvivalMode: batterySurvival.survivalMode || isSurvivalMode,
     currentLat: currentGps.lat,
     currentLng: currentGps.lng,
@@ -3603,7 +3897,163 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     onTriggerEmergency: (reason, isTest) => {
       void handleAutoEmergencyTrigger(reason, isTest);
     },
+    onStepMotionDetected: () => {
+      lastStepMotionAtRef.current = Date.now();
+    },
+    onMotionEvent: (evt) => {
+      const sess = activeSessionRef.current;
+      if (!sess || sess.status === 'completed') return;
+      const nowIso = new Date().toISOString();
+      const gps = currentGpsRef.current;
+
+      void recordAndSyncMotionEvent({
+        sessionId: sess.id,
+        type: evt.type,
+        magnitude: evt.magnitude,
+        timestamp: nowIso,
+        acked: evt.type === 'resumed',
+        lat: gps.hasRealFix ? gps.lat : sess.lastKnownLat ?? null,
+        lng: gps.hasRealFix ? gps.lng : sess.lastKnownLng ?? null,
+        note: evt.note,
+      });
+
+      const prevFlags = sess.alertFlags || {
+        hardDrop: false,
+        extremeSlip: false,
+        preAlert: false,
+        inactivityPrompt: false,
+        offTrail: false,
+        weakSignal: isWeakGpsSignal,
+        offlineCritical: typeof navigator !== 'undefined' && navigator.onLine === false,
+      };
+
+      if (evt.type === 'hard_drop' || evt.type === 'extreme_slip') {
+        const nextFlags = {
+          ...prevFlags,
+          hardDrop: evt.type === 'hard_drop' ? true : prevFlags.hardDrop,
+          extremeSlip: evt.type === 'extreme_slip' ? true : prevFlags.extremeSlip,
+        };
+        const updated: TrailSafetySession = {
+          ...sess,
+          status: 'motion_alert',
+          motionAlertType: evt.type,
+          alertFlags: nextFlags,
+          updatedAt: nowIso,
+          lastUpdatedAt: nowIso,
+        };
+        setActiveSession(updated);
+        saveCachedActiveTrailSession(updated);
+        setLastMotionNotice(
+          evt.type === 'extreme_slip'
+            ? 'Extreme slip spike detected — alerting emergency contact & Trail Monitor.'
+            : 'Hard drop impact detected — alerting emergency contact & Trail Monitor.'
+        );
+        void syncTrailSessionToCloudOrQueue(updated, false);
+        void syncTrailSessionShadowDoc(sess.id, {
+          status: 'motion_alert',
+          alertFlags: nextFlags,
+          lastPingAt: nowIso,
+        });
+        void dispatchImmediateTrailAlert({
+          sessionId: sess.id,
+          hikerName: sess.hikerName,
+          trailName: sess.trailName,
+          emergencyContactName: sess.emergencyContactName || 'Emergency Contact',
+          emergencyContactPhone: sess.emergencyContactPhone || sess.emergencyContact || '',
+          alertType: evt.type,
+          lat: gps.hasRealFix ? gps.lat : sess.lastKnownLat ?? 0,
+          lng: gps.hasRealFix ? gps.lng : sess.lastKnownLng ?? 0,
+          accuracy: gps.accuracy ?? null,
+          batteryPercent: telemetry.batteryPercent ?? null,
+          magnitude: evt.magnitude,
+        });
+      } else if (evt.type === 'inactivity_prompt') {
+        const updated: TrailSafetySession = {
+          ...sess,
+          inactivityState: 'prompting',
+          alertFlags: { ...prevFlags, inactivityPrompt: true },
+          updatedAt: nowIso,
+        };
+        setActiveSession(updated);
+        saveCachedActiveTrailSession(updated);
+        void syncTrailSessionShadowDoc(sess.id, {
+          inactivityState: 'prompting',
+          alertFlags: { ...prevFlags, inactivityPrompt: true },
+        });
+      } else if (evt.type === 'pre_alert') {
+        const nextFlags = { ...prevFlags, preAlert: true, inactivityPrompt: false };
+        const updated: TrailSafetySession = {
+          ...sess,
+          status: 'pre_alert',
+          inactivityState: 'pre_alert',
+          inactivityAlertAt: nowIso,
+          alertFlags: nextFlags,
+          updatedAt: nowIso,
+          lastUpdatedAt: nowIso,
+        };
+        setActiveSession(updated);
+        saveCachedActiveTrailSession(updated);
+        setLastMotionNotice('No response to 5-min check-in — pre-alert dispatched.');
+        void syncTrailSessionToCloudOrQueue(updated, false);
+        void syncTrailSessionShadowDoc(sess.id, {
+          status: 'pre_alert',
+          inactivityState: 'pre_alert',
+          alertFlags: nextFlags,
+          lastPingAt: nowIso,
+        });
+        void dispatchImmediateTrailAlert({
+          sessionId: sess.id,
+          hikerName: sess.hikerName,
+          trailName: sess.trailName,
+          emergencyContactName: sess.emergencyContactName || 'Emergency Contact',
+          emergencyContactPhone: sess.emergencyContactPhone || sess.emergencyContact || '',
+          alertType: 'pre_alert',
+          lat: gps.hasRealFix ? gps.lat : sess.lastKnownLat ?? 0,
+          lng: gps.hasRealFix ? gps.lng : sess.lastKnownLng ?? 0,
+          accuracy: gps.accuracy ?? null,
+          batteryPercent: telemetry.batteryPercent ?? null,
+        });
+      } else if (evt.type === 'resumed') {
+        const nextFlags = {
+          ...prevFlags,
+          preAlert: false,
+          inactivityPrompt: false,
+        };
+        const restoredStatus = sess.isReturning
+          ? 'returning'
+          : sess.status === 'pre_alert' || sess.status === 'motion_alert'
+          ? 'active'
+          : sess.status;
+        const updated: TrailSafetySession = {
+          ...sess,
+          status: restoredStatus,
+          inactivityState: sess.isAtDestination && !sess.isReturning ? 'silent_destination' : sess.isReturning ? 'returning' : 'active',
+          alertFlags: nextFlags,
+          updatedAt: nowIso,
+        };
+        setActiveSession(updated);
+        saveCachedActiveTrailSession(updated);
+        setLastMotionNotice(null);
+        void syncTrailSessionShadowDoc(sess.id, {
+          status: restoredStatus,
+          inactivityState: updated.inactivityState ?? undefined,
+          alertFlags: nextFlags,
+        });
+      }
+    },
   });
+
+  // Flush buffered IndexedDB trail tracking pings/events automatically when connectivity returns
+  useEffect(() => {
+    const onReconnect = () => {
+      const sess = activeSessionRef.current;
+      if (sess?.id) {
+        void flushPendingTrailTrackingData(sess.id);
+      }
+    };
+    window.addEventListener('online', onReconnect);
+    return () => window.removeEventListener('online', onReconnect);
+  }, []);
 
   const handleStartRestStop = useCallback(
     (durationMin: number, reasonLabel: string) => {
@@ -5032,7 +5482,45 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                             <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[9px] font-mono font-bold">
                               {language === 'bm'
                                 ? `GPS Lemah${weakGpsAccuracy ? ` (±${weakGpsAccuracy}m)` : ''}`
-                                : `Weak GPS signal${weakGpsAccuracy ? ` (±${weakGpsAccuracy}m)` : ''}`}
+                                : `Weak Signal${weakGpsAccuracy ? ` (±${weakGpsAccuracy}m)` : ''}`}
+                            </span>
+                          )}
+                          {activeSession && (() => {
+                            const cls = classifyTrailHikerStatus({
+                              status: activeSession.status,
+                              isActive: activeSession.isActive,
+                              checkedOutAt: activeSession.checkedOutAt,
+                              emergencyStatus: activeSession.emergencyStatus,
+                              alertFlags: activeSession.alertFlags,
+                              inactivityState: activeSession.inactivityState,
+                              isOnline: telemetry.isOnline,
+                              gpsAccuracy: currentGps.accuracy,
+                              isOffTrail: isOffRouteAlertActive,
+                              isAtDestination: activeSession.isAtDestination,
+                              isReturning: activeSession.isReturning,
+                            });
+                            return (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border border-white/15 text-white"
+                                style={{ backgroundColor: `${cls.colorHex}40` }}
+                              >
+                                {language === 'bm' ? cls.labelBm : cls.labelEn}
+                              </span>
+                            );
+                          })()}
+                          {liveDynamicEta && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[9px] font-mono font-bold">
+                              {liveDynamicEta.direction === 'return' ? 'Return ETA' : 'ETA'}:{' '}
+                              {new Date(liveDynamicEta.etaIso).toLocaleTimeString('en-MY', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}{' '}
+                              ({liveDynamicEta.etaMinutes}m)
+                            </span>
+                          )}
+                          {lastCheckoutBeacon && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[9px] font-mono font-bold">
+                              Checkout Beacon Saved
                             </span>
                           )}
                         </div>
@@ -7487,6 +7975,51 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         onClose={() => setIsRestStopSheetOpen(false)}
         onStartRest={(mins, reason) => handleStartRestStop(mins, reason)}
       />
+
+      {/* 5-Minute Inactivity Check-In ("Are you okay?") Prompt */}
+      {fallMonitor.isInactivityPromptOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          className="fixed inset-x-4 bottom-6 z-[272] max-w-md mx-auto p-4 rounded-2xl bg-amber-950/95 border-2 border-amber-400 text-amber-50 shadow-2xl space-y-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-sm font-black text-white">
+                {language === 'bm' ? 'Adakah anda okay?' : 'Are you okay?'}
+              </div>
+              <p className="text-xs text-amber-100/90 mt-0.5">
+                {language === 'bm'
+                  ? `Tiada pergerakan selama 5 minit. Pra-amaran akan dihantar dalam ${fallMonitor.inactivityPromptSecLeft}s jika tiada respons.`
+                  : `No movement detected for 5 minutes. A pre-alert will be sent in ${fallMonitor.inactivityPromptSecLeft}s if unanswered.`}
+              </p>
+            </div>
+            <span className="px-2 py-1 rounded-lg bg-amber-500/30 font-mono text-sm font-black tabular-nums">
+              {fallMonitor.inactivityPromptSecLeft}s
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={fallMonitor.acknowledgeOkayCheckIn}
+            className="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-sm cursor-pointer transition-colors"
+          >
+            {language === 'bm' ? 'Saya Okay — Teruskan' : "I'm Okay — Resume Trail"}
+          </button>
+        </div>
+      )}
+
+      {lastMotionNotice && !fallMonitor.isInactivityPromptOpen && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 w-[92%] max-w-md z-[266] p-3 rounded-2xl bg-rose-950/95 border border-rose-400 text-rose-50 text-xs font-bold shadow-2xl flex items-center justify-between gap-2">
+          <span>{lastMotionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setLastMotionNotice(null)}
+            className="px-2 py-1 rounded-lg bg-rose-900 text-white text-[10px] cursor-pointer shrink-0"
+          >
+            OK
+          </button>
+        </div>
+      )}
 
       {/* Module 1: 45-Second Dead-Man's Switch Full-Screen Overlay */}
       <FallCountdownOverlay

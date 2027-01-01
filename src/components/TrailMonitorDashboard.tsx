@@ -23,6 +23,7 @@ import {
   MapPin,
   MessageCircle,
   MessageSquare,
+  Navigation,
   PauseCircle,
   Plus,
   Radio,
@@ -31,6 +32,7 @@ import {
   Route,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Siren,
   Thermometer,
   UserPlus,
@@ -94,6 +96,14 @@ import {
   loadPreHikeChecklistLocal,
 } from '../utils/trailExtrasDb';
 import { evaluateOverdueTransition } from '../utils/overdueWatchdog';
+import {
+  buildTrailIncidentReport,
+  classifyTrailHikerStatus,
+  downloadSarReportGeoJson,
+  downloadSarReportJson,
+  fetchTrailSessionSubcollections,
+  saveTrailIncidentReportToCloud,
+} from '../services/trailTrackingStore';
 import { TrailMonitorMapPane } from './TrailMonitorMapPane';
 import {
   TrailReportGeneratorModal,
@@ -108,9 +118,11 @@ type StatusFilter =
   | 'lost'
   | 'weak'
   | 'resting'
+  | 'returning'
   | 'low_battery'
   | 'live'
-  | 'off_trail';
+  | 'off_trail'
+  | 'completed';
 type CommandNavTab = 'monitor' | 'trails' | 'dispatches' | 'weather' | 'settings';
 
 const COMMAND_ALLOWED_ROLES = new Set([
@@ -263,6 +275,8 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
 
   // Modals
   const [sarDetailSession, setSarDetailSession] = useState<TrailSafetySession | null>(null);
+  const [completedSessions, setCompletedSessions] = useState<TrailSafetySession[]>([]);
+  const [savingSarReport, setSavingSarReport] = useState(false);
   const [dispatchLang, setDispatchLang] = useState<SarDispatchLang>('ms');
   const [radioCopied, setRadioCopied] = useState(false);
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
@@ -317,10 +331,32 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     const unsub = onSnapshot(
       collection(db, 'safety_sessions'),
       (snap) => {
-        const active = snap.docs
+        const allDocs = snap.docs
           .map((d) => ({ ...(d.data() as TrailSafetySession), id: d.id }))
-          .filter((s) => s && s.status !== 'completed' && s.isActive !== false);
+          .filter(Boolean);
+        const active = allDocs.filter((s) => s.status !== 'completed' && s.isActive !== false);
+        const toMs = (val: unknown): number => {
+          if (typeof val === 'string' || typeof val === 'number') {
+            const p = Date.parse(String(val));
+            return Number.isFinite(p) ? p : 0;
+          }
+          if (val && typeof val === 'object') {
+            const ts = val as { toMillis?: () => number; seconds?: number };
+            if (typeof ts.toMillis === 'function') return ts.toMillis();
+            if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+          }
+          return 0;
+        };
+        const done = allDocs
+          .filter((s) => s.status === 'completed' || s.isActive === false)
+          .sort(
+            (a, b) =>
+              toMs(b.checkedOutAt || b.completedAt || b.updatedAt) -
+              toMs(a.checkedOutAt || a.completedAt || a.updatedAt)
+          )
+          .slice(0, 40);
         setSessions(active);
+        setCompletedSessions(done);
         setLoading(false);
       },
       (err) => {
@@ -331,28 +367,30 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     return () => unsub();
   }, [isAuthorized]);
 
-  // Client-side Automatic Overdue Watchdog (strict `status === 'active'` guard)
+  // Client-side Automatic Overdue / Motion / Pre-Alert Watchdog
   useEffect(() => {
     if (!isAuthorized || !watchdogEnabled || !db || sessions.length === 0) return;
 
     const runWatchdog = () => {
       const checkNow = Date.now();
       sessions.forEach((sess) => {
-        if (sess.status !== 'active' || sess.isActive === false) return;
+        if (sess.isActive === false || sess.status === 'completed' || sess.status === 'sos') return;
         if (watchdogFlaggedRef.current.has(sess.id)) return;
         const result = evaluateOverdueTransition(sess, checkNow);
         if (!result.shouldFlagOverdue) return;
 
+        const nextStatus = result.recommendedStatus || 'overdue';
         watchdogFlaggedRef.current.add(sess.id);
         void setDoc(
           doc(db, 'safety_sessions', sess.id),
           {
-            status: 'overdue',
-            overdueTriggeredAt: new Date(checkNow).toISOString(),
+            status: nextStatus,
+            ...(nextStatus === 'overdue' ? { overdueTriggeredAt: new Date(checkNow).toISOString() } : {}),
             alertReason:
-              result.reason === 'past_expected_return'
+              result.details ||
+              (result.reason === 'past_expected_return'
                 ? `Auto-watchdog: ${result.minutesOverdue}m past expected return (+60m grace)`
-                : `Auto-watchdog: No heartbeat ping for ${result.minutesOverdue}m`,
+                : `Auto-watchdog: No heartbeat ping for ${result.minutesOverdue}m`),
             updatedAt: new Date(checkNow).toISOString(),
           },
           { merge: true }
@@ -589,6 +627,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     let lost = 0;
     let weak = 0;
     let resting = 0;
+    let returning = 0;
     let lowBat = 0;
     let live = 0;
     let offTrail = 0;
@@ -598,56 +637,75 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
       const gf = geofenceBySessionId[s.id];
       if (
         s.status === 'sos' ||
+        s.status === 'motion_alert' ||
+        s.status === 'pre_alert' ||
         s.emergencyStatus === 'AUTO_FALL' ||
         s.emergencyStatus === 'AUTO_IMMOBILIZED'
       ) {
         sos += 1;
       }
       if (h.level === 'lost') lost += 1;
-      if (h.level === 'weak') weak += 1;
+      if (h.level === 'weak' || s.alertFlags?.weakSignal) weak += 1;
       if (s.status === 'resting') resting += 1;
+      if (s.status === 'returning' || s.isReturning) returning += 1;
       if (h.level === 'live' && s.status !== 'resting') live += 1;
       if ((b !== null && b < 20) || s.survivalMode) lowBat += 1;
       if (gf?.isOffTrail) offTrail += 1;
     });
-    return { total: sessions.length, sos, lost, weak, resting, lowBat, live, offTrail };
-  }, [sessions, geofenceBySessionId, nowMs]);
+    return {
+      total: sessions.length,
+      sos,
+      lost,
+      weak,
+      resting,
+      returning,
+      lowBat,
+      live,
+      offTrail,
+      completed: completedSessions.length,
+    };
+  }, [sessions, completedSessions, geofenceBySessionId, nowMs]);
 
   const filteredSessions = useMemo(() => {
-    return sessions
+    const pool = statusFilter === 'completed' ? completedSessions : sessions;
+    return pool
       .filter((s) => {
         if (selectedTrailFilter !== 'all' && getSessionTrailKey(s) !== selectedTrailFilter) {
           return false;
         }
-        if (statusFilter === 'all') return true;
+        if (statusFilter === 'all' || statusFilter === 'completed') return true;
         const h = getSignalHealthState(s, nowMs);
         const b = getSessionBattery(s);
         const gf = geofenceBySessionId[s.id];
         if (statusFilter === 'sos') {
           return (
             s.status === 'sos' ||
+            s.status === 'motion_alert' ||
+            s.status === 'pre_alert' ||
             s.emergencyStatus === 'AUTO_FALL' ||
             s.emergencyStatus === 'AUTO_IMMOBILIZED'
           );
         }
         if (statusFilter === 'lost') return h.level === 'lost';
-        if (statusFilter === 'weak') return h.level === 'weak';
+        if (statusFilter === 'weak') return h.level === 'weak' || Boolean(s.alertFlags?.weakSignal);
         if (statusFilter === 'resting') return s.status === 'resting';
+        if (statusFilter === 'returning') return s.status === 'returning' || Boolean(s.isReturning);
         if (statusFilter === 'low_battery') return (b !== null && b < 20) || Boolean(s.survivalMode);
         if (statusFilter === 'live') return h.level === 'live' && s.status !== 'resting';
         if (statusFilter === 'off_trail') return Boolean(gf?.isOffTrail);
         return true;
       })
       .sort((a, b) => getSessionUrgencyRank(a, nowMs) - getSessionUrgencyRank(b, nowMs));
-  }, [sessions, selectedTrailFilter, statusFilter, geofenceBySessionId, nowMs]);
+  }, [sessions, completedSessions, selectedTrailFilter, statusFilter, geofenceBySessionId, nowMs]);
 
   const focusedSession = useMemo(() => {
+    const pool = statusFilter === 'completed' ? completedSessions : sessions;
     if (focusedSessionId) {
-      const match = sessions.find((s) => s.id === focusedSessionId);
+      const match = pool.find((s) => s.id === focusedSessionId);
       if (match) return match;
     }
-    return filteredSessions[0] || sessions[0] || null;
-  }, [focusedSessionId, filteredSessions, sessions]);
+    return filteredSessions[0] || pool[0] || null;
+  }, [focusedSessionId, filteredSessions, sessions, completedSessions, statusFilter]);
 
   const allIncidentsFlat = useMemo(() => {
     const arr: (StoredTrailIncident & { hikerName?: string; trailName?: string })[] = [];
@@ -991,6 +1049,18 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
       label: `Off-Trail (${summary.offTrail})`,
       icon: <Compass className="w-3.5 h-3.5 text-orange-300" />,
       activeClass: 'bg-orange-600/30 border-orange-400 text-orange-100',
+    },
+    {
+      key: 'returning',
+      label: `Returning (${summary.returning})`,
+      icon: <Navigation className="w-3.5 h-3.5 text-sky-300" />,
+      activeClass: 'bg-sky-500/25 border-sky-400 text-sky-100',
+    },
+    {
+      key: 'completed',
+      label: `Completed (${summary.completed})`,
+      icon: <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />,
+      activeClass: 'bg-emerald-700/35 border-emerald-400 text-emerald-100',
     },
   ];
 
@@ -1492,33 +1562,38 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                       : ageMins >= 15
                       ? 'text-amber-300 font-bold'
                       : 'text-emerald-400 font-bold';
-                  const movementState = gf?.isOffTrail
-                    ? 'Off-Trail'
-                    : sess.status === 'resting'
-                    ? 'Resting'
-                    : ageMins !== null && ageMins <= 10
-                    ? 'Moving'
-                    : 'Stationary';
+                  const classified = classifyTrailHikerStatus({
+                    status: sess.status,
+                    isActive: sess.isActive,
+                    checkedOutAt: sess.checkedOutAt,
+                    emergencyStatus: sess.emergencyStatus,
+                    alertFlags: sess.alertFlags,
+                    inactivityState: sess.inactivityState,
+                    isOnline: sess.telemetry?.isOnline,
+                    gpsAccuracy: sess.telemetry?.gpsAccuracy ?? null,
+                    lastPingAgeSec: health.ageSeconds,
+                    isOffTrail: gf?.isOffTrail,
+                    isAtDestination: sess.isAtDestination,
+                    isReturning: sess.isReturning,
+                  });
+                  const movementState = classified.labelEn;
                   const acc =
                     typeof sess.telemetry?.gpsAccuracy === 'number'
                       ? `±${Math.round(sess.telemetry.gpsAccuracy)}m`
                       : 'N/A';
                   const mapsUrl = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
                   const waUrl = buildWhatsAppGroupLeadUrl(sess);
-                  const isAlert =
-                    health.level === 'lost' ||
-                    sess.status === 'sos' ||
-                    Boolean(gf?.isOffTrail);
+                  const isAlert = classified.isCriticalRed || Boolean(gf?.isOffTrail);
 
                   return (
                     <div
                       key={sess.id}
                       className={`p-4 rounded-2xl border space-y-2.5 ${
-                        sess.status === 'sos' || health.level === 'lost'
-                          ? 'bg-rose-950/40 border-rose-500/70'
+                        classified.isCriticalRed
+                          ? 'bg-rose-950/45 border-red-500/80'
                           : gf?.isOffTrail
                           ? 'bg-orange-950/35 border-orange-500/60'
-                          : health.level === 'weak'
+                          : classified.status === 'weak_signal'
                           ? 'bg-amber-950/25 border-amber-500/45'
                           : 'bg-[#0c1f1a] border-[#1a3a31]'
                       }`}
@@ -1534,15 +1609,13 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border ${
-                              movementState === 'Off-Trail'
-                                ? 'bg-orange-600/35 border-orange-400 text-orange-100 animate-pulse'
-                                : movementState === 'Resting'
-                                ? 'bg-teal-500/20 border-teal-400/50 text-teal-200'
-                                : movementState === 'Moving'
-                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                                : 'bg-stone-800/80 border-white/15 text-stone-300'
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border text-white ${
+                              classified.isCriticalRed ? 'animate-pulse' : ''
                             }`}
+                            style={{
+                              backgroundColor: `${classified.colorHex}33`,
+                              borderColor: `${classified.colorHex}aa`,
+                            }}
                           >
                             {movementState}
                           </span>
@@ -2205,6 +2278,121 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export KML</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSarReport}
+                  onClick={async () => {
+                    setSavingSarReport(true);
+                    try {
+                      const sub = await fetchTrailSessionSubcollections(sarDetailSession.id);
+                      const mergedPts =
+                        sub.pings.length > 0
+                          ? sub.pings.map((p) => ({
+                              lat: p.lat,
+                              lng: p.lng,
+                              altitude: p.altitude,
+                              accuracy: p.accuracy,
+                              timestamp: p.recordedAt,
+                              source: p.source,
+                            }))
+                          : (sarDetailSession.breadcrumbs || []).map((b) => ({
+                              lat: b.lat,
+                              lng: b.lng,
+                              altitude: b.altitude,
+                              accuracy: b.accuracy,
+                              timestamp: b.timestamp,
+                              source: 'gps',
+                            }));
+                      const report = buildTrailIncidentReport({
+                        sessionId: sarDetailSession.id,
+                        hikerName: sarDetailSession.hikerName,
+                        hikerPhone: sarDetailSession.hikerPhone,
+                        userEmail: sarDetailSession.userEmail,
+                        groupSize: sarDetailSession.groupSize,
+                        emergencyContactName: sarDetailSession.emergencyContactName,
+                        emergencyContactPhone:
+                          sarDetailSession.emergencyContactPhone || sarDetailSession.emergencyContact,
+                        trailId: sarDetailSession.trailId || 'trail',
+                        trailName: sarDetailSession.trailName || 'Cameron Highlands Trail',
+                        status: sarDetailSession.status,
+                        batteryPercent: getSessionBattery(sarDetailSession),
+                        gpsAccuracy: sarDetailSession.telemetry?.gpsAccuracy ?? null,
+                        points: mergedPts,
+                        motionEvents: sub.motionEvents,
+                        arrivalRecord: sarDetailSession.arrivalRecord ?? null,
+                        checkoutBeacon: sarDetailSession.checkoutBeacon ?? null,
+                      });
+                      const res = await saveTrailIncidentReportToCloud(report);
+                      downloadSarReportGeoJson(report);
+                      showToast(
+                        res.saved
+                          ? `SAR Report saved & GeoJSON exported (${report.pingCount} pings, ${report.offlineWindows.length} gaps).`
+                          : `SAR GeoJSON exported (queued offline for cloud sync).`
+                      );
+                    } finally {
+                      setSavingSarReport(false);
+                    }
+                  }}
+                  className="h-10 rounded-xl bg-sky-950 hover:bg-sky-900 border border-sky-400/50 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{savingSarReport ? 'Building...' : 'SAR GeoJSON + Save'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSarReport}
+                  onClick={async () => {
+                    setSavingSarReport(true);
+                    try {
+                      const sub = await fetchTrailSessionSubcollections(sarDetailSession.id);
+                      const mergedPts =
+                        sub.pings.length > 0
+                          ? sub.pings.map((p) => ({
+                              lat: p.lat,
+                              lng: p.lng,
+                              altitude: p.altitude,
+                              accuracy: p.accuracy,
+                              timestamp: p.recordedAt,
+                              source: p.source,
+                            }))
+                          : (sarDetailSession.breadcrumbs || []).map((b) => ({
+                              lat: b.lat,
+                              lng: b.lng,
+                              altitude: b.altitude,
+                              accuracy: b.accuracy,
+                              timestamp: b.timestamp,
+                              source: 'gps',
+                            }));
+                      const report = buildTrailIncidentReport({
+                        sessionId: sarDetailSession.id,
+                        hikerName: sarDetailSession.hikerName,
+                        hikerPhone: sarDetailSession.hikerPhone,
+                        userEmail: sarDetailSession.userEmail,
+                        groupSize: sarDetailSession.groupSize,
+                        emergencyContactName: sarDetailSession.emergencyContactName,
+                        emergencyContactPhone:
+                          sarDetailSession.emergencyContactPhone || sarDetailSession.emergencyContact,
+                        trailId: sarDetailSession.trailId || 'trail',
+                        trailName: sarDetailSession.trailName || 'Cameron Highlands Trail',
+                        status: sarDetailSession.status,
+                        batteryPercent: getSessionBattery(sarDetailSession),
+                        gpsAccuracy: sarDetailSession.telemetry?.gpsAccuracy ?? null,
+                        points: mergedPts,
+                        motionEvents: sub.motionEvents,
+                        arrivalRecord: sarDetailSession.arrivalRecord ?? null,
+                        checkoutBeacon: sarDetailSession.checkoutBeacon ?? null,
+                      });
+                      downloadSarReportJson(report);
+                      showToast(`Full SAR JSON report exported (${report.pingCount} pings).`);
+                    } finally {
+                      setSavingSarReport(false);
+                    }
+                  }}
+                  className="h-10 rounded-xl bg-amber-950 hover:bg-amber-900 border border-amber-400/50 text-amber-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Full SAR JSON</span>
                 </button>
               </div>
             </div>

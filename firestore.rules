@@ -618,6 +618,47 @@ service cloud.firestore {
       match /{allSubpaths=**} { allow read: if isAdminOrGuide(); allow write: if isAdmin(); }
     }
 
+    match /trailSessions/{sessionId} {
+      allow get: if true;
+      allow list: if isAdminOrGuide();
+      allow create: if isSignedIn() && (
+        ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+        isAdminOrGuide()
+      );
+      allow update: if isAdminOrGuide() || (
+        isSignedIn() && (
+          ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid)
+        )
+      );
+      allow delete: if isAdminOrGuide();
+      match /pings/{pingId} {
+        allow get, list: if true;
+        allow create: if isSignedIn() && (
+          !('createdByUid' in request.resource.data) ||
+          request.resource.data.createdByUid == null ||
+          request.resource.data.createdByUid == request.auth.uid
+        );
+        allow update, delete: if isAdminOrGuide();
+      }
+      match /motionEvents/{eventId} {
+        allow get, list: if true;
+        allow create: if isSignedIn() && (
+          !('createdByUid' in request.resource.data) ||
+          request.resource.data.createdByUid == null ||
+          request.resource.data.createdByUid == request.auth.uid
+        );
+        allow update: if isAdminOrGuide() || isSignedIn();
+        allow delete: if isAdminOrGuide();
+      }
+      match /{allSubpaths=**} { allow read: if isAdminOrGuide(); allow write: if isAdmin(); }
+    }
+
+    match /trailIncidentReports/{reportId} {
+      allow read, create, update: if isAdminOrGuide();
+      allow delete: if isAdmin();
+    }
+
     match /beacon_sessions/{sessionId} {
       allow get: if true;
       allow list: if isAdmin();
