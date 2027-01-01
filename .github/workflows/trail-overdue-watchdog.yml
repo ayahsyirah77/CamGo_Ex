@@ -1,0 +1,77 @@
+name: CamGo Trail Overdue Watchdog
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview escalations without writing Firestore updates or sending alerts"
+        type: boolean
+        default: true
+      session_id:
+        description: "Optional single trailSessions document ID to test (leave blank for all)"
+        type: string
+        default: ""
+
+concurrency:
+  group: camgo-trail-overdue-watchdog
+  cancel-in-progress: true
+
+jobs:
+  check-overdue-trails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger CamGo overdue check endpoint
+        env:
+          WATCHDOG_URL: ${{ vars.CAMGO_OVERDUE_ENDPOINT_URL }}
+          CRON_SECRET: ${{ secrets.CAMGO_CRON_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          SESSION_ID: ${{ inputs.session_id || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WATCHDOG_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "Missing CAMGO_OVERDUE_ENDPOINT_URL or CAMGO_CRON_SECRET"
+            exit 1
+          fi
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            DRY_RUN_BOOL="${DRY_RUN}"
+            INCLUDE_DEMO_BOOL="${DRY_RUN}"
+            SOURCE_NAME="github_actions_dispatch"
+          else
+            DRY_RUN_BOOL="false"
+            INCLUDE_DEMO_BOOL="false"
+            SOURCE_NAME="github_actions_cron"
+          fi
+
+          PAYLOAD="$(jq -nc \
+            --arg source "${SOURCE_NAME}" \
+            --argjson dryRun "${DRY_RUN_BOOL}" \
+            --argjson includeDemo "${INCLUDE_DEMO_BOOL}" \
+            --arg sessionId "${SESSION_ID}" \
+            'if $sessionId == "" then
+              {source: $source, dryRun: $dryRun, includeDemo: $includeDemo}
+            else
+              {source: $source, dryRun: $dryRun, includeDemo: $includeDemo, sessionId: $sessionId}
+            end')"
+
+          response_file="$(mktemp)"
+          status_code="$(
+            curl --silent --show-error --fail-with-body \
+              --max-time 25 \
+              --retry 2 \
+              --retry-delay 3 \
+              -o "${response_file}" \
+              -w "%{http_code}" \
+              -X POST "${WATCHDOG_URL}" \
+              -H "Authorization: Bearer ${CRON_SECRET}" \
+              -H "Content-Type: application/json" \
+              -d "${PAYLOAD}"
+          )"
+
+          echo "HTTP ${status_code} (dryRun=${DRY_RUN_BOOL}, includeDemo=${INCLUDE_DEMO_BOOL})"
+          cat "${response_file}"
+          rm -f "${response_file}"
