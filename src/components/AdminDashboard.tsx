@@ -75,6 +75,7 @@ import {
   TICKET_TOWNSHIP_CENTERS,
 } from '../data/farmTicketsData';
 import { TrailSafetySession } from '../services/trailSafetyService';
+import { deleteCompletedTrailTrack } from '../services/trailTrackingStore';
 import { EmergencyContactTrackerView } from './EmergencyContactTrackerView';
 import { AdminModalBackgroundManager } from './AdminModalBackgroundManager';
 import { AdminSplashAudioManager } from './AdminSplashAudioManager';
@@ -352,6 +353,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     token: string | null;
   } | null>(null);
   const [copiedSessionTrackId, setCopiedSessionTrackId] = useState<string | null>(null);
+  const [confirmDeleteTrailSessionId, setConfirmDeleteTrailSessionId] = useState<string | null>(null);
 
   const handleCopyAdminSessionTrackUrl = async (sessionId: string, fullUrl: string) => {
     let copied = false;
@@ -6645,20 +6647,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </button>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!db) return;
-                            await setDoc(
-                              doc(db, 'safety_sessions', sess.id),
-                              { status: 'completed', checkedOutAt: new Date().toISOString() },
-                              { merge: true }
-                            );
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-[11px] font-bold text-stone-200 cursor-pointer"
-                        >
-                          Mark Safe / Close
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!db) return;
+                              await setDoc(
+                                doc(db, 'safety_sessions', sess.id),
+                                { status: 'completed', isActive: false, checkedOutAt: new Date().toISOString() },
+                                { merge: true }
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-[11px] font-bold text-stone-200 cursor-pointer"
+                          >
+                            Mark Safe / Close
+                          </button>
+                          {(sess.status === 'completed' || sess.isActive === false) && (
+                            confirmDeleteTrailSessionId === sess.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await deleteCompletedTrailTrack(sess.id, {
+                                      status: sess.status,
+                                      isActive: sess.isActive,
+                                      ownerUid:
+                                        (sess as { userId?: string; uid?: string }).userId ||
+                                        (sess as { uid?: string }).uid ||
+                                        null,
+                                      isAdmin,
+                                    });
+                                    setConfirmDeleteTrailSessionId(null);
+                                    if (res.deleted) {
+                                      setTrailSafetySessions((prev) =>
+                                        prev.filter((item) => item.id !== sess.id)
+                                      );
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-[11px] font-bold text-white cursor-pointer"
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTrailSessionId(null)}
+                                  className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-[11px] font-bold text-stone-300 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTrailSessionId(sess.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/40 text-[11px] font-bold text-rose-200 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete Track</span>
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
                     </div>
                   );

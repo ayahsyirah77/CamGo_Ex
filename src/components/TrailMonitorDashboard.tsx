@@ -4,6 +4,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   BatteryWarning,
   Check,
   ChevronDown,
@@ -18,6 +19,7 @@ import {
   FileText,
   Gauge,
   Grid2x2,
+  History,
   LogOut,
   Map as MapIcon,
   MapPin,
@@ -35,6 +37,7 @@ import {
   ShieldCheck,
   Siren,
   Thermometer,
+  Trash2,
   UserPlus,
   Users,
   Wind,
@@ -99,12 +102,20 @@ import { evaluateOverdueTransition } from '../utils/overdueWatchdog';
 import {
   buildTrailIncidentReport,
   classifyTrailHikerStatus,
+  deleteCompletedTrailTrack,
   downloadSarReportGeoJson,
   downloadSarReportJson,
   fetchTrailSessionSubcollections,
   saveTrailIncidentReportToCloud,
 } from '../services/trailTrackingStore';
 import { TrailMonitorMapPane } from './TrailMonitorMapPane';
+import { CompletedTracksArchiveView } from './CompletedTracksArchiveView';
+import { LiveTrailSarCommandView } from './LiveTrailSarCommandView';
+import {
+  flushPendingTrailOpsOutbox,
+  notifyTrailAlert,
+} from '../services/trailLiveOpsService';
+import { registerTrailFcmToken } from '../utils/trailPushRegistration';
 import {
   TrailReportGeneratorModal,
   TrailReportType,
@@ -123,7 +134,7 @@ type StatusFilter =
   | 'live'
   | 'off_trail'
   | 'completed';
-type CommandNavTab = 'monitor' | 'trails' | 'dispatches' | 'weather' | 'settings';
+type CommandNavTab = 'monitor' | 'archive' | 'trails' | 'dispatches' | 'weather' | 'settings';
 
 const COMMAND_ALLOWED_ROLES = new Set([
   'admin',
@@ -261,10 +272,59 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
   const [scanningBeacons, setScanningBeacons] = useState(false);
 
   const [activeNavTab, setActiveNavTab] = useState<CommandNavTab>('monitor');
+  const [navStack, setNavStack] = useState<CommandNavTab[]>([]);
+  const [archiveShowDemoQa, setArchiveShowDemoQa] = useState<boolean>(false);
+  const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<TrailSafetySession | null>(null);
+  const [deletingTrackId, setDeletingTrackId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<MonitorViewMode>('overview');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedTrailFilter, setSelectedTrailFilter] = useState<string>('all');
   const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null);
+  const [liveSarView, setLiveSarView] = useState<{
+    trailKey: string;
+    trailTitle: string;
+    focusSessionId: string | null;
+  } | null>(null);
+  const [liveDropdownOpen, setLiveDropdownOpen] = useState(false);
+  const [liveDropdownQuery, setLiveDropdownQuery] = useState('');
+  const [liveDropdownStatusFilter, setLiveDropdownStatusFilter] = useState<string>('all');
+  const liveDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!liveDropdownOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (liveDropdownRef.current && !liveDropdownRef.current.contains(e.target as Node)) {
+        setLiveDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [liveDropdownOpen]);
+
+  const navigateTab = (next: CommandNavTab) => {
+    setLiveSarView(null);
+    setActiveNavTab((prev) => {
+      if (prev === next) return prev;
+      setNavStack((stack) => [...stack.slice(-9), prev]);
+      return next;
+    });
+  };
+
+  const handleScopedBack = () => {
+    if (liveSarView) {
+      setLiveSarView(null);
+      return;
+    }
+    setNavStack((stack) => {
+      if (stack.length === 0) {
+        setActiveNavTab('monitor');
+        return [];
+      }
+      const prev = stack[stack.length - 1];
+      setActiveNavTab(prev);
+      return stack.slice(0, -1);
+    });
+  };
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyRescueId, setBusyRescueId] = useState<string | null>(null);
@@ -312,15 +372,29 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
   }, []);
 
   useEffect(() => {
-    const onOnline = () => setIsOffline(false);
+    const onOnline = () => {
+      setIsOffline(false);
+      void flushPendingTrailOpsOutbox();
+    };
     const onOffline = () => setIsOffline(true);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      void flushPendingTrailOpsOutbox();
+    }
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
   }, []);
+
+  // Register/refresh Admin or SAR device FCM token for screen-off trail alerts
+  useEffect(() => {
+    if (!isAuthorized) return;
+    const uid = currentUser?.uid || auth?.currentUser?.uid;
+    if (!uid) return;
+    void registerTrailFcmToken(uid, isStrictAdmin ? 'admin' : 'sar');
+  }, [isAuthorized, isStrictAdmin, currentUser?.uid]);
 
   // Real-time Firestore listener (strictly authorized to admin / guide)
   useEffect(() => {
@@ -381,22 +455,56 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
 
         const nextStatus = result.recommendedStatus || 'overdue';
         watchdogFlaggedRef.current.add(sess.id);
+        const alertReasonText =
+          result.details ||
+          (result.reason === 'past_expected_return'
+            ? `Auto-watchdog: ${result.minutesOverdue}m past expected return (+60m grace)`
+            : `Auto-watchdog: No heartbeat ping for ${result.minutesOverdue}m`);
         void setDoc(
           doc(db, 'safety_sessions', sess.id),
           {
             status: nextStatus,
             ...(nextStatus === 'overdue' ? { overdueTriggeredAt: new Date(checkNow).toISOString() } : {}),
-            alertReason:
-              result.details ||
-              (result.reason === 'past_expected_return'
-                ? `Auto-watchdog: ${result.minutesOverdue}m past expected return (+60m grace)`
-                : `Auto-watchdog: No heartbeat ping for ${result.minutesOverdue}m`),
+            alertReason: alertReasonText,
             updatedAt: new Date(checkNow).toISOString(),
           },
           { merge: true }
-        ).catch(() => {
-          watchdogFlaggedRef.current.delete(sess.id);
-        });
+        )
+          .then(() => {
+            if (nextStatus === 'overdue' || nextStatus === 'pre_alert' || nextStatus === 'motion_alert') {
+              const coords = getSessionCoords(sess);
+              const alertType = nextStatus === 'motion_alert' ? 'hard_drop' : nextStatus;
+              const targetUids = [sess.uid, currentUser?.uid].filter(
+                (u): u is string => Boolean(u && u.trim())
+              );
+              void notifyTrailAlert({
+                sessionId: sess.id,
+                eventType: alertType,
+                severity: nextStatus === 'overdue' ? 'critical' : 'high',
+                title:
+                  nextStatus === 'overdue'
+                    ? `Overdue Hiker: ${sess.hikerName}`
+                    : `Trail Alert: ${sess.hikerName}`,
+                body: `${sess.trailName} · ${alertReasonText}`,
+                lastKnownLocation: {
+                  lat: coords.lat,
+                  lng: coords.lng,
+                  accuracy: sess.telemetry?.gpsAccuracy ?? null,
+                  batteryPercent: getSessionBattery(sess),
+                  recordedAt: sess.lastHeartbeatAt || sess.updatedAt,
+                },
+                targetUids,
+                emergencyContact: {
+                  name: sess.emergencyContactName,
+                  phone: sess.emergencyContactPhone || sess.emergencyContact,
+                },
+                hikerName: sess.hikerName,
+              });
+            }
+          })
+          .catch(() => {
+            watchdogFlaggedRef.current.delete(sess.id);
+          });
       });
     };
 
@@ -930,6 +1038,28 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
     showToast(`${sess.hikerName} marked safe.`);
   };
 
+  const handleDeleteCompletedTrack = async (sess: TrailSafetySession): Promise<boolean> => {
+    setDeletingTrackId(sess.id);
+    try {
+      const res = await deleteCompletedTrailTrack(sess.id, {
+        status: sess.status,
+        isActive: sess.isActive,
+        ownerUid: (sess as { userId?: string; uid?: string }).userId || (sess as { uid?: string }).uid || null,
+        isAdmin: isStrictAdmin || isAuthorized,
+      });
+      if (!res.deleted) {
+        showToast(res.reason || 'Cannot delete this track.');
+        return false;
+      }
+      setCompletedSessions((prev) => prev.filter((item) => item.id !== sess.id));
+      showToast(`Deleted completed track for ${sess.hikerName}.`);
+      return true;
+    } finally {
+      setDeletingTrackId(null);
+      setDeleteConfirmTarget(null);
+    }
+  };
+
   // Auth-hydrating loading screen (prevents false "Restricted Command Access" flash)
   if (!authResolved) {
     return (
@@ -1107,7 +1237,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveNavTab('dispatches')}
+            onClick={() => navigateTab('dispatches')}
             className={`h-10 px-3 rounded-xl border flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer transition-all ${
               isSosActive
                 ? 'bg-rose-950/75 border-rose-400 shadow-[0_0_18px_rgba(244,63,94,0.35)] animate-pulse'
@@ -1138,7 +1268,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveNavTab('settings')}
+            onClick={() => navigateTab('settings')}
             className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
               activeNavTab === 'settings'
                 ? 'bg-[#174639] border-emerald-400 text-emerald-300'
@@ -1160,6 +1290,49 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
               <LogOut className="w-4 h-4" />
             </button>
           )}
+        </div>
+
+        {/* Scoped Workspace Navigation Bar + Back button (always visible, including embedded Admin Workspace) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {navStack.length > 0 && (
+            <button
+              type="button"
+              onClick={handleScopedBack}
+              className="h-8 px-2.5 rounded-lg bg-[#0e2620] hover:bg-[#174639] border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              aria-label="Back to previous workspace view"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{language === 'bm' ? 'Kembali' : 'Back'}</span>
+            </button>
+          )}
+          {(
+            [
+              { id: 'monitor', label: 'Monitor', icon: Activity },
+              { id: 'archive', label: 'Archive', icon: History },
+              { id: 'trails', label: 'Trails', icon: Route },
+              { id: 'dispatches', label: 'Dispatches', icon: MessageSquare },
+              { id: 'weather', label: 'Weather', icon: CloudRain },
+              { id: 'settings', label: 'Settings', icon: Settings },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeNavTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => navigateTab(tab.id)}
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#174639] border-emerald-400 text-white'
+                    : 'bg-[#0c1f1a] hover:bg-[#102923] border-[#1a3a31] text-emerald-100/65 hover:text-white'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-emerald-300' : ''}`} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </header>
 
@@ -1363,7 +1536,265 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
 
         {/* TAB 1: MONITOR */}
         {activeNavTab === 'monitor' && (
+          liveSarView ? (
+            <LiveTrailSarCommandView
+              sessions={sessions.filter((s) =>
+                liveSarView.trailKey === '__all__'
+                  ? true
+                  : getSessionTrailKey(s) === liveSarView.trailKey
+              )}
+              initialFocusSessionId={liveSarView.focusSessionId}
+              trailTitle={liveSarView.trailTitle}
+              operatorUid={currentUser?.uid || auth?.currentUser?.uid || 'admin'}
+              operatorName={
+                currentUser?.displayName ||
+                currentUser?.fullName ||
+                currentUser?.email ||
+                'Trail Command'
+              }
+              language={language}
+              onBack={() => setLiveSarView(null)}
+              onSessionClosed={(closedId) => {
+                setSessions((prev) => prev.filter((item) => item.id !== closedId));
+                showToast('Trail session closed and marked safe.');
+              }}
+              onToast={showToast}
+            />
+          ) : (
           <>
+            {/* Searchable Live Trails Dropdown Selector + Full-Page SAR Command Launcher */}
+            <div ref={liveDropdownRef} className="relative z-30">
+              <div className="p-3 rounded-2xl bg-[#0c1f1a] border border-[#1d4439] flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-xl bg-[#0e3429] border border-emerald-400/40 flex items-center justify-center shrink-0">
+                    <Radio className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-300/80">
+                      {language === 'bm' ? 'Pemilih Laluan Langsung SAR' : 'Live Trails SAR Selector'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setLiveDropdownOpen((v) => !v)}
+                      className="w-full sm:w-auto max-w-full flex items-center justify-between gap-2 text-left text-xs sm:text-sm font-black text-white cursor-pointer hover:text-emerald-200 transition-colors"
+                      aria-expanded={liveDropdownOpen}
+                    >
+                      <span className="truncate">
+                        {sessions.length === 0
+                          ? language === 'bm'
+                            ? 'Tiada laluan aktif sekarang'
+                            : 'No active live trails right now'
+                          : `${sessions.length} active hiker${sessions.length === 1 ? '' : 's'} across ${activeTrailOptions.length} trail${activeTrailOptions.length === 1 ? '' : 's'}`}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-emerald-400 shrink-0 transition-transform ${
+                          liveDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {sessions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstTrail = activeTrailOptions[0];
+                      setLiveSarView({
+                        trailKey: selectedTrailFilter !== 'all' ? selectedTrailFilter : firstTrail?.trailKey || '__all__',
+                        trailTitle:
+                          selectedTrailFilter !== 'all'
+                            ? selectedTrailOption?.trailName || selectedTrailFilter
+                            : firstTrail?.trailName || 'All Active Trails',
+                        focusSessionId: null,
+                      });
+                    }}
+                    className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Radar className="w-3.5 h-3.5" />
+                    <span>{language === 'bm' ? 'Buka Paparan SAR Penuh' : 'Open Full-Page SAR View'}</span>
+                  </button>
+                )}
+              </div>
+
+              {liveDropdownOpen && (
+                <div className="mt-2 rounded-2xl bg-[#091914] border border-emerald-500/40 shadow-2xl p-3 space-y-2.5 max-h-[420px] overflow-y-auto">
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      value={liveDropdownQuery}
+                      onChange={(e) => setLiveDropdownQuery(e.target.value)}
+                      placeholder="Search trail name, hiker name, or status..."
+                      className="flex-1 min-w-[180px] h-9 px-3 rounded-xl bg-[#061411] border border-[#1d4439] text-xs text-white placeholder:text-emerald-100/40 focus:outline-none focus:border-emerald-400"
+                    />
+                    <select
+                      value={liveDropdownStatusFilter}
+                      onChange={(e) => setLiveDropdownStatusFilter(e.target.value)}
+                      aria-label="Filter live trails by status"
+                      className="h-9 px-2.5 rounded-xl bg-[#061411] border border-[#1d4439] text-xs font-bold text-emerald-100 focus:outline-none focus:border-emerald-400"
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="active">Active</option>
+                      <option value="resting">Resting</option>
+                      <option value="weak_signal">Weak Signal</option>
+                      <option value="off_trail">Off-Trail</option>
+                      <option value="motion_alert">Motion Alert</option>
+                      <option value="pre_alert">Pre-Alert</option>
+                      <option value="returning">Returning</option>
+                      <option value="overdue">Overdue</option>
+                    </select>
+                  </div>
+
+                  {(() => {
+                    const q = liveDropdownQuery.trim().toLowerCase();
+                    const enriched = sessions
+                      .map((sess) => {
+                        const health = getSignalHealthState(sess, nowMs);
+                        const gf = geofenceBySessionId[sess.id];
+                        const classified = classifyTrailHikerStatus({
+                          status: sess.status,
+                          isActive: sess.isActive,
+                          checkedOutAt: sess.checkedOutAt,
+                          emergencyStatus: sess.emergencyStatus,
+                          alertFlags: sess.alertFlags,
+                          inactivityState: sess.inactivityState,
+                          isOnline: sess.telemetry?.isOnline,
+                          gpsAccuracy: sess.telemetry?.gpsAccuracy ?? null,
+                          lastPingAgeSec: health.ageSeconds,
+                          isOffTrail: gf?.isOffTrail,
+                          isAtDestination: sess.isAtDestination,
+                          isReturning: sess.isReturning,
+                        });
+                        return { sess, classified, health };
+                      })
+                      .filter(({ sess, classified }) => {
+                        if (liveDropdownStatusFilter !== 'all') {
+                          const sStatus = classified.status;
+                          if (liveDropdownStatusFilter === 'active' && sStatus !== 'active') return false;
+                          if (liveDropdownStatusFilter === 'resting' && sess.status !== 'resting') return false;
+                          if (liveDropdownStatusFilter === 'weak_signal' && sStatus !== 'weak_signal') return false;
+                          if (liveDropdownStatusFilter === 'off_trail' && sStatus !== 'off_trail') return false;
+                          if (
+                            liveDropdownStatusFilter === 'motion_alert' &&
+                            sess.status !== 'motion_alert' &&
+                            !sess.alertFlags?.hardDrop &&
+                            !sess.alertFlags?.extremeSlip
+                          )
+                            return false;
+                          if (
+                            liveDropdownStatusFilter === 'pre_alert' &&
+                            sess.status !== 'pre_alert' &&
+                            !sess.alertFlags?.preAlert
+                          )
+                            return false;
+                          if (liveDropdownStatusFilter === 'returning' && !sess.isReturning && sess.status !== 'returning')
+                            return false;
+                          if (liveDropdownStatusFilter === 'overdue' && sStatus !== 'overdue' && sess.status !== 'overdue')
+                            return false;
+                        }
+                        if (!q) return true;
+                        const hay = `${sess.trailName} ${sess.hikerName} ${classified.labelEn} ${sess.status}`.toLowerCase();
+                        return hay.includes(q);
+                      })
+                      .sort((a, b) => getSessionUrgencyRank(a.sess, nowMs) - getSessionUrgencyRank(b.sess, nowMs));
+
+                    if (enriched.length === 0) {
+                      return (
+                        <div className="p-4 text-center text-xs text-emerald-100/55">
+                          No live trails match your search/status filter.
+                        </div>
+                      );
+                    }
+
+                    const byTrail = new Map<string, typeof enriched>();
+                    enriched.forEach((item) => {
+                      const key = getSessionTrailKey(item.sess);
+                      const list = byTrail.get(key) || [];
+                      list.push(item);
+                      byTrail.set(key, list);
+                    });
+
+                    return (
+                      <div className="space-y-2.5">
+                        {Array.from(byTrail.entries()).map(([trailKey, items]) => {
+                          const trailTitle = items[0]?.sess.trailName || trailKey;
+                          return (
+                            <div
+                              key={trailKey}
+                              className="rounded-xl bg-[#0c1f1a] border border-[#1a3a31] overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLiveDropdownOpen(false);
+                                  setLiveSarView({ trailKey, trailTitle, focusSessionId: null });
+                                }}
+                                className="w-full px-3 py-2 bg-[#0e2620] hover:bg-[#14352c] flex items-center justify-between gap-2 text-left cursor-pointer border-b border-[#1a3a31]"
+                              >
+                                <span className="text-xs font-black text-white truncate">
+                                  {trailTitle} — All Active Hikers ({items.length})
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono font-bold text-emerald-300 shrink-0">
+                                  Corridor Mode
+                                </span>
+                              </button>
+                              <div className="divide-y divide-[#163028]">
+                                {items.map(({ sess, classified, health }) => {
+                                  const badgeLabel =
+                                    sess.status === 'motion_alert'
+                                      ? 'Motion Alert'
+                                      : sess.status === 'pre_alert'
+                                      ? 'Pre-Alert'
+                                      : sess.status === 'resting'
+                                      ? 'Resting'
+                                      : sess.status === 'returning' || sess.isReturning
+                                      ? 'Returning'
+                                      : classified.labelEn;
+                                  return (
+                                    <button
+                                      key={sess.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setLiveDropdownOpen(false);
+                                        setLiveSarView({
+                                          trailKey,
+                                          trailTitle,
+                                          focusSessionId: sess.id,
+                                        });
+                                      }}
+                                      className="w-full px-3 py-2 hover:bg-[#102923] flex items-center justify-between gap-2 text-left cursor-pointer"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-bold text-white truncate">
+                                          {sess.hikerName} (Pax {sess.groupSize || 1})
+                                        </div>
+                                        <div className="text-[10px] font-mono text-emerald-100/55 truncate">
+                                          Last ping: {health.ageTextEn} · Alt {Math.round(sess.currentAltitude || 1450)}m
+                                        </div>
+                                      </div>
+                                      <span
+                                        className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border text-white shrink-0"
+                                        style={{
+                                          backgroundColor: `${classified.colorHex}33`,
+                                          borderColor: `${classified.colorHex}aa`,
+                                        }}
+                                      >
+                                        {badgeLabel}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
             {/* Trail Selector Row + 3-Icon View Switcher (matching mockup) */}
             <div className="flex flex-wrap sm:flex-nowrap items-end sm:items-center justify-between gap-2.5">
               <div className="flex flex-col gap-1 min-w-0 flex-1 sm:max-w-[360px]">
@@ -1741,13 +2172,26 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                             Track
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => void handleMarkSafe(sess)}
-                          className="h-8 px-2.5 rounded-lg bg-[#081713] hover:bg-[#102923] border border-[#1a3a31] text-stone-300 text-[11px] font-bold cursor-pointer ml-auto"
-                        >
-                          Safe
-                        </button>
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkSafe(sess)}
+                            className="h-8 px-2.5 rounded-lg bg-[#081713] hover:bg-[#102923] border border-[#1a3a31] text-stone-300 text-[11px] font-bold cursor-pointer"
+                          >
+                            Safe
+                          </button>
+                          {(sess.status === 'completed' || sess.isActive === false) && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirmTarget(sess)}
+                              className="h-8 px-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/75 border border-rose-500/40 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title="Delete completed track"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span className="hidden sm:inline">Delete Track</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1755,21 +2199,50 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
               </div>
             )}
           </>
+          )
+        )}
+
+        {/* TAB 1B: COMPLETED TRACKS REPORT & ARCHIVE */}
+        {activeNavTab === 'archive' && (
+          <CompletedTracksArchiveView
+            liveCompletedSessions={completedSessions}
+            isStrictAdmin={isStrictAdmin}
+            language={language}
+            initialShowDemoQa={archiveShowDemoQa}
+            onDeleteCompletedTrack={handleDeleteCompletedTrack}
+            onBackFromArchive={handleScopedBack}
+            onToast={showToast}
+          />
         )}
 
         {/* TAB 2: TRAILS DIRECTORY */}
         {activeNavTab === 'trails' && (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-black text-white">Cameron Highlands Trails</h2>
-              <button
-                type="button"
-                onClick={() => setRegisterModalOpen(true)}
-                className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Register Group</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {isStrictAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArchiveShowDemoQa(true);
+                      navigateTab('archive');
+                    }}
+                    className="h-8 px-3 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/50 text-sky-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>Open Demo QA Replay</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setRegisterModalOpen(true)}
+                  className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Register Group</span>
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {visibleTrails.map((trail) => {
@@ -1967,10 +2440,11 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
 
       {/* Fixed 5-Tab Bottom Navigation Bar (Standalone Mode — matching mockup) */}
       {!embedded && (
-        <nav className="fixed bottom-0 inset-x-0 z-50 h-16 bg-[#071511]/95 backdrop-blur-lg border-t border-[#1a3a31] flex items-center justify-around px-2">
+        <nav className="fixed bottom-0 inset-x-0 z-50 h-16 bg-[#071511]/95 backdrop-blur-lg border-t border-[#1a3a31] flex items-center justify-around px-1">
           {(
             [
               { id: 'monitor', label: 'Monitor', icon: Activity },
+              { id: 'archive', label: 'Archive', icon: History },
               { id: 'trails', label: 'Trails', icon: Route },
               { id: 'dispatches', label: 'Dispatches', icon: MessageSquare },
               { id: 'weather', label: 'Weather', icon: CloudRain },
@@ -1983,7 +2457,7 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveNavTab(tab.id)}
+                onClick={() => navigateTab(tab.id)}
                 className={`flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-[10px] font-semibold cursor-pointer transition-colors ${
                   active ? 'text-white' : 'text-emerald-100/45 hover:text-emerald-100/80'
                 }`}
@@ -2701,6 +3175,38 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
         defaultReportType={reportDefaultType}
         language={language}
       />
+
+      {/* Delete Completed Track Confirmation Modal */}
+      {deleteConfirmTarget && (
+        <div className="fixed inset-0 z-[295] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0b1f1a] border border-rose-500/50 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center gap-2 text-rose-300 font-black text-sm">
+              <Trash2 className="w-4 h-4" />
+              <span>Delete Completed Track?</span>
+            </div>
+            <p className="text-xs text-emerald-100/75 leading-relaxed">
+              Permanently delete <strong>{deleteConfirmTarget.trailName}</strong> ({deleteConfirmTarget.hikerName}) from local cache and cloud archive? Active sessions cannot be deleted.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmTarget(null)}
+                className="h-9 px-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-bold text-stone-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingTrackId)}
+                onClick={() => void handleDeleteCompletedTrack(deleteConfirmTarget)}
+                className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {deletingTrackId ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

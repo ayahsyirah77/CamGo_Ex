@@ -55,6 +55,8 @@ import {
   Flag,
   Coffee,
   ShieldCheck,
+  Award,
+  Trash2,
 } from 'lucide-react';
 import {
   CAMERON_TRAILS,
@@ -87,6 +89,11 @@ import {
   removeSavedTrailContact,
   saveTrailContact,
 } from '../utils/contactPicker';
+import { notifyTrailAlert } from '../services/trailLiveOpsService';
+import {
+  registerTrailFcmToken,
+  shouldShowIosPushInstallPrompt,
+} from '../utils/trailPushRegistration';
 import { UserProfile, firebaseService } from '../services/firebase';
 import { weatherService, TrailSafetyStatus } from '../services/weather';
 import {
@@ -140,12 +147,15 @@ import {
   bufferTrailPingLocal,
   classifyTrailHikerStatus,
   computeDynamicTrailEta,
+  deleteCompletedTrailTrack,
   dispatchImmediateTrailAlert,
   evaluateDestinationAndReturnTrip,
   flushPendingTrailTrackingData,
   recordAndSyncMotionEvent,
   syncTrailSessionShadowDoc,
 } from '../services/trailTrackingStore';
+import { recordVerifiedTrailCheckout } from '../services/trailPassportService';
+import { TrailHikingPassportModal } from './TrailHikingPassportModal';
 import { sendOrQueueEmergencySos, SosDispatchOutcome } from '../services/offlineSosQueue';
 import { mintTrailStampOnEvent } from '../services/tripJournalService';
 import { useCamGoSync } from '../context/CamGoSyncProvider';
@@ -499,9 +509,12 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [timeRemainingSeconds, setTimeRemainingSeconds] = useState<number>(0);
   const [isOverdue, setIsOverdue] = useState(false);
   const [safeCheckoutConfirm, setSafeCheckoutConfirm] = useState<{
+    sessionId?: string;
+    ownerUid?: string | null;
     trailName: string;
     contactName: string;
     whatsappUrl: string;
+    rankUpMessage?: string | null;
     stats?: {
       distanceKm: string;
       durationLabel: string;
@@ -510,6 +523,10 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     };
     summaryData?: HikeSummaryCardData;
   } | null>(null);
+  const [isTrailPassportOpen, setIsTrailPassportOpen] = useState(false);
+  const [confirmDeleteCheckoutTrack, setConfirmDeleteCheckoutTrack] = useState(false);
+  const [sensorPermissionAlert, setSensorPermissionAlert] = useState<string | null>(null);
+  const [hapticsStatus, setHapticsStatus] = useState<'active' | 'unsupported' | 'blocked'>('active');
   const [preHikeChecklistDraft, setPreHikeChecklistDraft] =
     useState<PreHikeChecklistData | null>(() => loadPreHikeChecklistLocal('prehike_draft'));
   const [showPreHikeChecklistModal, setShowPreHikeChecklistModal] = useState(false);
@@ -541,6 +558,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     alertMessage: string;
     outcome: SosDispatchOutcome;
   } | null>(null);
+  const [iosPushPromptDismissed, setIosPushPromptDismissed] = useState(false);
+  const trailPushRegisteredUidRef = useRef<string | null>(null);
   const [sosActive, setSosActive] = useState(false);
   const [manualSosDispatching, setManualSosDispatching] = useState(false);
   const [manualSosReceipt, setManualSosReceipt] = useState<{
@@ -2018,6 +2037,17 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     setTimeout(() => map.invalidateSize(), 150);
   }, [selectedTrail, passportUnlocked, isOpen, currentGps.hasRealFix, currentGps.lat, currentGps.lng]);
 
+  // Register/refresh hiker device FCM token for screen-off safety alerts while on trail
+  useEffect(() => {
+    if (!activeSession || activeSession.isActive === false || activeSession.status === 'completed') {
+      return;
+    }
+    const uid = auth?.currentUser?.uid || activeSession.uid;
+    if (!uid || trailPushRegisteredUidRef.current === uid) return;
+    trailPushRegisteredUidRef.current = uid;
+    void registerTrailFcmToken(uid, 'hiker');
+  }, [activeSession?.id, activeSession?.isActive, activeSession?.status, activeSession?.uid]);
+
   // Combined 1-Second Safety Monitor Loop focused on Overdue Check-Out & 5-Min Start Failsafe
   useEffect(() => {
     if (
@@ -2119,6 +2149,26 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               ? { ...prev, status: 'overdue', overdueAlertSent: true }
               : prev
           );
+          void notifyTrailAlert({
+            sessionId: latestSess.id,
+            eventType: 'overdue',
+            severity: 'critical',
+            title: `Overdue Trail Check-Out: ${latestSess.hikerName}`,
+            body: `${latestSess.trailName} · Expected return time expired without check-out.`,
+            lastKnownLocation: {
+              lat: latestCoord.lat,
+              lng: latestCoord.lng,
+              accuracy: latestCoord.accuracy ?? null,
+              batteryPercent: liveTel?.batteryPercent ?? null,
+              recordedAt: new Date().toISOString(),
+            },
+            targetUids: latestSess.uid ? [latestSess.uid] : [],
+            emergencyContact: {
+              name: latestSess.emergencyContactName,
+              phone: latestSess.emergencyContactPhone || latestSess.emergencyContact || '',
+            },
+            hikerName: latestSess.hikerName,
+          });
         }
       } else {
         setTimeRemainingSeconds(remaining);
@@ -2892,6 +2942,62 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       });
       setPassportUnlocked(true);
 
+      // Auto-activate Motion Fall Sensor & Pocket Haptic Cues inside the start-trail user gesture
+      setSafetySuiteSettings((prev) => ({
+        ...prev,
+        fallDetectionEnabled: true,
+        inactivityCheckEnabled: true,
+      }));
+      setPocketHapticNavEnabled(true);
+      const hasVibration =
+        typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+      if (hasVibration) {
+        setHapticsStatus('active');
+        try {
+          navigator.vibrate([45, 30, 45]);
+        } catch {
+          setHapticsStatus('blocked');
+        }
+      } else {
+        setHapticsStatus('unsupported');
+      }
+
+      const hasDeviceMotion = typeof window !== 'undefined' && 'DeviceMotionEvent' in window;
+      if (!hasDeviceMotion) {
+        setSensorPermissionAlert(
+          language === 'bm'
+            ? 'Sensor gerakan tidak disokong pada peranti/pelayar ini. Mod sandaran GPS & haptik aktif.'
+            : 'Motion fall sensor is not supported on this device/browser. Using GPS-only fallback monitoring.'
+        );
+      } else {
+        void fallMonitor
+          .requestMotionPermission()
+          .then((granted) => {
+            if (granted) {
+              setSensorPermissionAlert(
+                hasVibration
+                  ? null
+                  : language === 'bm'
+                  ? 'Sensor jatuh aktif, tetapi getaran haptik tidak disokong (menggunakan amaran skrin & audio).'
+                  : 'Fall sensor active, but device vibration is unsupported — using visual/audio fallback cues.'
+              );
+            } else {
+              setSensorPermissionAlert(
+                language === 'bm'
+                  ? 'Kebenaran sensor jatuh ditolak/disekat. Ketik "Benarkan Sensor" dalam Panel Keselamatan untuk mengaktifkan.'
+                  : 'Motion fall sensor permission was denied or blocked. Tap "Enable Motion Sensor" to allow auto fall alerts.'
+              );
+            }
+          })
+          .catch(() => {
+            setSensorPermissionAlert(
+              language === 'bm'
+                ? 'Gagal memulakan sensor jatuh automatik. Sila benarkan kebenaran gerakan peranti.'
+                : 'Unable to auto-start motion fall sensor. Please grant motion permission in your browser settings.'
+            );
+          });
+      }
+
       // Sync to Firestore / IndexedDB outbox in background with timeout fallback
       void syncTrailSessionToCloudOrQueue(newSession, true)
         .then(async (syncRes) => {
@@ -3437,10 +3543,42 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         summaryWeather?.precipitation24hMm ?? 0,
         endingSession.trailName || selectedTrail.name
       );
+      let rankUpMessage: string | null = null;
+      try {
+        const passportOutcome = await recordVerifiedTrailCheckout({
+          uid: currentUser?.uid,
+          sessionId: endingSession.id,
+          trailId: endingSession.trailId || selectedTrail.id,
+          trailName: endingSession.trailName || selectedTrail.name,
+          distanceKm: distKmVal,
+          elevationGainM: Math.round(elevGainM),
+          durationSec,
+          verifiedCheckout: Boolean(checkoutBeacon),
+          hadIncident: Boolean(
+            endingSession.alertFlags?.hardDrop ||
+              endingSession.alertFlags?.extremeSlip ||
+              endingSession.status === 'sos'
+          ),
+        });
+        if (passportOutcome.rankedUp) {
+          rankUpMessage = `${passportOutcome.newRank.badgeIcon} ${
+            language === 'bm'
+              ? `Pangkat baharu dicapai: ${passportOutcome.newRank.titleBm}!`
+              : `Rank Up! You are now ${passportOutcome.newRank.titleEn}!`
+          }`;
+        }
+      } catch {
+        // Non-blocking passport stamp error
+      }
+
+      setConfirmDeleteCheckoutTrack(false);
       setSafeCheckoutConfirm({
+        sessionId: endingSession.id,
+        ownerUid: currentUser?.uid || null,
         trailName: endingSession.trailName,
         contactName: endingSession.emergencyContactName || 'Emergency Contact',
         whatsappUrl: buildSafeCheckoutWhatsAppUrl(endingSession),
+        rankUpMessage,
         stats: {
           distanceKm: distKmVal.toFixed(2),
           durationLabel,
@@ -3967,6 +4105,29 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           batteryPercent: telemetry.batteryPercent ?? null,
           magnitude: evt.magnitude,
         });
+        void notifyTrailAlert({
+          sessionId: sess.id,
+          eventType: evt.type,
+          severity: 'critical',
+          title:
+            evt.type === 'extreme_slip'
+              ? `Extreme Slip Alert: ${sess.hikerName}`
+              : `Hard Drop Alert: ${sess.hikerName}`,
+          body: `${sess.trailName} · Motion spike (${evt.magnitude.toFixed(1)}G) detected.`,
+          lastKnownLocation: {
+            lat: gps.hasRealFix ? gps.lat : sess.lastKnownLat ?? 0,
+            lng: gps.hasRealFix ? gps.lng : sess.lastKnownLng ?? 0,
+            accuracy: gps.accuracy ?? null,
+            batteryPercent: telemetry.batteryPercent ?? null,
+            recordedAt: nowIso,
+          },
+          targetUids: sess.uid ? [sess.uid] : [],
+          emergencyContact: {
+            name: sess.emergencyContactName,
+            phone: sess.emergencyContactPhone || sess.emergencyContact || '',
+          },
+          hikerName: sess.hikerName,
+        });
       } else if (evt.type === 'inactivity_prompt') {
         const updated: TrailSafetySession = {
           ...sess,
@@ -4012,6 +4173,26 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           lng: gps.hasRealFix ? gps.lng : sess.lastKnownLng ?? 0,
           accuracy: gps.accuracy ?? null,
           batteryPercent: telemetry.batteryPercent ?? null,
+        });
+        void notifyTrailAlert({
+          sessionId: sess.id,
+          eventType: 'pre_alert',
+          severity: 'high',
+          title: `No-Response Pre-Alert: ${sess.hikerName}`,
+          body: `${sess.trailName} · Hiker did not respond to 5-minute safety check-in.`,
+          lastKnownLocation: {
+            lat: gps.hasRealFix ? gps.lat : sess.lastKnownLat ?? 0,
+            lng: gps.hasRealFix ? gps.lng : sess.lastKnownLng ?? 0,
+            accuracy: gps.accuracy ?? null,
+            batteryPercent: telemetry.batteryPercent ?? null,
+            recordedAt: nowIso,
+          },
+          targetUids: sess.uid ? [sess.uid] : [],
+          emergencyContact: {
+            name: sess.emergencyContactName,
+            phone: sess.emergencyContactPhone || sess.emergencyContact || '',
+          },
+          hikerName: sess.hikerName,
         });
       } else if (evt.type === 'resumed') {
         const nextFlags = {
@@ -4496,6 +4677,33 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
         {/* Single Clean Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-5 py-3.5 sm:py-5 pb-8 sm:pb-6 space-y-4">
+          {activeSession && !iosPushPromptDismissed && shouldShowIosPushInstallPrompt() && (
+            <div className="p-3 rounded-2xl bg-sky-950/75 border border-sky-400/50 text-sky-100 flex items-start justify-between gap-2.5 text-xs">
+              <div className="flex items-start gap-2 min-w-0">
+                <Smartphone className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-white">
+                    {language === 'bm'
+                      ? 'Aktifkan Notifikasi Skrin Mati (iOS)'
+                      : 'Enable Screen-Off Safety Alerts (iOS)'}
+                  </div>
+                  <p className="text-[11px] text-sky-100/80 leading-snug">
+                    {language === 'bm'
+                      ? 'Pada iPhone/iPad Safari, ketik ikon Kongsi → "Add to Home Screen" untuk menerima amaran kecemasan ketika skrin ditutup.'
+                      : 'On iPhone/iPad Safari, tap Share → "Add to Home Screen" to receive critical trail safety pushes while your screen is locked.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIosPushPromptDismissed(true)}
+                className="text-sky-200/70 hover:text-white p-1 shrink-0 cursor-pointer"
+                aria-label="Dismiss iOS push reminder"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {!passportUnlocked && safeCheckoutConfirm && (
             <div className="p-4 rounded-2xl bg-emerald-950/85 border-2 border-emerald-400 text-emerald-100 shadow-xl space-y-2.5 animate-in fade-in duration-200">
               <div className="flex items-start justify-between gap-2">
@@ -4583,7 +4791,60 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     </span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setIsTrailPassportOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-extrabold text-xs cursor-pointer"
+                >
+                  <Award className="w-4 h-4 shrink-0" />
+                  <span>{language === 'bm' ? 'Pasport Pendakian' : 'Hiking Passport'}</span>
+                </button>
+                {safeCheckoutConfirm.sessionId && (
+                  confirmDeleteCheckoutTrack ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await deleteCompletedTrailTrack(safeCheckoutConfirm.sessionId!, {
+                            status: 'completed',
+                            isActive: false,
+                            ownerUid: safeCheckoutConfirm.ownerUid || currentUser?.uid || null,
+                            isAdmin: isStrictAdminUser(currentUser) || isAllowedAdminEmail(auth?.currentUser?.email),
+                          });
+                          setConfirmDeleteCheckoutTrack(false);
+                          if (res.deleted) {
+                            setSafeCheckoutConfirm(null);
+                          }
+                        }}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer"
+                      >
+                        {language === 'bm' ? 'Sahkan Padam' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCheckoutTrack(false)}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs cursor-pointer"
+                      >
+                        {language === 'bm' ? 'Batal' : 'Cancel'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteCheckoutTrack(true)}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl bg-rose-950/75 hover:bg-rose-900/80 border border-rose-500/45 text-rose-200 font-extrabold text-xs cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span>{language === 'bm' ? 'Padam Rekod' : 'Delete Track'}</span>
+                    </button>
+                  )
+                )}
               </div>
+              {safeCheckoutConfirm.rankUpMessage && (
+                <div className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-100 text-xs font-extrabold">
+                  {safeCheckoutConfirm.rankUpMessage}
+                </div>
+              )}
               <HikeSummaryCardModal
                 isOpen={showSummaryCardModal}
                 onClose={() => setShowSummaryCardModal(false)}
@@ -4712,8 +4973,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   : 'No registration or email required. Your check-in record, Quick Ping locations, and overdue return timer save locally even with zero signal and auto-sync when cellular data reconnects, giving your Emergency Contact a live tracking link.'}
               </p>
 
-              {/* Download PDF Field Guide & Technical Reference Button */}
-              <div className="pt-1 pb-1">
+              {/* Download PDF Field Guide & Trail Hiking Passport Row */}
+              <div className="pt-1 pb-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleDownloadPdfGuide}
@@ -4729,6 +4990,16 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       : language === 'bm'
                         ? 'Muat Turun Panduan PDF (Luar Talian)'
                         : 'Download PDF Guide'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsTrailPassportOpen(true)}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-amber-950/60 hover:bg-amber-900/65 text-amber-100 border border-amber-500/45 font-bold text-xs flex items-center justify-center gap-2 shadow cursor-pointer active:scale-95 transition-all"
+                >
+                  <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    {language === 'bm' ? 'Pasport Pendakian & Pangkat' : 'Trail Hiking Passport'}
                   </span>
                 </button>
               </div>
@@ -6055,6 +6326,34 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
               {/* Centered Telemetry Strip: Turn-Around Sunset Pill, Pocket Haptic Nav, Manual Survival Mode, Resting Badge & Warnings */}
               <div className="space-y-2">
+                {sensorPermissionAlert && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-950/80 border border-amber-400/55 text-amber-100 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="leading-snug">{sensorPermissionAlert}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await fallMonitor.requestMotionPermission();
+                          if (ok) setSensorPermissionAlert(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold text-[10px] cursor-pointer"
+                      >
+                        {language === 'bm' ? 'Benarkan Sensor' : 'Enable Sensor'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSensorPermissionAlert(null)}
+                        className="p-1 rounded hover:bg-white/10 text-amber-200 cursor-pointer"
+                        aria-label="Dismiss sensor alert"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                   <TurnAroundPill
                     language={language}
@@ -6081,6 +6380,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                         ? `Nav Haptik Poket: ${pocketHapticNavEnabled ? 'ON' : 'OFF'}`
                         : `Pocket Haptic Nav: ${pocketHapticNavEnabled ? 'ON' : 'OFF'}`}
                     </span>
+                    {hapticsStatus !== 'active' && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 text-[9px] font-mono">
+                        {hapticsStatus === 'unsupported' ? 'NO VIB' : 'BLOCKED'}
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -8251,6 +8555,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           </div>
         </div>
       )}
+
+      {/* Dedicated Trail Hiking Passport & Rank Progression Modal */}
+      <TrailHikingPassportModal
+        isOpen={isTrailPassportOpen}
+        onClose={() => setIsTrailPassportOpen(false)}
+        uid={currentUser?.uid}
+        language={language}
+      />
     </div>
   );
 };

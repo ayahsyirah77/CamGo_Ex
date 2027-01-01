@@ -13,6 +13,7 @@
 import { openDB, IDBPDatabase } from 'idb';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -20,16 +21,18 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { calculateHaversineDistance } from '../utils/beaconUtils';
 import { triggerBlobDownload } from '../utils/sarExport';
 
 export const TRAIL_TRACKING_IDB_NAME = 'camgo_trail_tracking_v1';
-export const TRAIL_TRACKING_IDB_VERSION = 1;
+export const TRAIL_TRACKING_IDB_VERSION = 2;
 export const STORE_PENDING_PINGS = 'pending_pings';
 export const STORE_PENDING_MOTION_EVENTS = 'pending_motion_events';
 export const STORE_PENDING_REPORTS = 'pending_incident_reports';
+export const STORE_COMPLETED_ARCHIVE = 'completed_archive';
 
 export const OFFLINE_CARRIER_GAP_SEC = 120;
 export const WEAK_GPS_ACCURACY_M = 45;
@@ -213,6 +216,9 @@ function getTrackingDb(): Promise<IDBPDatabase> {
         if (!idb.objectStoreNames.contains(STORE_PENDING_REPORTS)) {
           const rp = idb.createObjectStore(STORE_PENDING_REPORTS, { keyPath: 'id' });
           rp.createIndex('sessionId', 'sessionId', { unique: false });
+        }
+        if (!idb.objectStoreNames.contains(STORE_COMPLETED_ARCHIVE)) {
+          idb.createObjectStore(STORE_COMPLETED_ARCHIVE, { keyPath: 'id' });
         }
       },
     });
@@ -1089,3 +1095,188 @@ export function downloadSarReportJson(report: TrailIncidentReportSnapshot): void
     'application/json;charset=utf-8'
   );
 }
+
+/**
+ * Caches completed track records in IndexedDB for offline Archive browsing.
+ */
+export async function cacheCompletedSessionsArchiveLocal(
+  sessions: Record<string, unknown>[]
+): Promise<void> {
+  if (!sessions.length) return;
+  try {
+    const idb = await getTrackingDb();
+    const tx = idb.transaction(STORE_COMPLETED_ARCHIVE, 'readwrite');
+    for (const s of sessions) {
+      if (typeof s.id === 'string' && s.id) {
+        await tx.store.put(s);
+      }
+    }
+    await tx.done;
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function readCompletedSessionsArchiveLocal<T = Record<string, unknown>>(): Promise<T[]> {
+  try {
+    const idb = await getTrackingDb();
+    return (await idb.getAll(STORE_COMPLETED_ARCHIVE)) as T[];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Queries completed trail sessions from `trailSessions` (plus merges `safety_sessions`)
+ * with automatic IndexedDB fallback when offline or unavailable.
+ */
+export async function fetchCompletedTrailSessionsFromArchive<
+  T extends { id: string; status?: string; checkedOutAt?: string; completedAt?: unknown; updatedAt?: string }
+>(fallbackSessions: T[] = []): Promise<{ sessions: T[]; fromOfflineCache: boolean }> {
+  const byId = new Map<string, T>();
+  const mergeList = (list: T[]) => {
+    list.forEach((item) => {
+      if (!item?.id) return;
+      const existing = byId.get(item.id);
+      byId.set(item.id, existing ? { ...existing, ...item } : item);
+    });
+  };
+
+  // Seed with caller-supplied live completed sessions
+  mergeList(fallbackSessions.filter((s) => s.status === 'completed'));
+
+  if (!db || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    const cached = await readCompletedSessionsArchiveLocal<T>();
+    mergeList(cached);
+    return { sessions: Array.from(byId.values()), fromOfflineCache: true };
+  }
+
+  let cloudHit = false;
+  try {
+    const tsQuery = query(
+      collection(db, 'trailSessions'),
+      where('status', '==', 'completed'),
+      limit(150)
+    );
+    const snap = await getDocs(tsQuery);
+    const tsRows: T[] = [];
+    snap.forEach((d) => {
+      tsRows.push({ ...(d.data() as T), id: d.id });
+    });
+    mergeList(tsRows);
+    cloudHit = true;
+  } catch {
+    // May lack index or permission; fall back gracefully
+  }
+
+  try {
+    const ssQuery = query(
+      collection(db, 'safety_sessions'),
+      where('status', '==', 'completed'),
+      limit(150)
+    );
+    const snap = await getDocs(ssQuery);
+    const ssRows: T[] = [];
+    snap.forEach((d) => {
+      ssRows.push({ ...(d.data() as T), id: d.id });
+    });
+    mergeList(ssRows);
+    cloudHit = true;
+  } catch {
+    // Graceful fallback
+  }
+
+  const cached = await readCompletedSessionsArchiveLocal<T>();
+  if (!cloudHit) {
+    mergeList(cached);
+    return { sessions: Array.from(byId.values()), fromOfflineCache: true };
+  }
+
+  const finalList = Array.from(byId.values());
+  await cacheCompletedSessionsArchiveLocal(finalList as unknown as Record<string, unknown>[]);
+  return { sessions: finalList, fromOfflineCache: false };
+}
+
+/**
+ * Safely deletes a COMPLETED trail track from IndexedDB and Firestore
+ * (`trailSessions/{id}` & `safety_sessions/{id}`). Refuses to delete active
+ * sessions or destination beacons still marked active/under review.
+ */
+export async function deleteCompletedTrailTrack(
+  sessionId: string,
+  options: {
+    status?: string;
+    isActive?: boolean;
+    ownerUid?: string | null;
+    isAdmin?: boolean;
+  }
+): Promise<{ deleted: boolean; reason?: string }> {
+  if (!sessionId) return { deleted: false, reason: 'Missing session ID' };
+
+  const statusNorm = String(options.status || '').toLowerCase();
+  const isCompletedState =
+    statusNorm === 'completed' || statusNorm === 'safe' || options.isActive === false;
+  if (!isCompletedState) {
+    return {
+      deleted: false,
+      reason: 'Active sessions cannot be deleted. Complete safe check-out first.',
+    };
+  }
+
+  const currentUid = auth?.currentUser?.uid || null;
+  const isOwner = Boolean(currentUid && options.ownerUid && currentUid === options.ownerUid);
+  if (!options.isAdmin && !isOwner) {
+    return {
+      deleted: false,
+      reason: 'Only an admin or the trail owner can delete this completed track.',
+    };
+  }
+
+  // 1. Clean local IndexedDB caches & pending outbox entries for this sessionId
+  try {
+    const idb = await getTrackingDb();
+    await idb.delete(STORE_COMPLETED_ARCHIVE, sessionId).catch(() => {});
+
+    const pendingPings = await idb.getAllFromIndex(STORE_PENDING_PINGS, 'sessionId', sessionId);
+    for (const p of pendingPings) {
+      await idb.delete(STORE_PENDING_PINGS, p.id).catch(() => {});
+    }
+
+    const pendingEvents = await idb.getAllFromIndex(
+      STORE_PENDING_MOTION_EVENTS,
+      'sessionId',
+      sessionId
+    );
+    for (const ev of pendingEvents) {
+      await idb.delete(STORE_PENDING_MOTION_EVENTS, ev.id).catch(() => {});
+    }
+
+    const pendingReports = await idb.getAllFromIndex(
+      STORE_PENDING_REPORTS,
+      'sessionId',
+      sessionId
+    );
+    for (const rp of pendingReports) {
+      await idb.delete(STORE_PENDING_REPORTS, rp.id).catch(() => {});
+    }
+  } catch {
+    // Continue to cloud delete
+  }
+
+  // 2. Delete from Firestore if online and not an in-memory demo fixture
+  if (
+    db &&
+    !sessionId.startsWith('demo-qa-') &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false)
+  ) {
+    try {
+      await deleteDoc(doc(db, 'trailSessions', sessionId)).catch(() => {});
+      await deleteDoc(doc(db, 'safety_sessions', sessionId)).catch(() => {});
+    } catch {
+      return { deleted: false, reason: 'Cloud deletion blocked (check permissions).' };
+    }
+  }
+
+  return { deleted: true };
+}
+

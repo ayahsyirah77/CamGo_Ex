@@ -372,6 +372,25 @@
       },
       "required": ["stamps", "totalCollected", "currentRankId"]
     },
+    "TrailHikingPassportState": {
+      "title": "TrailHikingPassportState",
+      "description": "Dedicated Highland Trails Hiking Passport tracking verified checkouts, elevation/distance milestones, safe-return streaks, and hiking ranks (decoupled from general Digital Passport Book)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": ["string", "null"] },
+        "totalCompletedTrails": { "type": "number" },
+        "verifiedCheckouts": { "type": "number" },
+        "totalDistanceKm": { "type": "number" },
+        "totalElevationGainM": { "type": "number" },
+        "currentSafeStreak": { "type": "number" },
+        "longestSafeStreak": { "type": "number" },
+        "currentRankId": { "type": "string", "enum": ["trail_scout", "ridge_walker", "highland_ranger", "mossy_master", "summit_warden"] },
+        "unlockedBadgeIds": { "type": "array", "items": { "type": "string" } },
+        "completedStamps": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["totalCompletedTrails", "verifiedCheckouts", "currentRankId", "completedStamps", "updatedAt"]
+    },
     "SpendingBenchmarkEntry": {
       "title": "SpendingBenchmarkEntry",
       "description": "Strictly anonymized, zero-PII community spending benchmark entry",
@@ -726,6 +745,10 @@
     "users/{userId}/passport/{docId}": {
       "schema": { "$ref": "PassportState" },
       "description": "Owner-scoped Digital Stamp Passport & Explorer Rank state"
+    },
+    "users/{userId}/trailPassport/{docId}": {
+      "schema": { "$ref": "TrailHikingPassportState" },
+      "description": "Owner-scoped Trail Hiking Passport & Rank Progression state (separate from directory Digital Passport)"
     },
     "analytics/spending_benchmarks/entries/{entryId}": {
       "schema": { "$ref": "SpendingBenchmarkEntry" },

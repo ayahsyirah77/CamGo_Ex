@@ -33,6 +33,34 @@ service cloud.firestore {
       return isAdmin() || isGuide();
     }
 
+    function isAdminOrSar() {
+      return isAdminOrGuide() || (isSignedIn() && (
+        ('role' in request.auth.token && request.auth.token.role == 'sar') ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'sar')
+      ));
+    }
+
+    function isSessionOwner(sessionId) {
+      let s = get(/databases/$(database)/documents/trailSessions/$(sessionId)).data;
+      return isSignedIn() && (
+        ('userId' in s && s.userId == request.auth.uid) ||
+        ('uid' in s && s.uid == request.auth.uid)
+      );
+    }
+
+    function isValidAckUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'ack',
+        'acked',
+        'acknowledged',
+        'acknowledgedBy',
+        'acknowledgedByName',
+        'acknowledgedAt',
+        'responseTimeSeconds'
+      ]);
+    }
+
     function isValidUserPayload() {
       return request.resource.data.keys().size() <= 30
         && (!('preferences' in request.resource.data)
@@ -304,9 +332,13 @@ service cloud.firestore {
           && isValidTrip(request.resource.data);
       }
 
+      match /trailPassport/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
       match /{subcol}/{allSubpaths=**} {
         allow read, write: if (isOwner(userId) || isAdmin())
-          && !(subcol in ['fcmTokens', 'notificationPrefs', 'trips']);
+          && !(subcol in ['fcmTokens', 'notificationPrefs', 'trips', 'trailPassport']);
       }
     }
 
@@ -603,7 +635,13 @@ service cloud.firestore {
           ('uid' in resource.data && resource.data.uid == request.auth.uid)
         )
       );
-      allow delete: if isAdminOrGuide();
+      allow delete: if isAdminOrGuide() || (
+        isSignedIn() &&
+        resource.data.status == 'completed' && (
+          ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('uid' in resource.data && resource.data.uid == request.auth.uid)
+        )
+      );
       match /subscribers/{subId} {
         allow get: if true;
         allow list: if isAdminOrGuide();
@@ -619,44 +657,72 @@ service cloud.firestore {
     }
 
     match /trailSessions/{sessionId} {
-      allow get: if true;
-      allow list: if isAdminOrGuide();
-      allow create: if isSignedIn() && (
-        ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
-        isAdminOrGuide()
-      );
-      allow update: if isAdminOrGuide() || (
+      allow get: if isAdminOrSar() ||
+        (isSignedIn() && (
+          ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('uid' in resource.data && resource.data.uid == request.auth.uid)
+        )) ||
+        ('publicShareEnabled' in resource.data && resource.data.publicShareEnabled == true);
+      allow list: if isAdminOrSar() || (
         isSignedIn() && (
           ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('uid' in resource.data && resource.data.uid == request.auth.uid)
+        )
+      );
+      allow create: if isSignedIn() && (
+        isAdminOrSar() ||
+        ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+        ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+      );
+      allow update: if isAdminOrSar() || (
+        isSignedIn() && (
+          ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('uid' in resource.data && resource.data.uid == request.auth.uid) ||
           ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid)
         )
       );
-      allow delete: if isAdminOrGuide();
+      allow delete: if isAdminOrSar() || (
+        isSignedIn() &&
+        resource.data.status == 'completed' && (
+          ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+          ('uid' in resource.data && resource.data.uid == request.auth.uid)
+        )
+      );
       match /pings/{pingId} {
-        allow get, list: if true;
-        allow create: if isSignedIn() && (
-          !('createdByUid' in request.resource.data) ||
-          request.resource.data.createdByUid == null ||
-          request.resource.data.createdByUid == request.auth.uid
+        allow get, list: if isAdminOrSar() ||
+          isSessionOwner(sessionId) ||
+          (exists(/databases/$(database)/documents/trailSessions/$(sessionId)) &&
+            get(/databases/$(database)/documents/trailSessions/$(sessionId)).data.publicShareEnabled == true);
+        allow create: if isAdminOrSar() || isSessionOwner(sessionId);
+        allow update: if false;
+        allow delete: if isAdminOrSar() || (
+          isSessionOwner(sessionId) &&
+          get(/databases/$(database)/documents/trailSessions/$(sessionId)).data.status == 'completed'
         );
-        allow update, delete: if isAdminOrGuide();
       }
       match /motionEvents/{eventId} {
-        allow get, list: if true;
-        allow create: if isSignedIn() && (
-          !('createdByUid' in request.resource.data) ||
-          request.resource.data.createdByUid == null ||
-          request.resource.data.createdByUid == request.auth.uid
-        );
-        allow update: if isAdminOrGuide() || isSignedIn();
-        allow delete: if isAdminOrGuide();
+        allow get, list: if isAdminOrSar() ||
+          isSessionOwner(sessionId) ||
+          (exists(/databases/$(database)/documents/trailSessions/$(sessionId)) &&
+            get(/databases/$(database)/documents/trailSessions/$(sessionId)).data.publicShareEnabled == true);
+        allow create: if isAdminOrSar() || isSessionOwner(sessionId);
+        allow update: if isAdminOrSar() && isValidAckUpdate();
+        allow delete: if isAdminOrSar();
       }
-      match /{allSubpaths=**} { allow read: if isAdminOrGuide(); allow write: if isAdmin(); }
+      match /dispatchNotes/{noteId} {
+        allow get, list, update, delete: if isAdminOrSar();
+        allow create: if isAdminOrSar() && request.resource.data.authorId == request.auth.uid;
+      }
+      match /{allSubpaths=**} { allow read: if isAdminOrSar(); allow write: if isAdmin(); }
     }
 
     match /trailIncidentReports/{reportId} {
-      allow read, create, update: if isAdminOrGuide();
-      allow delete: if isAdmin();
+      allow get, list: if isAdminOrSar() || (
+        isSignedIn() &&
+        'userId' in resource.data &&
+        resource.data.userId == request.auth.uid
+      );
+      allow create, update, delete: if isAdminOrSar();
     }
 
     match /beacon_sessions/{sessionId} {
