@@ -14,12 +14,14 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { triggerBlobDownload } from '../utils/sarExport';
+import { fetchWithTimeout } from '../utils/trailLocationService';
 import type {
   AcknowledgmentInfo,
   DispatchNote,
@@ -298,6 +300,57 @@ export async function addSarDispatchNote(params: {
   return { note: offlineNote, queuedOffline: true };
 }
 
+/**
+ * Optimistic concurrency lock for editing an existing SAR dispatch note.
+ * Rejects stale overwrites when another operator updated the note concurrently.
+ */
+export async function updateSarDispatchNoteWithLock(params: {
+  sessionId: string;
+  noteId: string;
+  expectedUpdatedAtMs: number;
+  message: string;
+  priority: DispatchPriority;
+  editorId: string;
+  editorName: string;
+}): Promise<{ ok: true; updatedAtMs: number } | { ok: false; conflict: boolean; reason: string }> {
+  if (!db) return { ok: false, conflict: false, reason: 'Cloud database unavailable.' };
+  const ref = doc(db, 'trailSessions', params.sessionId, 'dispatchNotes', params.noteId);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        throw new Error('NOTE_MISSING');
+      }
+      const data = snap.data() as { updatedAtMs?: number; createdAtMs?: number; version?: number };
+      const remoteMs = Number(data.updatedAtMs || data.createdAtMs || 0);
+      if (params.expectedUpdatedAtMs > 0 && remoteMs > params.expectedUpdatedAtMs) {
+        throw new Error('NOTE_CONFLICT');
+      }
+      tx.update(ref, {
+        message: params.message.trim().slice(0, 1200),
+        priority: params.priority,
+        editedBy: params.editorId,
+        editedByName: params.editorName,
+        updatedAt: nowIso,
+        updatedAtMs: nowMs,
+        version: Number(data.version || 1) + 1,
+      });
+    });
+    return { ok: true, updatedAtMs: nowMs };
+  } catch (err: any) {
+    if (err?.message === 'NOTE_CONFLICT') {
+      return {
+        ok: false,
+        conflict: true,
+        reason: 'Another SAR operator updated this note. Refresh before saving.',
+      };
+    }
+    return { ok: false, conflict: false, reason: 'Failed to update note. Retry when online.' };
+  }
+}
+
 export async function fetchDispatchNotesForSession(sessionId: string): Promise<DispatchNote[]> {
   const byId = new Map<string, DispatchNote>();
   try {
@@ -399,7 +452,7 @@ export async function notifyTrailAlert(params: {
     if (idToken) {
       headers.Authorization = `Bearer ${idToken}`;
     }
-    const resp = await fetch('/api/notify-trail-alert', {
+    const resp = await fetchWithTimeout('/api/notify-trail-alert', {
       method: 'POST',
       headers,
       body: JSON.stringify(intent),
@@ -494,7 +547,7 @@ export async function flushPendingTrailOpsOutbox(): Promise<{
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
-        const resp = await fetch('/api/notify-trail-alert', {
+        const resp = await fetchWithTimeout('/api/notify-trail-alert', {
           method: 'POST',
           headers,
           body: JSON.stringify(intent),

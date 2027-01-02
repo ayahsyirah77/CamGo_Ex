@@ -22,6 +22,8 @@ import {
   TrailInactivityState,
   syncTrailSessionShadowDoc,
 } from './trailTrackingStore';
+import { fetchWithTimeout } from '../utils/trailLocationService';
+import { safeLocalGet, safeLocalRemove, safeLocalSet } from '../utils/safeStorage';
 
 export const TRAIL_TELEMETRY_DB = 'camgo_trail_telemetry_db';
 export const TRAIL_TELEMETRY_VERSION = 3;
@@ -366,7 +368,7 @@ export async function dispatchTrailSessionSubscriberPush(
     const subscriptions = await fetchSessionPushSubscriptions(session.id);
     const trackingUrl = buildTrailTrackingUrl(session.id, session.trackingToken);
     const hasCoords = isValidGpsCoord(session.lastKnownLat, session.lastKnownLng);
-    await fetch('/api/trails/notify', {
+    await fetchWithTimeout('/api/trails/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -780,7 +782,7 @@ export async function resolveBestSosCoordinates(
 export function getCachedActiveTrailSession(): TrailSafetySession | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(ACTIVE_TRAIL_SESSION_KEY);
+    const raw = safeLocalGet(ACTIVE_TRAIL_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as TrailSafetySession;
     if (
@@ -850,13 +852,13 @@ export function saveCachedActiveTrailSession(session: TrailSafetySession | null)
   if (typeof window === 'undefined') return;
   try {
     if (!session) {
-      localStorage.removeItem(ACTIVE_TRAIL_SESSION_KEY);
+      safeLocalRemove(ACTIVE_TRAIL_SESSION_KEY);
     } else {
-      localStorage.setItem(ACTIVE_TRAIL_SESSION_KEY, JSON.stringify(session));
+      safeLocalSet(ACTIVE_TRAIL_SESSION_KEY, JSON.stringify(session));
     }
     window.dispatchEvent(new CustomEvent('camgo-trail-session-updated', { detail: session }));
   } catch {
-    // ignore storage error (IndexedDB backup still runs below)
+    // ignore storage error (in-memory & IndexedDB backup still run)
   }
   void saveActiveTrailSessionToIdb(session);
 }
@@ -1011,6 +1013,8 @@ export async function syncTrailSessionToCloudOrQueue(
       breadcrumbs: normalizedSession.breadcrumbs.slice(-250),
       updatedAt: nowIso,
       lastUpdatedAt: nowIso,
+      serverUpdatedAt: serverTimestamp(),
+      ...(isNew ? { serverStartedAt: serverTimestamp() } : {}),
     };
 
     if (!isValidGpsCoord(normalizedSession.lastKnownLat, normalizedSession.lastKnownLng)) {

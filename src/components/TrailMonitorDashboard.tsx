@@ -1987,10 +1987,16 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                   const bat = getSessionBattery(sess);
                   const gf = geofenceBySessionId[sess.id];
                   const ageMins = health.ageSeconds !== null ? Math.floor(health.ageSeconds / 60) : null;
+                  const isStaleOver3Min =
+                    sess.isActive !== false &&
+                    sess.status !== 'completed' &&
+                    sess.status !== 'resting' &&
+                    health.ageSeconds !== null &&
+                    health.ageSeconds > 180;
                   const pingColor =
                     ageMins === null || ageMins > 45
                       ? 'text-rose-400 font-bold'
-                      : ageMins >= 15
+                      : isStaleOver3Min
                       ? 'text-amber-300 font-bold'
                       : 'text-emerald-400 font-bold';
                   const classified = classifyTrailHikerStatus({
@@ -2007,7 +2013,10 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                     isAtDestination: sess.isAtDestination,
                     isReturning: sess.isReturning,
                   });
-                  const movementState = classified.labelEn;
+                  const movementState =
+                    isStaleOver3Min && classified.status === 'active'
+                      ? 'STALE (>3m)'
+                      : classified.labelEn;
                   const acc =
                     typeof sess.telemetry?.gpsAccuracy === 'number'
                       ? `±${Math.round(sess.telemetry.gpsAccuracy)}m`
@@ -2024,8 +2033,8 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                           ? 'bg-rose-950/45 border-red-500/80'
                           : gf?.isOffTrail
                           ? 'bg-orange-950/35 border-orange-500/60'
-                          : classified.status === 'weak_signal'
-                          ? 'bg-amber-950/25 border-amber-500/45'
+                          : classified.status === 'weak_signal' || isStaleOver3Min
+                          ? 'bg-amber-950/30 border-amber-400/60'
                           : 'bg-[#0c1f1a] border-[#1a3a31]'
                       }`}
                     >
@@ -2044,8 +2053,14 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                               classified.isCriticalRed ? 'animate-pulse' : ''
                             }`}
                             style={{
-                              backgroundColor: `${classified.colorHex}33`,
-                              borderColor: `${classified.colorHex}aa`,
+                              backgroundColor:
+                                isStaleOver3Min && !classified.isCriticalRed
+                                  ? 'rgba(245, 158, 11, 0.25)'
+                                  : `${classified.colorHex}33`,
+                              borderColor:
+                                isStaleOver3Min && !classified.isCriticalRed
+                                  ? 'rgba(251, 191, 36, 0.85)'
+                                  : `${classified.colorHex}aa`,
                             }}
                           >
                             {movementState}
@@ -2097,9 +2112,23 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
                         </div>
                       )}
 
-                      <div className="text-[11px] font-mono text-emerald-100/70 space-y-0.5 tabular-nums">
-                        <div className="truncate">DD: {toDdString(lat, lng, 5)}</div>
-                        <div className="truncate text-emerald-100/50">
+                      <div
+                        className={`text-[11px] font-mono space-y-0.5 tabular-nums rounded-xl p-2 border ${
+                          (bat !== null && bat <= 15) || classified.isCriticalRed
+                            ? 'bg-red-950/60 border-red-500/70 text-red-200'
+                            : 'bg-transparent border-transparent text-emerald-100/70 p-0'
+                        }`}
+                      >
+                        {(bat !== null && bat <= 15) && (
+                          <div className="text-[9.5px] font-black uppercase text-red-300 flex items-center justify-between gap-1">
+                            <span>⚠ Critical Battery Last-Known Fix</span>
+                            <span>{bat}% · {health.ageTextEn}</span>
+                          </div>
+                        )}
+                        <div className={`truncate ${(bat !== null && bat <= 15) || classified.isCriticalRed ? 'font-bold text-red-100' : ''}`}>
+                          DD: {toDdString(lat, lng, 5)}
+                        </div>
+                        <div className={`truncate ${(bat !== null && bat <= 15) || classified.isCriticalRed ? 'text-red-200/80' : 'text-emerald-100/50'}`}>
                           DMS: {toDmsString(lat, lng)}
                         </div>
                       </div>

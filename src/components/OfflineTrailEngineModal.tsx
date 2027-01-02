@@ -167,6 +167,17 @@ import {
 } from '../hooks/useFallAndInactivityMonitor';
 import { useBatterySurvivalMode } from '../hooks/useBatterySurvivalMode';
 import { MobileTrackingHelperBanner } from './MobileTrackingHelperBanner';
+import {
+  PreCheckInPermissionsModal,
+  checkShouldBypassPermIntroModal,
+} from './PreCheckInPermissionsModal';
+import {
+  evaluateTrailheadExitReminder,
+  evaluateTransitSpeedAnomaly,
+  isFixReliableForSafetyTimers,
+  validateMalaysianPhone,
+  validateOptionalEmail,
+} from '../utils/trailCheckInSafety';
 import { ModulePwaControls } from './ModulePwaControls';
 import { TurnAroundPill, TurnAroundWarningBanner } from './TurnAroundTimer';
 import { SurvivalModeOverlay } from './SurvivalModeOverlay';
@@ -411,9 +422,20 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [groupSize, setGroupSize] = useState('');
   const [emergencyContactName, setEmergencyContactName] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
+  const [emergencyContactEmail, setEmergencyContactEmail] = useState('');
   const [expectedHours, setExpectedHours] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmittingPassport, setIsSubmittingPassport] = useState(false);
+  const [isPermGateOpen, setIsPermGateOpen] = useState(false);
+  const [vehicleSpeedWarningKmh, setVehicleSpeedWarningKmh] = useState<number | null>(null);
+  const [checkOutReminderReason, setCheckOutReminderReason] = useState<
+    'trailhead_return' | 'road_speed' | null
+  >(null);
+  const [checkOutReminderDismissed, setCheckOutReminderDismissed] = useState(false);
+  const lastSpeedFixRef = useRef<{ lat: number; lng: number; atMs: number } | null>(null);
+  const maxDistFromTrailheadMRef = useRef<number>(0);
+  const sustainedRoadSpeedHitsRef = useRef<number>(0);
+  const checkOutReminderNotifiedRef = useRef<boolean>(false);
 
   // Client-side Contact Picker & Saved Emergency Contacts (localStorage only, zero Firestore writes)
   const [savedTrailContacts, setSavedTrailContacts] = useState<SavedEmergencyContact[]>(() =>
@@ -1055,16 +1077,47 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       };
       setCurrentGps(loc);
 
-      // Update GPS stationary anchor for Micro-Movement Smart Inactivity (>= 10m displacement resets anchor)
-      const anchor = gpsStationaryAnchorRef.current;
-      if (!anchor || haversineMeters(anchor.lat, anchor.lng, loc.lat, loc.lng) >= 10) {
-        gpsStationaryAnchorRef.current = {
-          lat: loc.lat,
-          lng: loc.lng,
-          sinceMs: Date.now(),
-        };
-        inactivityPromptFiredRef.current = false;
-        setIsMicroMotionRestingState(false);
+      // Compute implied speed for transit anomaly & strict multipath safety-timer gate
+      const nowFixMs = Date.now();
+      let impliedSpeedMps: number | null = null;
+      const prevSpeedFix = lastSpeedFixRef.current;
+      if (prevSpeedFix && nowFixMs > prevSpeedFix.atMs) {
+        const dtSec = Math.max(1, (nowFixMs - prevSpeedFix.atMs) / 1000);
+        if (dtSec <= 180) {
+          impliedSpeedMps =
+            haversineMeters(prevSpeedFix.lat, prevSpeedFix.lng, loc.lat, loc.lng) / dtSec;
+        }
+      }
+      lastSpeedFixRef.current = { lat: loc.lat, lng: loc.lng, atMs: nowFixMs };
+
+      const transitCheck = evaluateTransitSpeedAnomaly(
+        typeof pos.speed === 'number' ? pos.speed : null,
+        impliedSpeedMps
+      );
+      if (transitCheck.isVehicleSpeed && (rawAccuracy === null || rawAccuracy <= 50)) {
+        setVehicleSpeedWarningKmh(transitCheck.speedKmh);
+        sustainedRoadSpeedHitsRef.current += 1;
+      } else {
+        setVehicleSpeedWarningKmh(null);
+        sustainedRoadSpeedHitsRef.current = Math.max(0, sustainedRoadSpeedHitsRef.current - 1);
+      }
+
+      // Fault #3 (Canopy Multipath Jump): reject fixes with accuracy > 35m or speed > 8 m/s
+      // before updating the 5-minute stillness anchor or triggering off-trail warnings.
+      const timerGate = isFixReliableForSafetyTimers(rawAccuracy, impliedSpeedMps);
+
+      if (timerGate.reliable) {
+        // Update GPS stationary anchor for Micro-Movement Smart Inactivity (>= 10m displacement resets anchor)
+        const anchor = gpsStationaryAnchorRef.current;
+        if (!anchor || haversineMeters(anchor.lat, anchor.lng, loc.lat, loc.lng) >= 10) {
+          gpsStationaryAnchorRef.current = {
+            lat: loc.lat,
+            lng: loc.lng,
+            sinceMs: nowFixMs,
+          };
+          inactivityPromptFiredRef.current = false;
+          setIsMicroMotionRestingState(false);
+        }
       }
 
       // Compass heading fallback: sensor heading -> GPS movement bearing (>= 5m displacement)
@@ -1084,12 +1137,60 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       }
       prevRealGpsRef.current = { lat: loc.lat, lng: loc.lng };
 
-      // Off-Route Geofence Check (> 35m off active trail polyline for 10 consecutive seconds, 30s repeat throttle)
+      // Accidental #3: Trailhead exit / sustained road-speed check-out reminder
       const trail = selectedTrailRef.current;
+      const activeSessNow = activeSessionRef.current;
       const isTrailSessionRunning =
         isRecordingRef.current ||
-        (activeSessionRef.current && activeSessionRef.current.status !== 'completed');
-      if (isTrailSessionRunning && trail?.coordinates?.length >= 2) {
+        Boolean(activeSessNow && activeSessNow.status !== 'completed');
+      const trailheadCoord = trail?.coordinates?.[0];
+      if (isTrailSessionRunning && activeSessNow && trailheadCoord && timerGate.reliable) {
+        const distFromHead = haversineMeters(loc.lat, loc.lng, trailheadCoord[0], trailheadCoord[1]);
+        if (distFromHead > maxDistFromTrailheadMRef.current) {
+          maxDistFromTrailheadMRef.current = distFromHead;
+        }
+        const elapsedMins = activeSessNow.startedAt
+          ? Math.max(0, (nowFixMs - new Date(activeSessNow.startedAt).getTime()) / 60000)
+          : 0;
+        const exitEval = evaluateTrailheadExitReminder({
+          currentLat: loc.lat,
+          currentLng: loc.lng,
+          trailheadLat: trailheadCoord[0],
+          trailheadLng: trailheadCoord[1],
+          maxDistanceFromTrailheadM: maxDistFromTrailheadMRef.current,
+          sustainedRoadSpeedHits: sustainedRoadSpeedHitsRef.current,
+          elapsedMinutes: elapsedMins,
+        });
+        if (exitEval.shouldRemind && exitEval.reason) {
+          setCheckOutReminderReason(exitEval.reason);
+          if (
+            !checkOutReminderNotifiedRef.current &&
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            checkOutReminderNotifiedRef.current = true;
+            try {
+              new Notification(
+                languageRef.current === 'bm'
+                  ? 'Sudah selamat keluar? Sila daftar keluar'
+                  : "Finished your hike? Tap I'm Safe / Check Out",
+                {
+                  body:
+                    languageRef.current === 'bm'
+                      ? 'CamGo mengesan anda kembali ke titik mula atau dalam kenderaan.'
+                      : 'CamGo detected trailhead return or road speed. Check out to avoid overdue alerts.',
+                }
+              );
+            } catch {
+              // ignore notification constructor failures on restricted browsers
+            }
+          }
+        }
+      }
+
+      // Off-Route Geofence Check (> 35m off active trail polyline for 10 consecutive seconds, 30s repeat throttle)
+      if (timerGate.reliable && isTrailSessionRunning && trail?.coordinates?.length >= 2) {
         const evalRes = evaluateOffRouteDistance([loc.lat, loc.lng], trail.coordinates, {
           isBm: languageRef.current === 'bm',
         });
@@ -1630,8 +1731,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     errorCode: trailGpsErrorCode,
     errorMessage: trailGpsErrorMessage,
     lastFixAt: trailLastFixAt,
+    lastAccuracyM: trailLastAccuracyM,
+    preciseLocationWarning: trailPreciseLocationWarning,
     wakeLockSupported: trailWakeLockSupported,
     wakeLockActive: trailWakeLockActive,
+    wakeLockNoticeState: trailWakeLockNoticeState,
     keepAwakeEnabled: trailKeepAwakeEnabled,
     setKeepAwakeEnabled: setTrailKeepAwakeEnabled,
     forceRefreshFix: forceRefreshTrailGps,
@@ -1640,8 +1744,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     isActive: isOpen && !geoWatchStopped,
     wakeLockEnabledWhenActive:
       isOpen && passportUnlocked && (isRecording || sosActive) && !isSurvivalMode,
-    heartbeatIntervalMs: 12000,
-    staleThresholdMs: 12000,
+    heartbeatIntervalMs: 10000,
+    staleThresholdMs: 25000,
     lowPowerPollingIntervalMs:
       isSurvivalMode || activeSession?.status === 'resting' ? 180000 : null,
     onPositionFix: handlePersistentTrailPosition,
@@ -2699,13 +2803,23 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     diagTimersRef.current.push(tEndCheck);
   };
 
+  const emergencyPhoneValidation = useMemo(
+    () => (emergencyContact.trim() ? validateMalaysianPhone(emergencyContact) : null),
+    [emergencyContact]
+  );
+  const emergencyEmailValidation = useMemo(
+    () => (emergencyContactEmail.trim() ? validateOptionalEmail(emergencyContactEmail) : null),
+    [emergencyContactEmail]
+  );
+
   const parsedGroupSize = parseInt(groupSize, 10);
   const parsedExpectedHours = parseFloat(expectedHours);
   const isPassportFieldsValid =
     Boolean(selectedTrailId) &&
     hikerName.trim().length > 0 &&
     emergencyContactName.trim().length > 0 &&
-    emergencyContact.trim().length >= 6 &&
+    validateMalaysianPhone(emergencyContact).valid &&
+    validateOptionalEmail(emergencyContactEmail).valid &&
     Number.isFinite(parsedGroupSize) &&
     parsedGroupSize >= 1 &&
     Number.isFinite(parsedExpectedHours) &&
@@ -2713,15 +2827,14 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
   const canSubmitPassport = isPassportFieldsValid;
 
-  // Submit Quick Trail Check-In -> Initialize session & open Trail Map immediately (Guest Mode supported)
   const handleSubmitSafetyPassport = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
     const trimmedName = hikerName.trim();
     const trimmedContactName = emergencyContactName.trim();
-    const trimmedPhone = emergencyContact.trim();
-    const phoneDigits = trimmedPhone.replace(/\D/g, '');
+    const phoneCheck = validateMalaysianPhone(emergencyContact);
+    const emailCheck = validateOptionalEmail(emergencyContactEmail);
     const parsedHours = parseFloat(expectedHours);
     const parsedGroup = parseInt(groupSize, 10);
 
@@ -2734,9 +2847,16 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     if (!trimmedContactName) {
       missingFields.push(language === 'bm' ? 'Nama Kenalan Kecemasan' : 'Emergency Contact Name');
     }
-    if (!trimmedPhone || phoneDigits.length < 6) {
+    if (!phoneCheck.valid) {
       missingFields.push(
-        language === 'bm' ? 'No. Telefon Kenalan Kecemasan (sah)' : 'Valid Emergency Contact Phone'
+        language === 'bm'
+          ? 'No. Telefon Malaysia Sah (cth. 012-3456789)'
+          : 'Valid Malaysian Phone (e.g. 012-3456789)'
+      );
+    }
+    if (!emailCheck.valid) {
+      missingFields.push(
+        language === 'bm' ? 'E-mel Kenalan Sah' : 'Valid Emergency Contact Email'
       );
     }
     if (!Number.isFinite(parsedHours) || parsedHours < 0.5) {
@@ -2753,6 +2873,29 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       );
       return;
     }
+
+    // Returning hikers who checked "Don't show full tips again" skip full card ONLY if GPS is already granted.
+    const canBypass = await checkShouldBypassPermIntroModal();
+    if (!canBypass) {
+      setIsPermGateOpen(true);
+      return;
+    }
+    await executeSafetyPassportCheckIn();
+  };
+
+  // Submit Quick Trail Check-In -> Initialize session & open Trail Map immediately (Guest Mode supported)
+  const executeSafetyPassportCheckIn = async () => {
+    setFormError(null);
+    const trimmedName = hikerName.trim();
+    const trimmedContactName = emergencyContactName.trim();
+    const trimmedPhone = validateMalaysianPhone(emergencyContact).normalized || emergencyContact.trim();
+    const parsedHours = parseFloat(expectedHours);
+    const parsedGroup = parseInt(groupSize, 10);
+    maxDistFromTrailheadMRef.current = 0;
+    sustainedRoadSpeedHitsRef.current = 0;
+    checkOutReminderNotifiedRef.current = false;
+    setCheckOutReminderReason(null);
+    setCheckOutReminderDismissed(false);
 
     const baseChosenTrail = availableTrails.find((x) => x.id === selectedTrailId) || selectedTrail;
     const chosenTrail = resolveTrailWithCurrentLocation(
@@ -4867,7 +5010,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="min-w-0 space-y-0.5">
                       <div className="text-[11px] font-mono font-bold uppercase text-emerald-300">
-                        {language === 'bm' ? 'Sesi Aktif Tersedia' : 'Active Session Available'}
+                        {language === 'bm' ? 'Sambung pendakian aktif?' : 'Resume active hike?'}
                       </div>
                       <div className="text-xs text-stone-200 whitespace-normal break-words leading-snug">
                         {resumableSession.trailName} • {language === 'bm' ? 'Pendaki' : 'Hiker'}: {resumableSession.hikerName}
@@ -5448,6 +5591,38 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       </button>
                     </div>
                   )}
+                  {/* Inline Malaysian phone validation */}
+                  {emergencyPhoneValidation && !emergencyPhoneValidation.valid && (
+                    <p className="mt-1 text-[11px] text-rose-300 font-semibold">
+                      {language === 'bm'
+                        ? emergencyPhoneValidation.errorBm
+                        : emergencyPhoneValidation.errorEn}
+                    </p>
+                  )}
+
+                  {/* Optional Emergency Contact Email with inline validation */}
+                  <div className="mt-2.5">
+                    <label className="block text-[10.5px] font-bold uppercase text-stone-400 mb-1">
+                      {language === 'bm'
+                        ? 'E-mel Kenalan Kecemasan (Pilihan)'
+                        : 'Emergency Contact Email (Optional)'}
+                    </label>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={emergencyContactEmail}
+                      onChange={(e) => setEmergencyContactEmail(e.target.value)}
+                      placeholder={language === 'bm' ? 'Cth: keluarga@contoh.com' : 'e.g., family@example.com'}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-stone-900 border border-white/15 text-white font-semibold text-xs focus:outline-none focus:border-emerald-400"
+                    />
+                    {emergencyEmailValidation && !emergencyEmailValidation.valid && (
+                      <p className="mt-1 text-[11px] text-rose-300 font-semibold">
+                        {language === 'bm'
+                          ? emergencyEmailValidation.errorBm
+                          : emergencyEmailValidation.errorEn}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -5611,6 +5786,20 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 </div>
               )}
 
+              {vehicleSpeedWarningKmh !== null && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-amber-950/75 border border-amber-400/60 text-xs text-amber-100 flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <span>
+                    {language === 'bm'
+                      ? `Kelajuan tinggi dikesan (${vehicleSpeedWarningKmh} km/j). Sila mulakan daftar masuk di titik mula laluan (trailhead), bukan di dalam kereta.`
+                      : `Vehicle speed detected (${vehicleSpeedWarningKmh} km/h). Only start check-in at the trailhead instead of logging highway driving as a hike.`}
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center gap-1.5 sm:gap-2.5 w-full min-w-0">
                 <button
                   type="button"
@@ -5623,7 +5812,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
                 <button
                   type="submit"
-                  disabled={isSubmittingPassport}
+                  disabled={
+                    isSubmittingPassport ||
+                    (emergencyPhoneValidation !== null && !emergencyPhoneValidation.valid) ||
+                    (emergencyEmailValidation !== null && !emergencyEmailValidation.valid)
+                  }
                   className="no-mobile-clamp flex-1 min-w-0 min-h-[46px] sm:min-h-[52px] py-2 sm:py-3.5 px-3 sm:px-5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-heading font-black text-xs sm:text-base shadow-xl shadow-emerald-950 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-[0.99]"
                 >
                   <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
@@ -5655,6 +5848,64 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           {/* ==================== CLEANED-UP INTERACTIVE TRAIL MAP & LIVE TELEMETRY VIEW ==================== */}
           {passportUnlocked && (
             <div className="space-y-3 animate-in fade-in duration-200">
+              {checkOutReminderReason && !checkOutReminderDismissed && activeSession?.status !== 'completed' && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-2xl bg-teal-950/90 border border-teal-400/70 text-teal-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-lg"
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 text-teal-300 shrink-0 mt-0.5" />
+                    <div className="text-xs leading-snug">
+                      <div className="font-bold text-white">
+                        {language === 'bm'
+                          ? 'Sudah tamat mendaki? Daftar keluar sekarang'
+                          : 'Finished your hike? Check out safely'}
+                      </div>
+                      <div className="text-[11px] text-teal-100/80">
+                        {checkOutReminderReason === 'road_speed'
+                          ? language === 'bm'
+                            ? 'Kelajuan jalan raya dikesan — ketik untuk elak amaran lewat pulang palsu.'
+                            : 'Road speed detected — tap below to prevent a false overdue alert.'
+                          : language === 'bm'
+                          ? 'Anda kembali berhampiran titik mula laluan — ketik untuk tandakan selamat.'
+                          : 'You appear back at the trailhead — tap below to mark yourself safe.'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCheckOutReminderDismissed(true);
+                        void handleCheckOutSafely();
+                      }}
+                      className="min-h-[38px] px-3 rounded-xl bg-teal-500 hover:bg-teal-400 text-stone-950 font-black text-xs cursor-pointer whitespace-nowrap"
+                    >
+                      {language === 'bm' ? 'Saya Selamat / Daftar Keluar' : "I'm Safe / Check Out"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCheckOutReminderDismissed(true)}
+                      aria-label={language === 'bm' ? 'Tutup peringatan' : 'Dismiss reminder'}
+                      className="p-1.5 rounded-lg bg-stone-900/70 text-stone-300 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {vehicleSpeedWarningKmh !== null && (
+                <div className="p-2.5 rounded-xl bg-amber-950/70 border border-amber-400/50 text-[11px] text-amber-100 flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    {language === 'bm'
+                      ? `Kelajuan kenderaan (${vehicleSpeedWarningKmh} km/j) dikesan. Pastikan anda telah daftar keluar jika sudah meninggalkan laluan.`
+                      : `Vehicle speed (${vehicleSpeedWarningKmh} km/h) detected. Check out if you have already left the trailhead.`}
+                  </span>
+                </div>
+              )}
+
               <HikerSafetySafeguardsBar
                 mode="active"
                 trail={selectedTrail}
@@ -5701,6 +5952,76 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                   }
                 }}
               />
+              {/* Stuck-Beacon Diagnostics: Last Fix Age, Refresh GPS, Precise Location & Wake Lock Notice */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-stone-900/90 border border-stone-700/80 text-[11px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        trailLastFixAt && Date.now() - trailLastFixAt > 25000
+                          ? 'bg-amber-400 animate-pulse'
+                          : trailLastFixAt
+                          ? 'bg-emerald-400'
+                          : 'bg-sky-400 animate-pulse'
+                      }`}
+                    />
+                    <span className="font-mono text-stone-200 truncate">
+                      {trailLastFixAt
+                        ? language === 'bm'
+                          ? `Kemas kini GPS terakhir: ${Math.max(0, Math.floor((Date.now() - trailLastFixAt) / 1000))} saat lalu`
+                          : `Last GPS fix: ${Math.max(0, Math.floor((Date.now() - trailLastFixAt) / 1000))} sec ago`
+                        : language === 'bm'
+                        ? 'Menunggu kunci GPS tepat...'
+                        : 'Waiting for initial GPS fix...'}
+                    </span>
+                    {typeof trailLastAccuracyM === 'number' && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                          trailPreciseLocationWarning
+                            ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30'
+                        }`}
+                      >
+                        ±{Math.round(trailLastAccuracyM)}m
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={forceRefreshTrailGps}
+                    className="h-7 px-2.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-400/50 text-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{language === 'bm' ? 'Segar GPS' : 'Refresh GPS'}</span>
+                  </button>
+                </div>
+
+                {trailPreciseLocationWarning && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-950/70 border border-amber-400/50 text-amber-100 text-[11px] flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                    <span>
+                      {language === 'bm'
+                        ? `Ketepatan GPS rendah (±${Math.round(trailLastAccuracyM || 0)}m). Sila aktifkan "Lokasi Tepat" (Precise Location) dalam tetapan pelayar atau telefon anda.`
+                        : `Low GPS accuracy (±${Math.round(trailLastAccuracyM || 0)}m). Enable "Precise Location" in your browser or OS settings.`}
+                    </span>
+                  </div>
+                )}
+
+                {(isRecording || sosActive) &&
+                  (trailWakeLockNoticeState === 'unsupported' ||
+                    trailWakeLockNoticeState === 'released' ||
+                    (!trailWakeLockSupported && !trailWakeLockActive)) && (
+                    <div className="px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-500/45 text-amber-100 text-[11px] flex items-start gap-2">
+                      <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        {language === 'bm'
+                          ? 'Biarkan CamGo dibuka semasa mendaki supaya beacon langsung anda terus dikemas kini.'
+                          : 'Keep CamGo open during tracking so your live beacon keeps updating.'}
+                      </span>
+                    </div>
+                  )}
+              </div>
+
               {(isRecording || sosActive || trailGpsErrorCode !== null) && (
                 <MobileTrackingHelperBanner
                   language={language}
@@ -8378,14 +8699,18 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               DeviceMotion Impact Spike (&gt;2.8G)
             </div>
             <h2 className="text-2xl sm:text-3xl font-heading font-black text-white leading-tight">
-              POSSIBLE FALL DETECTED — Are you okay?
+              {language === 'bm'
+                ? 'ADAKAH ANDA OK? — Ketik untuk batal'
+                : 'Are you OK? Tap to cancel'}
             </h2>
             <p className="text-sm text-rose-100 leading-relaxed">
-              Sending Smart SOS with GPS &amp; altitude to{' '}
+              {language === 'bm'
+                ? 'Menghantar SOS Pintar bersama GPS & altitud kepada '
+                : 'Sending Smart SOS with GPS & altitude to '}
               <strong>
                 {activeSession?.emergencyContactName || emergencyContactName || 'Emergency Contact'}
               </strong>{' '}
-              unless cancelled.
+              {language === 'bm' ? 'jika tidak dibatalkan.' : 'unless cancelled.'}
             </p>
           </div>
 
@@ -8403,7 +8728,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               }}
               className="w-full min-h-[60px] px-6 py-4 rounded-2xl bg-white hover:bg-emerald-50 text-stone-950 font-heading font-black text-base sm:text-lg shadow-2xl cursor-pointer active:scale-95 transition-transform"
             >
-              I&apos;M OKAY — CANCEL
+              {language === 'bm' ? 'SAYA OK — BATALKAN' : "I'M OK — CANCEL"}
             </button>
             <button
               type="button"
@@ -8562,6 +8887,32 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
         onClose={() => setIsTrailPassportOpen(false)}
         uid={currentUser?.uid}
         language={language}
+      />
+
+      {/* Pre-Check-In Permissions & Readiness Gate Modal (EN/BM) */}
+      <PreCheckInPermissionsModal
+        isOpen={isPermGateOpen}
+        language={language}
+        onClose={() => setIsPermGateOpen(false)}
+        initialGpsFix={
+          currentGps.hasRealFix
+            ? { lat: currentGps.lat, lng: currentGps.lng, accuracy: currentGps.accuracy }
+            : null
+        }
+        onGpsFixAcquired={(fix) => {
+          setCurrentGps((prev) => ({
+            ...prev,
+            lat: fix.lat,
+            lng: fix.lng,
+            accuracy: fix.accuracy ?? prev.accuracy,
+            altitude: fix.altitude ?? prev.altitude,
+            hasRealFix: true,
+          }));
+        }}
+        onProceedCheckIn={() => {
+          setIsPermGateOpen(false);
+          void executeSafetyPassportCheckIn();
+        }}
       />
     </div>
   );

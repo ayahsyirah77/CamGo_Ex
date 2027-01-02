@@ -51,6 +51,39 @@ export function toDmsString(lat: number, lng: number): string {
 }
 
 /**
+ * Produces an unambiguous WGS84 coordinate dispatch block for Bomba / APM / Police
+ * so decimal degrees vs. DMS are never confused over voice radio or WhatsApp.
+ * Note: Official MRSO (GDM2000) grid conversion requires JUPEM 7-parameter datum transform.
+ */
+export function formatSarDispatchCoordinates(lat: number, lng: number, accuracyM?: number | null): {
+  datum: 'WGS84';
+  dd: string;
+  dms: string;
+  mapsUrl: string;
+  radioBrief: string;
+  mrsoNote: string;
+} {
+  const dd = toDdString(lat, lng, 6);
+  const dms = toDmsString(lat, lng);
+  const mapsUrl =
+    Number.isFinite(lat) && Number.isFinite(lng)
+      ? `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`
+      : '';
+  const accPart =
+    typeof accuracyM === 'number' && Number.isFinite(accuracyM)
+      ? ` (±${Math.round(accuracyM)}m)`
+      : '';
+  return {
+    datum: 'WGS84',
+    dd,
+    dms,
+    mapsUrl,
+    radioBrief: `DATUM: WGS84${accPart} | DMS: ${dms} | DD: ${dd}`,
+    mrsoNote: 'Use WGS84 DMS/DD above; convert via JUPEM if MRSO/GDM2000 grid sheet is requested.',
+  };
+}
+
+/**
  * Returns great-circle Haversine distance in meters between two WGS84 points.
  */
 export function haversineDistanceMeters(
