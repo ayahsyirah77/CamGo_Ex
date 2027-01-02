@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CamGo Trails</string>
+    <string name="title_activity_main">CamGo Trails</string>
+    <string name="package_name">my.camgo.trails</string>
+    <string name="custom_url_scheme">my.camgo.trails</string>
+</resources>
