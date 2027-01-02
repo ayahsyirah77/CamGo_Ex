@@ -42,9 +42,10 @@ jobs:
         run: cp android/app/build/outputs/apk/debug/app-debug.apk camgo-trails.apk
 
       - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: trails-latest
           name: CamGo Trails APK (Latest)
           files: camgo-trails.apk
           overwrite: true
+          fail_on_unmatched_files: true
