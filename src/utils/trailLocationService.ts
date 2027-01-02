@@ -19,6 +19,7 @@
  */
 
 import { openDB, type IDBPDatabase } from 'idb';
+import { isCapacitorNativePlatform } from './apkReleaseHelper';
 
 export interface TrailLocationFix {
   lat: number;
@@ -758,72 +759,266 @@ export class WebPwaLocationProvider implements LocationProvider {
   }
 }
 
+interface CapacitorBackgroundGeolocationLocation {
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  altitude?: number | null;
+  speed?: number | null;
+  bearing?: number | null;
+  time?: number | null;
+}
+
+interface CapacitorBackgroundGeolocationError {
+  code?: string | number;
+  message?: string;
+}
+
+interface CapacitorBackgroundGeolocationPlugin {
+  addWatcher: (
+    options: {
+      backgroundMessage?: string;
+      backgroundTitle?: string;
+      requestPermissions?: boolean;
+      stale?: boolean;
+      distanceFilter?: number;
+    },
+    callback: (
+      location?: CapacitorBackgroundGeolocationLocation | null,
+      error?: CapacitorBackgroundGeolocationError | null
+    ) => void
+  ) => Promise<string> | string;
+  removeWatcher: (options: { id: string }) => Promise<void> | void;
+}
+
 /**
- * Future Capacitor Native Background Location Provider (STUB — zero native imports).
+ * Capacitor Native Background Location Provider (zero static `@capacitor/*` imports).
  *
- * When wrapping `dist/` with Capacitor (see `docs/CAPACITOR_MIGRATION.md`):
- * 1. Install `@capacitor/core`, `@capacitor-community/background-geolocation`, and
- *    `@capacitor-community/sqlite`.
- * 2. Replace the TODO blocks below with dynamic/plugin calls to the native
- *    Android Foreground Service & iOS Background Location Mode watcher.
- * 3. Persist offline fixes in SQLite inside `onLocation` so tracking survives OS kills.
+ * Resolves `(window as any)?.Capacitor?.Plugins?.BackgroundGeolocation` dynamically when
+ * `isCapacitorNativePlatform()` is true so web builds never fail when native packages
+ * are absent. Falls back seamlessly to `WebPwaLocationProvider` whenever the plugin
+ * is unavailable or throws.
  */
 export class CapacitorBackgroundLocationProvider implements LocationProvider {
   private listeners = new Set<LocationFixCallback>();
+  private errorListeners = new Set<LocationErrorCallback>();
+  private diagListeners = new Set<DiagnosticsCallback>();
   private watcherId: string | null = null;
-  private fallback = new WebPwaLocationProvider();
+  private activePlugin: CapacitorBackgroundGeolocationPlugin | null = null;
+  private running = false;
+  private usingFallback = false;
+  private lastFix: TrailLocationFix | null = null;
+  private lastErrorCode: number | null = null;
+  private lastErrorMessage: string | null = null;
+  private fallback: WebPwaLocationProvider;
+
+  constructor(options?: { enableWakeLock?: boolean }) {
+    this.fallback = new WebPwaLocationProvider(options);
+    this.fallback.onFix((fix) => {
+      if (this.usingFallback) {
+        this.emitFix(fix);
+      }
+    });
+    this.fallback.onError((code, message) => {
+      if (this.usingFallback) {
+        this.emitError(code, message);
+      }
+    });
+    this.fallback.onDiagnostics(() => {
+      if (this.usingFallback) {
+        this.emitDiagnostics();
+      }
+    });
+  }
 
   onFix(callback: LocationFixCallback): () => void {
     this.listeners.add(callback);
-    const unsubFallback = this.fallback.onFix(callback);
     return () => {
       this.listeners.delete(callback);
-      unsubFallback();
     };
   }
 
+  onError(callback: LocationErrorCallback): () => void {
+    this.errorListeners.add(callback);
+    return () => {
+      this.errorListeners.delete(callback);
+    };
+  }
+
+  onDiagnostics(callback: DiagnosticsCallback): () => void {
+    this.diagListeners.add(callback);
+    callback(this.getDiagnostics());
+    return () => {
+      this.diagListeners.delete(callback);
+    };
+  }
+
+  setWakeLockEnabled(enabled: boolean): void {
+    this.fallback.setWakeLockEnabled(enabled);
+  }
+
+  getDiagnostics(): LocationProviderDiagnostics {
+    if (this.usingFallback) {
+      return this.fallback.getDiagnostics();
+    }
+    const acc = this.lastFix?.accuracy ?? null;
+    const fbDiag = this.fallback.getDiagnostics();
+    return {
+      running: this.running,
+      lastFixAt: this.lastFix?.capturedAt ?? null,
+      lastAccuracyM: acc,
+      preciseLocationWarning: typeof acc === 'number' && acc > PRECISE_LOCATION_WARN_ACCURACY_M,
+      wakeLockState: fbDiag.wakeLockState,
+      lastErrorCode: this.lastErrorCode,
+      lastErrorMessage: this.lastErrorMessage,
+      restartCount: fbDiag.restartCount,
+    };
+  }
+
+  private emitDiagnostics(): void {
+    const snap = this.getDiagnostics();
+    this.diagListeners.forEach((cb) => cb(snap));
+  }
+
+  private emitFix(fix: TrailLocationFix): void {
+    this.lastFix = fix;
+    this.lastErrorCode = null;
+    this.lastErrorMessage = null;
+    this.listeners.forEach((cb) => cb(fix));
+    this.emitDiagnostics();
+  }
+
+  private emitError(code: number, message: string): void {
+    this.lastErrorCode = code;
+    this.lastErrorMessage = message;
+    this.errorListeners.forEach((cb) => cb(code, message));
+    this.emitDiagnostics();
+  }
+
+  private getNativePlugin(): CapacitorBackgroundGeolocationPlugin | null {
+    if (!isCapacitorNativePlatform() || typeof window === 'undefined') {
+      return null;
+    }
+    const bgGeo = (window as any)?.Capacitor?.Plugins?.BackgroundGeolocation as
+      | CapacitorBackgroundGeolocationPlugin
+      | undefined;
+    if (!bgGeo || typeof bgGeo.addWatcher !== 'function') {
+      return null;
+    }
+    return bgGeo;
+  }
+
   async start(): Promise<void> {
-    // TODO(capacitor): Check Capacitor.isNativePlatform()
-    // TODO(capacitor): Call BackgroundGeolocation.addWatcher({
-    //   backgroundMessage: 'CamGo is tracking your hike for trail safety.',
-    //   backgroundTitle: 'CamGo Live Trail Beacon',
-    //   requestPermissions: true,
-    //   stale: false,
-    //   distanceFilter: 10,
-    // }, (location, error) => {
-    //   if (error || !location) return;
-    //   const fix: TrailLocationFix = {
-    //     lat: location.latitude,
-    //     lng: location.longitude,
-    //     accuracy: location.accuracy ?? null,
-    //     altitude: location.altitude ?? null,
-    //     speed: location.speed ?? null,
-    //     heading: location.bearing ?? null,
-    //     capturedAt: sanitizeCapturedAtMs(location.time, Date.now()),
-    //     source: 'capacitor_bg',
-    //   };
-    //   // TODO(capacitor): Write fix to SQLite queue when offline
-    //   this.listeners.forEach((cb) => cb(fix));
-    // });
-    // Store returned watcherId into `this.watcherId`
-    void this.watcherId;
-    await this.fallback.start();
+    if (this.running) return;
+    this.running = true;
+
+    const bgGeo = this.getNativePlugin();
+    if (!bgGeo) {
+      this.usingFallback = true;
+      await this.fallback.start();
+      this.emitDiagnostics();
+      return;
+    }
+
+    try {
+      this.usingFallback = false;
+      this.activePlugin = bgGeo;
+      const watcherId = await Promise.resolve(
+        bgGeo.addWatcher(
+          {
+            backgroundMessage: 'CamGo Trails is tracking your hike in the background.',
+            backgroundTitle: 'CamGo Trails Active',
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 10,
+          },
+          (location, error) => {
+            if (!this.running) return;
+            if (error) {
+              const rawCode = error.code;
+              const numericCode =
+                rawCode === 'NOT_AUTHORIZED' || rawCode === 1
+                  ? 1
+                  : typeof rawCode === 'number'
+                    ? rawCode
+                    : 2;
+              this.emitError(
+                numericCode,
+                error.message || 'Background geolocation watcher error'
+              );
+              return;
+            }
+            if (
+              !location ||
+              typeof location.latitude !== 'number' ||
+              typeof location.longitude !== 'number'
+            ) {
+              return;
+            }
+            const fix: TrailLocationFix = {
+              lat: location.latitude,
+              lng: location.longitude,
+              accuracy: typeof location.accuracy === 'number' ? location.accuracy : null,
+              altitude: typeof location.altitude === 'number' ? location.altitude : null,
+              speed: typeof location.speed === 'number' ? location.speed : null,
+              heading: typeof location.bearing === 'number' ? location.bearing : null,
+              capturedAt: sanitizeCapturedAtMs(location.time, Date.now()),
+              source: 'capacitor_bg',
+            };
+            this.emitFix(fix);
+          }
+        )
+      );
+
+      if (!this.running) {
+        if (watcherId && typeof bgGeo.removeWatcher === 'function') {
+          await Promise.resolve(bgGeo.removeWatcher({ id: String(watcherId) })).catch(() => {});
+        }
+        return;
+      }
+
+      this.watcherId = watcherId ? String(watcherId) : null;
+      this.emitDiagnostics();
+    } catch {
+      this.activePlugin = null;
+      this.watcherId = null;
+      this.usingFallback = true;
+      await this.fallback.start();
+      this.emitDiagnostics();
+    }
   }
 
   async stop(): Promise<void> {
-    // TODO(capacitor): if (this.watcherId) await BackgroundGeolocation.removeWatcher({ id: this.watcherId });
+    this.running = false;
+    const activeWatcherId = this.watcherId;
+    const plugin = this.activePlugin ?? this.getNativePlugin();
     this.watcherId = null;
+    this.activePlugin = null;
+
+    if (activeWatcherId && plugin && typeof plugin.removeWatcher === 'function') {
+      try {
+        await Promise.resolve(plugin.removeWatcher({ id: activeWatcherId }));
+      } catch {
+        // ignore native watcher removal errors on teardown
+      }
+    }
+
+    this.usingFallback = false;
     await this.fallback.stop();
+    this.emitDiagnostics();
   }
 
   async getCurrentFix(): Promise<TrailLocationFix | null> {
-    // TODO(capacitor): Use @capacitor/geolocation Geolocation.getCurrentPosition({ enableHighAccuracy: true })
-    return this.fallback.getCurrentFix();
+    const fix = await this.fallback.getCurrentFix();
+    return fix ?? this.lastFix;
   }
 }
 
 export function createDefaultLocationProvider(options?: {
   enableWakeLock?: boolean;
 }): WebPwaLocationProvider {
+  if (isCapacitorNativePlatform()) {
+    return new CapacitorBackgroundLocationProvider(options) as unknown as WebPwaLocationProvider;
+  }
   return new WebPwaLocationProvider(options);
 }

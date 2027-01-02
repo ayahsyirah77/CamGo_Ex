@@ -5,6 +5,12 @@ import {
   getFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
+  memoryLocalCache,
+  doc,
+  getDocFromServer,
+  type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -16,35 +22,85 @@ console.log('[Firebase] Single source of truth initialized for project:', fireba
 
 export const auth = getAuth(app);
 
-// Auto-detect long-polling for proxy/restricted environments + enable IndexedDB offline persistence
-const firestoreSettings = {
-  experimentalAutoDetectLongPolling: true,
-  ignoreUndefinedProperties: true,
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-};
+const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
-const fallbackFirestoreSettings = {
-  experimentalAutoDetectLongPolling: true,
+// Force long-polling in browser/iframe/proxy environments so Watch streams do not hang 10s on WebChannel streaming probes
+const baseBrowserSettings: FirestoreSettings = {
+  experimentalForceLongPolling: true,
+  experimentalLongPollingOptions: { timeoutSeconds: 20 },
   ignoreUndefinedProperties: true,
 };
 
-export const db = (() => {
-  const dbId = (firebaseConfig as any).firestoreDatabaseId;
-  try {
-    return dbId
-      ? initializeFirestore(app, firestoreSettings, dbId)
-      : initializeFirestore(app, firestoreSettings);
-  } catch (e) {
+function initDbWithSettings(settings: FirestoreSettings, dbId?: string): Firestore {
+  return dbId ? initializeFirestore(app, settings, dbId) : initializeFirestore(app, settings);
+}
+
+export const db: Firestore = (() => {
+  const dbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+
+  if (!isBrowser) {
     try {
-      return dbId
-        ? initializeFirestore(app, fallbackFirestoreSettings, dbId)
-        : initializeFirestore(app, fallbackFirestoreSettings);
-    } catch (innerErr) {
-      console.warn('[Firebase] initializeFirestore already called, falling back to getFirestore:', innerErr || e);
+      return initDbWithSettings(
+        { ignoreUndefinedProperties: true, localCache: memoryLocalCache() },
+        dbId
+      );
+    } catch {
       return dbId ? getFirestore(app, dbId) : getFirestore(app);
     }
   }
+
+  const settingCandidates: FirestoreSettings[] = [
+    {
+      ...baseBrowserSettings,
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    },
+    {
+      ...baseBrowserSettings,
+      localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({}) }),
+    },
+    {
+      ...baseBrowserSettings,
+      localCache: memoryLocalCache(),
+    },
+  ];
+
+  for (const candidate of settingCandidates) {
+    try {
+      return initDbWithSettings(candidate, dbId);
+    } catch (err: unknown) {
+      const msg = String((err as { message?: string })?.message || err || '');
+      // If Firestore was already initialized in this app instance, reuse it cleanly
+      if (msg.includes('already been called')) {
+        return dbId ? getFirestore(app, dbId) : getFirestore(app);
+      }
+      // Otherwise try the next cache tier (e.g., restricted iframe IndexedDB or multi-tab lock issue)
+    }
+  }
+
+  return dbId ? getFirestore(app, dbId) : getFirestore(app);
 })();
+
+export async function validateFirestoreConnection(): Promise<boolean> {
+  if (!isBrowser || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return false;
+  }
+  try {
+    await getDocFromServer(doc(db, 'settings', 'visual_backgrounds'));
+    return true;
+  } catch (err: unknown) {
+    const msg = String((err as { message?: string })?.message || err || '');
+    if (msg.toLowerCase().includes('client is offline')) {
+      console.warn('[Firebase] Firestore operating in offline cache mode until connectivity recovers.');
+    } else {
+      console.warn('[Firebase] Non-blocking Firestore connectivity probe notice:', msg);
+    }
+    return false;
+  }
+}
+
+if (isBrowser) {
+  void validateFirestoreConnection();
+}
 
 export const googleProvider = new GoogleAuthProvider();
 export const storage = getStorage(app);

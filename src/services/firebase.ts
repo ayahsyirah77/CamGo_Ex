@@ -540,6 +540,7 @@ class FirebaseStorageService {
   }
 
   private directoryReviewsByPlace = new Map<string, PlaceReview[]>();
+  private hasBoundOnlineSyncListener = false;
 
   private applyCompiledRatingToPlace(place: Place): Place {
     const reviews = this.getPlaceReviews(place.id, place);
@@ -661,7 +662,23 @@ class FirebaseStorageService {
   private async syncCloudData() {
     if (!db) return;
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (typeof window !== 'undefined' && !this.hasBoundOnlineSyncListener) {
+        this.hasBoundOnlineSyncListener = true;
+        window.addEventListener(
+          'online',
+          () => {
+            this.hasBoundOnlineSyncListener = false;
+            void this.syncCloudData();
+          },
+          { once: true }
+        );
+      }
+      return;
+    }
+
     try {
+      // Priority 1: Core user-facing feed & alerts (loaded immediately alongside watch streams)
       // 1. Places (Admin-managed Firestore collection is the single source of truth — zero mock entries)
       Promise.all([
         getDocs(collection(db, 'places')),
@@ -702,8 +719,120 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('Places fetch warning:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Places fetch warning:', err);
+          }
+        });
 
+      // 4. Events
+      getDocs(collection(db, 'events'))
+        .then((snap) => {
+          const cloudEvents = snap.docs.map((d) => ({ ...(d.data() as EventNotification), id: d.id }));
+          const activeEvents = this.pruneExpiredEvents(cloudEvents, true);
+          if (activeEvents.length === cloudEvents.length) {
+            this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(activeEvents));
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('events-updated', { detail: activeEvents }));
+          }
+          this.notify();
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Events fetch warning:', err);
+          }
+        });
+
+      // 5. Traffic Alerts
+      getDocs(collection(db, 'traffic_alerts'))
+        .then((snap) => {
+          const cloudTraffic = snap.docs.map((d) => d.data() as TrafficAlert);
+          this.setLocalStorageItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(cloudTraffic));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('traffic-alerts-updated', { detail: cloudTraffic }));
+          }
+          this.notify();
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Traffic fetch warning:', err);
+          }
+        });
+
+      // 6. Hazard Alerts
+      getDocs(collection(db, 'hazard_alerts'))
+        .then((snap) => {
+          const cloudHazards = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
+          const activeHazards = this.pruneExpiredHazardAlerts(cloudHazards, true);
+          this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(activeHazards));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: activeHazards }));
+          }
+          this.notify();
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Hazard fetch warning:', err);
+          }
+        });
+
+      // 12. Home Glass Cards
+      getDocs(collection(db, 'home_glass_cards'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const cloudCards = snap.docs.map((d) => {
+              const c = d.data() as MobileHomeCard;
+              if (
+                c.id === 'card-2-hazard' &&
+                (c.title === 'Live Traffic/Hazard' || c.title === 'Live Notice/Hazard')
+              ) {
+                return {
+                  ...c,
+                  title: 'Notice / Alert',
+                  subtitle:
+                    !c.subtitle || c.subtitle === 'Kea Farm' || c.subtitle === 'PDRM • JKR • MDCH'
+                      ? 'Live road & weather updates'
+                      : c.subtitle,
+                };
+              }
+              if (c.id === 'card-3-map' && c.title === 'Plan Your Highland Escape') {
+                return { ...c, title: 'Highland Map' };
+              }
+              return c;
+            });
+            cloudCards.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            this.setLocalStorageItem(STORAGE_KEYS.HOME_CARDS, JSON.stringify(cloudCards));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('home-cards-updated', { detail: cloudCards }));
+            }
+            this.notify();
+          }
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Home glass cards fetch warning:', err);
+          }
+        });
+
+      // Priority 2: Stagger secondary collections briefly so Watch streams & Priority 1 finish cleanly
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          void this.syncSecondaryCollections();
+        }, 300);
+      } else {
+        void this.syncSecondaryCollections();
+      }
+    } catch (e) {
+      console.warn('Cloud sync offline mode active, using local cache:', e);
+    }
+  }
+
+  private async syncSecondaryCollections(): Promise<void> {
+    if (!db) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    try {
       // 2. Gallery
       getDocs(collection(db, 'gallery'))
         .then((snap) => {
@@ -720,7 +849,11 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('Gallery fetch warning:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Gallery fetch warning:', err);
+          }
+        });
 
       // 3. Township Hubs
       getDocs(collection(db, 'township_hubs'))
@@ -738,47 +871,11 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('Township hubs fetch warning:', err));
-
-      // 4. Events
-      getDocs(collection(db, 'events'))
-        .then((snap) => {
-          const cloudEvents = snap.docs.map((d) => ({ ...(d.data() as EventNotification), id: d.id }));
-          const activeEvents = this.pruneExpiredEvents(cloudEvents, true);
-          if (activeEvents.length === cloudEvents.length) {
-            this.setLocalStorageItem(STORAGE_KEYS.EVENTS, JSON.stringify(activeEvents));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Township hubs fetch warning:', err);
           }
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('events-updated', { detail: activeEvents }));
-          }
-          this.notify();
-        })
-        .catch((err) => console.warn('Events fetch warning:', err));
-
-      // 5. Traffic Alerts
-      getDocs(collection(db, 'traffic_alerts'))
-        .then((snap) => {
-          const cloudTraffic = snap.docs.map((d) => d.data() as TrafficAlert);
-          this.setLocalStorageItem(STORAGE_KEYS.TRAFFIC, JSON.stringify(cloudTraffic));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('traffic-alerts-updated', { detail: cloudTraffic }));
-          }
-          this.notify();
-        })
-        .catch((err) => console.warn('Traffic fetch warning:', err));
-
-      // 6. Hazard Alerts
-      getDocs(collection(db, 'hazard_alerts'))
-        .then((snap) => {
-          const cloudHazards = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as HazardAlert));
-          const activeHazards = this.pruneExpiredHazardAlerts(cloudHazards, true);
-          this.setLocalStorageItem(STORAGE_KEYS.HAZARDS, JSON.stringify(activeHazards));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('hazard-alerts-updated', { detail: activeHazards }));
-          }
-          this.notify();
-        })
-        .catch((err) => console.warn('Hazard fetch warning:', err));
+        });
 
       // 7. GSAP Images (supports both gsap_images and gsap_card_images)
       getDocs(collection(db, 'gsap_images'))
@@ -798,7 +895,11 @@ class FirebaseStorageService {
             this.notify();
           }
         })
-        .catch((err) => console.warn('gsap_images fetch warning:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('gsap_images fetch warning:', err);
+          }
+        });
 
       getDocs(collection(db, 'gsap_card_images'))
         .then((snap) => {
@@ -815,7 +916,11 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('gsap_card_images fetch warning:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('gsap_card_images fetch warning:', err);
+          }
+        });
 
       // 8. Farm Tickets (auto-seeds 2026 attractions if Firestore farm_tickets collection is empty)
       getDocs(collection(db, 'farm_tickets'))
@@ -844,7 +949,11 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('Tickets fetch warning:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Tickets fetch warning:', err);
+          }
+        });
 
       // 9. Vendor Listings
       getDocs(collection(db, 'vendor_listings'))
@@ -870,7 +979,114 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('Vendor listings fetch notice:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Vendor listings fetch notice:', err);
+          }
+        });
+
+      // 10. Motorbike Partners
+      getDocs(collection(db, 'motorbike_partners'))
+        .then((snap) => {
+          const deletedIds = new Set(this.getDeletedMotorbikePartnerIds());
+          const cloudPartners = snap.docs
+            .map((d) => d.data() as MotorbikeRentalPartner)
+            .filter((p) => !isMockMotorbikePartner(p) && !deletedIds.has(p.id));
+
+          snap.docs.forEach((docSnap) => {
+            const p = docSnap.data() as MotorbikeRentalPartner;
+            if (isMockMotorbikePartner(p) || deletedIds.has(docSnap.id)) {
+              deleteDoc(doc(db, 'motorbike_partners', docSnap.id)).catch(() => {});
+            }
+          });
+
+          this.setLocalStorageItem('camgo_motorbike_partners', JSON.stringify(cloudPartners));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('motorbike-partners-updated', { detail: cloudPartners }));
+          }
+          this.notify();
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Motorbike partners fetch warning:', err);
+          }
+        });
+
+      // 11. Motorbike Bookings are fetched strictly after verified admin/vendor sign-in in syncRoleScopedBookings()
+
+      // 13. Verified Homestays & Stays (strictly admin/vendor only)
+      getDocs(collection(db, 'accommodation_listings'))
+        .then((snap) => {
+          const cloudAccoms = snap.docs
+            .map((d) => d.data() as AccommodationListing)
+            .filter((a) => a && a.id && !isDirectoryAccommodationId(a.id));
+
+          snap.docs.forEach((docSnap) => {
+            if (isDirectoryAccommodationId(docSnap.id)) {
+              deleteDoc(doc(db, 'accommodation_listings', docSnap.id)).catch(() => {});
+            }
+          });
+
+          this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(cloudAccoms));
+          const synced = this.getAccommodationListings();
+          const syncedVendors = this.getVendorListings();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: synced }));
+            window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: syncedVendors }));
+          }
+          this.notify();
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Accommodation listings fetch warning:', err);
+          }
+        });
+
+      // 14. Classifieds / Jobs (respecting permanently deleted classifieds tombstones)
+      Promise.all([
+        getDocs(collection(db, 'jobs')),
+        getDoc(doc(db, 'settings', 'deleted_classifieds')).catch(() => null),
+      ])
+        .then(([snap, deletedSnap]) => {
+          const deletedIds = new Set<string>(this.getDeletedJobIds());
+          if (deletedSnap && deletedSnap.exists()) {
+            const cloudIds = (deletedSnap.data() as any)?.ids;
+            if (Array.isArray(cloudIds)) {
+              cloudIds.forEach((id) => {
+                if (typeof id === 'string' && id.trim()) deletedIds.add(id.trim());
+              });
+              this.setLocalStorageItem(STORAGE_KEYS.DELETED_JOBS, JSON.stringify(Array.from(deletedIds)));
+            }
+          }
+
+          if (!snap.empty || deletedIds.size > 0) {
+            const cloudJobs = snap.docs
+              .map((d) =>
+                this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
+              )
+              .filter((j) => j && j.id && !deletedIds.has(j.id));
+            const mergedMap = new Map<string, JobClassified>();
+            cloudJobs.forEach((j) => {
+              if (j && j.id) mergedMap.set(j.id, j);
+            });
+            INITIAL_JOBS.forEach((seed) => {
+              if (!deletedIds.has(seed.id) && !mergedMap.has(seed.id)) {
+                mergedMap.set(seed.id, seed);
+              }
+            });
+            const merged = Array.from(mergedMap.values());
+            this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(merged));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('jobs-updated', { detail: merged }));
+            }
+            this.notify();
+          }
+        })
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Jobs fetch warning:', err);
+          }
+        });
 
       // One-time cloud fresh-start purge for pre-existing Motorbike & Scooter Rentals entry (Admin-only write)
       try {
@@ -936,140 +1152,11 @@ class FirebaseStorageService {
         }
       }
 
-      // 10. Motorbike Partners
-      getDocs(collection(db, 'motorbike_partners'))
-        .then((snap) => {
-          const deletedIds = new Set(this.getDeletedMotorbikePartnerIds());
-          const cloudPartners = snap.docs
-            .map((d) => d.data() as MotorbikeRentalPartner)
-            .filter((p) => !isMockMotorbikePartner(p) && !deletedIds.has(p.id));
-
-          snap.docs.forEach((docSnap) => {
-            const p = docSnap.data() as MotorbikeRentalPartner;
-            if (isMockMotorbikePartner(p) || deletedIds.has(docSnap.id)) {
-              deleteDoc(doc(db, 'motorbike_partners', docSnap.id)).catch(() => {});
-            }
-          });
-
-          this.setLocalStorageItem('camgo_motorbike_partners', JSON.stringify(cloudPartners));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('motorbike-partners-updated', { detail: cloudPartners }));
-          }
-          this.notify();
-        })
-        .catch((err) => {
-          if (!isFirestorePermissionDenied(err)) {
-            console.warn('Motorbike partners fetch warning:', err);
-          }
-        });
-
-      // 11. Motorbike Bookings are fetched strictly after verified admin/vendor sign-in in syncRoleScopedBookings()
-
-      // 12. Home Glass Cards
-      getDocs(collection(db, 'home_glass_cards'))
-        .then((snap) => {
-          if (!snap.empty) {
-            const cloudCards = snap.docs.map((d) => {
-              const c = d.data() as MobileHomeCard;
-              if (
-                c.id === 'card-2-hazard' &&
-                (c.title === 'Live Traffic/Hazard' || c.title === 'Live Notice/Hazard')
-              ) {
-                return {
-                  ...c,
-                  title: 'Notice / Alert',
-                  subtitle:
-                    !c.subtitle || c.subtitle === 'Kea Farm' || c.subtitle === 'PDRM • JKR • MDCH'
-                      ? 'Live road & weather updates'
-                      : c.subtitle,
-                };
-              }
-              if (c.id === 'card-3-map' && c.title === 'Plan Your Highland Escape') {
-                return { ...c, title: 'Highland Map' };
-              }
-              return c;
-            });
-            cloudCards.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-            this.setLocalStorageItem(STORAGE_KEYS.HOME_CARDS, JSON.stringify(cloudCards));
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('home-cards-updated', { detail: cloudCards }));
-            }
-            this.notify();
-          }
-        })
-        .catch((err) => console.warn('Home glass cards fetch warning:', err));
-
-      // 13. Verified Homestays & Stays (strictly admin/vendor only)
-      getDocs(collection(db, 'accommodation_listings'))
-        .then((snap) => {
-          const cloudAccoms = snap.docs
-            .map((d) => d.data() as AccommodationListing)
-            .filter((a) => a && a.id && !isDirectoryAccommodationId(a.id));
-
-          snap.docs.forEach((docSnap) => {
-            if (isDirectoryAccommodationId(docSnap.id)) {
-              deleteDoc(doc(db, 'accommodation_listings', docSnap.id)).catch(() => {});
-            }
-          });
-
-          this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_LISTINGS, JSON.stringify(cloudAccoms));
-          const synced = this.getAccommodationListings();
-          const syncedVendors = this.getVendorListings();
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('accommodation-listings-updated', { detail: synced }));
-            window.dispatchEvent(new CustomEvent('vendor-listings-updated', { detail: syncedVendors }));
-          }
-          this.notify();
-        })
-        .catch((err) => console.warn('Accommodation listings fetch warning:', err));
-
-      // 14. Classifieds / Jobs (respecting permanently deleted classifieds tombstones)
-      Promise.all([
-        getDocs(collection(db, 'jobs')),
-        getDoc(doc(db, 'settings', 'deleted_classifieds')).catch(() => null),
-      ])
-        .then(([snap, deletedSnap]) => {
-          const deletedIds = new Set<string>(this.getDeletedJobIds());
-          if (deletedSnap && deletedSnap.exists()) {
-            const cloudIds = (deletedSnap.data() as any)?.ids;
-            if (Array.isArray(cloudIds)) {
-              cloudIds.forEach((id) => {
-                if (typeof id === 'string' && id.trim()) deletedIds.add(id.trim());
-              });
-              this.setLocalStorageItem(STORAGE_KEYS.DELETED_JOBS, JSON.stringify(Array.from(deletedIds)));
-            }
-          }
-
-          if (!snap.empty || deletedIds.size > 0) {
-            const cloudJobs = snap.docs
-              .map((d) =>
-                this.sanitizeJobClassified({ ...(d.data() as JobClassified), id: (d.data() as JobClassified)?.id || d.id })
-              )
-              .filter((j) => j && j.id && !deletedIds.has(j.id));
-            const mergedMap = new Map<string, JobClassified>();
-            cloudJobs.forEach((j) => {
-              if (j && j.id) mergedMap.set(j.id, j);
-            });
-            INITIAL_JOBS.forEach((seed) => {
-              if (!deletedIds.has(seed.id) && !mergedMap.has(seed.id)) {
-                mergedMap.set(seed.id, seed);
-              }
-            });
-            const merged = Array.from(mergedMap.values());
-            this.setLocalStorageItem(STORAGE_KEYS.JOBS, JSON.stringify(merged));
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('jobs-updated', { detail: merged }));
-            }
-            this.notify();
-          }
-        })
-        .catch((err) => console.warn('Jobs fetch warning:', err));
-
       // 15. Accommodation Bookings & 16. Vendor Booking Alerts are fetched strictly after
       // verified admin/vendor sign-in inside syncRoleScopedBookings() to prevent
       // permission-denied warnings for logged-out or non-owner/non-vendor visitors.
     } catch (e) {
-      console.warn('Cloud sync offline mode active, using local cache:', e);
+      console.warn('Secondary cloud sync offline mode active, using local cache:', e);
     }
   }
 
