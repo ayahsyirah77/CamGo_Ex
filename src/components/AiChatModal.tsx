@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { Language } from '../types';
 import { geminiService } from '../services/gemini';
 import { firebaseService } from '../services/firebase';
+import { auth } from '../lib/firebase';
 import { safeExternalUrl } from '../utils/safeMedia';
 import {
   Sparkles,
@@ -89,6 +91,9 @@ What would you like to discover today?`,
     return newId;
   });
 
+  const [authUid, setAuthUid] = useState<string | null>(() =>
+    auth?.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : null
+  );
   const [messages, setMessages] = useState<Message[]>([defaultGreeting]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -96,24 +101,41 @@ What would you like to discover today?`,
   const [activeTool, setActiveTool] = useState<'all' | 'directory' | 'web'>('all');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Load chat history from Firestore (camgo-prod) on mount or session change
+  useEffect(() => {
+    if (!auth) {
+      setAuthUid(null);
+      return;
+    }
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUid(user && !user.isAnonymous ? user.uid : null);
+    });
+    return () => unsub();
+  }, []);
+
+  // Load chat history strictly when authenticated (scoped to auth.currentUser.uid)
   useEffect(() => {
     let isMounted = true;
     async function loadHistory() {
+      if (!authUid) {
+        return;
+      }
       try {
         const history = await firebaseService.getAiChatHistory(sessionId);
         if (isMounted && history.length > 0) {
           setMessages(history);
         }
-      } catch (err) {
-        console.warn('[AiChatModal] Could not retrieve history from camgo-prod:', err);
+      } catch (err: any) {
+        const msg = String(err?.message || err || '');
+        if (err?.code !== 'permission-denied' && !msg.includes('Missing or insufficient permissions')) {
+          console.warn('[AiChatModal] Could not retrieve history from camgo-prod:', err);
+        }
       }
     }
     loadHistory();
     return () => {
       isMounted = false;
     };
-  }, [sessionId]);
+  }, [sessionId, authUid]);
 
   const handleResetChat = () => {
     const newSessionId = 'chat-session-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);

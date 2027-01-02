@@ -43,6 +43,16 @@ import { isAllowedAdminEmail, getFirebaseAuthHeaders } from '../utils/adminAuth'
 import { getRevealedBundledPerks, resolveValueAddedBundlesConfig } from '../utils/valueAddedBundles';
 import { computeWeightedRatingStats, rankDirectoryPlaces, RankedDirectoryPlace } from '../utils/directoryRatings';
 
+function isFirestorePermissionDenied(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  const msg = String((err as { message?: string } | null)?.message || err || '');
+  return (
+    code === 'permission-denied' ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('permission-denied')
+  );
+}
+
 const LEGACY_MOCK_PLACE_IDS = new Set([
   'boh-sungei-palas',
   'flora-park-kea-farm',
@@ -503,6 +513,7 @@ class FirebaseStorageService {
   private loungeListeners: ((posts: LoungePost[]) => void)[] = [];
   private unsubLoungeFirestore: (() => void) | null = null;
   private unsubEmergencyCard: (() => void) | null = null;
+  private lastSyncedBookingsAuthKey: string | null = null;
   private visitorStatsFetchPromise: Promise<SiteVisitorStats> | null = null;
   private hasFetchedVisitorStatsThisSession = false;
   private mainPageBgFetchPromise: Promise<string> | null = null;
@@ -861,11 +872,14 @@ class FirebaseStorageService {
         })
         .catch((err) => console.warn('Vendor listings fetch notice:', err));
 
-      // One-time cloud fresh-start purge for pre-existing Motorbike & Scooter Rentals entry
+      // One-time cloud fresh-start purge for pre-existing Motorbike & Scooter Rentals entry (Admin-only write)
       try {
         const freshResetRef = doc(db, 'settings', 'motorbike_fresh_start_v1');
         const freshResetSnap = await getDoc(freshResetRef);
-        if (!freshResetSnap.exists()) {
+        const isVerifiedAdminUser = Boolean(
+          auth?.currentUser?.emailVerified && isAllowedAdminEmail(auth.currentUser.email)
+        );
+        if (!freshResetSnap.exists() && isVerifiedAdminUser) {
           const [partnersSnap, bookingsSnap, vendorsSnap] = await Promise.all([
             getDocs(collection(db, 'motorbike_partners')),
             getDocs(collection(db, 'motorbike_rentals')),
@@ -906,7 +920,7 @@ class FirebaseStorageService {
             window.dispatchEvent(new CustomEvent('motorbike-partners-updated', { detail: [] }));
           }
           this.notify();
-        } else {
+        } else if (freshResetSnap.exists()) {
           const remoteSuppressed: string[] = Array.isArray(freshResetSnap.data()?.suppressedVendorIds)
             ? freshResetSnap.data()!.suppressedVendorIds
             : [];
@@ -917,7 +931,9 @@ class FirebaseStorageService {
           }
         }
       } catch (err) {
-        console.warn('Motorbike fresh-start cloud check warning:', err);
+        if (!isFirestorePermissionDenied(err)) {
+          console.warn('Motorbike fresh-start cloud check warning:', err);
+        }
       }
 
       // 10. Motorbike Partners
@@ -941,16 +957,13 @@ class FirebaseStorageService {
           }
           this.notify();
         })
-        .catch((err) => console.warn('Motorbike partners fetch warning:', err));
+        .catch((err) => {
+          if (!isFirestorePermissionDenied(err)) {
+            console.warn('Motorbike partners fetch warning:', err);
+          }
+        });
 
-      // 11. Motorbike Bookings
-      getDocs(collection(db, 'motorbike_rentals'))
-        .then((snap) => {
-          const cloudBookings = snap.docs.map((d) => d.data() as MotorbikeBookingRecord);
-          this.setLocalStorageItem('camgo_motorbike_bookings', JSON.stringify(cloudBookings));
-          this.notify();
-        })
-        .catch((err) => console.warn('Motorbike bookings fetch warning:', err));
+      // 11. Motorbike Bookings are fetched strictly after verified admin/vendor sign-in in syncRoleScopedBookings()
 
       // 12. Home Glass Cards
       getDocs(collection(db, 'home_glass_cards'))
@@ -1052,56 +1065,143 @@ class FirebaseStorageService {
         })
         .catch((err) => console.warn('Jobs fetch warning:', err));
 
-      // 15. Accommodation Bookings
-      getDocs(collection(db, 'accommodation_bookings'))
-        .then((snap) => {
-          if (!snap.empty) {
-            const cloudBookings = snap.docs.map((d) => d.data() as AccommodationBooking);
-            const localBookings = this.getAccommodationBookings();
-            const map = new Map<string, AccommodationBooking>();
-            localBookings.forEach((b) => b?.id && map.set(b.id, b));
-            cloudBookings.forEach((b) => b?.id && map.set(b.id, b));
-            const merged = Array.from(map.values()).sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-            this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_BOOKINGS, JSON.stringify(merged));
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('accommodation-bookings-updated', { detail: merged }));
-            }
-            this.notify();
-          }
-        })
-        .catch((err) => console.warn('Accommodation bookings fetch warning:', err));
-
-      // 16. Vendor Booking Alerts
-      getDocs(collection(db, 'vendor_booking_alerts'))
-        .then((snap) => {
-          const cloudAlerts = snap.docs.map((d) => d.data() as VendorBookingAlert);
-          const existingAlerts = this.getVendorBookingAlerts();
-          const existingIds = new Set(existingAlerts.map((a) => a.id));
-          const map = new Map<string, VendorBookingAlert>();
-          existingAlerts.forEach((a) => a?.id && map.set(a.id, a));
-          cloudAlerts.forEach((a) => a?.id && map.set(a.id, a));
-          const merged = Array.from(map.values()).sort(
-            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-          this.setLocalStorageItem(STORAGE_KEYS.VENDOR_BOOKING_ALERTS, JSON.stringify(merged));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('vendor-booking-alerts-updated', { detail: merged }));
-            const nowMs = Date.now();
-            cloudAlerts.forEach((a) => {
-              if (!a || a.isRead || existingIds.has(a.id)) return;
-              const ageMs = nowMs - new Date(a.createdAt || 0).getTime();
-              if (ageMs < 10 * 60 * 1000) {
-                window.dispatchEvent(new CustomEvent('vendor-booking-alert', { detail: a }));
-              }
-            });
-          }
-          this.notify();
-        })
-        .catch((err) => console.warn('Vendor booking alerts fetch warning:', err));
+      // 15. Accommodation Bookings & 16. Vendor Booking Alerts are fetched strictly after
+      // verified admin/vendor sign-in inside syncRoleScopedBookings() to prevent
+      // permission-denied warnings for logged-out or non-owner/non-vendor visitors.
     } catch (e) {
       console.warn('Cloud sync offline mode active, using local cache:', e);
+    }
+  }
+
+  private async syncRoleScopedBookings(
+    fbUser: { uid: string; email?: string | null; emailVerified?: boolean; isAnonymous?: boolean },
+    role: 'admin' | 'user' | 'vendor' | 'guide'
+  ): Promise<void> {
+    if (!db || !fbUser || fbUser.isAnonymous || !auth?.currentUser || auth.currentUser.uid !== fbUser.uid) {
+      return;
+    }
+
+    const cleanEmail = (fbUser.email || '').trim().toLowerCase();
+    const rawEmail = (fbUser.email || '').trim();
+    const hasOwnedVendorListing = this.getVendorListings().some(
+      (v) =>
+        (v.ownerUid && v.ownerUid === fbUser.uid) ||
+        (Boolean(fbUser.emailVerified) && cleanEmail && v.ownerEmail?.trim().toLowerCase() === cleanEmail)
+    );
+    const isAdmin = role === 'admin';
+    const isVendorOrOwner = role === 'vendor' || hasOwnedVendorListing;
+
+    // Skip private booking/alert reads unless current user is a vendor, owner, or admin
+    if (!isAdmin && !isVendorOrOwner) {
+      return;
+    }
+
+    const syncKey = `${fbUser.uid}:${isAdmin ? 'admin' : 'vendor'}`;
+    if (this.lastSyncedBookingsAuthKey === syncKey) {
+      return;
+    }
+    this.lastSyncedBookingsAuthKey = syncKey;
+
+    const queryScoped = async <T extends { id?: string }>(collectionName: string): Promise<T[]> => {
+      if (isAdmin) {
+        const snap = await getDocs(collection(db, collectionName));
+        return snap.docs.map((d) => d.data() as T);
+      }
+
+      const queries = [query(collection(db, collectionName), where('vendorUid', '==', fbUser.uid))];
+      if (fbUser.emailVerified && rawEmail) {
+        queries.push(query(collection(db, collectionName), where('vendorEmail', '==', rawEmail)));
+        if (cleanEmail && cleanEmail !== rawEmail) {
+          queries.push(query(collection(db, collectionName), where('vendorEmail', '==', cleanEmail)));
+        }
+      }
+
+      const results = await Promise.allSettled(queries.map((q) => getDocs(q)));
+      const byId = new Map<string, T>();
+      results.forEach((res) => {
+        if (res.status === 'fulfilled') {
+          res.value.docs.forEach((d) => {
+            const item = { ...(d.data() as T), id: (d.data() as any)?.id || d.id };
+            if (item.id) byId.set(item.id, item);
+          });
+        } else if (!isFirestorePermissionDenied(res.reason)) {
+          console.warn(`[FirebaseService] Scoped ${collectionName} fetch notice:`, res.reason);
+        }
+      });
+      return Array.from(byId.values());
+    };
+
+    try {
+      const cloudMotorbike = await queryScoped<MotorbikeBookingRecord>('motorbike_rentals');
+      if (cloudMotorbike.length > 0) {
+        const existing = this.getMotorbikeBookings();
+        const map = new Map<string, MotorbikeBookingRecord>();
+        existing.forEach((b) => b?.id && map.set(b.id, b));
+        cloudMotorbike.forEach((b) => b?.id && map.set(b.id, b));
+        const merged = Array.from(map.values());
+        this.setLocalStorageItem('camgo_motorbike_bookings', JSON.stringify(merged));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('motorbike-bookings-updated', { detail: merged }));
+        }
+        this.notify();
+      }
+    } catch (err) {
+      if (!isFirestorePermissionDenied(err)) {
+        console.warn('Motorbike bookings fetch warning:', err);
+      }
+    }
+
+    try {
+      const cloudBookings = await queryScoped<AccommodationBooking>('accommodation_bookings');
+      if (cloudBookings.length > 0) {
+        const localBookings = this.getAccommodationBookings();
+        const map = new Map<string, AccommodationBooking>();
+        localBookings.forEach((b) => b?.id && map.set(b.id, b));
+        cloudBookings.forEach((b) => b?.id && map.set(b.id, b));
+        const merged = Array.from(map.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        this.setLocalStorageItem(STORAGE_KEYS.ACCOMMODATION_BOOKINGS, JSON.stringify(merged));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('accommodation-bookings-updated', { detail: merged }));
+        }
+        this.notify();
+      }
+    } catch (err) {
+      if (!isFirestorePermissionDenied(err)) {
+        console.warn('Accommodation bookings fetch warning:', err);
+      }
+    }
+
+    try {
+      const cloudAlerts = await queryScoped<VendorBookingAlert>('vendor_booking_alerts');
+      if (cloudAlerts.length > 0) {
+        const existingAlerts = this.getVendorBookingAlerts();
+        const existingIds = new Set(existingAlerts.map((a) => a.id));
+        const map = new Map<string, VendorBookingAlert>();
+        existingAlerts.forEach((a) => a?.id && map.set(a.id, a));
+        cloudAlerts.forEach((a) => a?.id && map.set(a.id, a));
+        const merged = Array.from(map.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        this.setLocalStorageItem(STORAGE_KEYS.VENDOR_BOOKING_ALERTS, JSON.stringify(merged));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('vendor-booking-alerts-updated', { detail: merged }));
+          const nowMs = Date.now();
+          cloudAlerts.forEach((a) => {
+            if (!a || a.isRead || existingIds.has(a.id)) return;
+            const ageMs = nowMs - new Date(a.createdAt || 0).getTime();
+            if (ageMs < 10 * 60 * 1000) {
+              window.dispatchEvent(new CustomEvent('vendor-booking-alert', { detail: a }));
+            }
+          });
+        }
+        this.notify();
+      }
+    } catch (err) {
+      if (!isFirestorePermissionDenied(err)) {
+        console.warn('Vendor booking alerts fetch warning:', err);
+      }
     }
   }
 
@@ -1142,6 +1242,10 @@ class FirebaseStorageService {
           this.unsubEmergencyCard();
           this.unsubEmergencyCard = null;
         }
+        if (!fbUser) {
+          this.lastSyncedBookingsAuthKey = null;
+          return;
+        }
         if (fbUser) {
           const isAdmin = Boolean(fbUser.emailVerified && isAllowedAdminEmail(fbUser.email));
 
@@ -1158,10 +1262,11 @@ class FirebaseStorageService {
           let emergencyCard = existingProfile?.emergencyCard;
 
           // Attempt to load live emergency card & user profile from Firestore cloud across PC & Mobile
-          if (db) {
+          if (db && !fbUser.isAnonymous) {
             // Attach real-time emergency card listener only for signed-in non-anonymous accounts
-            if (!fbUser.isAnonymous) {
-              this.unsubEmergencyCard = onSnapshot(doc(db, 'emergency_cards', fbUser.uid), (snap) => {
+            this.unsubEmergencyCard = onSnapshot(
+              doc(db, 'emergency_cards', fbUser.uid),
+              (snap) => {
                 if (snap.exists()) {
                   const cardData = snap.data() as EmergencyCard;
                   const sanitized = sanitizeEmergencyCard(cardData);
@@ -1175,15 +1280,22 @@ class FirebaseStorageService {
                     window.dispatchEvent(new CustomEvent('emergency-card-updated', { detail: sanitized }));
                   }
                 }
-              }, (err) => console.warn('Realtime emergency card listener warning:', err));
-            }
+              },
+              (err) => {
+                if (!isFirestorePermissionDenied(err)) {
+                  console.warn('Realtime emergency card listener warning:', err);
+                }
+              }
+            );
 
             try {
               const cleanEmail = (fbUser.email || '').trim().toLowerCase();
               const [userSnap, cardSnap, emailResolution] = await Promise.all([
                 getDoc(doc(db, 'users', fbUser.uid)),
                 getDoc(doc(db, 'emergency_cards', fbUser.uid)),
-                cleanEmail ? this.resolveUserAccountByEmail(cleanEmail) : Promise.resolve({ existingUser: null, hasVendorListing: false }),
+                cleanEmail
+                  ? this.resolveUserAccountByEmail(cleanEmail)
+                  : Promise.resolve({ existingUser: null, hasVendorListing: false }),
               ]);
 
               const userData = (userSnap.exists() ? userSnap.data() : null) || emailResolution.existingUser;
@@ -1232,6 +1344,7 @@ class FirebaseStorageService {
               };
 
               await this.syncUserToFirestore(profile).catch(() => {});
+              void this.syncRoleScopedBookings(fbUser, resolvedRole);
 
               this.currentUser = profile;
               this.setLocalStorageItem(STORAGE_KEYS.USER, JSON.stringify(profile));
@@ -1241,7 +1354,9 @@ class FirebaseStorageService {
               }
               return;
             } catch (err) {
-              console.warn('Could not fetch cloud user profile during auth listener:', err);
+              if (!isFirestorePermissionDenied(err)) {
+                console.warn('Could not fetch cloud user profile during auth listener:', err);
+              }
             }
           }
 
@@ -1251,17 +1366,18 @@ class FirebaseStorageService {
             ? this.getVendorListings().some((v) => v.ownerEmail?.toLowerCase().trim() === offlineEmail)
             : false;
           const offlinePreferredName = localStorage.getItem('camgo_preferred_profile_name')?.trim() || '';
+          const fallbackRole: 'admin' | 'user' | 'vendor' = isAdmin
+            ? 'admin'
+            : hasLocalVendor || (existingProfile?.uid === fbUser.uid && existingProfile?.role === 'vendor')
+            ? 'vendor'
+            : 'user';
           const profile: UserProfile = {
             uid: fbUser.uid,
             email: fbUser.email || 'user@camgo.my',
             displayName: offlinePreferredName || fbUser.displayName || 'Highland Explorer',
             fullName: offlinePreferredName || existingProfile?.fullName || fbUser.displayName || '',
             photoURL: fbUser.photoURL || `https://api.dicebear.com/7.x/adventurer/svg?seed=${fbUser.uid}`,
-            role: isAdmin
-              ? 'admin'
-              : hasLocalVendor || (existingProfile?.uid === fbUser.uid && existingProfile?.role === 'vendor')
-              ? 'vendor'
-              : 'user',
+            role: fallbackRole,
             bookmarks: existingProfile?.bookmarks || [],
             createdAt: existingProfile?.createdAt || new Date().toISOString(),
             emergencyCard: emergencyCard || existingProfile?.emergencyCard,
@@ -1269,6 +1385,9 @@ class FirebaseStorageService {
           this.currentUser = profile;
           this.setLocalStorageItem(STORAGE_KEYS.USER, JSON.stringify(profile));
           this.notify();
+          if (!fbUser.isAnonymous) {
+            void this.syncRoleScopedBookings(fbUser, fallbackRole);
+          }
         }
       });
     }
@@ -1285,8 +1404,17 @@ class FirebaseStorageService {
     );
     let existingUser: any | null = null;
 
-    if (db && normalized) {
-      try {
+    // Never execute email/user lookups when signed out or anonymous
+    if (!auth?.currentUser || auth.currentUser.isAnonymous || !db || !normalized) {
+      return { existingUser: null, hasVendorListing };
+    }
+
+    const canListUsers = Boolean(
+      auth.currentUser.emailVerified && isAllowedAdminEmail(auth.currentUser.email)
+    );
+
+    try {
+      if (canListUsers) {
         const userQ = query(collection(db, 'users'), where('email', '==', normalized));
         const userSnap = await getDocs(userQ);
         if (!userSnap.empty) {
@@ -1295,24 +1423,26 @@ class FirebaseStorageService {
           existingUser =
             docsData.find((d: any) => d.role === 'vendor' || d.role === 'admin') || docsData[0];
         }
+      }
 
-        if (!hasVendorListing) {
-          const vQ = query(collection(db, 'vendor_listings'), where('ownerEmail', '==', normalized));
-          const vSnap = await getDocs(vQ);
-          if (!vSnap.empty) {
-            hasVendorListing = true;
-            // Cache cloud vendor listings locally so VendorDashboard loads them immediately
-            const existingLocal = this.getVendorListings();
-            const map = new Map<string, VendorListing>();
-            existingLocal.forEach((l) => l?.id && map.set(l.id, l));
-            vSnap.docs.forEach((d) => {
-              const vl = d.data() as VendorListing;
-              if (vl?.id) map.set(vl.id, vl);
-            });
-            this.setLocalStorageItem(STORAGE_KEYS.VENDOR_LISTINGS, JSON.stringify(Array.from(map.values())));
-          }
+      if (!hasVendorListing) {
+        const vQ = query(collection(db, 'vendor_listings'), where('ownerEmail', '==', normalized));
+        const vSnap = await getDocs(vQ);
+        if (!vSnap.empty) {
+          hasVendorListing = true;
+          // Cache cloud vendor listings locally so VendorDashboard loads them immediately
+          const existingLocal = this.getVendorListings();
+          const map = new Map<string, VendorListing>();
+          existingLocal.forEach((l) => l?.id && map.set(l.id, l));
+          vSnap.docs.forEach((d) => {
+            const vl = d.data() as VendorListing;
+            if (vl?.id) map.set(vl.id, vl);
+          });
+          this.setLocalStorageItem(STORAGE_KEYS.VENDOR_LISTINGS, JSON.stringify(Array.from(map.values())));
         }
-      } catch (err) {
+      }
+    } catch (err) {
+      if (!isFirestorePermissionDenied(err)) {
         console.warn('[FirebaseService] resolveUserAccountByEmail query warning:', err);
       }
     }
@@ -1452,10 +1582,15 @@ class FirebaseStorageService {
   }
 
   public async syncUserToFirestore(profile: UserProfile): Promise<UserProfile> {
-    if (!db) return profile;
+    if (!db || !auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== profile.uid) {
+      return profile;
+    }
     try {
       const cleanEmail = (profile.email || '').trim().toLowerCase();
       const userRef = doc(db, 'users', profile.uid);
+      const isVerifiedAllowlistedAdmin =
+        isAllowedAdminEmail(cleanEmail) &&
+        Boolean(auth?.currentUser?.emailVerified && isAllowedAdminEmail(auth.currentUser.email));
       const [snap, emailCheck] = await Promise.all([
         getDoc(userRef),
         cleanEmail ? this.resolveUserAccountByEmail(cleanEmail) : Promise.resolve({ existingUser: null, hasVendorListing: false }),
@@ -1465,10 +1600,6 @@ class FirebaseStorageService {
       if (existingData?.isBlocked) {
         throw new Error("ACCOUNT_BLOCKED: This account has been blocked by the administrator.");
       }
-
-      const isVerifiedAllowlistedAdmin =
-        isAllowedAdminEmail(cleanEmail) &&
-        Boolean(auth?.currentUser?.emailVerified && isAllowedAdminEmail(auth.currentUser.email));
 
       const preservedRole: 'admin' | 'user' | 'vendor' =
         isVerifiedAllowlistedAdmin || existingData?.role === 'admin'
@@ -1505,8 +1636,8 @@ class FirebaseStorageService {
 
       await setDoc(userRef, firestorePayload, { merge: true });
 
-      // If admin created an earlier pre-auth doc (e.g., usr-...) with a different doc id, keep it synced to this uid & role
-      if (emailCheck.existingUser?.id && emailCheck.existingUser.id !== updatedProfile.uid) {
+      // Only verified admins can update a separate pre-auth doc ID
+      if (isVerifiedAllowlistedAdmin && emailCheck.existingUser?.id && emailCheck.existingUser.id !== updatedProfile.uid) {
         await setDoc(doc(db, 'users', emailCheck.existingUser.id), {
           uid: updatedProfile.uid,
           role: updatedProfile.role,
@@ -1523,7 +1654,9 @@ class FirebaseStorageService {
       if (e.message?.includes('ACCOUNT_BLOCKED')) {
         throw e;
       }
-      console.warn("Could not sync user to Firestore:", e);
+      if (!isFirestorePermissionDenied(e)) {
+        console.warn("Could not sync user to Firestore:", e);
+      }
       return profile;
     }
   }
@@ -1721,6 +1854,7 @@ class FirebaseStorageService {
         console.warn("Signout error", e);
       }
     }
+    this.lastSyncedBookingsAuthKey = null;
     this.currentUser = null;
     localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem('camgo_preferred_profile_name');
@@ -4269,24 +4403,56 @@ class FirebaseStorageService {
     return convertToBase64();
   }
 
+  private getScopedAiChatDocId(uid: string, sessionId: string): string {
+    const cleanUid = uid.trim();
+    const cleanSession = sessionId.trim() || 'default';
+    return cleanSession.startsWith(`${cleanUid}_`) ? cleanSession : `${cleanUid}_${cleanSession}`;
+  }
+
+  private getLocalAiChatHistory(
+    sessionId: string
+  ): Array<{ sender: 'ai' | 'user'; text: string; time: string }> {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(`camgo_ai_chat_history_${sessionId}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   public async saveAiChatMessage(
     sessionId: string,
     message: { sender: 'ai' | 'user'; text: string; time?: string }
   ): Promise<void> {
-    if (!db) return;
+    const normalizedTime = message.time || new Date().toISOString();
     try {
+      const existingLocal = this.getLocalAiChatHistory(sessionId);
+      const nextLocal = [
+        ...existingLocal,
+        { sender: message.sender, text: message.text, time: normalizedTime },
+      ].slice(-100);
+      this.setLocalStorageItem(`camgo_ai_chat_history_${sessionId}`, JSON.stringify(nextLocal));
+    } catch {
+      // ignore local cache failures
+    }
+
+    const uid = auth?.currentUser?.uid;
+    if (!db || !uid || auth.currentUser?.isAnonymous) {
+      return;
+    }
+
+    try {
+      const scopedChatId = this.getScopedAiChatDocId(uid, sessionId);
       const msgId = 'msg-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
-      await setDoc(doc(db, 'ai_chats', sessionId, 'messages', msgId), {
-        id: msgId,
-        sender: message.sender,
-        text: message.text,
-        time: message.time || new Date().toISOString(),
-        createdAt: Date.now(),
-      });
       await setDoc(
-        doc(db, 'ai_chats', sessionId),
+        doc(db, 'ai_chats', scopedChatId),
         {
-          id: sessionId,
+          id: scopedChatId,
+          sessionId,
+          userId: uid,
           lastMessage: message.text,
           lastSender: message.sender,
           updatedAt: new Date().toISOString(),
@@ -4294,28 +4460,52 @@ class FirebaseStorageService {
         },
         { merge: true }
       );
+      await setDoc(doc(db, 'ai_chats', scopedChatId, 'messages', msgId), {
+        id: msgId,
+        userId: uid,
+        sender: message.sender,
+        text: message.text,
+        time: normalizedTime,
+        createdAt: Date.now(),
+      });
     } catch (err) {
-      console.warn('[Firebase] Could not sync AI chat message to Firestore:', err);
+      if (!isFirestorePermissionDenied(err)) {
+        console.warn('[Firebase] Could not sync AI chat message to Firestore:', err);
+      }
     }
   }
 
   public async getAiChatHistory(
     sessionId: string
   ): Promise<Array<{ sender: 'ai' | 'user'; text: string; time: string }>> {
-    if (!db) return [];
+    const localHistory = this.getLocalAiChatHistory(sessionId);
+    const uid = auth?.currentUser?.uid;
+    if (!db || !uid || auth.currentUser?.isAnonymous) {
+      return localHistory;
+    }
+
     try {
-      const snap = await getDocs(collection(db, 'ai_chats', sessionId, 'messages'));
-      if (snap.empty) return [];
+      const scopedChatId = this.getScopedAiChatDocId(uid, sessionId);
+      const q = query(
+        collection(db, 'ai_chats', scopedChatId, 'messages'),
+        where('userId', '==', uid)
+      );
+      const snap = await getDocs(q);
+      if (snap.empty) return localHistory;
       const messages = snap.docs.map((d) => d.data() as any);
       messages.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      return messages.map((m) => ({
+      const hydrated = messages.map((m) => ({
         sender: m.sender as 'ai' | 'user',
         text: m.text || '',
         time: m.time || 'Just now',
       }));
+      this.setLocalStorageItem(`camgo_ai_chat_history_${sessionId}`, JSON.stringify(hydrated.slice(-100)));
+      return hydrated;
     } catch (err) {
-      console.warn('[Firebase] Could not fetch AI chat history:', err);
-      return [];
+      if (!isFirestorePermissionDenied(err)) {
+        console.warn('[Firebase] Could not fetch AI chat history:', err);
+      }
+      return localHistory;
     }
   }
 

@@ -171,16 +171,18 @@
     },
     "AiChatSession": {
       "title": "AiChatSession",
-      "description": "CamGo AI Chat session log record in camgo-prod",
+      "description": "CamGo AI Chat session log record scoped to authenticated userId in camgo-prod",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "userId": { "type": "string" },
         "lastMessage": { "type": "string" },
         "lastSender": { "type": "string" },
         "updatedAt": { "type": "string" },
         "projectId": { "type": "string" }
       },
-      "required": ["id", "updatedAt"]
+      "required": ["id", "userId", "updatedAt"]
     },
     "GsapImage": {
       "title": "GsapImage",
@@ -684,7 +686,11 @@
     },
     "ai_chats/{chatId}": {
       "schema": { "$ref": "AiChatSession" },
-      "description": "CamGo AI Chat conversation sessions and logs in camgo-prod"
+      "description": "CamGo AI Chat conversation sessions scoped to authenticated userId"
+    },
+    "ai_chats/{chatId}/messages/{msgId}": {
+      "schema": { "$ref": "AiChatSession" },
+      "description": "Owner-scoped CamGo AI Chat message history items"
     },
     "gsap_images/{docId}": {
       "schema": { "$ref": "GsapImage" },

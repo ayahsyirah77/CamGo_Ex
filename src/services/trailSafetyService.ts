@@ -254,8 +254,18 @@ function logFirestorePermissionContext(
   operationType: OperationType,
   path: string | null
 ): void {
+  const errCode = (error as { code?: string } | null)?.code;
+  const errMsg = error instanceof Error ? error.message : String(error);
+  const isPermDenied =
+    errCode === 'permission-denied' ||
+    errMsg.includes('Missing or insufficient permissions') ||
+    errMsg.includes('permission-denied');
+  if (isPermDenied && (!auth?.currentUser || auth.currentUser.isAnonymous)) {
+    return;
+  }
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: errMsg,
     authInfo: {
       userId: auth?.currentUser?.uid || null,
       email: auth?.currentUser?.email || null,

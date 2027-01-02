@@ -434,7 +434,9 @@ export const TrailMonitorDashboard: React.FC<TrailMonitorDashboardProps> = ({
         setLoading(false);
       },
       (err) => {
-        console.warn('[TrailMonitorDashboard] Firestore listener notice:', err);
+        if (err?.code !== 'permission-denied' && !String(err?.message || '').includes('Missing or insufficient permissions')) {
+          console.warn('[TrailMonitorDashboard] Firestore listener notice:', err);
+        }
         setLoading(false);
       }
     );

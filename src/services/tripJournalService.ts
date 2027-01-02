@@ -2363,8 +2363,11 @@ export async function fetchPlaceSpendingAverages(): Promise<Record<string, Place
       }
       return remote;
     }
-  } catch (err) {
-    console.warn('[PlaceAverages] Fetch notice:', err);
+  } catch (err: any) {
+    const msg = String(err?.message || err || '');
+    if (err?.code !== 'permission-denied' && !msg.includes('Missing or insufficient permissions')) {
+      console.warn('[PlaceAverages] Fetch notice:', err);
+    }
   }
   return cached;
 }

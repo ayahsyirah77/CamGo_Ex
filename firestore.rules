@@ -790,8 +790,45 @@ service cloud.firestore {
     }
 
     match /ai_chats/{chatId} {
-      allow read, update, delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isValidGuestSubmission();
+      allow read: if isAdmin() || (isSignedIn() && 'userId' in resource.data && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        isValidGuestSubmission() &&
+        'userId' in request.resource.data &&
+        request.resource.data.userId == request.auth.uid
+      );
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        isValidGuestSubmission() &&
+        'userId' in resource.data &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.userId == resource.data.userId
+      );
+      allow delete: if isAdmin() || (isSignedIn() && 'userId' in resource.data && resource.data.userId == request.auth.uid);
+      match /messages/{msgId} {
+        allow read: if isAdmin() || (
+          isSignedIn() && (
+            ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+            (exists(/databases/$(database)/documents/ai_chats/$(chatId)) &&
+              get(/databases/$(database)/documents/ai_chats/$(chatId)).data.userId == request.auth.uid)
+          )
+        );
+        allow create: if isAdmin() || (
+          isSignedIn() &&
+          isValidGuestSubmission() &&
+          'userId' in request.resource.data &&
+          request.resource.data.userId == request.auth.uid &&
+          (!exists(/databases/$(database)/documents/ai_chats/$(chatId)) ||
+            get(/databases/$(database)/documents/ai_chats/$(chatId)).data.userId == request.auth.uid)
+        );
+        allow update, delete: if isAdmin() || (
+          isSignedIn() && (
+            ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+            (exists(/databases/$(database)/documents/ai_chats/$(chatId)) &&
+              get(/databases/$(database)/documents/ai_chats/$(chatId)).data.userId == request.auth.uid)
+          )
+        );
+      }
       match /{allSubpaths=**} { allow read, write: if isAdmin(); }
     }
 

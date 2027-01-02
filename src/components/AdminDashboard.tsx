@@ -240,7 +240,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [selectedUserForView, setSelectedUserForView] = useState<any | null>(null);
 
  useEffect(() => {
-  // onSnapshot opens a live connection to Firestore
+  if (!db || !isAdmin || !auth?.currentUser) {
+    setLiveUsers([]);
+    return;
+  }
   const unsubscribe = onSnapshot(
     collection(db, 'users'),
     (querySnapshot: any) => {
@@ -248,16 +251,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: doc.id,
         ...doc.data(),
       }));
-      setLiveUsers(usersList); // Automatically updates UI instantly on change
+      setLiveUsers(usersList);
     },
     (err: any) => {
-      console.warn('Could not fetch users due to quota limits or permissions:', err);
+      if (err?.code !== 'permission-denied' && !String(err?.message || '').includes('Missing or insufficient permissions')) {
+        console.warn('Could not fetch users due to quota limits or permissions:', err);
+      }
     }
   );
 
-  // Clean up the listener when the component unmounts to prevent memory leaks
   return () => unsubscribe();
-}, []);
+}, [isAdmin]);
   const [vendorListingsState, setVendorListingsState] = useState<VendorListing[]>(() =>
     firebaseService.getVendorListings()
   );
@@ -389,7 +393,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   useEffect(() => {
-    if (!db) return;
+    if (!db || !isAdmin || !auth?.currentUser) {
+      setTrailSafetySessions([]);
+      return;
+    }
     const unsub = onSnapshot(
       collection(db, 'safety_sessions'),
       (snap) => {
@@ -408,11 +415,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setTrailSafetySessions(items);
       },
       (err) => {
-        console.warn('[AdminDashboard] safety_sessions listener notice:', err);
+        if (err?.code !== 'permission-denied' && !String(err?.message || '').includes('Missing or insufficient permissions')) {
+          console.warn('[AdminDashboard] safety_sessions listener notice:', err);
+        }
       }
     );
     return () => unsub();
-  }, []);
+  }, [isAdmin]);
 
   const handleSaveAdminTomTomKey = async (nextKey: string, runTest = true) => {
     const clean = nextKey.trim();

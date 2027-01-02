@@ -255,8 +255,11 @@ export function useMultiChannelNotifications() {
             }
           });
         },
-        (error) => {
-          console.warn('[Firebase Notifications] Firestore listener non-fatal notice:', error);
+        (error: any) => {
+          const msg = String(error?.message || error || '');
+          if (error?.code !== 'permission-denied' && !msg.includes('Missing or insufficient permissions')) {
+            console.warn('[Firebase Notifications] Firestore listener non-fatal notice:', error);
+          }
           setIsConnected(true);
         }
       );
