@@ -5,8 +5,9 @@ const config: CapacitorConfig = {
   appName: 'CamGo Trails',
   webDir: 'dist',
   server: {
-    url: 'https://camgo.my/trails',
+    url: 'https://www.camgo.my/trails',
     cleartext: false,
+    allowNavigation: ['camgo.my', 'www.camgo.my', '*.camgo.my'],
   },
   android: {
     useLegacyBridge: true,
