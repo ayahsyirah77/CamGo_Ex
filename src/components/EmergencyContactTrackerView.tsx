@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query, setDoc } from 'firebase/firestore';
 import {
   Activity,
   AlertTriangle,
@@ -41,6 +41,7 @@ import {
 import { db } from '../lib/firebase';
 import { CAMERON_TRAILS } from '../data/trailsData';
 import {
+  TrailBreadcrumbPoint,
   TrailSafetySession,
   StoredTrailIncident,
   getCachedActiveTrailSession,
@@ -179,6 +180,15 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
   const [signalToast, setSignalToast] = useState<string | null>(null);
   const [isReplaying, setIsReplaying] = useState(false);
   const [replayIndex, setReplayIndex] = useState<number>(0);
+  const [shadowLastKnown, setShadowLastKnown] = useState<{
+    lat: number;
+    lng: number;
+    altitude?: number | null;
+    accuracy?: number | null;
+    recordedAt?: string;
+    lastPingAt?: string | null;
+  } | null>(null);
+  const [subcollectionPings, setSubcollectionPings] = useState<TrailBreadcrumbPoint[]>([]);
 
   const inAppBrowserInfo = useMemo(() => detectRestrictedInAppBrowser(), []);
 
@@ -288,6 +298,74 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     return () => unsub();
   }, [sessionId, token]);
 
+  // Also subscribe to shadow trailSessions/{sessionId} and pings subcollection so live
+  // intermediate fixes show immediately even when parent safety_sessions writes are throttled.
+  useEffect(() => {
+    if (!sessionId || !db) return;
+    const unsubShadow = onSnapshot(
+      doc(db, 'trailSessions', sessionId),
+      (snap) => {
+        if (!snap.exists()) return;
+        const raw = snap.data() as {
+          lastKnownLocation?: { lat: number; lng: number; altitude?: number | null; accuracy?: number | null; recordedAt?: string };
+          lastPingAt?: string | null;
+        };
+        if (raw.lastKnownLocation && Number.isFinite(raw.lastKnownLocation.lat) && Number.isFinite(raw.lastKnownLocation.lng)) {
+          setShadowLastKnown({ ...raw.lastKnownLocation, lastPingAt: raw.lastPingAt ?? null });
+        } else if (raw.lastPingAt) {
+          setShadowLastKnown((prev) => (prev ? { ...prev, lastPingAt: raw.lastPingAt ?? null } : prev));
+        }
+      },
+      () => {
+        // Non-fatal fallback to safety_sessions listener
+      }
+    );
+
+    const unsubPings = onSnapshot(
+      query(
+        collection(db, 'trailSessions', sessionId, 'pings'),
+        orderBy('recordedAtMs', 'asc'),
+        limit(200)
+      ),
+      (snap) => {
+        if (snap.empty) return;
+        const mapped: TrailBreadcrumbPoint[] = [];
+        snap.docs.forEach((d) => {
+          const p = d.data() as {
+            lat?: number;
+            lng?: number;
+            altitude?: number | null;
+            accuracy?: number | null;
+            recordedAt?: string;
+          };
+          if (typeof p.lat !== 'number' || typeof p.lng !== 'number' || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) {
+            return;
+          }
+          const recIso = p.recordedAt || new Date().toISOString();
+          mapped.push({
+            lat: p.lat,
+            lng: p.lng,
+            altitude: typeof p.altitude === 'number' && Number.isFinite(p.altitude) ? p.altitude : 0,
+            ...(typeof p.accuracy === 'number' && Number.isFinite(p.accuracy) ? { accuracy: p.accuracy } : {}),
+            timestamp: recIso,
+            time: new Date(recIso).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' }),
+          });
+        });
+        if (mapped.length > 0) {
+          setSubcollectionPings(mapped);
+        }
+      },
+      () => {
+        // Non-fatal fallback to safety_sessions breadcrumbs
+      }
+    );
+
+    return () => {
+      unsubShadow();
+      unsubPings();
+    };
+  }, [sessionId]);
+
   // Listen for local storage updates if previewed on same device
   useEffect(() => {
     const onLocalUpdate = (e: Event) => {
@@ -306,24 +384,46 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     return subscribeTrailIncidents(sessionId, (list) => setIncidents(list));
   }, [sessionId]);
 
-  const crumbs = useMemo(
-    () => (Array.isArray(session?.breadcrumbs) ? session.breadcrumbs : []),
-    [session?.breadcrumbs]
-  );
+  const crumbs = useMemo(() => {
+    const base = Array.isArray(session?.breadcrumbs) ? session.breadcrumbs : [];
+    if (subcollectionPings.length === 0) return base;
+    if (base.length === 0) return subcollectionPings;
+    const byKey = new Map<string, typeof base[number]>();
+    [...base, ...subcollectionPings].forEach((pt) => {
+      const tsKey = pt.timestamp || `${pt.lat.toFixed(5)},${pt.lng.toFixed(5)}`;
+      byKey.set(tsKey, pt);
+    });
+    return Array.from(byKey.values()).sort((a, b) => {
+      const ta = a.timestamp ? new Date(a.timestamp).getTime() : 0;
+      const tb = b.timestamp ? new Date(b.timestamp).getTime() : 0;
+      return ta - tb;
+    });
+  }, [session?.breadcrumbs, subcollectionPings]);
   const latestCrumb = crumbs.length > 0 ? crumbs[crumbs.length - 1] : null;
 
-  const liveLat =
-    session?.currentLocation?.lat ??
-    session?.lastKnownLat ??
-    latestCrumb?.lat ??
-    4.475;
-  const liveLng =
-    session?.currentLocation?.lng ??
-    session?.lastKnownLng ??
-    latestCrumb?.lng ??
-    101.38;
+  const shadowTsMs = shadowLastKnown?.recordedAt ? new Date(shadowLastKnown.recordedAt).getTime() : 0;
+  const sessionTsMs = session?.lastUpdatedAt
+    ? new Date(session.lastUpdatedAt).getTime()
+    : session?.updatedAt
+    ? new Date(session.updatedAt).getTime()
+    : 0;
+  const useShadowLoc = Boolean(shadowLastKnown && shadowTsMs >= sessionTsMs);
+
+  const liveLat = useShadowLoc
+    ? shadowLastKnown!.lat
+    : session?.currentLocation?.lat ??
+      session?.lastKnownLat ??
+      latestCrumb?.lat ??
+      4.475;
+  const liveLng = useShadowLoc
+    ? shadowLastKnown!.lng
+    : session?.currentLocation?.lng ??
+      session?.lastKnownLng ??
+      latestCrumb?.lng ??
+      101.38;
   const currentAltitudeM = Math.round(
-    session?.currentLocation?.altitude ??
+    (useShadowLoc ? shadowLastKnown?.altitude : undefined) ??
+      session?.currentLocation?.altitude ??
       session?.currentAltitude ??
       latestCrumb?.altitude ??
       1450
@@ -333,11 +433,13 @@ export const EmergencyContactTrackerView: React.FC<EmergencyContactTrackerViewPr
     session?.telemetry?.batteryPercent ??
     null;
   const gpsAccuracy =
+    (useShadowLoc ? shadowLastKnown?.accuracy : undefined) ??
     session?.currentLocation?.accuracy ??
     session?.telemetry?.gpsAccuracy ??
     latestCrumb?.accuracy ??
     null;
   const lastUpdateIso =
+    (useShadowLoc ? shadowLastKnown?.recordedAt || shadowLastKnown?.lastPingAt : undefined) ||
     session?.lastUpdatedAt ||
     session?.updatedAt ||
     latestCrumb?.timestamp ||

@@ -368,6 +368,24 @@ export async function recordAndSyncMotionEvent(
   return record;
 }
 
+function writeWithTimeout<T>(promise: Promise<T>, timeoutMs = 6000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Firestore write timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 /**
  * Syncs compact metadata for `trailSessions/{sessionId}` without overwriting ping history.
  */
@@ -382,6 +400,13 @@ export async function syncTrailSessionShadowDoc(
     startBeacon?: BeaconSnapshot | null;
     arrivalRecord?: DestinationArrivalRecord | null;
     checkoutBeacon?: BeaconSnapshot | null;
+    lastKnownLocation?: {
+      lat: number;
+      lng: number;
+      altitude?: number | null;
+      accuracy?: number | null;
+      recordedAt?: string;
+    } | null;
     currentEta?: string | null;
     returnEta?: string | null;
     lastPingAt?: string | null;
@@ -416,6 +441,18 @@ export async function syncTrailSessionShadowDoc(
       };
     }
     if (patch.checkoutBeacon) cleanPatch.checkoutBeacon = patch.checkoutBeacon;
+    if (
+      patch.lastKnownLocation &&
+      isFiniteCoord(patch.lastKnownLocation.lat, patch.lastKnownLocation.lng)
+    ) {
+      cleanPatch.lastKnownLocation = {
+        lat: patch.lastKnownLocation.lat,
+        lng: patch.lastKnownLocation.lng,
+        altitude: patch.lastKnownLocation.altitude ?? null,
+        accuracy: patch.lastKnownLocation.accuracy ?? null,
+        recordedAt: patch.lastKnownLocation.recordedAt || new Date().toISOString(),
+      };
+    }
     if (patch.currentEta !== undefined) cleanPatch.currentEta = patch.currentEta;
     if (patch.returnEta !== undefined) cleanPatch.returnEta = patch.returnEta;
     if (patch.lastPingAt !== undefined) cleanPatch.lastPingAt = patch.lastPingAt;
@@ -430,7 +467,7 @@ export async function syncTrailSessionShadowDoc(
       cleanPatch.emergencyContactPhone = String(patch.emergencyContactPhone).slice(0, 40);
     }
 
-    await setDoc(doc(db, 'trailSessions', sessionId), cleanPatch, { merge: true });
+    await writeWithTimeout(setDoc(doc(db, 'trailSessions', sessionId), cleanPatch, { merge: true }), 6000);
     return true;
   } catch {
     return false;
@@ -470,27 +507,30 @@ export async function flushPendingTrailTrackingData(sessionId: string): Promise<
     const pingBatch = pendingPings.slice(0, 25);
     for (const ping of pingBatch) {
       try {
-        await setDoc(
-          doc(db, 'trailSessions', sessionId, 'pings', ping.id),
-          {
-            lat: ping.lat,
-            lng: ping.lng,
-            accuracy: ping.accuracy,
-            altitude: ping.altitude,
-            speed: ping.speed,
-            heading: ping.heading,
-            recordedAt: ping.recordedAt,
-            recordedAtMs: ping.recordedAtMs,
-            source: ping.source,
-            ...(ping.batteryPercent != null ? { batteryPercent: ping.batteryPercent } : {}),
-            createdByUid: auth?.currentUser?.uid || null,
-          },
-          { merge: true }
+        await writeWithTimeout(
+          setDoc(
+            doc(db, 'trailSessions', sessionId, 'pings', ping.id),
+            {
+              lat: ping.lat,
+              lng: ping.lng,
+              accuracy: ping.accuracy,
+              altitude: ping.altitude,
+              speed: ping.speed,
+              heading: ping.heading,
+              recordedAt: ping.recordedAt,
+              recordedAtMs: ping.recordedAtMs,
+              source: ping.source,
+              ...(ping.batteryPercent != null ? { batteryPercent: ping.batteryPercent } : {}),
+              createdByUid: auth?.currentUser?.uid || null,
+            },
+            { merge: true }
+          ),
+          6000
         );
         await idb.delete(STORE_PENDING_PINGS, ping.id);
         pingsFlushed += 1;
       } catch {
-        break; // Stop batch on permission/network error; keep remaining buffered
+        break; // Stop batch on timeout/permission/network error; keep remaining buffered
       }
     }
 
@@ -503,19 +543,22 @@ export async function flushPendingTrailTrackingData(sessionId: string): Promise<
 
     for (const ev of pendingEvents.slice(0, 20)) {
       try {
-        await setDoc(
-          doc(db, 'trailSessions', sessionId, 'motionEvents', ev.id),
-          {
-            type: ev.type,
-            magnitude: ev.magnitude,
-            timestamp: ev.timestamp,
-            timestampMs: ev.timestampMs,
-            acked: ev.acked,
-            ...(isFiniteCoord(ev.lat, ev.lng) ? { lat: ev.lat, lng: ev.lng } : {}),
-            ...(ev.note ? { note: ev.note.slice(0, 200) } : {}),
-            createdByUid: auth?.currentUser?.uid || null,
-          },
-          { merge: true }
+        await writeWithTimeout(
+          setDoc(
+            doc(db, 'trailSessions', sessionId, 'motionEvents', ev.id),
+            {
+              type: ev.type,
+              magnitude: ev.magnitude,
+              timestamp: ev.timestamp,
+              timestampMs: ev.timestampMs,
+              acked: ev.acked,
+              ...(isFiniteCoord(ev.lat, ev.lng) ? { lat: ev.lat, lng: ev.lng } : {}),
+              ...(ev.note ? { note: ev.note.slice(0, 200) } : {}),
+              createdByUid: auth?.currentUser?.uid || null,
+            },
+            { merge: true }
+          ),
+          6000
         );
         await idb.delete(STORE_PENDING_MOTION_EVENTS, ev.id);
         eventsFlushed += 1;

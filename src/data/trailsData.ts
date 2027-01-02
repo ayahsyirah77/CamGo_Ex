@@ -1,3 +1,12 @@
+import {
+  HIGHLAND_JUNCTIONS,
+  HIGHLAND_ROAD_POLYLINES,
+  getHighlandSpinePolyline,
+  joinRoadSegments,
+  reverseRoadSegment,
+  sliceRoadSegment,
+} from './highlandRoadPolylines';
+
 export type TrailDifficulty = 'Easy' | 'Moderate' | 'Hard' | 'Extreme';
 
 export interface TrailRoute {
@@ -22,6 +31,9 @@ export interface TrailRoute {
   isAdminTest?: boolean;
   hasVerifiedGpx?: boolean;
   dynamicStartFromCurrentLocation?: boolean;
+  routingSource?: 'road-snapped' | 'trail-gpx' | 'manual';
+  trailSegments?: [number, number][][];
+  hikingOnly?: [number, number][];
 }
 
 function haversineKm(a: [number, number], b: [number, number]): number {
@@ -36,9 +48,51 @@ function haversineKm(a: [number, number], b: [number, number]): number {
   return R * 2 * Math.atan2(Math.sqrt(q), Math.sqrt(1 - q));
 }
 
+function polylineLengthKm(coords: [number, number][]): number {
+  let sum = 0;
+  for (let i = 1; i < coords.length; i++) {
+    sum += haversineKm(coords[i - 1], coords[i]);
+  }
+  return sum;
+}
+
+const ADMIN_DEMO_TANAH_RATA_TO_KEA_FARM = joinRoadSegments(
+  HIGHLAND_ROAD_POLYLINES['central-tanah-rata-town'],
+  HIGHLAND_ROAD_POLYLINES['central-golden-hills-brinchang'],
+  HIGHLAND_ROAD_POLYLINES['central-kea-farm-gridlock']
+);
+
+const ADMIN_DEMO_KEA_FARM_TO_TRINGKAP = sliceRoadSegment(
+  HIGHLAND_ROAD_POLYLINES['central-kea-tringkap'],
+  HIGHLAND_JUNCTIONS.keaFarm,
+  [4.51376, 101.42734]
+);
+
+const ADMIN_DEMO_KEA_FARM_TO_CORINA = joinRoadSegments(
+  HIGHLAND_ROAD_POLYLINES['central-kea-tringkap'],
+  sliceRoadSegment(
+    HIGHLAND_ROAD_POLYLINES['central-terla-raja'],
+    HIGHLAND_JUNCTIONS.kualaTerla,
+    [4.55720, 101.41416]
+  )
+);
+
+const ADMIN_DEMO_TANAH_RATA_TO_ARABELLA_ROAD: [number, number][] = [
+  HIGHLAND_JUNCTIONS.tanahRata,
+  [4.47120, 101.38092],
+  [4.47015, 101.38165],
+  [4.46908, 101.38241],
+  [4.46782, 101.38315],
+  [4.46652, 101.38388],
+  [4.46538, 101.38428],
+  [4.46450, 101.38460],
+];
+
 /**
- * Anchors a `dynamicStartFromCurrentLocation` admin demo trail to the user's live
- * GPS coordinate when available, recomputing route waypoints and Haversine distance.
+ * Anchors a `dynamicStartFromCurrentLocation` admin demo trail to the nearest
+ * gazetted public road vertex on the FT59 / FT185 highland spine, slicing the
+ * real road-snapped corridor to the destination (keeping any short off-road
+ * approach connector in `hikingOnly` instead of drawing straight-line shortcuts).
  */
 export function resolveTrailWithCurrentLocation(
   trail: TrailRoute,
@@ -55,22 +109,32 @@ export function resolveTrailWithCurrentLocation(
   if (!endCoord) {
     return trail;
   }
+
   const startCoord: [number, number] = [lat, lng];
-  const distToEnd = haversineKm(startCoord, endCoord);
-  const steps = 4;
-  const coords: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    coords.push([
-      Number((startCoord[0] + (endCoord[0] - startCoord[0]) * t).toFixed(5)),
-      Number((startCoord[1] + (endCoord[1] - startCoord[1]) * t).toFixed(5)),
-    ]);
+  const spine = getHighlandSpinePolyline();
+  const roadCoords = sliceRoadSegment(spine, startCoord, endCoord);
+  const startRoadPt = roadCoords[0];
+  const endRoadPt = roadCoords[roadCoords.length - 1];
+
+  const hikingOnlySegments: [number, number][] = [];
+  if (startRoadPt && haversineKm(startCoord, startRoadPt) > 0.04) {
+    hikingOnlySegments.push(startCoord, startRoadPt);
   }
-  const roundedDist = Math.max(0.2, Number(distToEnd.toFixed(1)));
+  if (endRoadPt && haversineKm(endRoadPt, endCoord) > 0.04) {
+    hikingOnlySegments.push(endRoadPt, endCoord);
+  }
+
+  const roadKm = roadCoords.length >= 2 ? polylineLengthKm(roadCoords) : haversineKm(startCoord, endCoord);
+  const roundedDist = Math.max(0.2, Number(roadKm.toFixed(1)));
+  const finalCoords = roadCoords.length >= 2 ? roadCoords : trail.coordinates;
+
   return {
     ...trail,
     trailheadName: `Current Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-    coordinates: coords,
+    coordinates: finalCoords,
+    routingSource: 'road-snapped',
+    trailSegments: [finalCoords],
+    hikingOnly: hikingOnlySegments.length >= 2 ? hikingOnlySegments : trail.hikingOnly,
     distanceKm: roundedDist,
     elevationProfile: [
       { distance: 0, altitude: trail.elevationProfile[0]?.altitude ?? 1440 },
@@ -762,13 +826,7 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only test route from your current GPS location (fallback: Tanah Rata Town Center) to Puncak Arabella / Dewan Puncak Arabella in Tanah Rata.',
     descriptionBm:
       '[Demo Admin] Laluan ujian khas admin dari lokasi GPS semasa (sandaran: Pusat Bandar Tanah Rata) ke Puncak Arabella, Tanah Rata.',
-    coordinates: [
-      [4.4718, 101.3766],
-      [4.4701, 101.3788],
-      [4.4682, 101.3809],
-      [4.4663, 101.3828],
-      [4.4645, 101.3846],
-    ],
+    coordinates: ADMIN_DEMO_TANAH_RATA_TO_ARABELLA_ROAD,
     peakName: 'Puncak Arabella, Tanah Rata (Finish)',
     peakCoordinates: [4.4645, 101.3846],
     elevationProfile: [
@@ -778,6 +836,8 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [ADMIN_DEMO_TANAH_RATA_TO_ARABELLA_ROAD],
     dynamicStartFromCurrentLocation: true,
   },
   {
@@ -797,16 +857,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only test route from your current GPS location (fallback: Tanah Rata Town Center) north along FT59 to Kea Farm Market / Copthorne.',
     descriptionBm:
       '[Demo Admin] Laluan ujian khas admin dari lokasi GPS semasa (sandaran: Pusat Bandar Tanah Rata) ke Pasar Kea Farm / Copthorne.',
-    coordinates: [
-      [4.4718, 101.3766],
-      [4.4792, 101.3828],
-      [4.4868, 101.3865],
-      [4.4926, 101.3879],
-      [4.4985, 101.3992],
-      [4.5041, 101.4073],
-    ],
+    coordinates: ADMIN_DEMO_TANAH_RATA_TO_KEA_FARM,
     peakName: 'Kea Farm Market (Finish)',
-    peakCoordinates: [4.5041, 101.4073],
+    peakCoordinates: [4.50349, 101.40673],
     elevationProfile: [
       { distance: 0, altitude: 1440 },
       { distance: 3.8, altitude: 1550 },
@@ -814,6 +867,12 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [
+      HIGHLAND_ROAD_POLYLINES['central-tanah-rata-town'],
+      HIGHLAND_ROAD_POLYLINES['central-golden-hills-brinchang'],
+      HIGHLAND_ROAD_POLYLINES['central-kea-farm-gridlock'],
+    ],
     dynamicStartFromCurrentLocation: true,
   },
   {
@@ -833,16 +892,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only test route from your current GPS location (fallback: Tanah Rata Town Center) south along FT59 past Bharat Tea Valley to Ringlet Town Center.',
     descriptionBm:
       '[Demo Admin] Laluan ujian khas admin dari lokasi GPS semasa (sandaran: Pusat Bandar Tanah Rata) ke selatan melalui FT59 ke Pekan Ringlet.',
-    coordinates: [
-      [4.4718, 101.3766],
-      [4.4622, 101.3721],
-      [4.4518, 101.3688],
-      [4.4395, 101.3742],
-      [4.4274, 101.3796],
-      [4.4150, 101.3830],
-    ],
+    coordinates: reverseRoadSegment(HIGHLAND_ROAD_POLYLINES['central-ringlet-tanah-rata']),
     peakName: 'Ringlet Town Center (Finish)',
-    peakCoordinates: [4.4150, 101.3830],
+    peakCoordinates: HIGHLAND_JUNCTIONS.ringlet,
     elevationProfile: [
       { distance: 0, altitude: 1440 },
       { distance: 6.3, altitude: 1320 },
@@ -850,6 +902,8 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [reverseRoadSegment(HIGHLAND_ROAD_POLYLINES['central-ringlet-tanah-rata'])],
     dynamicStartFromCurrentLocation: true,
   },
   {
@@ -869,16 +923,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only test route from Kea Farm Market heading north along FT59 past Rose Valley junction to Tringkap Town / Market.',
     descriptionBm:
       '[Demo Admin] Laluan ujian khas admin dari Pasar Kea Farm ke utara melalui FT59 menuju ke Pekan Tringkap.',
-    coordinates: [
-      [4.5041, 101.4073],
-      [4.5056, 101.4112],
-      [4.5078, 101.4158],
-      [4.5101, 101.4204],
-      [4.5116, 101.4234],
-      [4.5126, 101.4258],
-    ],
+    coordinates: ADMIN_DEMO_KEA_FARM_TO_TRINGKAP,
     peakName: 'Tringkap Town / Market (Finish)',
-    peakCoordinates: [4.5126, 101.4258],
+    peakCoordinates: [4.51376, 101.42734],
     elevationProfile: [
       { distance: 0, altitude: 1615 },
       { distance: 1.7, altitude: 1550 },
@@ -886,6 +933,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [ADMIN_DEMO_KEA_FARM_TO_TRINGKAP],
+    hikingOnly: [[4.5126, 101.4258]],
   },
   {
     id: 'admin-demo-kea-farm-corina',
@@ -904,16 +954,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only test route along FT59 from Kea Farm Market northbound through Tringkap and Kuala Terla to Taman Desa Corina / Pusat Perniagaan Corina in Kampung Raja.',
     descriptionBm:
       '[Demo Admin] Laluan ujian khas admin melalui FT59 dari Pasar Kea Farm ke utara melalui Tringkap dan Kuala Terla ke Taman Desa Corina, Kampung Raja.',
-    coordinates: [
-      [4.5041, 101.4073],
-      [4.5094, 101.4192],
-      [4.5126, 101.4258],
-      [4.5278, 101.4216],
-      [4.5442, 101.4188],
-      [4.5579, 101.4172],
-    ],
+    coordinates: ADMIN_DEMO_KEA_FARM_TO_CORINA,
     peakName: 'Taman Desa Corina, Kampung Raja (Finish)',
-    peakCoordinates: [4.5579, 101.4172],
+    peakCoordinates: [4.55720, 101.41416],
     elevationProfile: [
       { distance: 0, altitude: 1615 },
       { distance: 3.4, altitude: 1490 },
@@ -921,6 +964,16 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [
+      HIGHLAND_ROAD_POLYLINES['central-kea-tringkap'],
+      sliceRoadSegment(
+        HIGHLAND_ROAD_POLYLINES['central-terla-raja'],
+        HIGHLAND_JUNCTIONS.kualaTerla,
+        [4.55720, 101.41416]
+      ),
+    ],
+    hikingOnly: [[4.5579, 101.4172]],
   },
   {
     id: 'admin-demo-corina-kea-farm',
@@ -939,16 +992,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only southbound return test route along FT59 from Taman Desa Corina (Kampung Raja) through Kuala Terla and Tringkap back to Kea Farm Market.',
     descriptionBm:
       '[Demo Admin] Laluan ujian pulang khas admin ke selatan melalui FT59 dari Taman Desa Corina melalui Kuala Terla dan Tringkap ke Pasar Kea Farm.',
-    coordinates: [
-      [4.5579, 101.4172],
-      [4.5442, 101.4188],
-      [4.5278, 101.4216],
-      [4.5126, 101.4258],
-      [4.5094, 101.4192],
-      [4.5041, 101.4073],
-    ],
+    coordinates: reverseRoadSegment(ADMIN_DEMO_KEA_FARM_TO_CORINA),
     peakName: 'Kea Farm Market / Copthorne (Finish)',
-    peakCoordinates: [4.5041, 101.4073],
+    peakCoordinates: HIGHLAND_JUNCTIONS.keaFarm,
     elevationProfile: [
       { distance: 0, altitude: 1420 },
       { distance: 5.4, altitude: 1490 },
@@ -956,6 +1002,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [reverseRoadSegment(ADMIN_DEMO_KEA_FARM_TO_CORINA)],
+    hikingOnly: [[4.5579, 101.4172]],
   },
   {
     id: 'admin-demo-kea-farm-tanah-rata',
@@ -974,16 +1023,9 @@ export const CAMERON_TRAILS: TrailRoute[] = [
       '[Admin Demo] Admin-only test route along FT59 southbound from Kea Farm Market through Brinchang town to Tanah Rata township center.',
     descriptionBm:
       '[Demo Admin] Laluan ujian khas admin ke selatan melalui FT59 dari Pasar Kea Farm melalui Pekan Brinchang ke pusat Pekan Tanah Rata.',
-    coordinates: [
-      [4.5041, 101.4073],
-      [4.5011, 101.3996],
-      [4.4962, 101.3931],
-      [4.4926, 101.3879],
-      [4.4828, 101.3832],
-      [4.4718, 101.3766],
-    ],
+    coordinates: reverseRoadSegment(ADMIN_DEMO_TANAH_RATA_TO_KEA_FARM),
     peakName: 'Tanah Rata Town Center (Finish)',
-    peakCoordinates: [4.4718, 101.3766],
+    peakCoordinates: HIGHLAND_JUNCTIONS.tanahRata,
     elevationProfile: [
       { distance: 0, altitude: 1615 },
       { distance: 3.1, altitude: 1550 },
@@ -991,6 +1033,8 @@ export const CAMERON_TRAILS: TrailRoute[] = [
     ],
     isAdminTest: true,
     hasVerifiedGpx: true,
+    routingSource: 'road-snapped',
+    trailSegments: [reverseRoadSegment(ADMIN_DEMO_TANAH_RATA_TO_KEA_FARM)],
   },
 ];
 

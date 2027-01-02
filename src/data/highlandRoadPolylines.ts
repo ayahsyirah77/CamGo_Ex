@@ -188,6 +188,25 @@ export const HIGHLAND_ROAD_POLYLINES: Record<string, [number, number][]> = {
     [4.58314, 101.41310],
     [4.58341, 101.41541],
   ],
+  "ft185-kampung-raja-junction": [
+    [4.56693, 101.40971],
+    [4.56790, 101.41086],
+    [4.57005, 101.41009],
+    [4.57019, 101.41051],
+    [4.56940, 101.41211],
+    [4.57079, 101.41237],
+    [4.57109, 101.41399],
+    [4.57233, 101.41499],
+    [4.57273, 101.41631],
+    [4.57368, 101.41611],
+    [4.57449, 101.41479],
+    [4.57731, 101.41549],
+    [4.57984, 101.41514],
+    [4.58092, 101.41660],
+    [4.58152, 101.41684],
+    [4.58232, 101.41670],
+    [4.58341, 101.41541],
+  ],
   "ft185-blue-valley": [
     [4.56693, 101.40971],
     [4.56790, 101.41086],
@@ -218,6 +237,9 @@ export const HIGHLAND_ROAD_POLYLINES: Record<string, [number, number][]> = {
   ],
   "ft185-lojing-gua-musang": [
     [4.58341, 101.41541],
+    [4.58460, 101.41646],
+    [4.58715, 101.41628],
+    [4.59125, 101.41831],
     [4.59172, 101.41890],
     [4.59210, 101.42745],
     [4.59389, 101.42825],
@@ -1062,3 +1084,76 @@ export function joinRoadSegments(...segments: [number, number][][]): [number, nu
 export function reverseRoadSegment(seg: [number, number][]): [number, number][] {
   return seg.slice().reverse();
 }
+
+function sqDistCoord(a: [number, number], b: [number, number]): number {
+  const dLat = a[0] - b[0];
+  const dLng = a[1] - b[1];
+  return dLat * dLat + dLng * dLng;
+}
+
+/**
+ * Returns the index of the vertex in `seg` closest to `target`.
+ */
+export function findNearestRoadIndex(
+  seg: [number, number][],
+  target: [number, number]
+): number {
+  if (!seg || seg.length === 0) return -1;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < seg.length; i++) {
+    const d = sqDistCoord(seg[i], target);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/**
+ * Slices a gazetted road polyline between the vertices nearest `from` and `to`,
+ * automatically reversing when `from` is further along the corridor than `to`.
+ */
+export function sliceRoadSegment(
+  seg: [number, number][],
+  from: [number, number],
+  to: [number, number]
+): [number, number][] {
+  if (!seg || seg.length < 2) return seg ? seg.slice() : [];
+  const iA = findNearestRoadIndex(seg, from);
+  const iB = findNearestRoadIndex(seg, to);
+  if (iA < 0 || iB < 0) return seg.slice();
+  if (iA <= iB) {
+    return seg.slice(iA, iB + 1);
+  }
+  return seg.slice(iB, iA + 1).reverse();
+}
+
+/**
+ * Continuous gazetted FT59 / FT185 highland spine from Ringlet to Gua Musang
+ * (passing through Tanah Rata, Brinchang, Kea Farm, Tringkap, Kuala Terla,
+ * Kampung Raja, and Blue Valley Junction with zero gaps or dead-end spurs).
+ */
+export function getHighlandSpinePolyline(): [number, number][] {
+  return joinRoadSegments(
+    HIGHLAND_ROAD_POLYLINES['central-ringlet-tanah-rata'],
+    HIGHLAND_ROAD_POLYLINES['central-tanah-rata-town'],
+    HIGHLAND_ROAD_POLYLINES['central-golden-hills-brinchang'],
+    HIGHLAND_ROAD_POLYLINES['central-kea-farm-gridlock'],
+    HIGHLAND_ROAD_POLYLINES['central-kea-tringkap'],
+    HIGHLAND_ROAD_POLYLINES['central-terla-raja'],
+    HIGHLAND_ROAD_POLYLINES['ft185-kampung-raja-junction']
+  );
+}
+
+/**
+ * Continuous road-snapped Kampung Raja -> Blue Valley Junction -> Lojing -> Gua Musang corridor.
+ */
+export function getKampungRajaToGuaMusangPolyline(): [number, number][] {
+  return joinRoadSegments(
+    HIGHLAND_ROAD_POLYLINES['ft185-kampung-raja-junction'],
+    HIGHLAND_ROAD_POLYLINES['ft185-lojing-gua-musang']
+  );
+}
+

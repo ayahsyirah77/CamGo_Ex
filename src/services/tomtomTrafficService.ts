@@ -1215,8 +1215,8 @@ export const HIGHWAY_TRAFFIC_SEGMENTS: PredictiveTrafficSegment[] = [
     delayMins: 1,
     confidence: 0.87,
     dataSource: 'historical_predictive',
-    coordinates: HIGHLAND_ROAD_POLYLINES['ft185-blue-valley'],
-    advisory: 'Continuous FT59 northbound link from Kampung Raja to Blue Valley FT185 junction and valley spur.',
+    coordinates: HIGHLAND_ROAD_POLYLINES['ft185-kampung-raja-junction'],
+    advisory: 'Continuous FT59/FT185 link from Kampung Raja to Blue Valley Junction (connecting seamlessly onward via Lojing to Gua Musang).',
   },
   {
     id: 'ft185-lojing-gua-musang',

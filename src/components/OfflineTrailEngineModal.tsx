@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   Clock,
   Navigation,
+  Navigation2,
   CheckCircle2,
   AlertTriangle,
   Download,
@@ -74,6 +75,17 @@ import {
   HikeSummaryCardData,
   HikeSummaryCardModal,
 } from './trails/HikeSummaryCardModal';
+import {
+  AndroidApkDownloadBanner,
+  NativeApkUpdateBanner,
+} from './trails/TrailApkBanners';
+import {
+  NativeApkUpdateStatus,
+  checkNativeApkUpdate,
+  dismissAndroidApkDownloadBanner,
+  dismissNativeApkUpdate,
+  shouldShowAndroidApkDownloadBanner,
+} from '../utils/apkReleaseHelper';
 import { evaluateTrailMudRisk } from '../utils/trailRisk';
 import { readCachedRidgeWeather } from '../services/ridgeWeather';
 import {
@@ -229,6 +241,12 @@ interface OfflineTrailEngineModalProps {
   onNavigateMainPage?: () => void;
 }
 
+function getCardinalDirection(deg: number): string {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  return dirs[idx];
+}
+
 function triggerProgrammaticDeepLink(href: string, openInNewTab: boolean): void {
   if (typeof document === 'undefined' || !href) return;
   const anchor = document.createElement('a');
@@ -343,6 +361,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const [compassSource, setCompassSource] = useState<'magnetic' | 'gps' | 'awaiting'>('awaiting');
   const [compassNeedsPermission, setCompassNeedsPermission] = useState<boolean>(false);
   const [compassOverlayLocked, setCompassOverlayLocked] = useState<boolean>(true);
+  const [showRouteArrowGuide, setShowRouteArrowGuide] = useState<boolean>(false);
+  const [beaconNowMs, setBeaconNowMs] = useState<number>(() => Date.now());
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
   const lastCompassHeadingRef = useRef<number | null>(null);
 
@@ -370,6 +390,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
   const backtrackTargetMarkerRef = useRef<L.CircleMarker | null>(null);
   const checkoutBeaconMarkerRef = useRef<L.Marker | null>(null);
   const arrivalBeaconMarkerRef = useRef<L.Marker | null>(null);
+  const routeArrowLineRef = useRef<L.Polyline | null>(null);
+  const routeArrowMarkerRef = useRef<L.Marker | null>(null);
   const markerAnimFrameRef = useRef<number | null>(null);
   const markerRenderedLatLngRef = useRef<{ lat: number; lng: number } | null>(null);
   const lastDistFromDestRef = useRef<number | null>(null);
@@ -581,6 +603,11 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     outcome: SosDispatchOutcome;
   } | null>(null);
   const [iosPushPromptDismissed, setIosPushPromptDismissed] = useState(false);
+  const [showApkDownloadBanner, setShowApkDownloadBanner] = useState<boolean>(() =>
+    shouldShowAndroidApkDownloadBanner()
+  );
+  const [nativeApkUpdate, setNativeApkUpdate] =
+    useState<NativeApkUpdateStatus | null>(null);
   const trailPushRegisteredUidRef = useRef<string | null>(null);
   const [sosActive, setSosActive] = useState(false);
   const [manualSosDispatching, setManualSosDispatching] = useState(false);
@@ -717,6 +744,22 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       setTelemetry(snap);
     });
     return () => unsubscribe();
+  }, [isOpen]);
+
+  // Non-blocking APK release check (only runs inside native Capacitor APK; zero API calls on web/PWA)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    checkNativeApkUpdate()
+      .then((status) => {
+        if (!cancelled && status?.hasUpdate) {
+          setNativeApkUpdate(status);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   // Silent flush of queued IndexedDB trail check-ins & Quick Pings on open, periodically, and whenever cellular data reconnects
@@ -1385,7 +1428,8 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           ? Date.now() - new Date(last.timestamp).getTime()
           : 999999;
 
-        // Teleport / multipath spike filter: reject implied speed > 20 km/h (5.56 m/s) while recording
+        // Multipath spike filter: reject weak-signal jumps > 12 m/s or impossible jumps > 45 m/s
+        // while preserving accurate intermediate fixes during hikes, canopy recovery & road/demo drives.
         const deltaSec = elapsedSinceLastCrumbMs / 1000;
         const isResumingSegment = resumeNeedsSegmentBreakRef.current;
         const impliedSpeedMps =
@@ -1397,20 +1441,20 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
           !shouldAutoPingOnOpen &&
           deltaSec > 0 &&
           deltaSec < 300 &&
-          impliedSpeedMps > 5.56 &&
-          distMoved > 15;
+          distMoved > 25 &&
+          (impliedSpeedMps > 45 || (isWeakFix && impliedSpeedMps > 12));
 
         if (isTeleportSpike) {
-          // Ignore multipath bounce so distance totals & breadcrumb path stay accurate
+          // Ignore wild multipath bounce so distance totals & breadcrumb path stay accurate
           return;
         }
 
         const isGoodAccuracy = accuracy === null || accuracy <= WEAK_GPS_ACCURACY_M;
-        const movingDisplacementM = isRecordingRef.current ? 10 : 20;
+        const movingDisplacementM = isRecordingRef.current ? 10 : 15;
         const isMovingSample =
           (isGoodAccuracy && distMoved >= movingDisplacementM) ||
-          (distMoved >= 6 && elapsedSinceLastCrumbMs >= 18000);
-        const isStationaryHeartbeat = elapsedSinceLastCrumbMs >= 150000; // 2.5-min heartbeat when resting
+          (distMoved >= 6 && elapsedSinceLastCrumbMs >= 15000);
+        const isStationaryHeartbeat = elapsedSinceLastCrumbMs >= 25000; // 25s live beacon heartbeat
         const shouldAppendBreadcrumb =
           isResumingSegment ||
           isUpgradingFromFallback ||
@@ -1654,13 +1698,15 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
             offlineCritical: typeof navigator !== 'undefined' && navigator.onLine === false,
           };
 
+          const elapsedSinceLastCloudSyncMs = Date.now() - lastCloudSyncTsRef.current;
           const forceCloudSync =
             isUpgradingFromFallback ||
             shouldAutoPingOnOpen ||
             isResumingSegment ||
             (nextIsAtDestination && !sess.isAtDestination) ||
             (nextIsReturning && !sess.isReturning) ||
-            (isMovingSample && distMoved >= 20);
+            (isMovingSample && distMoved >= 15) ||
+            elapsedSinceLastCloudSyncMs >= 25000;
 
           const nextSessionPayload: TrailSafetySession = {
             ...sess,
@@ -1708,6 +1754,13 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
               trailId: sess.trailId,
               trailName: sess.trailName,
               status: nextSessionPayload.status,
+              lastKnownLocation: {
+                lat: loc.lat,
+                lng: loc.lng,
+                altitude: loc.altitude,
+                accuracy,
+                recordedAt: nowIso,
+              },
               lastPingAt: nowIso,
               currentEta: nextSessionPayload.currentEta ?? null,
               returnEta: nextSessionPayload.returnEta ?? null,
@@ -1983,6 +2036,95 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
       backtrackTargetMarkerRef.current.setLatLng(nextWp);
     }
   }, [isBacktrackActive, backtrackQueue, currentGps.lat, currentGps.lng, passportUnlocked, isSurvivalMode]);
+
+  // 1-second lightweight beacon-age clock tick when modal map is visible
+  useEffect(() => {
+    if (!isOpen || !passportUnlocked) return;
+    const id = window.setInterval(() => setBeaconNowMs(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, [isOpen, passportUnlocked]);
+
+  // Live Destination Arrow Guide metrics & on-map directional arrow overlay
+  const destinationGuideInfo = useMemo(() => {
+    if (!selectedTrail) return null;
+    const dest =
+      selectedTrail.peakCoordinates ||
+      (selectedTrail.coordinates.length > 0
+        ? selectedTrail.coordinates[selectedTrail.coordinates.length - 1]
+        : null);
+    if (!dest) return null;
+    const bearingDeg = Math.round(
+      calculateBearingDegrees(currentGps.lat, currentGps.lng, dest[0], dest[1])
+    );
+    const relativeDeg = (bearingDeg - compassHeading + 360) % 360;
+    const distanceM = Math.round(
+      haversineDistanceMeters(currentGps.lat, currentGps.lng, dest[0], dest[1])
+    );
+    return {
+      dest,
+      bearingDeg,
+      relativeDeg,
+      distanceM,
+      cardinal: getCardinalDirection(bearingDeg),
+      destName: selectedTrail.peakName || selectedTrail.name,
+    };
+  }, [selectedTrail, currentGps.lat, currentGps.lng, compassHeading]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !passportUnlocked || isSurvivalMode || !showRouteArrowGuide || !destinationGuideInfo) {
+      if (routeArrowLineRef.current) {
+        routeArrowLineRef.current.remove();
+        routeArrowLineRef.current = null;
+      }
+      if (routeArrowMarkerRef.current) {
+        routeArrowMarkerRef.current.remove();
+        routeArrowMarkerRef.current = null;
+      }
+      return;
+    }
+
+    const fromPt: [number, number] = [currentGps.lat, currentGps.lng];
+    const toPt: [number, number] = destinationGuideInfo.dest;
+    const linePts: [number, number][] = [fromPt, toPt];
+
+    if (!routeArrowLineRef.current) {
+      routeArrowLineRef.current = L.polyline(linePts, {
+        color: '#f59e0b',
+        weight: 2.5,
+        dashArray: '6 6',
+        opacity: 0.85,
+        interactive: false,
+      }).addTo(map);
+    } else {
+      routeArrowLineRef.current.setLatLngs(linePts);
+    }
+
+    const arrowIcon = L.divIcon({
+      className: 'camgo-route-arrow-marker',
+      html: `<div style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;transform:rotate(${destinationGuideInfo.bearingDeg}deg);filter:drop-shadow(0 2px 6px rgba(0,0,0,0.45));"><svg width="28" height="28" viewBox="0 0 24 24" fill="#f59e0b" stroke="#1c1917" stroke-width="1.8"><path d="M12 2L4.5 20.3l.7.7L12 18l6.8 3 .7-.7L12 2z"/></svg></div>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+
+    if (!routeArrowMarkerRef.current) {
+      routeArrowMarkerRef.current = L.marker(fromPt, {
+        icon: arrowIcon,
+        interactive: false,
+        zIndexOffset: 650,
+      }).addTo(map);
+    } else {
+      routeArrowMarkerRef.current.setLatLng(fromPt);
+      routeArrowMarkerRef.current.setIcon(arrowIcon);
+    }
+  }, [
+    showRouteArrowGuide,
+    destinationGuideInfo,
+    currentGps.lat,
+    currentGps.lng,
+    passportUnlocked,
+    isSurvivalMode,
+  ]);
 
   // Reflow Leaflet canvas + auto-detect & center current GPS location when Full Screen Map opens
   useEffect(() => {
@@ -2498,12 +2640,6 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
     } else if (selectedTrailRef.current?.coordinates?.[0]) {
       map.setView(selectedTrailRef.current.coordinates[0], 15, { animate: true });
     }
-  };
-
-  const getCardinalDirection = (deg: number) => {
-    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
-    return dirs[idx];
   };
 
   const handleRequestCompassPermission = async () => {
@@ -4820,6 +4956,15 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
 
         {/* Single Clean Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-5 py-3.5 sm:py-5 pb-8 sm:pb-6 space-y-4">
+          {nativeApkUpdate?.hasUpdate && (
+            <NativeApkUpdateBanner
+              language={language}
+              onDismiss={() => {
+                dismissNativeApkUpdate(nativeApkUpdate.releaseKey);
+                setNativeApkUpdate(null);
+              }}
+            />
+          )}
           {activeSession && !iosPushPromptDismissed && shouldShowIosPushInstallPrompt() && (
             <div className="p-3 rounded-2xl bg-sky-950/75 border border-sky-400/50 text-sky-100 flex items-start justify-between gap-2.5 text-xs">
               <div className="flex items-start gap-2 min-w-0">
@@ -4995,6 +5140,17 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                 language={language}
               />
             </div>
+          )}
+
+          {/* ==================== ANDROID APK DOWNLOAD BANNER (WEB PWA NON-IOS ONLY) ==================== */}
+          {!passportUnlocked && showApkDownloadBanner && (
+            <AndroidApkDownloadBanner
+              language={language}
+              onDismiss={() => {
+                dismissAndroidApkDownloadBanner();
+                setShowApkDownloadBanner(false);
+              }}
+            />
           )}
 
           {/* ==================== SAFETY PASSPORT & TRAIL UNLOCK FORM ==================== */}
@@ -6478,6 +6634,33 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       type="button"
                       onClick={() => {
                         setIsToolsMenuOpen(false);
+                        if (compassNeedsPermission) {
+                          handleRequestCompassPermission();
+                        }
+                        setShowRouteArrowGuide((prev) => !prev);
+                      }}
+                      className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                        showRouteArrowGuide
+                          ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold'
+                          : 'bg-stone-900/90 hover:bg-stone-800 border-white/10 text-stone-200'
+                      }`}
+                    >
+                      <Navigation2 className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="truncate">
+                        {showRouteArrowGuide
+                          ? language === 'bm'
+                            ? 'Anak Panah ON'
+                            : 'Route Arrow ON'
+                          : language === 'bm'
+                          ? 'Anak Panah Arah'
+                          : 'Route Arrow'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
                         handleStartLightMode('torch');
                       }}
                       disabled={torchBusy}
@@ -7159,9 +7342,79 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     )}
                   </div>
 
-                  {/* Full-View Collapsible Floating Tools Pill Menu */}
+                  {/* Full-View Collapsible Top-Right Tools Dropdown (Non-Blocking) */}
                   {isFullScreenMap && isToolsMenuOpen && (
-                    <div className="absolute top-16 left-3 z-40 w-56 p-2 rounded-2xl bg-stone-950/88 backdrop-blur-2xl border border-white/15 shadow-2xl space-y-1 animate-in fade-in slide-in-from-top-1 duration-150">
+                    <div className="absolute top-16 right-3 z-40 w-60 p-2 rounded-2xl bg-stone-950/90 backdrop-blur-2xl border border-white/15 shadow-2xl space-y-1 animate-in fade-in slide-in-from-top-1 duration-150">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          handleStartLightMode('torch');
+                        }}
+                        disabled={torchBusy}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                          lightFunction === 'torch' && torchMode !== 'off'
+                            ? 'bg-amber-500 text-stone-950 font-bold'
+                            : 'hover:bg-white/10 text-stone-100'
+                        }`}
+                      >
+                        <Flashlight className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>
+                          {lightFunction === 'torch' && torchMode !== 'off'
+                            ? language === 'bm'
+                              ? 'Lampu Suluh: ON'
+                              : 'Torch: ON'
+                            : language === 'bm'
+                            ? 'Lampu Suluh'
+                            : 'Torch'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          if (compassNeedsPermission) {
+                            handleRequestCompassPermission();
+                          }
+                          setCompassOverlayLocked((prev) => !prev);
+                          setIsCompassModalOpen(true);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-stone-100 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>
+                          {language === 'bm'
+                            ? `Kompas (${String(compassHeading).padStart(3, '0')}°)`
+                            : `Compass (${String(compassHeading).padStart(3, '0')}°)`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsToolsMenuOpen(false);
+                          if (compassNeedsPermission) {
+                            handleRequestCompassPermission();
+                          }
+                          setShowRouteArrowGuide((prev) => !prev);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                          showRouteArrowGuide
+                            ? 'bg-amber-500 text-stone-950 font-bold'
+                            : 'hover:bg-white/10 text-stone-100'
+                        }`}
+                      >
+                        <Navigation2 className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>
+                          {showRouteArrowGuide
+                            ? language === 'bm'
+                              ? 'Anak Panah Arah: ON'
+                              : 'Route Arrow: ON'
+                            : language === 'bm'
+                            ? 'Anak Panah Arah'
+                            : 'Route Arrow'}
+                        </span>
+                      </button>
+                      <div className="my-1 border-t border-white/10" />
                       <button
                         type="button"
                         onClick={() => {
@@ -7172,17 +7425,6 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                       >
                         <Sunrise className="w-4 h-4 text-amber-300 shrink-0" />
                         <span>{language === 'bm' ? 'Cuaca & Matahari' : 'Weather & Sun Times'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsToolsMenuOpen(false);
-                          setIsCompassModalOpen(true);
-                        }}
-                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-stone-100 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
-                      >
-                        <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>{language === 'bm' ? 'Kompas Penuh' : 'Full Compass Dial'}</span>
                       </button>
                       <button
                         type="button"
@@ -7234,26 +7476,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                             : 'Retrace My Steps'}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsToolsMenuOpen(false);
-                          handleStartLightMode('torch');
-                        }}
-                        disabled={torchBusy}
-                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
-                          lightFunction === 'torch' && torchMode !== 'off'
-                            ? 'bg-amber-500 text-stone-950 font-bold'
-                            : 'hover:bg-white/10 text-stone-100'
-                        }`}
-                      >
-                        <Flashlight className="w-4 h-4 text-amber-300 shrink-0" />
-                        <span>
-                          {lightFunction === 'torch' && torchMode !== 'off'
-                            ? 'Torch ON'
-                            : 'Torch ON/OFF'}
-                        </span>
-                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
@@ -7621,6 +7844,47 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     </div>
                   )}
 
+                  {/* Compact Live Beacon Health & Destination Arrow Guide Pill (Top-Left in Full View) */}
+                  {isFullScreenMap && (
+                    <div className="absolute top-16 left-3 z-20 flex flex-col gap-1.5 pointer-events-none">
+                      <div className="pointer-events-auto px-2.5 py-1 rounded-full bg-stone-950/80 backdrop-blur-xl border border-white/15 shadow-lg flex items-center gap-1.5 text-[10px] font-mono text-stone-100 tabular-nums">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            trailLastFixAt && beaconNowMs - trailLastFixAt < 60000
+                              ? 'bg-emerald-400'
+                              : trailLastFixAt && beaconNowMs - trailLastFixAt < 180000
+                              ? 'bg-amber-400'
+                              : 'bg-rose-400 animate-pulse'
+                          }`}
+                        />
+                        <span>
+                          {trailLastFixAt
+                            ? language === 'bm'
+                              ? `GPS: ${Math.max(0, Math.round((beaconNowMs - trailLastFixAt) / 1000))}s lalu`
+                              : `Last GPS fix: ${Math.max(0, Math.round((beaconNowMs - trailLastFixAt) / 1000))}s ago`
+                            : language === 'bm'
+                            ? 'Menunggu GPS...'
+                            : 'Waiting for GPS...'}
+                        </span>
+                      </div>
+
+                      {showRouteArrowGuide && destinationGuideInfo && (
+                        <div className="pointer-events-auto px-2.5 py-1 rounded-full bg-amber-950/90 backdrop-blur-xl border border-amber-400/70 shadow-lg flex items-center gap-1.5 text-[10px] font-mono font-bold text-amber-200 tabular-nums">
+                          <ArrowUp
+                            className="w-3.5 h-3.5 text-amber-300 shrink-0 transition-transform duration-150"
+                            style={{ transform: `rotate(${destinationGuideInfo.relativeDeg}deg)` }}
+                          />
+                          <span>
+                            {destinationGuideInfo.cardinal} {destinationGuideInfo.bearingDeg}° ·{' '}
+                            {destinationGuideInfo.distanceM >= 1000
+                              ? `${(destinationGuideInfo.distanceM / 1000).toFixed(1)}km`
+                              : `${destinationGuideInfo.distanceM}m`}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Compact Frosted Trail & Peak Elevation Pill (Bottom-Left) */}
                   <div
                     className={`absolute left-3 z-30 pointer-events-auto ${
@@ -7659,7 +7923,7 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                     </button>
                   </div>
 
-                  {/* Single Clean Expand / Minimize Control (Bottom-Right) */}
+                  {/* Single Clean Open Full Page / Minimize Control (Bottom-Right) */}
                   <div
                     className={`absolute right-3 z-30 pointer-events-auto ${
                       isFullScreenMap ? 'bottom-[78px]' : 'bottom-3'
@@ -7671,14 +7935,21 @@ export const OfflineTrailEngineModal: React.FC<OfflineTrailEngineModalProps> = (
                         setIsToolsMenuOpen(false);
                         setIsFullScreenMap((prev) => !prev);
                       }}
-                      className="w-10 h-10 rounded-full bg-stone-900/85 hover:bg-stone-900 text-white border border-white/20 shadow-[0_8px_22px_rgba(0,0,0,0.28)] backdrop-blur-xl flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-                      title={isFullScreenMap ? 'Exit Full View' : 'Expand Full View'}
-                      aria-label={isFullScreenMap ? 'Exit Full View' : 'Expand Full View'}
+                      className={`h-10 rounded-full bg-stone-900/90 hover:bg-stone-900 text-white border border-white/20 shadow-[0_8px_22px_rgba(0,0,0,0.28)] backdrop-blur-xl flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                        isFullScreenMap ? 'w-10' : 'px-3.5'
+                      }`}
+                      title={isFullScreenMap ? (language === 'bm' ? 'Keluar Skrin Penuh' : 'Exit Full View') : (language === 'bm' ? 'Buka Skrin Penuh' : 'Open Full Page')}
+                      aria-label={isFullScreenMap ? 'Exit Full View' : 'Open Full Page'}
                     >
                       {isFullScreenMap ? (
                         <Minimize2 className="w-4 h-4 text-white" />
                       ) : (
-                        <Maximize2 className="w-4 h-4 text-white" />
+                        <>
+                          <Maximize2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                          <span className="no-mobile-clamp text-[11px] font-bold whitespace-nowrap">
+                            {language === 'bm' ? 'Buka Skrin Penuh' : 'Open Full Page'}
+                          </span>
+                        </>
                       )}
                     </button>
                   </div>
