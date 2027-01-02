@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { safeSrc, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
+import { isCapacitorNativePlatform } from '../utils/apkReleaseHelper';
+import { navigateInAppWebView, resolveInAppRoute } from '../utils/capacitorBridge';
 import { isAllowedChatMediaRoom, uploadChatImage } from '../utils/uploadChatImage';
 import {
   MessageSquare,
@@ -508,6 +510,11 @@ export const CamGoStandaloneChat: React.FC<CamGoStandaloneChatProps> = ({
       return;
     }
     const savedUrl = localStorage.getItem('camgo_original_website_url');
+    const target = savedUrl && savedUrl.trim().length > 1 ? savedUrl.trim() : '/';
+    if (isCapacitorNativePlatform()) {
+      const inAppPath = resolveInAppRoute(target) || '/';
+      if (navigateInAppWebView(inAppPath)) return;
+    }
     if (savedUrl && savedUrl.trim().length > 1) {
       window.location.href = savedUrl.trim();
     } else {

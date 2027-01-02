@@ -9,6 +9,7 @@ import {
   calculateHaversineDistance,
   getCompassCardinal,
 } from './beaconUtils';
+import { getPublicShareOrigin } from '../utils/capacitorBridge';
 
 export type MapLayerType = 'topo' | 'satellite' | 'hsk' | 'weather';
 
@@ -989,10 +990,7 @@ export function buildWhatsAppRescueBrief(
   const health = getSignalHealthState(session);
   const bat = getSessionBattery(session);
   const mapsUrl = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-  const trackUrl =
-    typeof window !== 'undefined' && window.location?.origin
-      ? `${window.location.origin}/track/${encodeURIComponent(session.id)}`
-      : `https://camgo.my/track/${encodeURIComponent(session.id)}`;
+  const trackUrl = `${getPublicShareOrigin()}/track/${encodeURIComponent(session.id)}`;
 
   const lines = [
     `*CAMGO TRAIL RESCUE / OPERATIONS BRIEF*`,

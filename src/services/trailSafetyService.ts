@@ -24,6 +24,7 @@ import {
 } from './trailTrackingStore';
 import { fetchWithTimeout } from '../utils/trailLocationService';
 import { safeLocalGet, safeLocalRemove, safeLocalSet } from '../utils/safeStorage';
+import { getPublicShareOrigin } from '../utils/capacitorBridge';
 
 export const TRAIL_TELEMETRY_DB = 'camgo_trail_telemetry_db';
 export const TRAIL_TELEMETRY_VERSION = 3;
@@ -322,10 +323,7 @@ export function generateTrackingToken(): string {
 }
 
 export function buildTrailTrackingUrl(sessionId: string, _trackingToken?: string): string {
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://camgo.my';
+  const origin = getPublicShareOrigin();
   return `${origin}/?track=${encodeURIComponent(sessionId)}`;
 }
 

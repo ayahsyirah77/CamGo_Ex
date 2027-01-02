@@ -8,6 +8,7 @@ import {
   type Messaging,
 } from 'firebase/messaging';
 import { app, db } from '../lib/firebase';
+import { isInternalCamGoHostname } from '../utils/capacitorBridge';
 
 export type CamGoPushPlatform = 'web' | 'ios' | 'android';
 export type CamGoPushType = 'dm' | 'chat' | 'alert';
@@ -149,8 +150,8 @@ function safeRelativeUrl(raw: unknown, type: CamGoPushType): string {
   try {
     const parsed = new URL(trimmed);
     if (
-      typeof window !== 'undefined' &&
-      (parsed.origin === window.location.origin || parsed.origin === 'https://camgo.my')
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      isInternalCamGoHostname(parsed.hostname)
     ) {
       return `${parsed.pathname}${parsed.search}${parsed.hash}`.slice(0, 300) || fallback;
     }

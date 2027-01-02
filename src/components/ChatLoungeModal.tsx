@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { safeSrc, safeExternalUrl, DEFAULT_AVATAR_IMAGE } from '../utils/safeMedia';
+import { isCapacitorNativePlatform } from '../utils/apkReleaseHelper';
+import { navigateInAppWebView } from '../utils/capacitorBridge';
 import {
   MessageSquare,
   Hash,
@@ -1845,6 +1847,10 @@ export const ChatLoungeModal: React.FC<ChatLoungeModalProps> = ({
                 {/* Open Standalone Chat Lounge Direct App Link */}
                 <button
                   onClick={() => {
+                    if (isCapacitorNativePlatform() && navigateInAppWebView('/chat')) {
+                      setShowInstallGuideModal(false);
+                      return;
+                    }
                     window.location.href = '/chat';
                     setShowInstallGuideModal(false);
                   }}

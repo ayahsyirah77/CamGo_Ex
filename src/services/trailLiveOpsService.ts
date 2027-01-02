@@ -22,6 +22,7 @@ import {
 import { auth, db } from '../lib/firebase';
 import { triggerBlobDownload } from '../utils/sarExport';
 import { fetchWithTimeout } from '../utils/trailLocationService';
+import { getPublicShareOrigin } from '../utils/capacitorBridge';
 import type {
   AcknowledgmentInfo,
   DispatchNote,
@@ -413,10 +414,7 @@ export async function notifyTrailAlert(params: {
   hikerName?: string;
   eventId?: string;
 }): Promise<{ dispatched: boolean; queuedOffline: boolean }> {
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://camgo.my';
+  const origin = getPublicShareOrigin();
   const trackUrl =
     params.trackUrl || `${origin}/?track=${encodeURIComponent(params.sessionId)}`;
 

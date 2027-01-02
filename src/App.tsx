@@ -117,6 +117,11 @@ import {
 } from 'lucide-react';
 
 import { parseVendorRoute } from './config/sectorConfig';
+import { isCapacitorNativePlatform } from './utils/apkReleaseHelper';
+import {
+  CAMGO_INAPP_NAVIGATE_EVENT,
+  installCapacitorWebViewNavigationGuard,
+} from './utils/capacitorBridge';
 
 function checkIsVendorRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -370,7 +375,43 @@ export default function App() {
       setIsTrailsMonitorRoute(checkIsTrailsMonitorRoute());
     };
     window.addEventListener('popstate', syncMonitorRoute);
-    return () => window.removeEventListener('popstate', syncMonitorRoute);
+    window.addEventListener(CAMGO_INAPP_NAVIGATE_EVENT, syncMonitorRoute);
+    const uninstallGuard = installCapacitorWebViewNavigationGuard();
+
+    // If running inside bundled CamGo Trails APK at root '/', open Trails cleanly in-WebView
+    if (
+      isCapacitorNativePlatform() &&
+      typeof window !== 'undefined' &&
+      (window.location.pathname === '/' || window.location.pathname === '') &&
+      !window.location.search &&
+      !window.location.hash
+    ) {
+      const capApp = (window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            App?: {
+              getInfo?: () => Promise<{ name?: string; id?: string }>;
+            };
+          };
+        };
+      }).Capacitor?.Plugins?.App;
+      capApp
+        ?.getInfo?.()
+        .then((info) => {
+          const nameLower = (info?.name || '').toLowerCase();
+          const idLower = (info?.id || '').toLowerCase();
+          if (nameLower.includes('trail') || idLower.includes('trail')) {
+            setIsTrailEngineOpen(true);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('popstate', syncMonitorRoute);
+      window.removeEventListener(CAMGO_INAPP_NAVIGATE_EVENT, syncMonitorRoute);
+      uninstallGuard();
+    };
   }, []);
   const [invoiceRouteParams, setInvoiceRouteParams] = useState<{
     bookingRef: string;
@@ -869,7 +910,12 @@ export default function App() {
 
       if (checkIsTrailsRoute()) {
         setIsTrailEngineOpen(true);
+      } else if (window.location.pathname === '/' || window.location.pathname === '') {
+        setIsTrailEngineOpen(false);
       }
+
+      setTrailTrackParams(getInitialTrailTrackParams());
+      setIsTrailsMonitorRoute(checkIsTrailsMonitorRoute());
 
       if (checkIsPartyAppRoute() || checkIsBeaconInvite()) {
         setIsFindMyPartyOpen(true);
@@ -903,6 +949,7 @@ export default function App() {
     };
     window.addEventListener('popstate', handleLocationChange);
     window.addEventListener('hashchange', handleLocationChange);
+    window.addEventListener(CAMGO_INAPP_NAVIGATE_EVENT, handleLocationChange);
 
     if (checkIsVendorRoute()) {
       setIsStandaloneChatView(false);
@@ -945,6 +992,9 @@ export default function App() {
     }
 
     return () => {
+      window.removeEventListener('popstate', handleLocationChange);
+      window.removeEventListener('hashchange', handleLocationChange);
+      window.removeEventListener(CAMGO_INAPP_NAVIGATE_EVENT, handleLocationChange);
       window.removeEventListener('open-chat-lounge', handleOpenChatLounge);
       window.removeEventListener('open-chat', handleOpenChatLounge);
       window.removeEventListener('open-masjid-modal', handleOpenMasjid);

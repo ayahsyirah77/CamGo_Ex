@@ -1,3 +1,6 @@
+import { isCapacitorNativePlatform } from './apkReleaseHelper';
+import { navigateInAppWebView, resolveInAppRoute } from './capacitorBridge';
+
 export const DEFAULT_PLACE_IMAGE =
   'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=1200&q=80';
 
@@ -91,10 +94,36 @@ export function safeExternalUrl(value?: string | null): string | undefined {
 
 /**
  * Safely opens a validated external URL in a new tab with `noopener,noreferrer`.
+ * Inside native Capacitor WebView, internal CamGo URLs stay inside the WebView
+ * instead of spawning an external browser.
  */
 export function openSafeExternalUrl(value?: string | null): boolean {
   const safe = safeExternalUrl(value);
   if (!safe || typeof window === 'undefined') return false;
+
+  if (isCapacitorNativePlatform()) {
+    const inAppPath = resolveInAppRoute(safe);
+    if (inAppPath && navigateInAppWebView(inAppPath)) {
+      return true;
+    }
+
+    const cap = (window as unknown as {
+      Capacitor?: {
+        Plugins?: {
+          Browser?: {
+            open?: (opts: { url: string }) => Promise<void>;
+          };
+        };
+      };
+    }).Capacitor;
+    if (cap?.Plugins?.Browser?.open) {
+      cap.Plugins.Browser.open({ url: safe }).catch(() => {
+        window.open(safe, '_blank', 'noopener,noreferrer');
+      });
+      return true;
+    }
+  }
+
   window.open(safe, '_blank', 'noopener,noreferrer');
   return true;
 }

@@ -6,6 +6,7 @@
 
 import { useEffect, useRef } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { isCapacitorNativePlatform } from '../utils/apkReleaseHelper';
 
 const SW_RELOAD_GUARD_KEY = 'camgo_sw_auto_reloaded_at';
 
@@ -13,7 +14,11 @@ export function usePwaAutoUpdate() {
   const lastCheckTimeRef = useRef<number>(Date.now());
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    if (
+      typeof window === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      isCapacitorNativePlatform()
+    ) {
       return;
     }
 

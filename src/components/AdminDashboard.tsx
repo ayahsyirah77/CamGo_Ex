@@ -60,6 +60,7 @@ import { DynamicBusinessNatureFields } from './DynamicBusinessNatureFields';
 import { TrailMonitorDashboard } from './TrailMonitorDashboard';
 import { pruneVendorForSector, mapSubCategoryToMainCategory } from '../utils/sectorIsolation';
 import { safeSrc, isSafeMediaUrl, DEFAULT_PLACE_IMAGE } from '../utils/safeMedia';
+import { isCapacitorNativePlatform } from '../utils/apkReleaseHelper';
 import { getFirebaseAuthHeaders, isAllowedAdminEmail } from '../utils/adminAuth';
 import { AdminChatHistoryFolders } from './AdminChatHistoryFolders';
 import { AdminMobileCommandSheet, CommandTabId } from './AdminMobileCommandSheet';
@@ -6472,7 +6473,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onOpenStandaloneCommand();
                   }
                 }}
-                target="_blank"
+                target={isCapacitorNativePlatform() ? undefined : '_blank'}
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
